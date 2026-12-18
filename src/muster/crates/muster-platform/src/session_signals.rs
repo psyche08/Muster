@@ -1,4 +1,4 @@
-//! Session signals (ADR 0427), the part that needs no operating system: the
+//! Session signals (ADR 0017), the part that needs no operating system: the
 //! signals themselves, one reading of the session and the screens, the edges
 //! between two readings, what each system power message means and how it is
 //! answered, and the will-sleep hooks.

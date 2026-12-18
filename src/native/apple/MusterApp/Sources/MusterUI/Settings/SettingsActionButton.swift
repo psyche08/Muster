@@ -2,7 +2,7 @@
 import MusterCore
 import SwiftUI
 
-/// One `PanelAction` as a Settings button (ADR 0438 §3): Rust's label,
+/// One `PanelAction` as a Settings button (archived ADR 0438 §3): Rust's label,
 /// styled by its role, enabled by Rust, with the reason it is disabled as
 /// its tooltip.
 struct SettingsActionButton: View {

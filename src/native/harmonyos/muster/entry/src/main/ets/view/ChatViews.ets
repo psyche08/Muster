@@ -84,7 +84,7 @@ export struct ChatView {
    * Ending a side chat is permanent, so it asks first, with Cancel as the
    * default. The End carries the conversation key Rust issued when the
    * question opened, and Rust ends nothing once another conversation is on
-   * screen (ADR 0272).
+   * screen (ADR 0019).
    */
   private confirmEndSideChat(): void {
     const key = this.chat().draft?.key ?? '';
@@ -141,7 +141,7 @@ export struct ChatView {
       Row() {
         Text(chatSubtitle(this.chat())).fontSize(12).opacity(0.65).padding({ top: 8, bottom: 8 }).layoutWeight(1).textAlign(TextAlign.Start)
         // Rust decides whether this session can start a side chat (/btw) or is
-        // one that can end (ADR 0215, ADR 0383).
+        // one that can end (ADR 0007).
         if (this.chat().canCreateSideChat === true) {
           Button($r('app.string.chat_side_chat')).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(13).height(32)
             .onClick((): void => { this.core.sideChat(); })
@@ -446,7 +446,7 @@ export struct ChatComposer {
   @Param @Require chat: pb.app.IChatView;
   /** Top-and-bottom layout: focus the field and use the compact keyboard. */
   @Param stacked: boolean = false;
-  /** The device's voice settings, for the sheet the mic opens before voice input is set up (ADR 0389). */
+  /** The device's voice settings, for the sheet the mic opens before voice input is set up (ADR 0020). */
   @Param voiceInput: pb.v1.IVoiceInputStatus = NO_VOICE_STATUS;
   @Local voiceSetup: boolean = false;
   @Local text: string = '';
@@ -505,7 +505,7 @@ export struct ChatComposer {
 
   private busy(): boolean { return this.chat.sending === true || this.importing; }
 
-  /** The suggestion shows as ghost text in the empty composer (ADR 0413). */
+  /** The suggestion shows as ghost text in the empty composer (ADR 0010). */
   private suggesting(): boolean { return this.text === '' && (this.chat.composerSuggestion ?? '') !== ''; }
 
   /** Copies the suggestion into the draft; false when there was none to take. */
@@ -607,7 +607,7 @@ export struct ChatComposer {
           .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
         }
         // The provider's suggested next prompt is the empty field's ghost
-        // text (the core's placeholder); Tab or Use takes it (ADR 0413).
+        // text (the core's placeholder); Tab or Use takes it (ADR 0010).
         Row({ space: 4 }) {
           MusterTextArea({ text: this.text, placeholder: this.chat.composerPlaceholder || $r('app.string.chat_follow_up'),
             transparent: true, editable: !this.busy(),
@@ -925,7 +925,7 @@ export struct WorkingGroup {
   @Param core: MusterCore | null = null;
   /** The reader's choice; until then the core's default_expanded applies. */
   @Local toggled: boolean | null = null;
-  /** Now, in whole seconds, for a running turn's clock (ADR 0411). */
+  /** Now, in whole seconds, for a running turn's clock (ADR 0010). */
   @Local now: number = Math.floor(Date.now() / 1000);
   private clock: number = -1;
 
@@ -946,7 +946,7 @@ export struct WorkingGroup {
   }
 
   private expanded(): boolean { return this.toggled ?? (this.block.defaultExpanded === true); }
-  /** Steps exist to show: loaded children, or a collapsed turn's work (ADR 0160). */
+  /** Steps exist to show: loaded children, or a collapsed turn's work (ADR 0010). */
   private foldable(): boolean { return (this.block.children?.length ?? 0) > 0 || !!this.block.details; }
   /** Rust decides the state; an expanded group asks for steps it does not have. */
   private load(): void { this.core?.agentLoadWork(this.block.id ?? ''); }
@@ -957,7 +957,7 @@ export struct WorkingGroup {
         if (!this.block.completed) {
           LoadingProgress().width(16).height(16)
         } else if (this.foldable()) {
-          // A finished turn; a complete bare marker waits on someone (ADR 0411).
+          // A finished turn; a complete bare marker waits on someone (ADR 0010).
           SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14).fontColor([$r('sys.color.font_secondary')])
         }
         // Tabular digits keep the clock's width steady as it ticks.
@@ -1253,7 +1253,7 @@ export struct CompactContext {
   }
 }
 
-/** Recorded reasoning: one quiet row, folded until the reader opens it (ADR 0416). */
+/** Recorded reasoning: one quiet row, folded until the reader opens it (ADR 0009). */
 @ComponentV2
 export struct ReasoningRow {
   @Param @Require block: pb.app.IChatBlock;
@@ -1282,7 +1282,7 @@ export struct ReasoningRow {
   }
 }
 
-/** One file of a recorded change: its counts, and on demand its lines as Rust bounded them (ADR 0416). */
+/** One file of a recorded change: its counts, and on demand its lines as Rust bounded them (ADR 0009). */
 @ComponentV2
 export struct DiffFileCard {
   @Param @Require file: pb.app.IChatDiffFile;

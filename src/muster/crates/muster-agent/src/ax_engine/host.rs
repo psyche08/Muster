@@ -1,4 +1,4 @@
-//! The engine's view of a running app (ADR 0343 D8): the reading half.
+//! The engine's view of a running app (archived ADR 0343 D8): the reading half.
 //!
 //! A flow in Shared Rust asks its host for captures and decides on them.
 //! The platform adapter answers from the live app; `replay::ReplayHost`

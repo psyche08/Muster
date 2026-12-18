@@ -1,4 +1,4 @@
-# addons/l4forwarder (ADR 0105): a standalone Cargo package, checked on its own
+# addons/l4forwarder (ADR 0024): a standalone Cargo package, checked on its own
 # so a change there does not run the Muster core suite and vice versa.
 name: l4forwarder
 

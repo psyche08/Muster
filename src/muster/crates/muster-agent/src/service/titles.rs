@@ -50,8 +50,8 @@ impl AgentService {
         // Compare the titles sessions are shown with (an open viewer's is the
         // newest), the same one a caller got for its target. Only a session
         // with a row of its own in the app's list can share it: a subagent
-        // or a side chat its parent attached (ADR 0383) has none, and a Codex
-        // side chat carries its parent's name (ADR 0461).
+        // or a side chat its parent attached (ADR 0007) has none, and a Codex
+        // side chat carries its parent's name (ADR 0020).
         let mut matches = inner.catalog.values().filter(|d| {
             Self::has_own_row(d)
                 && d.provider.as_str() == provider

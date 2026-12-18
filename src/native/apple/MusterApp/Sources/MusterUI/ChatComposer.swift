@@ -30,7 +30,7 @@ struct ChatComposer: View {
     let core: MusterCore
     let chat: Muster_App_ChatView
     /// The device's voice settings, for the setup sheet the mic opens
-    /// before a service is configured (ADR 0389).
+    /// before a service is configured (ADR 0020).
     var voiceInput = Muster_V1_VoiceInputStatus()
     @State private var voiceSetup = false
     @Environment(\.colorScheme) private var scheme
@@ -277,7 +277,7 @@ struct ChatComposer: View {
         }
     }
 
-    /// The card's toolbar below the editor (ADR 0377).
+    /// The card's toolbar below the editor (ADR 0010).
     private var controls: some View {
         HStack(spacing: 12) {
             if acceptsAttachments { attachmentMenu }
@@ -413,7 +413,7 @@ struct ChatComposer: View {
         VoiceSlot.release(voiceID, by: composerID)
         voiceID = ""; sendAfterVoice = false
         let recorder = voice
-        // Rust says whether this device recognizes the clip (ADR 0503).
+        // Rust says whether this device recognizes the clip (ADR 0010).
         let onDevice = chat.voice.onDevice
         Task { @MainActor in
             do {
@@ -483,7 +483,7 @@ struct ChatComposer: View {
     }
 
     /// The core's empty-composer hint, else the style's. When the provider
-    /// suggests a next prompt, the core's hint is that suggestion (ADR 0413).
+    /// suggests a next prompt, the core's hint is that suggestion (ADR 0010).
     private var placeholder: String {
         if !chat.composerPlaceholder.isEmpty { return chat.composerPlaceholder }
         return compact && style == .codex ? String(localized: "Follow up") : style.placeholder
@@ -707,7 +707,7 @@ struct PasteTextEditor: UIViewRepresentable {
     var autoFocus = false
     var focusRequest = 0
     var dock: KeyboardDock? = nil
-    /// A hardware Tab in the empty field; true when it was used (ADR 0413).
+    /// A hardware Tab in the empty field; true when it was used (ADR 0010).
     var tab: (() -> Bool)? = nil
     let images: ([Data]) -> Void
 

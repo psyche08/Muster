@@ -127,11 +127,11 @@ struct ConfigJson {
     allow_loopback: bool,
     #[serde(default)]
     version: String,
-    /// The display language the shell resolved (ADR 0412); absent = English.
+    /// The display language the shell resolved (ADR 0018); absent = English.
     #[serde(default)]
     locale: Option<String>,
     /// Where a phone app was installed from, as the OS reports it:
-    /// `"testflight"` turns the update reminder off (ADR 0417); anything
+    /// `"testflight"` turns the update reminder off (ADR 0021); anything
     /// else, or absent, is the download page or a development build.
     #[serde(default)]
     install_source: String,

@@ -10,7 +10,7 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=SDKROOT");
-    // Linux devices sign only with the TPM (ADR 0404); a test build with
+    // Linux devices sign only with the TPM (ADR 0003); a test build with
     // `linux-soft-key` keeps the software key. OpenHarmony is target_os
     // "linux" too, but its phones sign through HUKS in the app.
     println!("cargo::rustc-check-cfg=cfg(tpm_only)");
@@ -30,7 +30,7 @@ fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let sources = manifest.join("../../../native/apple/MusterMacShim/Sources");
     // The local headers those files import: a change to one must rebuild
-    // the objects too (ADR 0424).
+    // the objects too (ADR 0017).
     for header in ["Input/DeskInput.h", "LockedUse/ConsoleSession.h"] {
         println!("cargo:rerun-if-changed={}", sources.join(header).display());
     }

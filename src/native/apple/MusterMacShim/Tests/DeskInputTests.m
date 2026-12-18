@@ -1,4 +1,4 @@
-// Desk input shim tests that need no TCC (ADR 0424; spec section 8.2, R140
+// Desk input shim tests that need no TCC (ADR 0017; spec section 8.2, R140
 // items 1-16 and the origin test). Build with DeskInput.m and run:
 //
 //   mkdir -p "$CARGO_TARGET_DIR/shim-tests" && xcrun clang -mmacosx-version-min=14.0 -fobjc-arc \

@@ -116,7 +116,7 @@ impl Manager {
             next_offset: r.offset.saturating_add(PAGE_SIZE),
             previous_offset: r.offset.saturating_sub(PAGE_SIZE),
             // The client shows each title in its own language from the key
-            // (multica_daemon.status_<key>, ADR 0412); this is the English.
+            // (multica_daemon.status_<key>, ADR 0018); this is the English.
             status_choices: {
                 use muster_agent::display_text::k::multica_daemon;
                 [

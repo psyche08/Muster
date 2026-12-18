@@ -3,7 +3,7 @@ using System.Resources;
 
 namespace Muster.Windows;
 
-// The desktop's own display strings (ADR 0412). Strings.resx holds English,
+// The desktop's own display strings (ADR 0018). Strings.resx holds English,
 // the neutral fallback, and Strings.zh-Hans.resx Simplified Chinese. Text that
 // Rust ViewModels supply is already localized and never passes through here.
 // Public because tests/windows-composer compiles ChatInput.cs against this assembly.

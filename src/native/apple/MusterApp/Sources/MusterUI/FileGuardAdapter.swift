@@ -4,7 +4,7 @@ import MusterCore
 import Security
 import SystemExtensions
 
-/// The file protection extension's XPC surface (ADR 0378). The extension
+/// The file protection extension's XPC surface (ADR 0023). The extension
 /// declares the same selectors in src/native/apple/MusterFileGuard/main.m;
 /// keep the two identical. Status and rules are JSON that only Shared Rust
 /// reads and writes.

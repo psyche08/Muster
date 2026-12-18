@@ -17,7 +17,7 @@ impl AgentService {
     ) {
         let (catalog, plugins) = {
             let inner = self.inner.lock().unwrap();
-            // A live plugin knows the terminal its session runs in (ADR 0446).
+            // A live plugin knows the terminal its session runs in (ADR 0011).
             let plugins: Vec<_> = inner
                 .controllers
                 .iter()
@@ -52,7 +52,7 @@ impl AgentService {
         reader.retain(|id| observed.contains_key(id));
         drop(reader);
         // Whether anything else holds a worker End process could stop is
-        // read only for one that has been idle long enough (ADR 0540).
+        // read only for one that has been idle long enough (ADR 0008).
         #[cfg(target_os = "macos")]
         {
             let now = model::now_unix();

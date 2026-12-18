@@ -61,7 +61,7 @@ zh-Hans = "更新服务返回 {status}"
 en = "The update feed is too large"
 zh-Hans = "更新清单过大"
 
-# The Windows Installer servicing channel (ADR 0418).
+# The Windows Installer servicing channel (ADR 0021).
 
 [msi_wrong_product]
 en = "The Windows update feed is for a different Muster installation"

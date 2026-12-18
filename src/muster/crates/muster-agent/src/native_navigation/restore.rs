@@ -152,7 +152,7 @@ impl Navigation {
         let mut rx = self.0.workers.subscribe();
         let _ = rx.wait_for(|n| *n == 0).await;
     }
-    /// Not an `async fn`, which would hold `f` twice (ADR 0226).
+    /// Not an `async fn`, which would hold `f` twice (ADR 0001).
     pub fn scope<F: Future>(&self, f: F) -> tokio::task::futures::TaskLocalFuture<Navigation, F> {
         NAVIGATION.scope(self.clone(), f)
     }

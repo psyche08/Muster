@@ -2,8 +2,8 @@
 # Compiled by build.rs into `muster_agent::profile::DEEPSEEK_APP`.
 # The record grammar is DeepSeek Harness 0.2.1's session format 4, as its
 # bundled `dsh-session` and `dsh-session-persistence-jsonl` packages declare
-# it (ADR 0073). Its sessions are driven through Muster's own plugin inside
-# the app, `deploy/deepseek-harness` (ADR 0074), never through Accessibility.
+# it (ADR 0012). Its sessions are driven through Muster's own plugin inside
+# the app, `deploy/deepseek-harness` (ADR 0012), never through Accessibility.
 
 [app]
 provider = "deepseek"

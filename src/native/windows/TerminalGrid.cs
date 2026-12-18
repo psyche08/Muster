@@ -194,7 +194,7 @@ internal partial class TerminalGrid : ScrollableControl
             if (line.Index >= view.Rows || line.Index > 65535) continue;
             int y = origin.Y + (int)line.Index * cell.Height;
             if (y + cell.Height <= e.ClipRectangle.Top || y >= e.ClipRectangle.Bottom) continue;
-            // The core places every character (ADR 0376): text, style runs and
+            // The core places every character (ADR 0015): text, style runs and
             // the cursor count characters, cell_widths gives their cells.
             var layout = new TerminalRowLayout(line.Text, line.CellWidths.Span);
             var styles = line.Styles.Span;

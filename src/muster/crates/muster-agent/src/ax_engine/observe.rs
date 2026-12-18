@@ -1,5 +1,5 @@
 //! What the periodic observation of an attached session reads from one
-//! capture of its conversation (ADR 0343 D2, D3): whether a turn can be
+//! capture of its conversation (archived ADR 0343 D2, D3): whether a turn can be
 //! stopped, whether the composer holds a draft, and the permission card.
 //!
 //! The capture must hold every node the three answers are read from, with

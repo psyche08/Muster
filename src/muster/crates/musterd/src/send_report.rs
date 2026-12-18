@@ -1,4 +1,4 @@
-//! ADR 0498: only fresh, definitely rejected Agent sends reach the automatic
+//! ADR 0022: only fresh, definitely rejected Agent sends reach the automatic
 //! report path. No diagnostic collector, session data or error strings.
 use crate::{Daemon, Error};
 use muster_logs::report;

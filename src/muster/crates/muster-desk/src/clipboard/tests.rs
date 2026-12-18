@@ -145,7 +145,7 @@ fn peer(availability: Availability, reasons: Vec<Reason>) -> PeerStatus {
         availability,
         reasons,
         occupancy: Occupancy::Free,
-        // A Mac that shares with this one (ADR 0455), over a direct path.
+        // A Mac that shares with this one (ADR 0017), over a direct path.
         rights: Rights {
             input: true,
             clipboard: true,
@@ -285,7 +285,7 @@ fn representations_kept_remote_write_not_echoed() {
 
 /// While nothing this Mac copies could be sent, the watcher never reads
 /// the board, and a copy made then is not sent once reading is back on
-/// (§6.3, ADR 0431).
+/// (§6.3, ADR 0017).
 #[test]
 fn not_reading_reads_nothing_and_sends_nothing_later() {
     let mut board = FakeBoard::default();
@@ -595,7 +595,7 @@ fn header_epoch_and_run_active_fence() {
             },
             Reason::Stopped,
         ),
-        // Over a relayed path this Mac does not allow (ADR 0455).
+        // Over a relayed path this Mac does not allow (ADR 0017).
         (
             Fence {
                 relayed: true,

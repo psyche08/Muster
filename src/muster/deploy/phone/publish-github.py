@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Attach the Android APK and HarmonyOS HAP to the product's GitHub release,
-where the phone update reminder looks for them (ADR 0419).
+where the phone update reminder looks for them (ADR 0021).
 
     publish-github.py v1.6.2 --apk app-release.apk --hap entry-default-signed.hap
     publish-github.py v1.6.2 --apk app-release.apk --publish

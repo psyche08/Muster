@@ -223,7 +223,7 @@ impl crate::provider::AppDriver for Driver {
     }
 
     /// Claude Desktop keeps its suggestion in memory only; a watched
-    /// session gets one from a fork Muster never persists (ADR 0413).
+    /// session gets one from a fork Muster never persists (ADR 0010).
     fn predicts(&self) -> bool {
         true
     }
@@ -291,7 +291,7 @@ pub(crate) fn observe(
         } else {
             transcript
         };
-        // What End process needs of this worker (ADR 0540); whether
+        // What End process needs of this worker (ADR 0008); whether
         // anything else holds the session is read by `observe_runtime`.
         let claude = crate::ClaudeWorker {
             interactive: registration.own_interactive(),
@@ -315,7 +315,7 @@ pub(crate) fn observe(
 }
 
 /// The config folders whose transcripts are listed: this host's own, then
-/// the one Orca starts its terminal agents with (ADR 0462), when it differs.
+/// the one Orca starts its terminal agents with (ADR 0011), when it differs.
 fn homes(config: &crate::AgentConfig) -> impl Iterator<Item = &PathBuf> {
     let own = config.claude_home.as_ref();
     own.into_iter().chain(
@@ -1352,7 +1352,7 @@ fn strip_ansi(text: &str) -> String {
 /// (none: nothing to show), a refusal that made Claude Code retry with
 /// another model, a compaction and its token counts, an informational
 /// line. Transcripts name fields in camelCase; `--output-format
-/// stream-json` frames name the same ones in snake_case (ADR 0415).
+/// stream-json` frames name the same ones in snake_case (ADR 0008).
 pub(crate) fn system_notice(record: &Value) -> Option<String> {
     if record["type"] != "system" {
         return None;
@@ -1866,7 +1866,7 @@ mod navigation_identity_tests {
         write_other(serde_json::json!(null));
         std::fs::write(user.join(format!("{other}.json")), "{").unwrap();
         assert_eq!(desktop_navigation_title(dir.path(), CLI), None);
-        // It hides its own session and no other (ADR 0343 D13).
+        // It hides its own session and no other (archived ADR 0343 D13).
         assert_eq!(
             desktop_navigation_id(dir.path(), CLI).as_deref(),
             Some(DESKTOP)

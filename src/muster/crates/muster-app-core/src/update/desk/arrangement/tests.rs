@@ -1,4 +1,4 @@
-//! The mini map and the arrangement draft (ADR 0436 §10), on Mac-A with
+//! The mini map and the arrangement draft (archived ADR 0436 §10), on Mac-A with
 //! Mac-B and Mac-C shared. Mac-A's built-in display is left of Mac-B's
 //! Studio Display, and Mac-C's LG UltraFine is right of that.
 
@@ -230,7 +230,7 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     assert_eq!(find(&view.tiles, B2).a11y_value, t!(desk::TILE_NOT_SHARED));
     status.doc.as_mut().unwrap().offline.clear();
     status.policy.as_mut().unwrap().grants[0].share = true;
-    // The roster's word is enough for offline (ADR 0436 §10).
+    // The roster's word is enough for offline (archived ADR 0436 §10).
     state.network.as_mut().unwrap().members[1].presence = "offline".into();
     set_status(&mut state, status.clone());
     assert_eq!(find(&map(&state).tiles, B1).state(), TileState::Offline);

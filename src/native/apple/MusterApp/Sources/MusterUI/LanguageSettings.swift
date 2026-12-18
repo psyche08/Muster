@@ -1,4 +1,4 @@
-// The display language (ADR 0412): English or Simplified Chinese, the
+// The display language (ADR 0018): English or Simplified Chinese, the
 // system's by default. The choice is the app's AppleLanguages preference
 // (AppLanguage); this file only renders the picker and applies a change to
 // the running app: SwiftUI text through the environment locale, Rust-made

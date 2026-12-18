@@ -2,9 +2,9 @@
 // DeskArranger.swift` and `Tests/FlowbarTests/DeskArrangerTests.swift`,
 // MIT License, Copyright (c) 2026 Sheng. The full MIT notice is in
 // docs/third-party/flowbar-MIT.txt. [`Side`], [`place`] and the
-// `place_tests` module are Muster's own (ADR 0451), not from Flowbar.
+// `place_tests` module are Muster's own (ADR 0017), not from Flowbar.
 
-//! The deterministic desk arranger (ADR 0425; Flowbar `DeskArranger`).
+//! The deterministic desk arranger (ADR 0017; Flowbar `DeskArranger`).
 //!
 //! It lays out the shared desk from what the Macs report, so that a display
 //! plugged in or out, a resolution change or a new main display still leaves
@@ -28,7 +28,7 @@
 //! arrangement again leaves it as it is. The shared layout ([`crate::doc`])
 //! relies on both: Macs that re-arrange concurrently converge.
 //!
-//! [`place`] is the owner's one arrangement action (ADR 0451): one Mac, in
+//! [`place`] is the owner's one arrangement action (ADR 0017): one Mac, in
 //! its native arrangement, beside another Mac's display. It is Muster's own
 //! and has no Flowbar counterpart.
 
@@ -214,7 +214,7 @@ pub fn seam(a: &Rect, b: &Rect) -> f64 {
     length
 }
 
-/// Which side of another Mac's display a Mac is placed on (ADR 0451). Desk
+/// Which side of another Mac's display a Mac is placed on (ADR 0017). Desk
 /// coordinates grow downward, as macOS's do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -224,7 +224,7 @@ pub enum Side {
     Below,
 }
 
-/// One Mac placed beside another (ADR 0451; Muster's own, not from Flowbar).
+/// One Mac placed beside another (ADR 0017; Muster's own, not from Flowbar).
 ///
 /// `moving` is that Mac's displays, each with its native rectangle in
 /// `local`; their `frame`s are ignored. The Mac keeps its native arrangement
@@ -1014,7 +1014,7 @@ mod tests {
 
 #[cfg(test)]
 mod place_tests {
-    //! Muster's own tests of [`place`] (ADR 0451), not from Flowbar. Each
+    //! Muster's own tests of [`place`] (ADR 0017), not from Flowbar. Each
     //! side is checked for both Macs: Mac-B moved beside Mac-A and Mac-A
     //! moved beside Mac-B.
 

@@ -1,5 +1,5 @@
 //! Acknowledging a send against the conversation the reader is actually
-//! looking at. ADR 0046 settles a send's *outcome* from the host's receipt
+//! looking at. ADR 0005 settles a send's *outcome* from the host's receipt
 //! ledger; this module answers the separate question the reader asks: has the
 //! text I sent appeared in this conversation? Nothing here dispatches, retries
 //! or releases a send, and an unacknowledged record never becomes evidence
@@ -8,7 +8,7 @@ use super::*;
 use crate::state::{AdmittedSend, Chat};
 
 /// At most this many unaccounted sends are kept per conversation. One send is
-/// in flight at a time and ADR 0046 refuses a new one behind an unconfirmed
+/// in flight at a time and ADR 0005 refuses a new one behind an unconfirmed
 /// one, so reaching this bound means the conversation has stopped accounting
 /// for sends entirely.
 const MAX_ADMITTED: usize = 8;

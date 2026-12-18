@@ -3,11 +3,11 @@ import MusterCore
 import SwiftUI
 
 /// The one "Shared Macs" tile on Settings › Member permissions and Settings ›
-/// Access to this device (ADR 0438 §6): Rust's count of added Macs and
+/// Access to this device (archived ADR 0438 §6): Rust's count of added Macs and
 /// Manage…, which opens Settings › Shared Macs through Rust. Sharing is
 /// edited only there, so the tile shows no switch. On the Access page it
 /// also mirrors, read-only, what each added Mac may do on this Mac: its
-/// name and Rust's inbound access line (ADR 0436 `DeskMemberRow.inbound`),
+/// name and Rust's inbound access line (ADR 0017 `DeskMemberRow.inbound`),
 /// in that line's tone. Swift composes no access text.
 struct SharedMacsTile: View {
     let desk: Muster_App_DeskView
@@ -36,7 +36,7 @@ struct SharedMacsTile: View {
     }
 
     /// Whether the Members and Access pages show the tile: while this core
-    /// projects sharing (a macOS desktop, ADR 0436 §2.4), even while musterd
+    /// projects sharing (a macOS desktop, archived ADR 0436 §2.4), even while musterd
     /// restarts, since Manage… is navigation and not a claim.
     static func shows(_ vm: ViewModel) -> Bool {
         vm.desk.supported

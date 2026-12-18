@@ -1,4 +1,4 @@
-//! The Windows Installer servicing channel (ADR 0360, ADR 0418).
+//! The Windows Installer servicing channel (ADR 0021).
 //!
 //! An administrator installs the per-machine MSI once. It registers the
 //! publisher's signing certificate in MsiPatchCertificate, so Windows
@@ -164,7 +164,7 @@ pub fn select(bytes: &[u8], installed: &Installed) -> Result<Option<Patch>, Stri
     match chosen {
         Some(patch) => Ok(Some(patch)),
         // A newer release that cannot reach this baseline: the
-        // administrator installs a newer MSI once (ADR 0418).
+        // administrator installs a newer MSI once (ADR 0021).
         None => Err(t!(
             desktop_update::MSI_NO_PATCH_FOR_BASELINE,
             version = version,

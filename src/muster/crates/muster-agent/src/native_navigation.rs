@@ -66,7 +66,7 @@ pub trait Host: Send + Sync {
     fn dispatches_routes(&self) -> bool;
     /// The bound window is the app's only window a route could reach:
     /// read now, never remembered. Only then does an app-wide route name
-    /// the window as well (ADR 0343 D12, against ADR 0208).
+    /// the window as well (archived ADR 0343 D12, against ADR 0006).
     fn sole_window(&self) -> bool;
     fn inspection_idle(&self) -> Option<Duration> {
         None

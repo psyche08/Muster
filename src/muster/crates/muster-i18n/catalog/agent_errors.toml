@@ -1,4 +1,4 @@
-# Errors and refusals the agent service (muster-agent) raises (ADR 0412
+# Errors and refusals the agent service (muster-agent) raises (ADR 0018
 # slice 3b). musterd sends the name beside its English; the client shows the
 # name in its own language. An entry is the message only: the kind
 # ("invalid", "not found") travels as the error's code.
@@ -1865,7 +1865,7 @@ note = "A shared desktop write may have reached the owner."
 [codex_approval_unconfirmed]
 en = "Codex has not confirmed this answer. Check the approval in the desktop app before answering again."
 zh-Hans = "Codex 尚未确认此答复。再次作答前请先在桌面应用中查看该审批。"
-note = "An approval answer written over the desktop app-server IPC (ADR 0517) may have reached Codex."
+note = "An approval answer written over the desktop app-server IPC (ADR 0005) may have reached Codex."
 
 [codex_approval_in_flight]
 en = "An answer to this approval is already on its way."
@@ -1887,7 +1887,7 @@ en = "Enter a message without Claude peer envelope tags"
 zh-Hans = "请输入正文，不要包含 Claude 对端消息的封装标签"
 note = "The message would conflict with Claude framing."
 
-# End process (ADR 0540).
+# End process (ADR 0008).
 [end_process_finish_turn_first]
 en = "Stop the current turn or answer its prompt first"
 zh-Hans = "请先停止当前这一轮，或回答它的 prompt"

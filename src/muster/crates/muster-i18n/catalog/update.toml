@@ -1,4 +1,4 @@
-# The reducer's own messages (update/mod.rs, ADR 0412).
+# The reducer's own messages (update/mod.rs, ADR 0018).
 
 [locked_use_preference_not_saved]
 en = "Could not save Locked Use preference: {error}"

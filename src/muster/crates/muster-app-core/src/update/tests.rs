@@ -33,7 +33,7 @@ fn admitted_rows(state: &State) -> Vec<String> {
 }
 
 /// How shells style each admitted send: by state, never by its title,
-/// which is text in the person's language (ADR 0412).
+/// which is text in the person's language (ADR 0018).
 fn admitted_tones(state: &State) -> Vec<String> {
     crate::render::view_model(state)
         .chat
@@ -67,7 +67,7 @@ fn an_inserted_message_stays_visible_until_the_conversation_accounts_for_it() {
         )]
     );
     assert_eq!(admitted_tones(&state), [""]);
-    // An applied RPC outcome is delivery evidence (ADR 0046), not the
+    // An applied RPC outcome is delivery evidence (ADR 0005), not the
     // conversation carrying the text. The reader keeps seeing it either way.
     admitted::outcome(&mut state, "op-1", false, "");
     assert_eq!(
@@ -1217,7 +1217,7 @@ fn orca_history_is_local_persistent_and_leaves_the_policy_draft_alone() {
 }
 
 /// The bundle list is one draft, edited entry by entry; Orca's bundle is
-/// an ordinary entry there, since its control needs none (ADR 0502).
+/// an ordinary entry there, since its control needs none (ADR 0011).
 #[test]
 fn settings_bundle_list_edits_one_draft() {
     let mut state = State::new(false, None);
@@ -1509,7 +1509,7 @@ async fn a_list_refresh_keeps_the_view_steady_until_it_completes() {
     assert!(state.agents.errors.is_empty());
 }
 
-/// Side chats live under their parent (ADR 0383). A page from an older host
+/// Side chats live under their parent (ADR 0007). A page from an older host
 /// still refreshes the open chat's side chats, but neither the list, its
 /// sections nor the flat list a shell renders shows one; an ordinary session
 /// whose process exited is listed idle, never ended.
@@ -2008,7 +2008,7 @@ async fn a_chat_names_its_offline_mac_and_rewatches_when_it_returns() {
 
 /// A Windows host's desktop threads stay limited to a prompt while its
 /// DeviceInfo poll fails or it reconnects, because its last report is
-/// kept; the limit goes with the member (ADR 0384).
+/// kept; the limit goes with the member (ADR 0005).
 #[tokio::test]
 async fn a_windows_hosts_limit_outlasts_a_failed_poll_and_leaves_with_the_member() {
     use muster_agent::route::{CapabilitySet, SEND_ONLY};
@@ -2079,7 +2079,7 @@ async fn a_windows_hosts_limit_outlasts_a_failed_poll_and_leaves_with_the_member
     assert!(!state.known_hosts.contains_key("pc"));
 }
 
-/// A host before ADR 0383 refuses a send or a side chat on an ordinary
+/// A host before archived ADR 0383 refuses a send or a side chat on an ordinary
 /// session whose process exited. Against such a host the client keeps that
 /// rule and its list does not promise a resume. A host that advertises
 /// `AGENT_SEND_EXITED`, a host not heard from yet and this device's own
@@ -3802,7 +3802,7 @@ fn network_warnings(f: impl FnOnce()) -> Vec<String> {
 }
 
 /// Settings shows a failed check, download or install only while it is
-/// open; app.log keeps it (ADR 0458).
+/// open; app.log keeps it (ADR 0021).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[tokio::test]
 async fn desktop_update_errors_are_logged() {
@@ -4356,7 +4356,7 @@ fn outline_turn(turn: usize) -> Vec<v1::AgentMessage> {
     out
 }
 
-/// The outline the daemon pages for `records` (ADR 0160).
+/// The outline the daemon pages for `records` (ADR 0010).
 fn daemon_outline(records: &[v1::AgentMessage]) -> Vec<v1::AgentMessage> {
     muster_proto::outline::Outline::default()
         .page(
@@ -4537,7 +4537,7 @@ async fn expanded_work_loads_once_and_reports_failure_for_a_retry() {
 
 /// A locked target answers a permission-card read and a completion alike with
 /// LockedUseRequired. Only the completion reserves Claude's provider queue:
-/// the target refuses a read-only inspection that names one (ADR 0165).
+/// the target refuses a read-only inspection that names one (ADR 0004).
 #[tokio::test]
 async fn a_locked_permission_card_read_reserves_no_provider_queue() {
     use std::sync::{Arc, Mutex};
@@ -4672,7 +4672,7 @@ async fn a_locked_permission_card_read_reserves_no_provider_queue() {
 }
 
 /// Asking for Accessibility that is already granted shows nothing: no
-/// system prompt from musterd and no Settings pane (ADR 0227).
+/// system prompt from musterd and no Settings pane (ADR 0018).
 #[tokio::test]
 async fn a_granted_accessibility_is_never_asked_for_again() {
     struct Effects(std::sync::Mutex<usize>);
@@ -4816,7 +4816,7 @@ async fn worktree_only_applies_latest_read_of_each_kind() {
     assert_eq!(state.git.as_ref().unwrap().diff, "+latest");
 }
 
-/// ADR 0389: one form lists each reachable device with every provider it
+/// ADR 0020: one form lists each reachable device with every provider it
 /// can start a session in, remembers the choice, suggests places and
 /// models, and routes the creation to the CLI or the app path.
 #[tokio::test]
@@ -5200,11 +5200,11 @@ async fn a_problem_report_is_prepared_on_a_device_reviewed_and_filed() {
     assert!(view(&state).is_none());
 }
 
-/// The phone reminder (ADR 0417): the view carries the dialog while it is
+/// The phone reminder (ADR 0021): the view carries the dialog while it is
 /// open, "Update" opens the platform's fixed download page and closes it,
 /// and a second answer does nothing. On HarmonyOS it opens the system's
 /// installer link instead, and the page only if the system cannot open the
-/// link (ADR 0535).
+/// link (ADR 0021).
 #[tokio::test]
 async fn the_update_reminder_opens_the_download_page_once() {
     use crate::app_update::{Platform, Release, Reminder};

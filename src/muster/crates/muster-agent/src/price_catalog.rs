@@ -1,4 +1,4 @@
-//! The turn price catalog (ADR 0210, ADR 0390). The crate bundles a dated
+//! The turn price catalog (ADR 0013). The crate bundles a dated
 //! snapshot; a desktop daemon may install the CC Switch pricing data once a day, so new models and changed rates reach
 //! installed builds without a release. Estimates read whichever is current.
 

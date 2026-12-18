@@ -6,7 +6,7 @@ using UpdateAction = Muster.App.DesktopUpdateAction.Types.Action;
 
 namespace Muster.Windows;
 
-/// The shell's part of desktop updates (ADR 0088, 0417, 0418): the stored
+/// The shell's part of desktop updates (ADR 0021): the stored
 /// Automatic updates choice and the daemon stop/restart around an install.
 /// Shared Rust decides when to check, download and install, verifies the
 /// signed feed and package, and starts Windows Installer; nothing here
@@ -15,7 +15,7 @@ internal static class DesktopUpdates
 {
     const string PreferenceValue = "AutomaticUpdates";
 
-    /// On unless the person turned it off (ADR 0088).
+    /// On unless the person turned it off (ADR 0021).
     internal static bool Automatic
     {
         get
@@ -94,7 +94,7 @@ internal static class DesktopUpdates
             { UseShellExecute = false, CreateNoWindow = true });
     }
 
-    /// A machine adopted from the portable ZIP (ADR 0418) still has the
+    /// A machine adopted from the portable ZIP (ADR 0021) still has the
     /// per-user shortcut and Chrome host registration Apply-Update.cmd made,
     /// both pointing into a versioned directory. When this is the MSI's copy,
     /// drop them so the machine-wide ones apply. Anything else is left alone.

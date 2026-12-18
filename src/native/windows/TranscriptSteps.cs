@@ -28,7 +28,7 @@ internal sealed partial class TranscriptSteps
     public bool HasStepsMenu => VisibleBlocks().Any(e => HasSteps(e.Block) || TranscriptKinds.Folds(e.Block.Kind));
 
     // Rust's token label and a running turn's clock beside its Working title
-    // (ADR 0411). Rust leaves out what it does not know; only the clock is
+    // (ADR 0010). Rust leaves out what it does not know; only the clock is
     // computed here, the same way as the other shells.
     // "0:45", "1:12", "1:02:03": a stopwatch of whole seconds.
     internal static string Elapsed(long seconds)

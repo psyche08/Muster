@@ -9,7 +9,7 @@ export struct AgentsView {
   @Param @Require core: MusterCore;
   @Param @Require vm: ViewModel;
   @Local refreshing: boolean = false;
-  /** The new-session form is open (ADR 0389). */
+  /** The new-session form is open (ADR 0020). */
   @Local creating: boolean = false;
 
   // ListItem builds its content lazily. Look up the current projection by key so a
@@ -40,7 +40,7 @@ export struct AgentsView {
     }
   }
 
-  /** One entry for every provider a device offers, CLI or desktop app (ADR 0389). */
+  /** One entry for every provider a device offers, CLI or desktop app (ADR 0020). */
   @Builder
   header() {
     Row({ space: 8 }) {
@@ -177,7 +177,7 @@ struct CatalogSessionRow {
         action: (): void => this.core.openAgent(row.session?.parentSessionId ?? '', row.session?.deviceId ?? '') });
     }
     // Rust offers End process only for a row whose host says End would act
-    // now (ADR 0540).
+    // now (ADR 0008).
     if (row.canEndProcess === true) {
       items.push({ value: $r('app.string.agents_end_process'), action: (): void =>
         confirmEndProcess(this.getUIContext(), row.key ?? '', (key: string): boolean => this.endProcessOffered(key),
@@ -213,9 +213,9 @@ struct CatalogSessionRow {
 }
 
 /**
- * End process asks first, with Cancel as the default (ADR 0540). It sends
+ * End process asks first, with Cancel as the default (ADR 0008). It sends
  * the row key captured when the question opened, and only while `offered`
- * says the screen still offers that key (ADR 0272); Rust and the host check
+ * says the screen still offers that key (ADR 0019); Rust and the host check
  * again before anything is signalled.
  */
 export function confirmEndProcess(ui: UIContext, key: string, offered: (key: string) => boolean,

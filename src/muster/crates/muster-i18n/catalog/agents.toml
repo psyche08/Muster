@@ -1,5 +1,5 @@
 # An agent chat: its draft, sends, answers and history loading
-# (muster-app-core update/agents.rs; ADR 0412).
+# (muster-app-core update/agents.rs; ADR 0018).
 
 [draft_too_large]
 en = "Draft is too large to save (1 MiB limit)"
@@ -64,7 +64,7 @@ en = "live updates stopped: {error}"
 zh-Hans = "实时更新已停止：{error}"
 
 # musterd's result after answering a desktop app's question card
-# (ADR 0412 slice 3).
+# (archived ADR 0412 slice 3).
 [questions_answered]
 en = "Questions answered: {count}. Check the result in the original conversation."
 zh-Hans = "已执行 {count} 道题的答题操作，请在原会话确认结果。"

@@ -1,4 +1,4 @@
-//! Per-target admission of desk visitors (ADR 0428; desk-and-displays §5.5,
+//! Per-target admission of desk visitors (ADR 0017; desk-and-displays §5.5,
 //! with the liveness rules of §4.6 and the pinned layout of §5.10).
 //!
 //! Each Mac admits visitors to its own seat: there is no coordinator. A
@@ -8,7 +8,7 @@
 //! 1. **Link.** The `Enter` came on the peer's current link and the peer is
 //!    a desk candidate with an entry on this Mac; otherwise
 //!    [`Reason::NotMember`].
-//! 2. **Path.** When the pair is bound to a desk lane (ADR 0452), the
+//! 2. **Path.** When the pair is bound to a desk lane (ADR 0017), the
 //!    `Enter` came over that lane; otherwise [`Reason::InterfaceDown`]. Off
 //!    a lane, the PeerLink path is direct, or this Mac allows relay;
 //!    otherwise [`Reason::RelayPath`]. A lane is never relayed.
@@ -17,7 +17,7 @@
 //! 4. **Grant.** `authorize(peer, Desk(Input))`, or `Desk(PointerPlacement)`
 //!    while this Mac is locked, on a fresh `TargetState`; otherwise
 //!    [`Reason::NotGranted`]. `authorize` also refuses every input right
-//!    while this Mac is paused, stopped or covered (ADR 0426): those are
+//!    while this Mac is paused, stopped or covered (ADR 0017): those are
 //!    availability, not the grant, so they fall through to check 5 and are
 //!    answered with their own reason ([`Conditions::refuses_rights`]).
 //! 5. **Availability.** Available; or locked only, with `pointer_only`
@@ -97,7 +97,7 @@ pub enum Reason {
     Interrupted = 29,
     Incompatible = 30,
     /// The pair's desk is bound to an interface whose lane is down (ADR
-    /// 0452).
+    /// 0017).
     InterfaceDown = 31,
 }
 
@@ -199,7 +199,7 @@ pub struct Conditions {
     /// A Remote host occupant holds `desktop_occupancy`, from `reserve` on,
     /// before its engine binds.
     pub remote_host: bool,
-    /// `DeskPolicy.enabled`: "Share with other Macs" (ADR 0455).
+    /// `DeskPolicy.enabled`: "Share with other Macs" (ADR 0017).
     pub enabled: bool,
     /// The run register's `active`.
     pub run_active: bool,
@@ -261,7 +261,7 @@ impl Conditions {
     }
 
     /// The states in which `authorize` refuses every desk input right
-    /// whatever the grant (ADR 0426): sharing off, the desk stopped, or a
+    /// whatever the grant (ADR 0017): sharing off, the desk stopped, or a
     /// cover (the privacy cover, Locked Use or the blackout). Each is a
     /// reason of its own in [`Conditions::reasons`].
     pub fn refuses_rights(&self) -> bool {
@@ -358,7 +358,7 @@ pub struct Facts<'a> {
     pub path: Path,
     /// `DeskPolicy.allow_relay`.
     pub allow_relay: bool,
-    /// The pair is bound to a desk lane (ADR 0452): an explicit binding at
+    /// The pair is bound to a desk lane (ADR 0017): an explicit binding at
     /// either end, or one learned over Thunderbolt.
     pub lane_required: bool,
     /// The link the `Enter` came on runs over a desk lane.

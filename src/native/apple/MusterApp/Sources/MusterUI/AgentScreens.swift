@@ -114,7 +114,7 @@ struct CatalogSessionRow: View, Equatable {
     let row: Muster_App_AgentCatalogRow
     let displayMinute: Int
     /// The row key End process was confirmed for, captured when the
-    /// confirmation opened (ADR 0272, ADR 0540).
+    /// confirmation opened (ADR 0019, ADR 0008).
     @State private var endingProcess: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -183,11 +183,11 @@ extension Muster_V1_AgentSession {
 }
 
 extension View {
-    /// Confirms End process (ADR 0540). `key` holds the row key captured
+    /// Confirms End process (ADR 0008). `key` holds the row key captured
     /// when the confirmation opened; `offered` is the key Rust offers now,
     /// "" for none. Cancel is the default. The captured key is sent only
     /// while Rust still offers that same key, and a change to the offer
-    /// closes the confirmation (ADR 0272). Rust checks the key again.
+    /// closes the confirmation (ADR 0019). Rust checks the key again.
     func endProcessConfirmation(key: Binding<String?>, offered: String, end: @escaping (String) -> Void) -> some View {
         confirmationDialog("End this session's process?",
                            isPresented: Binding(get: { !(key.wrappedValue ?? "").isEmpty }, set: { if !$0 { key.wrappedValue = nil } }),
@@ -203,7 +203,7 @@ extension View {
     }
 }
 
-/// The device switcher above Agents and Terminals (ADR 0389). Rust orders
+/// The device switcher above Agents and Terminals (ADR 0020). Rust orders
 /// the devices; a few show as chips, more as the current choice and a
 /// searchable list grouped by presence.
 struct DeviceTabs: View {
@@ -507,7 +507,7 @@ struct ChatView: View {
     let voiceInput: Muster_V1_VoiceInputStatus
     @State private var showChatOptions = false
     /// The chat's `endProcessKey` when End process was chosen, captured as
-    /// the confirmation opened (ADR 0272, ADR 0540).
+    /// the confirmation opened (ADR 0019, ADR 0008).
     @State private var endingProcess: String?
     @State private var contentTab = "Conversation"
     @State private var atLatest = true
@@ -904,7 +904,7 @@ struct AdmittedSendRow: View, Equatable {
 
 private struct LoadWorkKey: EnvironmentKey { static let defaultValue: (String) -> Void = { _ in } }
 extension EnvironmentValues {
-    /// Asks Rust for a collapsed turn's steps by Worked block ID (ADR 0160).
+    /// Asks Rust for a collapsed turn's steps by Worked block ID (ADR 0010).
     var loadWork: (String) -> Void {
         get { self[LoadWorkKey.self] }
         set { self[LoadWorkKey.self] = newValue }
@@ -923,7 +923,7 @@ struct WorkingGroup: View {
     var body: some View {
         Group {
             if block.children.isEmpty && block.details.isEmpty {
-                // A bare marker: nothing to disclose (ADR 0411).
+                // A bare marker: nothing to disclose (ADR 0010).
                 Group {
                     if style == .deepseek {
                         DeepSeekRowTitle(title: block.title, progress: turnProgress, expanded: false,

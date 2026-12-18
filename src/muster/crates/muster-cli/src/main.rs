@@ -55,7 +55,7 @@ enum Command {
     /// This device
     Info,
     /// The AX agent: background commands in apps the owner listed, and the
-    /// settings of its LLM endpoint (this Mac's owner only, ADR 0534)
+    /// settings of its LLM endpoint (this Mac's owner only, ADR 0024)
     Ax {
         #[command(subcommand)]
         command: ax::AxCommand,
@@ -169,7 +169,7 @@ enum Command {
         offer_tasks: Option<bool>,
         /// Let the Accessibility controller drive this app (bundle id, e.g. com.openai.codex).
         /// Orca (com.stablyai.orca) needs no entry: its control is always
-        /// on (ADR 0502).
+        /// on (ADR 0011).
         #[arg(long = "ax-allow")]
         ax_allow: Vec<String>,
         /// Stop the Accessibility controller from driving this app (bundle id)
@@ -674,7 +674,7 @@ async fn offers_tasks(client: &muster_rpc::Client) -> anyhow::Result<bool> {
     }
 }
 
-/// Serve ACP on stdio with every turn running in `musterd` (ADR 0009).
+/// Serve ACP on stdio with every turn running in `musterd` (ADR 0014).
 async fn serve_acp(argv: &[String]) -> anyhow::Result<()> {
     let parsed = parse_acp_args(argv);
     let identity = muster_acp::Identity {
@@ -735,7 +735,7 @@ async fn main() -> anyhow::Result<()> {
         anyhow::ensure!(args.target.is_none(), "tui uses only the local daemon");
         return tui::run(args.socket).await;
     }
-    // A desk command or flag ADR 0455 removed fails as clap's own errors
+    // A desk command or flag ADR 0017 removed fails as clap's own errors
     // do, naming what replaced it, before musterd is reached.
     if let Command::Desk { command } = &args.command {
         if let Some(removed) = command.removed() {
@@ -1429,7 +1429,7 @@ async fn main() -> anyhow::Result<()> {
                             },
                             s.state,
                             s.controller,
-                            // ADR 0413: why there is none, too.
+                            // ADR 0010: why there is none, too.
                             match (
                                 s.composer_suggestion.is_empty(),
                                 s.composer_suggestion_state.is_empty(),
@@ -1682,7 +1682,7 @@ mod tests {
         ));
     }
 
-    /// A local service wraps the ordinary request in its dispatch grant (ADR 0199).
+    /// A local service wraps the ordinary request in its dispatch grant (ADR 0004).
     #[test]
     fn rpc_json_wraps_a_request_in_a_dispatch_grant() {
         use muster_proto::v1::{AgentDispatchRequest, agent_dispatch_request::Action};

@@ -1,4 +1,4 @@
-//! The macOS facts behind the desk lanes' interface view (ADR 0452).
+//! The macOS facts behind the desk lanes' interface view (ADR 0017).
 //!
 //! - [`read`] lists every interface with `getifaddrs`, asks each for its
 //!   functional type (`SIOCGIFFUNCTIONALTYPE`) and media status

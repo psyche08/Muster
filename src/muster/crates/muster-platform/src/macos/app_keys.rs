@@ -1,9 +1,9 @@
 //! One key to a desktop app, by the route Shared Rust picks
-//! (`muster_agent::native_key`, ADR 0528).
+//! (`muster_agent::native_key`, ADR 0006).
 //!
-//! The caller has already proved the exact focused element and window (ADR
-//! 0017, 0098, 0181, 0502). This adds what every key shares: no modifier
-//! held (ADR 0115), and one route decided before anything is posted, with
+//! The caller has already proved the exact focused element and window (ADRs
+//! 0006, 0007 and 0011). This adds what every key shares: no modifier
+//! held (ADR 0006), and one route decided before anything is posted, with
 //! no second route after an error.
 //!
 //! The Accessibility route is the default. The process route, which the
@@ -12,7 +12,7 @@
 //! loginwindow. Such events cross only the annotated-session tap and move
 //! none of the counters `input` reads, but CoreGraphics declares user
 //! activity for the posting process, so macOS restarts its screen saver,
-//! display-sleep and auto-lock timers (ADR 0528).
+//! display-sleep and auto-lock timers (ADR 0006).
 
 use std::ffi::c_void;
 use std::fmt;
@@ -55,7 +55,7 @@ const KEY_HOLD: Duration = Duration::from_millis(15);
 /// Why a key was not sent, or what the Accessibility call returned.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// A modifier was held, so nothing was posted (ADR 0115).
+    /// A modifier was held, so nothing was posted (ADR 0006).
     ModifierHeld,
     /// The deprecated Accessibility call returned this error. The key may
     /// still have arrived: an error on key up means key down was posted.
@@ -73,7 +73,7 @@ impl Failure {
 
     /// The caller's error, worded by the caller: a conflict when nothing
     /// was posted, like the caller's own refusals just before the key, else
-    /// unavailable. Neither is retried by another route (ADR 0017).
+    /// unavailable. Neither is retried by another route (ADR 0006).
     pub fn error(&self, message: String) -> Error {
         if self.nothing_sent() {
             Error::Conflict(message.into())

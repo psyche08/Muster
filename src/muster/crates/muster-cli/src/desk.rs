@@ -1,4 +1,4 @@
-//! `muster desk`: the desk's acceptance commands (ADR 0428). Every one is
+//! `muster desk`: the desk's acceptance commands (ADR 0017). Every one is
 //! the local owner's `DeskRequest`; none reaches another device.
 
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ pub(crate) enum DeskCommand {
     Decline { device: String },
     /// Remove a Mac from this Mac's desk
     Remove { device: String },
-    /// Removed in ADR 0455: fails, naming `sharing --with`
+    /// Removed in ADR 0017: fails, naming `sharing --with`
     #[command(hide = true, disable_help_flag = true)]
     Rights {
         #[arg(num_args = 0.., trailing_var_arg = true, allow_hyphen_values = true)]
@@ -59,7 +59,7 @@ pub(crate) enum DeskCommand {
         follow_locks: Option<Switch>,
         #[arg(long)]
         relay: Option<Switch>,
-        /// Removed in ADR 0455: fails, as the clipboard follows sharing
+        /// Removed in ADR 0017: fails, as the clipboard follows sharing
         #[arg(long, hide = true)]
         send_clipboard: Option<Switch>,
         /// Which interface the desk uses: auto (Thunderbolt when both Macs
@@ -85,7 +85,7 @@ pub(crate) enum DeskCommand {
     },
 }
 
-/// The right flags `add` and `allow` took before ADR 0455. They are kept
+/// The right flags `add` and `allow` took before archived ADR 0455. They are kept
 /// hidden only to fail with [`REMOVED`], which names what replaced them.
 #[derive(clap::Args, Debug, Default)]
 pub(crate) struct RemovedRights {
@@ -97,8 +97,8 @@ pub(crate) struct RemovedRights {
     displays: bool,
 }
 
-/// What `muster desk` says when given a command or flag ADR 0455 removed.
-pub(crate) const REMOVED: &str = "removed in ADR 0455: each added Mac has one share right, \
+/// What `muster desk` says when given a command or flag ADR 0017 removed.
+pub(crate) const REMOVED: &str = "removed in ADR 0017: each added Mac has one share right, \
      and the clipboard follows sharing; use `muster desk sharing on|off [--with <mac>]`";
 
 impl DeskCommand {
@@ -124,7 +124,7 @@ impl DeskCommand {
 }
 
 /// Where `muster desk place` puts a Mac: exactly one side of another Mac
-/// (ADR 0451).
+/// (ADR 0017).
 #[derive(clap::Args, Debug)]
 #[group(required = true, multiple = false)]
 pub(crate) struct Beside {
@@ -179,7 +179,7 @@ async fn call(client: &Client, op: Op) -> anyhow::Result<v1::DeskStatus> {
 }
 
 /// `set_options` with only the options given; the others keep their value.
-/// musterd checks the interface (ADR 0452).
+/// musterd checks the interface (ADR 0017).
 fn options(
     follow_locks: Option<Switch>,
     relay: Option<Switch>,
@@ -193,7 +193,7 @@ fn options(
     }
 }
 
-/// This Mac's entry for a Mac: one right, the share (ADR 0455). Add and
+/// This Mac's entry for a Mac: one right, the share (ADR 0017). Add and
 /// Allow always share; `sharing off --with` turns it off.
 fn grant(device_id: String, share: bool) -> v1::DeskGrant {
     v1::DeskGrant { device_id, share }
@@ -237,7 +237,7 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
         DeskCommand::Sharing { switch, with: None } => {
             call(client, Op::SetEnabled(switch.on())).await?
         }
-        // One Mac, both ways (ADR 0455); musterd refuses a Mac this Mac
+        // One Mac, both ways (ADR 0017); musterd refuses a Mac this Mac
         // has not added.
         DeskCommand::Sharing {
             switch,
@@ -323,7 +323,7 @@ async fn names(client: &Client) -> (BTreeMap<String, String>, String) {
     }
 }
 
-/// The layout as the owner reads it (ADR 0451): every display's rectangle
+/// The layout as the owner reads it (ADR 0017): every display's rectangle
 /// in this Mac's coordinates, measured from this Mac's display at its
 /// native origin (its main display), as macOS's Displays settings show this
 /// Mac's own. Each display is labelled built-in or external with the start
@@ -443,7 +443,7 @@ fn path(code: i32) -> &'static str {
     }
 }
 
-/// The pair's desk lane (ADR 0452), for an entry's second line; nothing for
+/// The pair's desk lane (ADR 0017), for an entry's second line; nothing for
 /// a pair that uses none, so a pair without Thunderbolt reads as before.
 /// An `auto` pair that has not learned Thunderbolt and whose Thunderbolt
 /// lane is not up says so and names the path it uses instead.
@@ -506,10 +506,10 @@ fn availability(code: i32) -> Option<String> {
 }
 
 /// One of this Mac's entries: whether this Mac shares with `name` (ADR
-/// 0455), then this Mac's links with it and what its last `Status` to this
+/// 0017), then this Mac's links with it and what its last `Status` to this
 /// Mac said. While this Mac shares with it and that `Status` shows `name`
 /// would admit this Mac but for its grant (the capture wall), a second line
-/// says this Mac waits for it (ADR 0449). A paused Mac reports no right
+/// says this Mac waits for it (ADR 0017). A paused Mac reports no right
 /// whatever it granted, so for one the line names both things that may be
 /// missing. An available Mac that lets this Mac's keyboard and mouse in but
 /// not its clipboard may run an older Muster, whose clipboard right is
@@ -578,7 +578,7 @@ fn entry_lines(
 }
 
 /// What an owner can do about a pair bound to a lane that is down (ADR
-/// 0452): only an owner can loosen a binding. This Mac's owner, when the
+/// 0017): only an owner can loosen a binding. This Mac's owner, when the
 /// strictness is this Mac's (an explicit binding, or a learned pair) or
 /// its cause is not shown; the peer's owner, named with its binding, when
 /// the peer's binding is explicit, which nothing on this Mac changes.
@@ -603,7 +603,7 @@ fn interface_hints(name: &str, lane: Option<&v1::DeskLane>) -> Vec<String> {
     hints
 }
 
-/// This Mac's lane interfaces (ADR 0452), one line; nothing without any.
+/// This Mac's lane interfaces (ADR 0017), one line; nothing without any.
 fn interfaces_line(interfaces: &[v1::DeskInterface]) -> Option<String> {
     if interfaces.is_empty() {
         return None;
@@ -626,11 +626,11 @@ fn interfaces_line(interfaces: &[v1::DeskInterface]) -> Option<String> {
     Some(format!("interfaces: {}", listed.join(", ")))
 }
 
-/// The `stopped_reason` of musterd's Flowbar guard (ADR 0429).
+/// The `stopped_reason` of musterd's Flowbar guard (ADR 0017).
 const FLOWBAR_STOPPED: &str = "flowbar";
 
 /// The first line: the mode and its reasons. With no desk service the
-/// policy still reads, on by default, and nothing runs (ADR 0450).
+/// policy still reads, on by default, and nothing runs (ADR 0017).
 fn mode_line(status: &v1::DeskStatus) -> String {
     if status.mode == v1::DeskMode::Off as i32 {
         return format!(
@@ -649,7 +649,7 @@ fn mode_line(status: &v1::DeskStatus) -> String {
     )
 }
 
-/// "Share with other Macs" (ADR 0450, ADR 0455): on by default or by
+/// "Share with other Macs" (ADR 0017): on by default or by
 /// the owner's choice; off by the owner's choice; held off while Flowbar's
 /// Universal Control is connected, which ends by itself; or stopped by
 /// itself until the owner turns it on.
@@ -751,7 +751,7 @@ mod tests {
         }
     }
 
-    /// One right per Mac (ADR 0455): `add` and `allow` share and take no
+    /// One right per Mac (ADR 0017): `add` and `allow` share and take no
     /// right flags, `sharing on|off --with` sets one Mac's share and
     /// without `--with` this Mac's switch, and `rights` and
     /// `options --send-clipboard` are gone: given anyway, as a script
@@ -821,7 +821,7 @@ mod tests {
     }
 
     /// `options --interface` passes what was typed; musterd checks it
-    /// (ADR 0452).
+    /// (ADR 0017).
     #[test]
     fn desk_options_interface_alone() {
         for typed in ["auto", "thunderbolt", "wifi", "peerlink", "vnet", "bridge0"] {
@@ -859,7 +859,7 @@ mod tests {
         }
     }
 
-    /// An entry's lane line (ADR 0452): none for a pair that uses no lane;
+    /// An entry's lane line (ADR 0017): none for a pair that uses no lane;
     /// a learned pair's lane up, with its RTT; a learned pair whose lane is
     /// down is unavailable with INTERFACE_DOWN and the hint; an `auto` pair
     /// without a Thunderbolt lane says it uses its PeerLink path.
@@ -931,7 +931,7 @@ mod tests {
         );
     }
 
-    /// The lane line in the states not shown above (ADR 0452): connecting,
+    /// The lane line in the states not shown above (ADR 0017): connecting,
     /// peer down and blocked on a learned pair; blocked and unsupported
     /// under `auto`; connecting and peer down under `auto` say the pair
     /// uses its PeerLink path.
@@ -987,7 +987,7 @@ mod tests {
     }
 
     /// The `INTERFACE_DOWN` hint names the owner who can loosen the
-    /// binding (ADR 0452): this Mac's for its own explicit binding or a
+    /// binding (ADR 0017): this Mac's for its own explicit binding or a
     /// learned pair, the peer's, with its binding, for the peer's explicit
     /// one, both when both are explicit, and this Mac's when nothing shown
     /// is strict (the peer's gate refused this Mac's link).
@@ -1082,7 +1082,7 @@ mod tests {
             linked_in: false,
             availability: availability as i32,
             reasons: reasons.iter().map(|r| *r as i32).collect(),
-            // A Mac with ADR 0455 grants the clipboard with keyboard and
+            // A Mac with ADR 0017 grants the clipboard with keyboard and
             // mouse.
             rights_for_you: Some(v1::DeskRights {
                 input,
@@ -1096,7 +1096,7 @@ mod tests {
 
     /// Before Mac-B allows this Mac, its entry says this Mac waits for it,
     /// with Mac-B's availability and reasons; once allowed, it does not
-    /// (ADR 0449). A paused Mac-B reports no right whether or not it
+    /// (ADR 0017). A paused Mac-B reports no right whether or not it
     /// allowed this Mac, so its line names both.
     #[test]
     fn entry_waits_for_the_peer_to_allow() {
@@ -1148,7 +1148,7 @@ mod tests {
     }
 
     /// A Mac this Mac does not share with waits for nothing: this Mac does
-    /// not move onto it (ADR 0455). An available Mac that lets this Mac's
+    /// not move onto it (ADR 0017). An available Mac that lets this Mac's
     /// keyboard and mouse in but not its clipboard may run an older Muster,
     /// and the line says so without claiming it.
     #[test]
@@ -1189,7 +1189,7 @@ mod tests {
         assert_eq!(entry_lines("Mac-B", &unshared, Some(&older)).len(), 1);
     }
 
-    /// The sharing line of `muster desk status` (ADR 0450): on by default
+    /// The sharing line of `muster desk status` (ADR 0017): on by default
     /// with no command run, the owner's on and off, Flowbar's hold of the
     /// default, and a stop that came by itself; with no desk service the
     /// first line says so.
@@ -1235,7 +1235,7 @@ mod tests {
     }
 
     /// `muster desk place <mac>` takes exactly one of the four sides
-    /// (ADR 0451).
+    /// (ADR 0017).
     #[test]
     fn desk_place_takes_one_side() {
         for (flag, want) in [
@@ -1299,7 +1299,7 @@ mod tests {
 
     /// `muster desk status` prints the layout in this Mac's coordinates,
     /// from its display at the native origin, this Mac first, each display
-    /// labelled built-in or external (ADR 0451). The same layout reads the
+    /// labelled built-in or external (ADR 0017). The same layout reads the
     /// same way from either Mac, each measuring from its own display.
     #[test]
     fn layout_prints_in_this_macs_coordinates() {

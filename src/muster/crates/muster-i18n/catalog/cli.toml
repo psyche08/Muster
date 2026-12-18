@@ -1,4 +1,4 @@
-# Creating a CLI session on a device (update/cli.rs, ADR 0412).
+# Creating a CLI session on a device (update/cli.rs, ADR 0018).
 
 [choose_provider]
 en = "Choose a supported CLI provider"

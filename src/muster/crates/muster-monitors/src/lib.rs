@@ -1,4 +1,4 @@
-//! Display brightness rules for Muster's Displays (ADR 0421).
+//! Display brightness rules for Muster's Displays (ADR 0017).
 //!
 //! Everything here is a decision, not an action. The crate never touches a
 //! display, a clock, a file or a thread: the monitors helper
@@ -17,7 +17,7 @@
 //!   pending restores, and the dim and restore state machines.
 //! - [`disconnect`]: the last-display guard and the disconnected list.
 //! - [`recover`]: when and which display to reconnect once no display is
-//!   left active (ADR 0448).
+//!   left active (ADR 0017).
 //! - [`inventory`]: display records keyed by UUID, refresh coalescing and
 //!   the Settings detail line.
 //! - [`outcome`]: typed per-display and per-Mac results.

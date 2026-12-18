@@ -31,7 +31,7 @@ typedef struct MusterPlatform {
 } MusterPlatform;
 
 void muster_desktop_update_startup(void);
-/* Desktop startup (ADR 0021, ADR 0227). Both run synchronously on a worker
+/* Desktop startup (ADR 0006). Both run synchronously on a worker
  * thread and are not callable from a Rust runtime; they share one admission.
  * socket is a NUL-terminated UTF-8 path. managed: 0 a daemon run by hand
  * (no callbacks), 1 the bundled service. No callback after return.
@@ -44,7 +44,7 @@ void muster_desktop_update_startup(void);
  * actions return 0 success, 1 approval required, 3 cancelled by the owner,
  * any other value a native error.
  * check: what to show first; changes nothing. automatic: 1 opts a managed
- * shell into automatic preparation (ADR 0405), 0 keeps its confirmation.
+ * shell into automatic preparation (ADR 0006), 0 keeps its confirmation.
  * Returns 0 ready, 1 start musterd, 2 offer the move to the system
  * LaunchAgent; plus 16 when this needs the administrator's password and
  * plus 32 for automatic preparation; -1 error.
@@ -67,7 +67,7 @@ const char *muster_version(void);
 /* The display language for Rust-made text, a BCP 47 tag ("en", "zh-Hans";
  * any other language is English), for messages produced before a core
  * exists (the desktop startup checks). A core's config "locale" and
- * Intent.set_locale set the same process-wide value (ADR 0412). */
+ * Intent.set_locale set the same process-wide value (ADR 0006). */
 void muster_set_locale(const char *tag);
 
 /* Creates and starts a core. `config_json`:
@@ -80,7 +80,7 @@ void muster_set_locale(const char *tag);
  *    "version": "1.0 (16)" (embedded, optional: the app's release version,
  *    shown in settings and sent in the link heartbeat),
  *    "locale": "zh-Hans" | "en" (optional: the display language the shell's
- *    native catalog resolved; Intent.set_locale changes it later, ADR 0412)}
+ *    native catalog resolved; Intent.set_locale changes it later, ADR 0006)}
  * Returns NULL on failure with *error_out set (free with muster_string_free). */
 MusterCore *muster_core_new(const uint8_t *config_json, size_t len, const MusterPlatform *platform, char **error_out);
 

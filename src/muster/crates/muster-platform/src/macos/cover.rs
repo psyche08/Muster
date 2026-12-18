@@ -1,11 +1,11 @@
-//! The Locked Use cover (ADR 0223). Each display shows black through an
+//! The Locked Use cover (ADR 0004). Each display shows black through an
 //! all-zero gamma table where Muster can set one and read it back, and only
 //! the others keep the black panel. A panel over the whole screen occludes
 //! every window under it, and an occluded Electron window (the Claude app)
 //! stops updating what Accessibility reads. A black table occludes nothing.
 //!
 //! Every display starts under the black panel, drawn before any display is
-//! woken or the console unlocked (ADR 0510). Its table is set only once the
+//! woken or the console unlocked (ADR 0004). Its table is set only once the
 //! console has been unlocked and the displays have stayed as they are for a
 //! while, so that a display still waking or reconfiguring does not get its
 //! ColorSync table back right after. The tables need no record: macOS puts
@@ -218,7 +218,7 @@ impl Shield {
         // Always called: it also starts AppKit for the watchdog. The panels
         // are black before any display is woken, so a sleeping display
         // lights up black, never showing the lock screen or the desktop
-        // first (ADR 0510).
+        // first (ADR 0004).
         let covered = unsafe { muster_console_cover(targets.as_ptr(), targets.len() as u32) };
         shield.panels = targets;
         if !covered {

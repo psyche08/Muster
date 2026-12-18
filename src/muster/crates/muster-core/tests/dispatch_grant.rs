@@ -1,4 +1,4 @@
-//! The standing local dispatch grant (ADR 0199).
+//! The standing local dispatch grant (ADR 0004).
 
 use muster_core::dispatch_grant::*;
 use muster_core::scheduler_grant::{Admission, Kind, OpState, Outcome};

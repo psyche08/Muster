@@ -1,6 +1,6 @@
 """Point the Agent SDK at musterd's loopback gateway and nothing else.
 
-The addon never reads an API key (ADR 0534 D3). `muster ax session` returns
+The addon never reads an API key (archived ADR 0534 D3). `muster ax session` returns
 a loopback endpoint and a short-lived token; musterd swaps the token for the
 owner's real credential. The Agent SDK runs the Claude Code binary, which
 resolves its endpoint and credentials from its environment (this process's

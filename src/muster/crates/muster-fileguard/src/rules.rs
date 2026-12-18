@@ -14,7 +14,7 @@ use crate::engine::watch_prefixes;
 use crate::names::within;
 
 /// The stored format's name and the version this code writes. It also
-/// reads [`FORMAT_V1`], ADR 0522's rules, and converts them on reading.
+/// reads [`FORMAT_V1`], ADR 0023's rules, and converts them on reading.
 pub const FORMAT: &str = "muster.fileguard.rules";
 pub const FORMAT_VERSION: u32 = 2;
 pub const FORMAT_V1: u32 = 1;
@@ -163,7 +163,7 @@ impl Operation {
         Operation::ALL.into_iter().find(|op| op.key() == key)
     }
 
-    /// A new rule protects every operation, reading included (ADR 0525).
+    /// A new rule protects every operation, reading included (ADR 0023).
     pub fn default_on(self) -> bool {
         Operation::ALL.contains(&self)
     }
@@ -220,7 +220,7 @@ pub enum Allowed {
     CdHash([u8; 20]),
 }
 
-/// One entry of a rule's block list or allow list (ADR 0525): a process
+/// One entry of a rule's block list or allow list (ADR 0023): a process
 /// identity, and whether it counts only for the process that touches the
 /// file (the accessor) or for the accessor and any of its ancestors.
 /// Written as [`Allowed`] writes it for the accessor, and with `tree:`
@@ -272,7 +272,7 @@ impl RuleError {
     }
 }
 
-/// One protected path of a policy (ADR 0525). Rules with the same
+/// One protected path of a policy (ADR 0023). Rules with the same
 /// `policy` name and the same settings are one policy, which the settings
 /// page edits as a whole, the way MSanta's Policy Center edits a policy
 /// with several protected paths.
@@ -302,7 +302,7 @@ pub struct Rule {
     #[serde(default)]
     pub others: Others,
     /// The block list: named by what a process claims (team ID first, ADR
-    /// 0522), as a process gains nothing by claiming to be one it stops.
+    /// 0023), as a process gains nothing by claiming to be one it stops.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<Listed>,
     /// The allow list: named by an identity the process's signature
@@ -317,7 +317,7 @@ pub struct Rule {
     pub note: String,
 }
 
-/// A rule as ADR 0522 stored it (format version 1): either an allow list
+/// A rule as ADR 0023 stored it (format version 1): either an allow list
 /// that stops everyone else, or with `refused` a block list that stops
 /// only the processes it names.
 #[derive(Deserialize)]
@@ -379,7 +379,7 @@ fn rule_from(value: serde_json::Value, version: u32) -> Result<Rule, RuleError> 
     rule.map_err(|e| RuleError::new(Field::Set, format!("无法读取规则：{e}")))
 }
 
-/// The default policy's paths (ADR 0522): the coding agents' own folders,
+/// The default policy's paths (ADR 0023): the coding agents' own folders,
 /// which hold their sign-ins, settings and transcripts. Written from the
 /// home folder; the settings page resolves them as it resolves a typed
 /// path.

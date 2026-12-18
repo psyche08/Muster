@@ -1,4 +1,4 @@
-//! Which carrier the desk uses with each Mac (ADR 0452 §5): PeerLink as
+//! Which carrier the desk uses with each Mac (archived ADR 0452 §5): PeerLink as
 //! before, or a desk lane bound to one interface.
 //!
 //! Pure: the engine gives it this Mac's binding (`DeskPolicy.interface`),
@@ -64,7 +64,7 @@ pub(crate) enum Via {
 /// What a pair's desk links need.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Need {
-    /// PeerLink, exactly as before ADR 0452.
+    /// PeerLink, exactly as before archived ADR 0452.
     PeerLink,
     /// Not learned, and a Thunderbolt lane is up: links move onto it when
     /// they are not in use, and a link over PeerLink is still taken.
@@ -259,7 +259,7 @@ mod tests {
     const AUTO: LaneBinding = LaneBinding::Auto;
     const TB: LaneKind = LaneKind::Thunderbolt;
 
-    /// ADR 0452 §5, the binding table.
+    /// archived ADR 0452 §5, the binding table.
     #[test]
     fn need_follows_both_bindings() {
         let wifi = LaneBinding::Kind(LaneKind::Wifi);
@@ -378,7 +378,7 @@ mod tests {
         assert!(!marks.learned(&MAC_B));
     }
 
-    /// ADR 0452 §5: marks are forgotten when the peer's offer says it holds
+    /// archived ADR 0452 §5: marks are forgotten when the peer's offer says it holds
     /// none under another run token; never on its own token.
     #[test]
     fn marks_follow_the_peers_run_token() {

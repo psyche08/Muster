@@ -1,5 +1,5 @@
 # The Agents session list: its sections, each row's activity hint, search
-# and organizing (muster-app-core catalog.rs, update/catalog.rs; ADR 0412).
+# and organizing (muster-app-core catalog.rs, update/catalog.rs; ADR 0018).
 
 [pin]
 en = "Pin"
@@ -136,7 +136,7 @@ zh-Hans = "继续上次"
 en = "Waiting for you"
 zh-Hans = "等你处理"
 
-# End process (ADR 0540).
+# End process (ADR 0008).
 [end_process]
 en = "End process"
 zh-Hans = "结束进程"

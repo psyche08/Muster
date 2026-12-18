@@ -1,5 +1,5 @@
 //! Which Orca terminal pane a Codex or Claude Code CLI runs in, read from
-//! the CLI process itself (ADR 0516). Orca starts every terminal with
+//! the CLI process itself (ADR 0011). Orca starts every terminal with
 //! `ORCA_PANE_KEY`, `ORCA_WORKTREE_ID` and `ORCA_AGENT_HOOK_ENDPOINT` in
 //! its environment, and a CLI started there inherits them. Facts only:
 //! `muster_agent::orca_ide::live` decides whether a prompt is sent.

@@ -1,4 +1,4 @@
-// Settings › Shared Macs (ADR 0438 §2, §3, §5): which sections show, what
+// Settings › Shared Macs (archived ADR 0438 §2, §3, §5): which sections show, what
 // each control sends, that a confirmed button asks before it sends and
 // presents after, that the panel's mini map sends through the page, and that
 // Arrange… brings the arrangement sheet over the page through Rust.
@@ -175,7 +175,7 @@ final class SharedMacsSettingsTests: XCTestCase {
         }
     }
 
-    /// The view app-core sends before musterd answers (ADR 0436 §2.4).
+    /// The view app-core sends before musterd answers (archived ADR 0436 §2.4).
     private func loading() -> Muster_App_DeskView {
         Muster_App_DeskView.with {
             $0.supported = true
@@ -207,7 +207,7 @@ final class SharedMacsSettingsTests: XCTestCase {
         XCTAssertEqual(SharedMacsSettings.sections(desk), [.thisMac, .arrangement, .options, .release])
     }
 
-    /// The Release line is Rust's sentence (ADR 0436 §2.7); without one,
+    /// The Release line is Rust's sentence (archived ADR 0436 §2.7); without one,
     /// as before musterd answers, the section waits even with the chord
     /// known.
     func testReleaseShowsRustsLine() {
@@ -361,7 +361,7 @@ final class SharedMacsSettingsTests: XCTestCase {
     }
 
     /// Every selection is sent as chosen, the selected value too: app-core
-    /// alone drops a choice that changes nothing (ADR 0436 §5).
+    /// alone drops a choice that changes nothing (archived ADR 0436 §5).
     func testInterfacePickerSendsEverySelection() {
         let recorder = Recorder()
         recorder.actions.setInterface("auto")

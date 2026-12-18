@@ -1,4 +1,4 @@
-//! macOS launcher diagnostics (ADR 0496). Records are never routing inputs.
+//! macOS launcher diagnostics (ADR 0005). Records are never routing inputs.
 use super::{IpcIssue, Path, fs, io};
 use muster_agent::codex_writer::probe;
 

@@ -2,7 +2,7 @@
 
 > Privacy note: operational identities in this record are anonymized examples; see [public content policy](PUBLIC_CONTENT.md). Technical outcomes and acceptance limits are unchanged.
 
-See [ADR 0004](adr/0004-transport-recovery-and-stable-vnet-owner.md) for the
+See [ADR 0002](adr/0002-network.md) for the
 incident evidence, decision and acceptance limits.
 
 ## Ownership and recovery

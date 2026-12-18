@@ -1,5 +1,5 @@
 //! Orca's window through Accessibility, for the terminal fallback of
-//! ADR 0502. Facts and bounded actions only:
+//! ADR 0011. Facts and bounded actions only:
 //! `muster_agent::orca_ide::ax_fallback` decides what is pressed, focused
 //! and typed. The message is inserted the way the Lexical composers take a
 //! draft (an editing command on the focused input), and Return is an

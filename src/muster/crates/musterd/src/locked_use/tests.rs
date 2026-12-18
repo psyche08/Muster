@@ -31,7 +31,7 @@ pub(super) struct Os {
     resume_submit: tokio::sync::Notify,
     work: muster_agent::control_guard::WorkQueue,
     extensions: std::sync::Mutex<Vec<Duration>>,
-    /// Whether the OS lock screen is drawn (ADR 0544).
+    /// Whether the OS lock screen is drawn (ADR 0004).
     lock_screen: AtomicBool,
     /// When the owner last released the cover.
     released_at: std::sync::Mutex<Option<Instant>>,
@@ -407,7 +407,7 @@ async fn start_fixture(
         .unwrap();
         roster.insert(genesis).unwrap();
         let mut record = DeviceRecord::new(peer_key.public_key(), "phone", DeviceKind::Phone);
-        // ADR 0120: no Presence key is enrolled for the requester. Every test
+        // ADR 0004: no Presence key is enrolled for the requester. Every test
         // below therefore runs on the granted scope alone, which is the whole
         // point of the decision; signatures the tests still produce are ignored.
         record
@@ -427,7 +427,7 @@ async fn start_fixture(
         roster.insert(add).unwrap();
     }
     daemon.policy().write().unwrap().allow_locked_control = true;
-    // On by default (ADR 0524); these tests relock after each operation
+    // On by default (ADR 0004); these tests relock after each operation
     // unless they turn the standing unlock on themselves.
     daemon.policy().write().unwrap().standing.enabled = false;
     let port = Arc::new(Port(os.clone()));
@@ -513,7 +513,7 @@ const SETTLE: Duration = Duration::from_secs(10);
 /// Sends the signed request and returns once the owner has armed it. A
 /// consume sent before that is refused, and the owner reads the command on
 /// its own thread, so a fixed pause is not enough on a loaded machine
-/// (ADR 0385).
+/// (ADR 0001).
 async fn execute(
     owner: Arc<Owner>,
     os: &Os,
@@ -544,7 +544,7 @@ async fn consume(owner: &Owner) -> [u8; 32] {
     tx.send(Command::Consume { uid: 501, reply }).await.unwrap();
     result.await.unwrap().unwrap()
 }
-/// This Mac's own lease for one idle `/compact` (ADR 0087), on the fixture's
+/// This Mac's own lease for one idle `/compact` (ADR 0004), on the fixture's
 /// daemon with a fresh console. Returns the pending reply.
 async fn unattended(
     daemon: &Arc<Daemon>,
@@ -677,7 +677,7 @@ async fn an_unattended_compaction_needs_locked_use_on_this_mac() {
     daemon.shutdown().await;
 }
 
-/// ADR 0511: the standing unlock unlocks under the cover, stays unlocked
+/// ADR 0004: the standing unlock unlocks under the cover, stays unlocked
 /// with nothing to run, takes any member's operation on its own grants, and
 /// ends only on local input, with a relock before the cover comes off.
 #[tokio::test]
@@ -732,7 +732,7 @@ async fn a_standing_unlock_holds_until_local_input_then_relocks() {
     daemon.shutdown().await;
 }
 
-/// ADR 0533: a Remote viewer ends the standing unlock with the ordinary
+/// ADR 0016: a Remote viewer ends the standing unlock with the ordinary
 /// confirmed relock before the cover comes off, so the viewer can only ever
 /// see the lock screen. No other lease answers to it.
 #[tokio::test]
@@ -787,7 +787,7 @@ async fn a_standing_unlock_needs_its_switch_on() {
     daemon.shutdown().await;
 }
 
-/// ADR 0524: a member's lease kept as the standing unlock outlives that
+/// ADR 0004: a member's lease kept as the standing unlock outlives that
 /// member's request. Its later withdrawal (a client whose challenge expired)
 /// leaves the console unlocked under the cover; local input still ends it.
 #[tokio::test]
@@ -1074,7 +1074,7 @@ async fn owner_joins_submission_on_local_input_or_console_change() {
         // The OS job stops between its two checks and is never resumed, so
         // the change lands while a submission is in flight however slowly
         // this test runs, and only the owner's own cancellation can end the
-        // job (ADR 0385). A fixed 500 ms OS delay let a starved test change
+        // job (ADR 0001). A fixed 500 ms OS delay let a starved test change
         // the console after the job had already submitted.
         os.hold_unlock.store(true, Ordering::SeqCst);
         let reply = execute(owner.clone(), &os, &c, &key, peer).await;
@@ -1181,7 +1181,7 @@ async fn failed_native_action_still_relocks_and_releases_only_after_lock() {
     assert!(os.locks.load(Ordering::SeqCst) > 0);
     daemon.shutdown().await;
 }
-/// ADR 0544: once Locked Use locked the console again, the cover stays
+/// ADR 0004: once Locked Use locked the console again, the cover stays
 /// until the lock screen shows, and comes off anyway after the bounded wait.
 #[tokio::test]
 async fn a_relocked_cover_waits_for_the_lock_screen_within_a_bound() {
@@ -2390,7 +2390,7 @@ async fn late_agent_receipt_returns_after_relock_without_another_submission() {
 }
 
 /// This Mac's own scheduled lease for one reserved operation of task "t1"
-/// (ADR 0097), on the fixture's daemon with a fresh console.
+/// (ADR 0004), on the fixture's daemon with a fresh console.
 async fn scheduled(
     daemon: &Arc<Daemon>,
     op_id: &str,
@@ -2407,7 +2407,7 @@ async fn scheduled(
 }
 
 /// This Mac's own scheduled lease for one reserved creation of the dispatch
-/// grant "svc" (ADR 0199).
+/// grant "svc" (ADR 0004).
 async fn dispatched(
     daemon: &Arc<Daemon>,
     op_id: &str,
@@ -2818,7 +2818,7 @@ async fn desktop_creation_settles_read_only_on_its_unique_new_transcript() {
 
 /// A permission-card read while locked is a read-only inspection of its
 /// session's provider. One that names a provider queue is refused before any
-/// OS work; without one it is issued a challenge (ADR 0165).
+/// OS work; without one it is issued a challenge (ADR 0004).
 #[tokio::test]
 async fn a_locked_inspection_is_prepared_only_without_a_provider_queue() {
     use muster_agent::controller::Controller;
@@ -2880,7 +2880,7 @@ async fn a_locked_inspection_is_prepared_only_without_a_provider_queue() {
 }
 
 /// The desk reads Locked Use as a cover from its challenge to its end, and
-/// while another holder is changing it, without waiting (ADR 0426).
+/// while another holder is changing it, without waiting (ADR 0017).
 #[test]
 fn active_from_challenge_to_end_and_while_being_changed() {
     let owner = Owner::new(None);

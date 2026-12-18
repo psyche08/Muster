@@ -1,12 +1,12 @@
 //! Sharing this Mac's keyboard and mouse, and the clipboard, with the other
-//! Macs (ADR 0436, ADR 0455): the desk watch on this Mac's daemon, the panel
+//! Macs (ADR 0017): the desk watch on this Mac's daemon, the panel
 //! and Settings view (`DeskView`), its attention rows, and what the menu bar
 //! icon and Quit show.
 //!
 //! musterd sends codes; every line a person reads is decided here. One
 //! switch shares keyboard and mouse and the clipboard with every shared Mac,
 //! and each added Mac has one share right that, when off, stops both
-//! directions (ADR 0455). Grants stay receiver-owned: app-core writes only
+//! directions (ADR 0017). Grants stay receiver-owned: app-core writes only
 //! this Mac's entries, and an invite only asks.
 
 mod access;
@@ -44,7 +44,7 @@ const RELAY: &str = "desk.relay.";
 const UPDATE: &str = "desk.update.";
 const CLIPBOARD_NOTICE_ROW: &str = "desk.clipboard_notice";
 
-// Action ids a shell sends back in `MenuAction` (protocol literals, ADR 0436
+// Action ids a shell sends back in `MenuAction` (protocol literals, ADR 0017
 // §2.6). A shell never reads them. `dismiss` and `restart_service` are the
 // menu bar's.
 pub(crate) const ALLOW: &str = "allow";
@@ -69,10 +69,10 @@ pub(crate) const OPEN_MUSTER_SETTINGS: &str = "open_muster_settings";
 pub(crate) const MANAGE: &str = "manage";
 pub(crate) const ADD_A_MAC: &str = "add_a_mac";
 pub(crate) const ADD_DEVICE: &str = "add_device";
-/// Opens the arrangement draft (ADR 0436 §10).
+/// Opens the arrangement draft (archived ADR 0436 §10).
 pub(crate) const ARRANGE: &str = "arrange";
 
-/// The only release chord (ADR 0429), as the person presses it.
+/// The only release chord (ADR 0017), as the person presses it.
 pub(crate) const RELEASE_CHORD: &str = "⌃⌥⇧X";
 /// Members the panel lists; Settings lists all.
 pub(crate) const PANEL_MEMBERS: usize = 4;
@@ -110,7 +110,7 @@ pub(crate) struct Desk {
     chord: Option<(String, u64)>,
     /// Whether musterd has answered since this core started.
     heard: bool,
-    /// The arrangement sheet's draft (ADR 0436 §10). It outlives Background
+    /// The arrangement sheet's draft (archived ADR 0436 §10). It outlives Background
     /// and a closed window; `cancel_all` drops it.
     draft: Option<arrangement::Draft>,
     /// Numbers the drafts.
@@ -301,7 +301,7 @@ pub(super) fn msg_answer(
 /// delivered a status, the watch is the only source: `DeskStatus` has no
 /// revision, and musterd answers a write from the request's task while the
 /// watch sends from its own, so the answer can arrive after a newer watch
-/// event and would bring an older state back (ADR 0436 §4). A change a
+/// event and would bring an older state back (archived ADR 0436 §4). A change a
 /// write makes wakes the watch, which then carries it. Without a watch, or
 /// before its first status, the answer is the newest status there is.
 fn answer_status(state: &mut State, status: v1::DeskStatus) {
@@ -428,7 +428,7 @@ fn grant(device_id: &str, share: bool) -> v1::DeskGrant {
     }
 }
 
-/// A control that carries a value (ADR 0436 §2.5).
+/// A control that carries a value (archived ADR 0436 §2.5).
 pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
     use app::desk_intent::Op as I;
     if !state.menu.supported {
@@ -438,7 +438,7 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
         Some(I::SetEnabled(on)) => Op::SetEnabled(on),
         // Off only. A share is turned on through the member's
         // `share_action` and its Confirm, so no surface grants in one
-        // click (R12, ADR 0436 §5).
+        // click (R12, archived ADR 0436 §5).
         Some(I::SetShare(share)) if !share.on => Op::SetRights(grant(&share.device_id, false)),
         Some(I::SetShare(_)) => {
             log::warn!("desk: set_share on is refused; Share asks first through share_action");
@@ -458,7 +458,7 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
                 ..Default::default()
             })
         }
-        // Placement never competes with a modified draft (ADR 0436 §10).
+        // Placement never competes with a modified draft (archived ADR 0436 §10).
         Some(I::Place(place)) if arrangement::may_place(state) => Op::Place(place),
         Some(I::Place(_)) => {
             log::debug!("desk: place waits for the draft to be applied or reverted");
@@ -468,7 +468,7 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
             write(state, ctx, Op::SetEnabled(false), id);
             return;
         }
-        // The arrangement draft is app-core's alone (ADR 0436 §10).
+        // The arrangement draft is app-core's alone (archived ADR 0436 §10).
         Some(I::DragTile(drag)) => {
             arrangement::drag(state, drag);
             return;
@@ -492,9 +492,9 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
 
 /// Whether a "Connect over" choice changes the selected interface. musterd
 /// treats every interface write, even of the same value, as a reset that
-/// makes this Mac and its peers forget the lanes they learned (ADR 0452),
+/// makes this Mac and its peers forget the lanes they learned (ADR 0017),
 /// so re-choosing the selected value writes nothing, and nothing is written
-/// before musterd has said what is selected (ADR 0436 §5).
+/// before musterd has said what is selected (archived ADR 0436 §5).
 fn changes_interface(state: &State, value: &str) -> bool {
     state
         .desk
@@ -624,7 +624,7 @@ fn tile_offers(state: &State, row_key: &str, id: &str) -> bool {
         })
 }
 
-/// Settings › Shared Macs (ADR 0436 §9): the one-shot `settings_section`
+/// Settings › Shared Macs (archived ADR 0436 §9): the one-shot `settings_section`
 /// and the Settings screen; the shell raises the main window
 /// (`RAISE_MAIN_WINDOW`).
 fn show_settings(state: &mut State, ctx: &Ctx) {
@@ -719,7 +719,7 @@ fn dismiss(state: &mut State, ctx: &Ctx, row_key: &str) {
 // ------------------------------------------------------------- reading
 
 /// Sharing is on: the switch is on and at least one Mac is shared (ADR
-/// 0450, ADR 0455). It decides Quit's caption, the required permissions,
+/// 0017). It decides Quit's caption, the required permissions,
 /// the PROBLEM badge and the empty states.
 pub(crate) fn sharing_on(status: &v1::DeskStatus) -> bool {
     status
@@ -881,7 +881,7 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
         ..Default::default()
     };
     // Manage… only opens Settings › Shared Macs, which shows while
-    // musterd restarts, so the Members tile keeps it (ADR 0436 §2.4).
+    // musterd restarts, so the Members tile keeps it (archived ADR 0436 §2.4).
     view.manage = Some(raising(panel_action(
         MANAGE,
         t!(desk::MANAGE),
@@ -957,7 +957,7 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
     view.panel_members = members.len().min(PANEL_MEMBERS) as u32;
     // The panel's "N more" row sends `manage`, which is always present: the
     // rest are listed in Settings › Shared Macs, not on the Agents screen
-    // S15's "N more" rows open (ADR 0436 §2.7).
+    // S15's "N more" rows open (archived ADR 0436 §2.7).
     view.members_more = super::menu_bar::more(members.len(), PANEL_MEMBERS);
     view.members_tile = t!(desk::MEMBERS_TILE, count = members.len());
     view.candidates = candidates(state, status);

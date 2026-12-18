@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screenshots and input for the installed Muster iOS app (ADR 0396).
+"""Screenshots and input for the installed Muster iOS app (ADR 0001).
 
 The MusterRemoteDebug runner is an XCUITest bundle that serves HTTP on the
 phone's 127.0.0.1 and drives the app with the release bundle id. Build it

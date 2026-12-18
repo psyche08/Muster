@@ -1,4 +1,4 @@
-//! Network interfaces for the desk lanes (ADR 0452): what kind each
+//! Network interfaces for the desk lanes (ADR 0017): what kind each
 //! interface is, whether its link is up, and whether a lane may bind it.
 //!
 //! The facts come from the operating system (`macos::netif` reads them with

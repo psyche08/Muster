@@ -1,7 +1,7 @@
-# This Mac's display brightness (ADR 0432, ADR 0434, ADR 0436). musterd
+# This Mac's display brightness (ADR 0017). musterd
 # reports codes and flags in MonitorsStatus; the text the Displays section
 # and Settings › Displays show for them is here (muster-app-core
-# update/monitors.rs). Only this Mac's displays are shown until ADR 0433, so
+# update/monitors.rs). Only this Mac's displays are shown until archived ADR 0433, so
 # no text here promises control of another Mac's displays. Count plurals are
 # two keys that Rust chooses by the count.
 
@@ -17,8 +17,8 @@ en = "Reading displays…"
 zh-Hans = "正在读取显示器…"
 
 # Settings › Displays: musterd's stored monitors.ask_before_dim, whether the
-# first desk-wide dim asks first (ADR 0432). No Dim control exists until
-# ADR 0433, so the label names the setting only.
+# first desk-wide dim asks first (ADR 0017). No Dim control exists until
+# archived ADR 0433, so the label names the setting only.
 [ask_before_dim]
 en = "Ask before dimming"
 zh-Hans = "调暗前先询问"
@@ -127,7 +127,7 @@ en = "{display} brightness"
 zh-Hans = "{display} 亮度"
 note = "The slider's accessibility label."
 
-# Disconnecting and reconnecting this Mac's displays (ADR 0434).
+# Disconnecting and reconnecting this Mac's displays (ADR 0017).
 [disconnect]
 en = "Disconnect…"
 zh-Hans = "断开连接…"

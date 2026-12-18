@@ -19,12 +19,12 @@ decides anything; it signs when asked.
   watchdog decision. `Tests/DisplayAwakeTests.m` checks that its display
   assertions are released (build it with Console.m, see its header).
 - `LockedUse/Gamma.m`: the black gamma table of the Locked Use cover
-  (ADR 0223): sets an all-zero transfer table on a display, reads it back,
+  (ADR 0004): sets an all-zero transfer table on a display, reads it back,
   and has ColorSync put every table back. Public CoreGraphics only; nothing
   is sent to the display. Rust decides which display is blackened and when
   (`muster-platform/src/macos/cover.rs`).
 - `Display/Monitors.m`: the display calls of the monitors helper,
-  `muster-panel --monitors` (ADR 0432), made by
+  `muster-panel --monitors` (ADR 0017), made by
   `muster-platform/src/macos/monitors_helper.rs`: display enumeration with
   NSScreen names, the reconfiguration callback, DisplayServices levels,
   gamma tables, and DDC/CI over IOAVService I2C (on the helper's one DDC
@@ -33,8 +33,8 @@ decides anything; it signs when asked.
 - `Notice/Notice.m`: the top-right notice panel that
   `muster-platform/src/macos/notice.rs` shows in its helper process
   (`muster-panel --muster-notice`, from the bundle's `Contents/Helpers`:
-  ADR 0128) while idle compaction works on a Mac in use
-  (ADR 0087). The panel never activates, takes focus or receives clicks.
+  ADR 0018) while idle compaction works on a Mac in use
+  (ADR 0004). The panel never activates, takes focus or receives clicks.
   `muster-platform/build.rs` compiles it into the same static library.
 
 `build.sh` (or `cargo build -p musterd --features sep` on a Mac) builds musterd with the signer: muster-platform's build.rs compiles

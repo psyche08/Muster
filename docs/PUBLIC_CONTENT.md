@@ -2,7 +2,7 @@
 
 The current tree uses anonymized examples for personal operational evidence.
 Historical device aliases, home paths, LAN addresses, session/operation IDs and
-internal task references were replaced under [ADR 0022](adr/0022-sanitize-current-public-tree.md).
+internal task references were replaced under [ADR 0001](adr/0001-repository-process.md).
 Mac-A, Mac-B and Mac-C denote distinct test hosts, not a public inventory. Identifiers
 in these records are illustrative and must not be used to contact real devices
 or retrieve private tasks. Dates, software versions, technical observations and
@@ -54,7 +54,7 @@ It checks tracked UTF-8 content only, not Git history, images or remote services
 
 The previous repository and its historical commits/PRs remain in a private
 archive. The new repository is bootstrapped from tracked sanitized files as one
-commit under [ADR 0023](adr/0023-bootstrap-sanitized-repository.md); old Git objects,
+commit under [ADR 0001](adr/0001-repository-process.md); old Git objects,
 authors, PRs and hosted logs are not imported. Historical commit hashes and PR
 numbers in documentation refer to that private record. They are not evidence
 that the old repository is safe to publish. Keep the archive private.

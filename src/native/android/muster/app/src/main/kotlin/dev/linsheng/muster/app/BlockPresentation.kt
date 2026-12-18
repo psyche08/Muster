@@ -2,7 +2,7 @@ package dev.linsheng.muster.app
 
 /**
  * The component that draws a timeline block, by the kind Shared Rust gave it
- * (ADR 0416). Rust decides every kind, title and default; this only picks
+ * (ADR 0009). Rust decides every kind, title and default; this only picks
  * the view, so each kind the core emits is drawn on purpose. The core's
  * contract test lists the kinds (muster-app-core `render/block_kinds.rs`);
  * `BlockPresentationTest` mirrors it. A kind from a newer core shows as its

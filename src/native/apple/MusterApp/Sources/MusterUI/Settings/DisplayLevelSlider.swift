@@ -2,7 +2,7 @@
 import Foundation
 import MusterCore
 
-/// What one display's brightness slider sends (ADR 0438 §4; menu-bar-ui
+/// What one display's brightness slider sends (archived ADR 0438 §4; menu-bar-ui
 /// §4.7). Rust decides how a row applies, never Swift from the method:
 ///
 /// - while the thumb is dragged, a CONTINUOUS row previews

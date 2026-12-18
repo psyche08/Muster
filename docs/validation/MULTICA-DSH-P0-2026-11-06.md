@@ -1,6 +1,6 @@
 # Multica DSH App-host P0 evidence — 2026-11-06
 
-Source stage: [ADR 0149](../adr/0149-multica-ownership-reservations.md).
+Source stage: [ADR 0014](../adr/0014-multica.md).
 This is an isolated App-host probe and a Rust ownership foundation, not a
 completed Multica runtime or cross-device release.
 
@@ -73,5 +73,5 @@ This confirms a bundled CLI, not a proven RPC entrypoint into the already-runnin
 Desktop host. No production profile was started, resumed, modified or restarted
 during this inspection. The App plugin remains the integration destination;
 manual reruns must create a new App session while infrastructure recovery must
-recover the verified original binding. See [ADR 0162](../adr/0162-multica-workbench-operations.md)
+recover the verified original binding. See [ADR 0014](../adr/0014-multica.md)
 for local workbench implementation and its explicit scheduling restrictions.

@@ -1,5 +1,5 @@
 # The cache lifetime estimate under a turn's usage (muster-agent cache;
-# ADR 0412 slice 3). Estimates from provider policy, never server state.
+# archived ADR 0412 slice 3). Estimates from provider policy, never server state.
 
 [unknown]
 en = "Cache TTL unknown"

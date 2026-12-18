@@ -1,4 +1,4 @@
-//! The AX agent's loopback gateway (ADR 0534 D3). The addon talks to
+//! The AX agent's loopback gateway (archived ADR 0534 D3). The addon talks to
 //! `http://127.0.0.1:<port>` with a session token; musterd swaps in the
 //! owner's real key and forwards the request to the configured API root,
 //! so the key never leaves musterd and the addon never holds it. Only the

@@ -2577,10 +2577,10 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   pagination preserves the prior 50-task coverage. Relay probes retry within the
   original three-second deadline; persistent loss still fails over. Native
   renderer/draft refusals now explain safe recovery without removing their guards.
-  [ADR 0002](../adr/0002-provider-limits-and-bounded-relay-probes.md) records the
-  alternatives and evidence. [ADR 0001](../adr/0001-require-adr-for-changes.md) requires
+  [ADR 0002](../adr/0002-network.md) records the
+  alternatives and evidence. [ADR 0001](../adr/0001-repository-process.md) requires
   a numbered ADR for every future change, enforced by `check-adr.sh` during
-  `finish-session.sh`; AGENTS.md defines the rule. ADR 0003 retrospectively records
+  `finish-session.sh`; AGENTS.md defines the rule. ADR 0015 retrospectively records
   the confirmed conversation workbench.
 - **Checks.** 12 cloud and 11 relay tests passed, including real encrypted
   transport fault injection, unchanged failure deadline/fallback, trust, MTU,
@@ -2624,7 +2624,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   PR #158 and ADR 0004. macOS Rust/SEP and FFI builds, signed macOS app build,
   iOS FFI and Release archive succeeded. The preceding source verification
   (126 tests, strict Clippy, layer checks, fault suite on all three Macs) is
-  detailed in ADR 0004; it is not being counted as installed-device testing.
+  detailed in ADR 0002; it is not being counted as installed-device testing.
 - **Signing and publication.** Notarization
   `1073b2bd-86bb-414a-826a-bde519d3ffbd` was Accepted. Staple, strict signatures,
   Gatekeeper and release provenance passed. Published through
@@ -2672,7 +2672,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
 - **Source.** Release source `25da95a5eca56f860a9e23a7c7ab7ea4be302db1`
   contains desktop candidate registration, administrator-approved revocable
   bindings, console-state routing and bounded cancellation receipt preservation.
-  [ADR 0006](../adr/0006-desktop-presence-and-console-routing.md) and
+  [ADR 0003](../adr/0003-identity-and-access.md) and
   [enrollment operations](../PRESENCE_ENROLLMENT.md) describe the trust boundary.
   258 Rust tests passed, one existing test was ignored; strict Clippy, the
   16-crate layer check and ADR gate passed. The diagnostic follow-up reran
@@ -2729,8 +2729,8 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
 
 ## 2026-10-21 Desktop manual Locked Use and delayed NetHelper (1.0.77–1.0.78)
 
-- ADRs [0007](../adr/0007-desktop-manual-locked-use.md) and
-  [0008](../adr/0008-complete-delayed-vnet-startup.md) record decisions, tests and
+- ADRs [0004](../adr/0004-locked-use.md) and
+  [0002](../adr/0002-network.md) record decisions, tests and
   separate installed acceptance, including the earlier misdirected test.
 - 1.0.77 (68), source `bc122a0e3dbbcedcd66062d9d1448c8af060bf3b`, exposed desktop
   manual Locked Use through native Presence. All three Macs installed it; the
@@ -2756,17 +2756,17 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
 - Mac-A, Mac-C and Mac-B installed 1.0.78 with their identities unchanged,
   Accessibility granted, relay registered and Vnet up. Mac-B's CloudKit DNS
   lookup failure used the verified archive plus native Gatekeeper notarization
-  assessment as described in ADR 0008; no DNS or security setting changed.
+  assessment as described in ADR 0002; no DNS or security setting changed.
 - Mac-A actually exceeded the three-second helper deadline and completed at
   3.257 seconds automatically. All six RPC/ping paths passed. Four SSH paths
   targeting Mac-C/Mac-B passed. Mac-A's local SSH service was not listening;
   the other two SSH paths remain unavailable, independently of successful Vnet ping.
 - On Mac-B, two dedicated Claude sends received matching replies under one
   unchanged manual owner/nonce. Explicit end confirmed Mac-A locked, owner
-  cleared and cover released. See ADR 0007 for operation IDs and timestamps.
+  cleared and cover released. See ADR 0004 for operation IDs and timestamps.
 - No physical iPhone installation/UI acceptance, new original-kernel-fault
   reproduction, or new Velopack feed/TestFlight publication is claimed. Existing
-  transport recovery decisions remain ADR 0004; delayed helper completion is
+  transport recovery decisions remain ADR 0002; delayed helper completion is
   the new installed fault scenario accepted here.
 
 
@@ -2776,7 +2776,7 @@ Published the merged PR #168 corrections on both Apple platforms. All three
 Macs installed 1.0.79 through the Rust update lease; public iOS OTA build 70
 was verified at <https://linsheng.dev:8443/muster/>. Signing, notarization,
 source stamps, runtime and network results, plus untested native-send and
-physical-iPhone scope, are recorded in [ADR 0010](../adr/0010-native-sidebar-metadata.md#published-and-installed-1079-2026-10-22).
+physical-iPhone scope, are recorded in [ADR 0009](../adr/archive/0010-native-sidebar-metadata.md#published-and-installed-1079-2026-10-22).
 
 ## 2026-10-22 Native answer and approval scope (1.0.80–1.0.81)
 
@@ -2791,14 +2791,14 @@ and revalidates scope and enabled label before dispatch. All three Macs installe
 the same notarized artifact; the paired OTA page/manifest/IPA was independently
 verified. All six RPC and virtual-IP ping directions passed. The real Mac-C
 card retained its consent choices while excluding the review Reject; Deny ended
-the new scoped test without granting another app. See [ADR 0017](../adr/0017-claude-question-submit-activation.md)
-and [ADR 0018](../adr/0018-codex-approval-conversation-scope.md) for source hashes,
+the new scoped test without granting another app. See [ADR 0006](../adr/0006-accessibility-control.md)
+and [ADR 0006](../adr/0006-accessibility-control.md) for source hashes,
 notary IDs, precise versioned acceptance and limitations. Hosted Actions remains
 disabled by owner request; physical iPhone and new Locked Use tests are not claimed.
 
 The subsequent 1.0.81 Claude repeat delivered its prompt but rejected Submit
 before activation, including with the window raised. It is not a successful
-answer/continuation acceptance. [ADR 0019](../adr/0019-submit-focus-sampling.md)
+answer/continuation acceptance. [ADR 0006](../adr/0006-accessibility-control.md)
 records the investigation and the six explicitly authorized old OTA deletions.
 
 
@@ -2817,7 +2817,7 @@ Mac-A, Mac-B and Mac-C installed this artifact with identities unchanged;
 Accessibility, relay registration and Vnet passed on each. All six RPC and six
 virtual-IP ping directions passed. Mac-B -> Mac-A answered the original pending
 Claude card C once; provider receipt and continued reply both arrived. See
-[ADR 0020](../adr/0020-submit-window-focus-proof.md).
+[ADR 0006](../adr/0006-accessibility-control.md).
 
 The local release driver initially leaked its CLI MUSTER_DIR override into the
 GUI, disabling managed-service startup by design. Removing it from the GUI
@@ -2827,7 +2827,7 @@ local to CLI invocations (prefer `--socket`) and launch the installed GUI with
 before swapping its bundle. The native installer now uses the same isolation;
 custom developer daemon directories continue to be manually managed. Initial
 startup and Try again share the bounded Rust preparation described in
-[ADR 0021](../adr/0021-desktop-startup-retry.md).
+[ADR 0018](../adr/0018-mac-app.md).
 
 Actions remains disabled. iOS OTA publication is not physical-iPhone acceptance.
 No new production retry fault injection, kernel-network fault injection,
@@ -2838,9 +2838,9 @@ acceptance remains ADR 0018. No additional old OTA files were deleted.
 
 Published source `fdb9c024bf02215dbaa777338a51946a750ad31f` on macOS and iOS,
 the merge of the two branches that were open against `main`: the web window
-([ADR 0049](../adr/0049-web-window-onto-one-origin.md), renumbered from a taken
-0026) and the ADR renumbering of
-[ADR 0025](../adr/0025-ignore-the-scheduler-token-in-the-working-tree.md).
+(archived [ADR 0049](../adr/archive/0049-web-window-onto-one-origin.md),
+renumbered from a taken 0026) and the ADR renumbering of archived
+[ADR 0025](../adr/archive/0025-ignore-the-scheduler-token-in-the-working-tree.md).
 Releases 1.0.83–1.0.91 were recorded in their own ADRs rather than here;
 1.0.92 (83) and 1.0.93 (84) were built but never published.
 
@@ -2888,4 +2888,4 @@ unverified. Hosted Actions remain disabled, so the absence of hosted checks is
 not a CI pass. Three operational findings from this rollout — the Launch
 Services versus relaunch distinction, never installing over the Vnet address,
 and transient `stapler validate` failures — are recorded under "Packaging"
-above, and the release itself in [ADR 0050](../adr/0050-paired-release-1-0-94.md).
+above, and the release itself in [the 1.0.94 release record](../RELEASES.md).

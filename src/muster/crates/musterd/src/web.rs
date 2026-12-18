@@ -1,4 +1,4 @@
-//! The web window's upstream (ADR 0049): the person's own browser, reached
+//! The web window's upstream (ADR 0024): the person's own browser, reached
 //! through the Agent Halo extension over the same bridge socket `muster
 //! browser` uses.
 //!

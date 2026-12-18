@@ -35,7 +35,7 @@ internal sealed class AgentSidebar : UserControl
     (string Device, string Session)? shown;
 
     public event Action<Intent>? Intent;
-    // The window's End process confirmation (ADR 0540): true sends End for the row key given; without a handler
+    // The window's End process confirmation (ADR 0008): true sends End for the row key given; without a handler
     // nothing is confirmed.
     public event Func<string, bool>? ConfirmEndProcess;
 

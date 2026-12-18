@@ -1,4 +1,4 @@
-//! Displays for a Remote viewer (ADR 0532). While every display sleeps, the
+//! Displays for a Remote viewer (ADR 0019). While every display sleeps, the
 //! capture engine finds no active display and refuses to start, so the host
 //! wakes one first with the same declared remote user activity Locked Use
 //! uses for its lock-screen wake, and can name the reason when none comes up.

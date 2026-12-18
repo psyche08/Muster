@@ -1,4 +1,4 @@
-//! Lane offers (ADR 0452): what a Mac tells one member about its lane
+//! Lane offers (ADR 0017): what a Mac tells one member about its lane
 //! endpoints, on the members-only `lane` service of their PeerLink
 //! connection. The relay never sees an offer, so it never learns interface
 //! kinds or addresses.

@@ -1,5 +1,5 @@
 //! The controls of one conversation, decided on a capture of its web area
-//! (ADR 0343 D3): which text area is the composer, which buttons submit it,
+//! (archived ADR 0343 D3): which text area is the composer, which buttons submit it,
 //! and what the button beside it currently is.
 //!
 //! This is the decision the platform's control scan made while it walked
@@ -113,7 +113,7 @@ pub fn resolve(controls: &Controls, capture: &Capture) -> Found {
     let mut candidates = Vec::new();
     let mut stops = Vec::new();
     for (index, node) in tree.nodes.iter().enumerate() {
-        // A side chat's controls are not the session's (ADR 0221).
+        // A side chat's controls are not the session's (ADR 0014).
         let aside = node
             .parent
             .is_some_and(|p| auxiliary.get(p).copied().unwrap_or(true))

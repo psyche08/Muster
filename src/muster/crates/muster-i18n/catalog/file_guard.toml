@@ -1,5 +1,5 @@
 # macOS file protection settings: the Endpoint Security extension's state,
-# its rules and the rule editor (ADR 0378). The extension's display name is
+# its rules and the rule editor (ADR 0023). The extension's display name is
 # “Muster File Protection” in English (its CFBundleDisplayName).
 
 # --- What an install, uninstall or apply request answered
@@ -48,8 +48,8 @@ en = "This version of Muster doesn't include the file protection extension"
 zh-Hans = "这个 Muster 版本不含文件保护扩展"
 
 [unavailable_detail]
-en = "File protection needs a build signed with the Endpoint Security entitlement (MUSTER_FILEGUARD=YES; see ADR 0378)."
-zh-Hans = "文件保护需要带 Endpoint Security 授权签名的构建（MUSTER_FILEGUARD=YES，见 ADR 0378）。"
+en = "File protection needs a build signed with the Endpoint Security entitlement (MUSTER_FILEGUARD=YES; see ADR 0023)."
+zh-Hans = "文件保护需要带 Endpoint Security 授权签名的构建（MUSTER_FILEGUARD=YES，见 ADR 0023）。"
 
 [reboot_required]
 en = "Restart required"
@@ -152,8 +152,8 @@ en = "The extension lacks the Endpoint Security entitlement"
 zh-Hans = "扩展缺少 Endpoint Security 授权"
 
 [not_entitled_detail]
-en = "This build's signature doesn't include com.apple.developer.endpoint-security.client; see ADR 0378."
-zh-Hans = "这个构建的签名不含 com.apple.developer.endpoint-security.client，见 ADR 0378。"
+en = "This build's signature doesn't include com.apple.developer.endpoint-security.client; see ADR 0023."
+zh-Hans = "这个构建的签名不含 com.apple.developer.endpoint-security.client，见 ADR 0023。"
 
 [not_root]
 en = "The extension isn't running as root"
@@ -185,7 +185,7 @@ zh-Hans = "更新扩展"
 en = "Install extension"
 zh-Hans = "安装扩展"
 
-# --- The file access policy as a configuration profile (ADR 0501)
+# --- The file access policy as a configuration profile (ADR 0023)
 
 [install_profile]
 en = "Install profile"
@@ -437,7 +437,7 @@ zh-Hans = "{hours} 小时前"
 en = "{days} d ago"
 zh-Hans = "{days} 天前"
 
-# --- Policies (ADR 0525): several paths, a block list and an allow list
+# --- Policies (ADR 0023): several paths, a block list and an allow list
 
 [path_count]
 en = "Paths: {count}"

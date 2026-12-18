@@ -15,7 +15,7 @@ pub struct Registration {
     /// `messagingSocketPath` as registered, if any.
     pub socket_path: Option<String>,
     /// Whether every child of the verified worker is git's fsmonitor
-    /// wrapper, which exits with it (ADR 0540). `parse` never knows: only
+    /// wrapper, which exits with it (ADR 0008). `parse` never knows: only
     /// the platform's process probe sets it, and `None` means unknown.
     pub quiet_children: Option<bool>,
 }
@@ -27,7 +27,7 @@ pub fn endpoint(pid: u32) -> String {
 
 impl Registration {
     /// An interactive worker that registered its own peer socket, the only
-    /// kind whose idle process End process may stop (ADR 0540).
+    /// kind whose idle process End process may stop (ADR 0008).
     pub fn own_interactive(&self) -> bool {
         self.interactive && self.socket_path.as_deref() == Some(endpoint(self.process.pid).as_str())
     }
@@ -94,7 +94,7 @@ mod tests {
         assert!(parse_value(&r, 42).is_none());
     }
 
-    /// What End process reads (ADR 0540): the worker's kind, its own peer
+    /// What End process reads (ADR 0008): the worker's kind, its own peer
     /// socket and when it turned idle. A field that is missing or wrong
     /// reads as the safe answer, never as an idle interactive worker.
     #[test]

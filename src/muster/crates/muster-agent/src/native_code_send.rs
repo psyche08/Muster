@@ -59,7 +59,7 @@ pub trait Window {
     fn editor(&self) -> Result<(Self::Editor, String), Error>;
     fn write(&self, editor: &Self::Editor, text: &str) -> Result<(), Error>;
     /// Take back `text` that this send wrote, when the composer still holds
-    /// exactly it (ADR 0398). It acts even after local input, which is
+    /// exactly it (ADR 0005). It acts even after local input, which is
     /// why the send stopped: input that changed the composer leaves it as
     /// it is.
     fn clear(&self, editor: &Self::Editor, text: &str) -> Result<(), Error>;
@@ -82,7 +82,7 @@ fn exact(window: &impl Window, session: &str) -> Result<(), Error> {
 }
 
 /// How long Codex may keep showing the previous thread after it was asked
-/// to open another (ADR 0398). The launch returns once Windows hands the
+/// to open another (ADR 0005). The launch returns once Windows hands the
 /// link over, before the app has switched threads.
 const OPEN_WAIT: Duration = if cfg!(test) {
     Duration::from_millis(300)
@@ -110,7 +110,7 @@ fn opened(window: &impl Window, session: &str) -> Result<(), Error> {
 
 /// Whether a composer's value holds no draft. An empty ProseMirror
 /// composer reads as one line break through Windows UI Automation (ADR
-/// 0398), and a draft of nothing but blank lines carries nothing to keep.
+/// 0005), and a draft of nothing but blank lines carries nothing to keep.
 pub fn blank(value: &str) -> bool {
     value.trim().is_empty()
 }
@@ -178,7 +178,7 @@ pub fn send(
 }
 
 /// Where a platform adapter of [`Window`] stopped before submitting (ADR
-/// 0384). The user's error names the stage briefly; the adapter's WARN line
+/// 0005). The user's error names the stage briefly; the adapter's WARN line
 /// names the same stage with counts and flags only. Neither ever carries UI
 /// text, a title, an address or conversation content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -340,7 +340,7 @@ pub fn choose_composer(editors: &[EditorFacts]) -> Result<(usize, usize), Stop> 
 
 /// What kind of address a page shows, for a diagnostic that must not
 /// record the address itself. A scheme the web does not use is the app's
-/// own page; the app is not named (ADR 0343 D10).
+/// own page; the app is not named (archived ADR 0343 D10).
 pub fn url_kind(url: &str) -> &'static str {
     let scheme = url
         .split_once(':')
@@ -369,7 +369,7 @@ pub fn url_kind(url: &str) -> &'static str {
 /// The Windows clipboard formats, in the order `EnumClipboardFormats`
 /// lists them, that the Codex adapter copies before it borrows the
 /// clipboard to read a thread's link, so that it can put them back (ADR
-/// 0398). `None` when one of them cannot be copied and put back faithfully,
+/// 0005). `None` when one of them cannot be copied and put back faithfully,
 /// and the clipboard must not be borrowed.
 ///
 /// Only formats whose data is a movable global memory block are copied:

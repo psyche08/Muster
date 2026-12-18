@@ -50,14 +50,14 @@ pub enum Permission {
         proto: Proto,
         port: u16,
     },
-    /// Sharing with other Macs (ADR 0426, ADR 0455). No roster scope grants
+    /// Sharing with other Macs (ADR 0017). No roster scope grants
     /// it: only this Mac's own [`DeskPolicy`] entry for the subject, bound
     /// to the pairing it was stored under.
     Desk(DeskRight),
 }
 
-/// What a desk member may do on this Mac (ADR 0426). One right per member,
-/// [`DeskGrant::share`], covers all four (ADR 0455); they differ only in
+/// What a desk member may do on this Mac (ADR 0017). One right per member,
+/// [`DeskGrant::share`], covers all four (ADR 0017); they differ only in
 /// when this Mac's state lets them through ([`DeskPolicy`]'s `allows`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeskRight {
@@ -68,7 +68,7 @@ pub enum DeskRight {
     /// Copies sent to this Mac, and this Mac's copies sent to the member.
     Clipboard,
     /// Brightness and dimming of this Mac's displays. Nothing asks for it
-    /// before display control between Macs (ADR 0433).
+    /// before display control between Macs (a later monitors slice, ADR 0017).
     Displays,
 }
 
@@ -87,7 +87,7 @@ impl Permission {
     /// High-risk permissions need an additional proof at use time (§3.4).
     /// Administering the network is the one that still does: the prompt
     /// belongs to joining and to changing who may do what. `locked.control`
-    /// left this set in ADR 0120 — the admin's grant at join is its
+    /// left this set in ADR 0004 — the admin's grant at join is its
     /// authorization, and the requesting device has already authenticated
     /// its own user.
     pub fn high_risk(&self) -> bool {
@@ -317,7 +317,7 @@ pub struct LocalPolicy {
     pub offer_agent: bool,
     pub offer_terminal: bool,
     /// Whether this machine offers itself as an external task scheduler's
-    /// runtime (`muster acp`, ADR 0009). Unlike the two above it starts off:
+    /// runtime (`muster acp`, ADR 0014). Unlike the two above it starts off:
     /// it admits work this machine's owner did not start, so it is a decision
     /// the owner makes rather than a default they inherit.
     #[serde(default)]
@@ -327,25 +327,25 @@ pub struct LocalPolicy {
     pub offer_multica: bool,
     #[serde(default)]
     pub multica_workspaces: BTreeSet<String>,
-    /// The web window (ADR 0049): the one foreign origin this machine serves
+    /// The web window (ADR 0024): the one foreign origin this machine serves
     /// on a loopback port, for members with no route to it. `None` is off,
     /// which is how a machine starts — it carries somebody else's site, so
     /// the owner says which one, if any.
     #[serde(default)]
     pub web_window: Option<WebWindow>,
-    /// Sharing with other Macs (ADR 0426, ADR 0455). Written only through
+    /// Sharing with other Macs (ADR 0017). Written only through
     /// the local owner's desk requests; a whole-policy save carries it over.
     #[serde(default)]
     pub desk: DeskPolicy,
-    /// The standing unlock (ADR 0511): this Mac unlocks itself under the
+    /// The standing unlock (ADR 0004): this Mac unlocks itself under the
     /// Locked Use cover once it has been locked for a while, and stays so
-    /// until a person touches it. On by default (ADR 0524); a policy stored
+    /// until a person touches it. On by default (ADR 0004); a policy stored
     /// before the field existed reads as on.
     #[serde(default)]
     pub standing: StandingUnlock,
 }
 
-/// This Mac's own standing unlock (ADR 0511). Once the console has been
+/// This Mac's own standing unlock (ADR 0004). Once the console has been
 /// locked, with no local input, for `delay_secs`, or as soon as a member's
 /// Locked Use operation has run, the Mac stays unlocked under the cover
 /// until local input. Requires `allow_locked_control`.
@@ -385,14 +385,14 @@ impl Default for StandingUnlock {
     }
 }
 
-/// This Mac's own say over sharing with other Macs (ADR 0426): keyboard and
+/// This Mac's own say over sharing with other Macs (ADR 0017): keyboard and
 /// mouse, the clipboard and displays, under one switch for this Mac and one
-/// right for each Mac added (ADR 0455). It never replicates: each Mac
+/// right for each Mac added (ADR 0017). It never replicates: each Mac
 /// decides who may come in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "StoredDeskPolicy")]
 pub struct DeskPolicy {
-    /// The owner's choice for "Share with other Macs" (ADR 0450, ADR 0455).
+    /// The owner's choice for "Share with other Macs" (ADR 0017).
     /// `None`, never chosen, is on: sharing is on by default, and admits
     /// nobody until the owner adds a Mac. Read it through
     /// [`DeskPolicy::enabled`]; write it through [`DeskPolicy::choose`].
@@ -409,15 +409,15 @@ pub struct DeskPolicy {
     /// It keeps sharing off whatever `sharing` says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped_reason: Option<String>,
-    /// Which interface this Mac's desk uses (ADR 0452), as
+    /// Which interface this Mac's desk uses (ADR 0017), as
     /// `muster desk options --interface` stores it: `thunderbolt`, `wifi`,
     /// `ethernet`, `peerlink` or a BSD name. `None` is `auto`, the default,
     /// and is never stored. Read it through [`DeskPolicy::interface_choice`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interface: Option<String>,
     /// The clipboard now goes with keyboard and mouse to a Mac it did not
-    /// go to before (ADR 0455): set once when the rights stored before
-    /// ADR 0455 are read, kept until the owner dismisses the local app's
+    /// go to before (ADR 0017): set once when the rights stored before
+    /// archived ADR 0455 are read, kept until the owner dismisses the local app's
     /// notice. A fresh policy never has it.
     #[serde(skip_serializing_if = "is_false")]
     pub clipboard_notice: bool,
@@ -427,19 +427,19 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// [`DeskPolicy`] as stored, with what builds before ADR 0450 and ADR 0455
+/// [`DeskPolicy`] as stored, with what builds before archived ADR 0450
 /// wrote.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct StoredDeskPolicy {
     sharing: Option<bool>,
-    /// The switch before ADR 0450. It started off and every policy save
+    /// The switch before archived ADR 0450. It started off and every policy save
     /// wrote it, so a `false` there may never have been chosen.
     enabled: Option<bool>,
     follow_desk_locks: bool,
     lock_source: Option<DeviceId>,
     allow_relay: bool,
-    /// "Send this Mac's clipboard" before ADR 0455 (ADR 0431). Every save
+    /// "Send this Mac's clipboard" before archived ADR 0455 (ADR 0017). Every save
     /// wrote it; it is read for the notice only and never written again.
     send_clipboard: Option<bool>,
     grants: BTreeMap<DeviceId, StoredDeskGrant>,
@@ -449,13 +449,13 @@ struct StoredDeskPolicy {
 }
 
 impl From<StoredDeskPolicy> for DeskPolicy {
-    /// Reads the switch written before ADR 0450 once (ADR 0450): an off
+    /// Reads the switch written before archived ADR 0450 once (ADR 0017): an off
     /// with entries stored was very likely the owner's and stays off; an
     /// off with no entry, or an on, reads as never chosen. A stop stored
     /// then was written only while sharing was on, so it reads as the stop
     /// of an owner's on and stays sticky.
     ///
-    /// Reads the rights written before ADR 0455 as one: each entry shares
+    /// Reads the rights written before archived ADR 0455 as one: each entry shares
     /// what its keyboard-and-mouse right said, which never widens keyboard
     /// and mouse. Where that starts the clipboard going to or from a Mac
     /// it did not go to or from before, the notice is set.
@@ -495,10 +495,10 @@ impl From<StoredDeskPolicy> for DeskPolicy {
     }
 }
 
-/// [`DeskPolicy::interface`]'s default (ADR 0452).
+/// [`DeskPolicy::interface`]'s default (ADR 0017).
 pub const AUTO_INTERFACE: &str = "auto";
 
-/// Whether this Mac shares with one Mac it added (ADR 0455): "Share with
+/// Whether this Mac shares with one Mac it added (ADR 0017): "Share with
 /// {mac}". On, the Mac may use this Mac's keyboard and mouse, the clipboard
 /// goes both ways, and this Mac moves onto it; off, none of that, both
 /// ways, while the entry, its colour and its place stay.
@@ -512,7 +512,7 @@ pub struct DeskGrant {
     pub pairing: DesktopPairing,
 }
 
-/// [`DeskGrant`] as stored: the three rights builds before ADR 0455 kept,
+/// [`DeskGrant`] as stored: the three rights builds before archived ADR 0455 kept,
 /// each of which they require. Read, `input` is the share; written, all
 /// three are the share, so an older build still parses the policy.
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -526,7 +526,7 @@ struct StoredDeskGrant {
 }
 
 impl StoredDeskGrant {
-    /// The rights disagree: the form stored before ADR 0455.
+    /// The rights disagree: the form stored before archived ADR 0455.
     fn split(&self) -> bool {
         self.clipboard != self.input || self.displays != self.input
     }
@@ -553,7 +553,7 @@ impl From<DeskGrant> for StoredDeskGrant {
 }
 
 impl DeskGrant {
-    /// A new entry (ADR 0455): adding or allowing a Mac shares with it.
+    /// A new entry (ADR 0017): adding or allowing a Mac shares with it.
     pub fn new_entry(pairing: DesktopPairing) -> Self {
         Self {
             share: true,
@@ -564,7 +564,7 @@ impl DeskGrant {
 
 impl DeskPolicy {
     /// The interface this Mac's desk uses, as the owner chose it (ADR
-    /// 0452): `auto` unless the owner chose another.
+    /// 0017): `auto` unless the owner chose another.
     pub fn interface_choice(&self) -> &str {
         self.interface.as_deref().unwrap_or(AUTO_INTERFACE)
     }
@@ -578,7 +578,7 @@ impl DeskPolicy {
         changed
     }
 
-    /// "Share with other Macs" as stored (ADR 0450, ADR 0455): on unless
+    /// "Share with other Macs" as stored (ADR 0017): on unless
     /// the owner turned it off or it stopped by itself.
     pub fn enabled(&self) -> bool {
         self.stopped_reason.is_none() && self.sharing != Some(false)
@@ -587,13 +587,13 @@ impl DeskPolicy {
     /// Whether this Mac shares now: [`DeskPolicy::enabled`], except that
     /// while the owner never chose, `held` (Flowbar's Universal Control
     /// runs) turns it off for as long as it lasts, with nothing written
-    /// (ADR 0450).
+    /// (ADR 0017).
     pub fn shares(&self, held: bool) -> bool {
         self.enabled() && !(held && self.sharing.is_none())
     }
 
     /// Whether this Mac's owner added `peer` and shares with it ("Share
-    /// with {mac}" on, ADR 0455). This Mac's own switch is not read.
+    /// with {mac}" on, ADR 0017). This Mac's own switch is not read.
     pub fn shared_with(&self, peer: &DeviceId) -> bool {
         self.grants.get(peer).is_some_and(|grant| grant.share)
     }
@@ -625,7 +625,7 @@ impl DeskPolicy {
 
     /// The local half of a desk decision, for a subject whose entry and
     /// pairing `authorize` has already checked. Nothing passes unless the
-    /// entry shares, this Mac shares now and no cover is up (ADR 0455);
+    /// entry shares, this Mac shares now and no cover is up (ADR 0017);
     /// the arms then differ in the run and the lock. `allow_locked_control`
     /// plays no part: it must never let keys into a locked Mac.
     fn allows(&self, right: DeskRight, grant: &DeskGrant, target: &TargetState) -> bool {
@@ -637,7 +637,7 @@ impl DeskPolicy {
             DeskRight::PointerPlacement => target.run_active && target.locked,
             // Display control rides the monitors RPC, not the desk run.
             // Locked handling is per display operation, and a restore has
-            // its own access path (ADR 0433).
+            // its own access path (a later monitors slice, ADR 0017).
             DeskRight::Displays => true,
         }
     }
@@ -664,7 +664,7 @@ impl Default for LocalPolicy {
             service_grants: ServiceGrants::default(),
             desktop_pairings: Default::default(),
             // Control while the screen is locked starts on where Locked Use
-            // exists: on a Mac (ADR 0524).
+            // exists: on a Mac (ADR 0004).
             allow_locked_control: cfg!(target_os = "macos"),
             // Every other app is allowed explicitly per target, not by default.
             ax_allowlist: vec![
@@ -703,7 +703,7 @@ impl LocalPolicy {
 
     /// Whether Muster may drive the desktop app `bundle_id` names on this
     /// machine: one the owner put in [`Self::ax_allowlist`], or Orca, whose
-    /// control is always on and needs no entry (ADR 0502). An entry for
+    /// control is always on and needs no entry (ADR 0011). An entry for
     /// Orca stored by an earlier build changes nothing, and removing it
     /// turns nothing off.
     pub fn allows_app(&self, bundle_id: &str) -> bool {
@@ -797,7 +797,7 @@ pub struct TargetState {
     /// This Mac's desk run register is active. False refuses keyboard,
     /// pointer placement and clipboard; displays do not read it.
     pub run_active: bool,
-    /// Flowbar's Universal Control runs on this Mac (ADR 0450). While the
+    /// Flowbar's Universal Control runs on this Mac (ADR 0017). While the
     /// owner never chose to share, true refuses every desk right, as
     /// sharing off does ([`DeskPolicy::shares`]).
     pub held: bool,
@@ -827,7 +827,7 @@ pub fn authorize(
     let Some(member) = state.active(subject) else {
         return Decision::Deny("not an active member");
     };
-    // Linux devices are controlled only: they serve, never act (ADR 0404).
+    // Linux devices are controlled only: they serve, never act (ADR 0003).
     // The kind comes from the admin-signed roster, not from the caller.
     if member.record.kind.controlled_only() {
         return Decision::Deny("a controlled-only device cannot act on other devices");
@@ -870,7 +870,7 @@ pub fn authorize(
     Decision::Allow
 }
 
-/// The desk branch (ADR 0426): neither a scope nor `service_grants` can
+/// The desk branch (ADR 0017): neither a scope nor `service_grants` can
 /// grant it, and there is no blanket rule. Only this Mac's entry for the
 /// subject, stored under the subject's current pairing with this Mac.
 fn authorize_desk(
@@ -922,7 +922,7 @@ mod tests {
     use super::*;
     use crate::identity::{HwSigner, SoftSigner};
 
-    /// Orca's control is always on (ADR 0502): no entry is needed, and a
+    /// Orca's control is always on (ADR 0011): no entry is needed, and a
     /// stored list without one, or one that had it removed, still allows
     /// it. Every other app still needs its entry.
     #[test]
@@ -1096,7 +1096,7 @@ mod tests {
         assert!(authorize(roster.state(), &phone, &read, &policy, &locked).is_allow());
     }
 
-    /// ADR 0524: control while locked and the standing unlock start on, and a
+    /// ADR 0004: control while locked and the standing unlock start on, and a
     /// policy stored before the standing switch existed reads it as on.
     #[test]
     fn locked_control_and_the_standing_unlock_start_on() {
@@ -1140,7 +1140,7 @@ mod tests {
         assert!(policy.web_window.is_none());
     }
 
-    /// CatDesk was removed (ADR 0447). A policy and a roster written while
+    /// CatDesk was removed (ADR 0013). A policy and a roster written while
     /// it was supported still load, and what they say of it is ignored: its
     /// allowlist entry names no app, its grants match no app, and every
     /// other provider keeps its answer.
@@ -1228,7 +1228,7 @@ mod tests {
         (roster, phone.public_key().device_id())
     }
 
-    /// ADR 0404: a Linux device is refused as a subject whatever its record
+    /// ADR 0003: a Linux device is refused as a subject whatever its record
     /// holds and whatever the target's own service rules allow.
     #[test]
     fn controlled_only_subject_is_always_refused() {
@@ -1458,7 +1458,7 @@ mod tests {
             decide(&agent(Some("codex"), false), &lenient, &locked),
             Decision::Allow
         );
-        // ADR 0120: the admin's grant is the authorization; no per-operation
+        // ADR 0004: the admin's grant is the authorization; no per-operation
         // signature. Administering the network still asks.
         assert_eq!(
             decide(&Permission::LockedControl, &lenient, &locked),
@@ -1581,7 +1581,7 @@ mod tests {
         (roster, host, record)
     }
 
-    /// Sharing on as it starts, never chosen (ADR 0450), with an entry for
+    /// Sharing on as it starts, never chosen (ADR 0017), with an entry for
     /// `peer` under its current pairing.
     fn desk_policy(state: &State, host: DeviceId, peer: DeviceId, grant: DeskGrant) -> LocalPolicy {
         let mut policy = LocalPolicy::default();
@@ -1842,7 +1842,7 @@ mod tests {
         );
     }
 
-    /// One right per Mac (ADR 0455): an entry that shares gets what this
+    /// One right per Mac (ADR 0017): an entry that shares gets what this
     /// Mac's state lets through; one that does not gets nothing, in any
     /// state.
     #[test]
@@ -1958,11 +1958,11 @@ mod tests {
         assert_eq!(TargetState::default().host, None);
     }
 
-    /// Every arm needs this Mac's switch (ADR 0455): sharing off, a stop
+    /// Every arm needs this Mac's switch (ADR 0017): sharing off, a stop
     /// that came by itself and Flowbar's hold of a default never chosen
     /// refuse all four, and a cover too. Keyboard, pointer and clipboard
     /// also need an active run; displays do not. Flowbar's hold turns off
-    /// only a default the owner never chose (ADR 0450).
+    /// only a default the owner never chose (ADR 0017).
     #[test]
     fn desk_arms_follow_the_switch() {
         let (roster, host, record) = desk_roster(&[]);
@@ -2019,8 +2019,8 @@ mod tests {
         assert!(allowed(roster.state(), &peer, &policy, &locked(covered)).is_empty());
     }
 
-    /// New entries share (ADR 0455); a Mac starts sharing by default with
-    /// no entry (ADR 0450), with relay and lock-following off and no
+    /// New entries share (ADR 0017); a Mac starts sharing by default with
+    /// no entry (ADR 0017), with relay and lock-following off and no
     /// notice; a policy stored before the desk existed reads as that. An
     /// entry is stored with all three rights an older build requires, each
     /// equal to the share, and neither the sender's old switch nor an
@@ -2049,7 +2049,7 @@ mod tests {
                 DeskGrant { share, pairing }
             );
         }
-        // ADR 0452: the interface is `auto` and stored as nothing.
+        // ADR 0017: the interface is `auto` and stored as nothing.
         assert_eq!(desk.interface_choice(), "auto");
         assert!(desk.interface.is_none());
         let stored = serde_json::json!({
@@ -2080,7 +2080,7 @@ mod tests {
         policy.desk.clipboard_notice = false;
 
         // An explicit interface is stored and read back; `auto` again
-        // stores nothing (ADR 0452).
+        // stores nothing (ADR 0017).
         assert!(policy.desk.set_interface("bridge0"));
         assert!(!policy.desk.set_interface("bridge0"));
         assert_eq!(policy.desk.interface_choice(), "bridge0");
@@ -2100,10 +2100,10 @@ mod tests {
         assert!(read.desk.interface.is_none());
     }
 
-    /// Sharing on by default (ADR 0450): a fresh policy is on and stores no
+    /// Sharing on by default (ADR 0017): a fresh policy is on and stores no
     /// choice; an explicit off is stored as `"sharing": false` and reads
     /// back off; the owner's choices and the stops follow §5.9; the switch
-    /// builds before ADR 0450 wrote is read once (critic U1-2); and the
+    /// builds before archived ADR 0450 wrote is read once (critic U1-2); and the
     /// Access page's whole-policy save keeps the choice.
     #[test]
     fn desk_sharing_default_and_storage() {
@@ -2232,7 +2232,7 @@ mod tests {
         }
     }
 
-    /// One stored entry, as builds before ADR 0455 wrote it.
+    /// One stored entry, as builds before archived ADR 0455 wrote it.
     fn old_grant(input: bool, clipboard: bool, displays: bool) -> serde_json::Value {
         serde_json::json!({
             "input": input,
@@ -2242,7 +2242,7 @@ mod tests {
         })
     }
 
-    /// Every form builds before ADR 0455 stored reads as one right, the
+    /// Every form builds before archived ADR 0455 stored reads as one right, the
     /// keyboard-and-mouse one, which never widens keyboard and mouse: all
     /// eight combinations, an entry without the clipboard or displays key,
     /// and the sender's old switch either way.
@@ -2288,7 +2288,7 @@ mod tests {
     }
 
     /// The notice that the clipboard now goes with keyboard and mouse (ADR
-    /// 0455): set when the rights stored before are read and some Mac that
+    /// 0017): set when the rights stored before are read and some Mac that
     /// shares now did not have the clipboard both ways then; never for a
     /// fresh policy, a policy already in the new form, or a desk whose
     /// shared Macs already had it; kept once set until cleared.
@@ -2299,7 +2299,7 @@ mod tests {
         // Fresh: no desk, or a desk with no right stored before.
         assert!(!notice(serde_json::json!({})));
         assert!(!LocalPolicy::default().desk.clipboard_notice);
-        // The defaults before ADR 0455 (D12): sending off, the clipboard
+        // The defaults before archived ADR 0455 (D12): sending off, the clipboard
         // right off.
         assert!(notice(serde_json::json!({
             "send_clipboard": false,
@@ -2315,7 +2315,7 @@ mod tests {
             "send_clipboard": false,
             "grants": { x.to_hex(): old_grant(true, true, true) },
         })));
-        // Before ADR 0431 there was no sender's switch: nothing was sent.
+        // Before ADR 0017 there was no sender's switch: nothing was sent.
         assert!(notice(serde_json::json!({
             "grants": { x.to_hex(): old_grant(true, true, false) },
         })));
@@ -2343,7 +2343,7 @@ mod tests {
         assert!(notice(serde_json::to_value(&desk).unwrap()));
     }
 
-    /// What this build stores still parses in the builds before ADR 0455,
+    /// What this build stores still parses in the builds before archived ADR 0455,
     /// whose entries require every right (main at 3bd135c3, 1.7.0-beta1):
     /// the entries survive a rollback with the clipboard right equal to the
     /// share, and the sender's switch reads as their own default, off.

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- English, the default language (ADR 0412). Every entry but the untranslatable ones has a
+<!-- English, the default language (ADR 0018). Every entry but the untranslatable ones has a
      Simplified Chinese counterpart in values-zh-rCN/strings.xml with the same format arguments. -->
 <resources>
     <!-- The same in both languages. -->
     <string name="app_name" translatable="false">Muster</string>
     <string name="network_relay" translatable="false">Relay</string>
 
-    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0412). Not display text. -->
+    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0018). Not display text. -->
     <string name="core_locale">en</string>
 
     <!-- Shared words -->

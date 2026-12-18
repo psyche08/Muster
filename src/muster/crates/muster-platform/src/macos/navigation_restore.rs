@@ -48,7 +48,7 @@ pub(super) fn from_url(controls: &Controls, raw: &str) -> Option<Page> {
         .or_else(|| controls.pages.chat_id(raw).map(Page::Chat))
 }
 /// The page `window` shows, when it shows exactly one: one frame capture,
-/// decided in Shared Rust (ADR 0343 D2, D3).
+/// decided in Shared Rust (archived ADR 0343 D2, D3).
 fn selection(controls: &Controls, window: &Element) -> Option<Page> {
     let mut host = super::ax_capture::LiveHost::new(window.clone());
     muster_agent::ax_engine::surface::page(
@@ -66,7 +66,7 @@ pub struct CreationForm {
     provider: &'static str,
 }
 tokio::task_local! { pub(super) static FORM: std::sync::Arc<std::sync::Mutex<Option<CreationForm>>>; }
-/// Not an `async fn`, which would hold `operation` twice (ADR 0226).
+/// Not an `async fn`, which would hold `operation` twice (ADR 0001).
 pub fn track_form<F: Future>(
     slot: std::sync::Arc<std::sync::Mutex<Option<CreationForm>>>,
     operation: F,
@@ -208,7 +208,7 @@ impl Snapshot {
 
     /// The controls of the current window that open `page` by its URL
     /// and can be pressed: one shell capture, decided in Shared Rust
-    /// (ADR 0343 D2, D3). Empty unless the whole window was read.
+    /// (archived ADR 0343 D2, D3). Empty unless the whole window was read.
     fn exact_links(&self, page: &Page) -> Vec<Element> {
         let Some(w) = self.current_window() else {
             return Vec::new();

@@ -108,7 +108,7 @@ pub fn read_label<N: LabelNode>(control: &N) -> (Option<Vec<String>>, usize, usi
 /// Whether a row's passive child labels are read to find its exact title.
 /// A row already named exactly `expected` needs no read. A session row is a
 /// button or, since Claude 6.28899, a link whose name joins the title with
-/// its status and pull-request labels (ADR 0343); a link was once never
+/// its status and pull-request labels (ADR 0006); a link was once never
 /// read, so such a row could not match. With `exact_navigation` a named row
 /// is read only when its name contains the title.
 pub fn reads_row_labels(
@@ -194,7 +194,7 @@ pub fn title_matches(
         composite.push_str(label);
     }
     // Claude may instead name the row with every passive label, status
-    // included, joined in visual order (ADR 0224). Each label passed the
+    // included, joined in visual order (ADR 0006). Each label passed the
     // checks above; this is the same exact comparison against that join.
     !has_metadata
         || title == composite
@@ -212,7 +212,7 @@ fn metadata_label(label: &str) -> bool {
         return false;
     }
     // A row with a single pull request names its state without a count
-    // (ADR 0213); the counted forms are checked below.
+    // (ADR 0006); the counted forms are checked below.
     if matches!(label, "SSH" | "Open" | "Merged" | "Merge conflicts")
         || ["Started by Claude from ", "Forked from "]
             .iter()

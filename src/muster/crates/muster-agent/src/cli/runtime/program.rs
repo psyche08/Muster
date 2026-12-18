@@ -2,7 +2,7 @@
 //! which tracks its model support, before potentially stale standalone
 //! installations. On Windows a standalone install the user put on PATH or
 //! in `~/.local/bin` wins, and the Codex package's copy is the fallback
-//! (ADR 0384). Also the PATH a CLI child starts with (ADR 0329).
+//! (ADR 0005). Also the PATH a CLI child starts with (ADR 0008).
 use std::path::{Path, PathBuf};
 
 pub(crate) fn resolve(agent: &str) -> Option<PathBuf> {
@@ -10,7 +10,7 @@ pub(crate) fn resolve(agent: &str) -> Option<PathBuf> {
 }
 
 /// The standalone CLI in the user's directories, skipping a desktop app's
-/// bundled copy: the `codex` a terminal such as Orca's runs (ADR 0374).
+/// bundled copy: the `codex` a terminal such as Orca's runs (ADR 0014).
 pub(crate) fn resolve_standalone(agent: &str) -> Option<PathBuf> {
     first_native(candidates(agent, false))
 }
@@ -37,7 +37,7 @@ fn candidates(agent: &str, bundled: bool) -> Vec<PathBuf> {
 /// Mac's ChatGPT app ships the CLI that tracks its model support, so it
 /// comes first. The Windows package's copy comes last: a `codex.exe` the
 /// user installed on PATH or in `~/.local/bin` is their explicit choice,
-/// and the package's copy is trusted no more than those (ADR 0384).
+/// and the package's copy is trusted no more than those (ADR 0005).
 const APP_COPY_FIRST: bool = !cfg!(windows);
 
 /// `name` in each directory, in order, with the desktop app's own copies
@@ -74,7 +74,7 @@ const CODEX_PACKAGE_FAMILY: &str = "OpenAI.Codex_2p2nqsd0c76g0";
 /// one. On Windows the Codex package carries `codex.exe` but registers no
 /// `codex` execution alias, and an alias is a reparse point whose PE header
 /// [`native_executable`] cannot read anyway, so the package's own copy is
-/// found through the package API (ADR 0384). Every caller of [`resolve`]
+/// found through the package API (ADR 0005). Every caller of [`resolve`]
 /// gets it when no other `codex.exe` is found: Muster-run CLI sessions, side
 /// chat and composer predictions.
 pub(crate) fn app_bundled(agent: &str, home: Option<&Path>) -> Vec<PathBuf> {
@@ -219,7 +219,7 @@ mod package {
 /// the current nvm Node, the user's own, then Homebrew's. Windows has no
 /// Homebrew or `/usr/local`: there those paths would name folders under the
 /// drive root, which any local account may create, so they are no
-/// candidates (ADR 0384).
+/// candidates (ADR 0005).
 fn user_dirs(home: Option<&Path>, nvm: Option<&str>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = home {
@@ -320,7 +320,7 @@ fn node_version(output: &str) -> Option<String> {
 /// `agent` in the directories [`resolve_standalone`] searches, as any
 /// executable file: a provider CLI that ships as a launcher script, such as
 /// Antigravity's Homebrew `agy`, runs only to answer a quota probe
-/// (ADR 0513).
+/// (ADR 0013).
 pub(crate) fn resolve_executable(agent: &str) -> Option<PathBuf> {
     candidates(agent, false).into_iter().find(|path| {
         path.metadata().is_ok_and(|m| {

@@ -1,6 +1,6 @@
 // DeepSeek Harness (DSH) design tokens for the session screen chrome and the
 // execution trace. Values are read from the installed DeepSeek Harness 0.2.1
-// client's design-platform/alias CSS (see ADR 0083). Presentation only: no
+// client's design-platform/alias CSS (see ADR 0007). Presentation only: no
 // session, authorization or send state is derived here.
 #if canImport(SwiftUI)
 import SwiftUI
@@ -72,7 +72,7 @@ struct SessionChromePalette {
 }
 
 /// Geometry shared by the session header, view tabs and trace page. The
-/// header's and tabs' type comes from the `ChatFont` tokens (ADR 0342); the
+/// header's and tabs' type comes from the `ChatFont` tokens (ADR 0010); the
 /// trace page keeps its own DSH sizes below.
 enum SessionChromeMetrics {
     static let headerMinHeight: CGFloat = 76

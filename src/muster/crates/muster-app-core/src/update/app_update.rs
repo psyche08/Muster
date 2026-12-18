@@ -1,4 +1,4 @@
-//! The phone update reminder's reducer steps (ADR 0417, ADR 0535): ask the
+//! The phone update reminder's reducer steps (ADR 0021): ask the
 //! download page at launch and on return to the foreground, show the dialog,
 //! and open the page, or on HarmonyOS the system's installer, if the person
 //! chooses to update.
@@ -49,7 +49,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, action: app::AppUpdateAction)
     }
 }
 
-/// The shell's answer to opening the HarmonyOS installer link (ADR 0535): if
+/// The shell's answer to opening the HarmonyOS installer link (ADR 0021): if
 /// the system could not open it, the release page opens instead.
 pub(super) fn install_opened(state: &mut State, ctx: &Ctx, id: u64, result: &app::EffectResult) {
     let Some(url) = state.app_update.install_opened(id, result.ok) else {

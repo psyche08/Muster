@@ -1,4 +1,4 @@
-//! Daily price catalog refresh (ADR 0390). A desktop or server daemon fetches
+//! Daily price catalog refresh (ADR 0013). A desktop or server daemon fetches
 //! the CC Switch model price table once a day and
 //! installs them when they are valid and newer than the bundled snapshot.
 //! The last download is kept beside the store, so a restart prices with it

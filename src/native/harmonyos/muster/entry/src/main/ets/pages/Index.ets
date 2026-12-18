@@ -29,7 +29,7 @@ struct Index {
   /** The update reminder already on screen, so a new frame does not open it twice. */
   private appUpdateShown: boolean = false;
 
-  // The phone update reminder (ADR 0417): Rust decides when it shows and what
+  // The phone update reminder (ADR 0021): Rust decides when it shows and what
   // it says; "Update" has Rust open the download page.
   @Monitor('model.vm')
   appUpdateChanged(): void {
@@ -164,7 +164,7 @@ struct Index {
     if (chat?.canInterrupt) {
       items.push({ value: $r('app.string.common_stop'), action: (): void => { this.model.core?.agentInterrupt(); } });
     }
-    // Rust names the open chat's row key only while End process would act (ADR 0540).
+    // Rust names the open chat's row key only while End process would act (ADR 0008).
     if ((chat?.endProcessKey ?? '') !== '') {
       items.push({ value: $r('app.string.agents_end_process'), action: (): void => {
         confirmEndProcess(this.getUIContext(), this.model.vm.chat?.endProcessKey ?? '',

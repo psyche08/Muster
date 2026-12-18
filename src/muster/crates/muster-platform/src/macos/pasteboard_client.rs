@@ -1,11 +1,11 @@
 //! musterd's side of the desk pasteboard helper, `muster-panel
-//! --desk-pasteboard` (ADR 0431): it starts the helper, polls the board's
+//! --desk-pasteboard` (ADR 0017): it starts the helper, polls the board's
 //! change count, reads a changed board, writes clips from other Macs, and
 //! turns what it reads into the copies this Mac sends. The protocol is
 //! [`crate::pasteboard_wire`]; the helper is [`super::pasteboard`].
 //!
 //! Everything here runs on musterd's tokio runtime, never on its main
-//! thread (ADR 0164), and never touches the pasteboard: the helper does, on
+//! thread (ADR 0018), and never touches the pasteboard: the helper does, on
 //! its own main thread. Which copies are sent, and that a remote write is
 //! never sent back, is `muster_desk::clipboard::Watcher`'s. What the client
 //! guarantees:

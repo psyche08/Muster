@@ -1,4 +1,4 @@
-//! One capture format for every Accessibility read (ADR 0343 D2).
+//! One capture format for every Accessibility read (archived ADR 0343 D2).
 //!
 //! A capture is a bounded copy of part of an app's element tree, taken in
 //! one walk, with the reason the walk stopped early when it did. Every

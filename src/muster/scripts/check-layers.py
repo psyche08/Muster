@@ -23,14 +23,14 @@ ALLOWED = {
     "muster-core": set(),
     "muster-proto": set(),
     "muster-paths": set(),
-    # The display-string catalog and the process's display locale (ADR 0412).
+    # The display-string catalog and the process's display locale (ADR 0018).
     "muster-i18n": set(),
     "muster-local": set(),
-    # File protection's rule model and decision (ADR 0378): pure, like the
+    # File protection's rule model and decision (ADR 0023): pure, like the
     # trust model, so the app core and the extension's ABI share it.
     "muster-fileguard": set(),
     "muster-windows-tpm": {"muster-core"},
-    # The Linux device key: TPM 2.0 commands over /dev/tpmrm0 (ADR 0404).
+    # The Linux device key: TPM 2.0 commands over /dev/tpmrm0 (ADR 0003).
     "muster-linux-tpm": {"muster-core"},
     # Infrastructure: storage, transport, relay, push.
     "muster-store": {"muster-core"},
@@ -43,24 +43,24 @@ ALLOWED = {
     # device key, so it reads identities from the foundation.
     "muster-logs": {"muster-core"},
     # Services (the integration layer): Agent Halo, terminals, the browser host.
-    "muster-agent": {"muster-proto", "muster-core", "muster-i18n"},  # Keyed daemon text (ADR 0412).
+    "muster-agent": {"muster-proto", "muster-core", "muster-i18n"},  # Keyed daemon text (ADR 0018).
     "muster-terminal": {"muster-proto", "muster-core"},
     "muster-browser": {"muster-local", "muster-paths"},
-    # Display brightness rules (ADR 0421): pure, no I/O; device ids from the
+    # Display brightness rules (ADR 0017): pure, no I/O; device ids from the
     # foundation, display text from the caller.
     "muster-monitors": {"muster-core"},
     # The web window serves one foreign origin on a loopback port; it knows
     # nothing of Muster's own types.
     "muster-web": {"muster-local"},
     # Universal Control's portable input model, macOS key tables, validation,
-    # rate limits and desk geometry (ADR 0422): pure policy, no OS calls; the
+    # rate limits and desk geometry (ADR 0017): pure policy, no OS calls; the
     # macOS shim and its adapter live in muster-platform. `wire` converts and
-    # bounds the `desk.v1` frames (ADR 0428).
+    # bounds the `desk.v1` frames (ADR 0017).
     "muster-desk": {"muster-core", "muster-proto"},
     # OS adapters: what only the operating system provides, behind traits.
-    # The monitors helper and its client (ADR 0432) speak muster-monitors'
+    # The monitors helper and its client (ADR 0017) speak muster-monitors'
     # types; muster-monitors never depends back. The macOS input adapter
-    # serves the desk engine (ADR 0424).
+    # serves the desk engine (ADR 0017).
     "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-monitors", "muster-desk"},
     # Composition: the daemon and its command line.
     "muster-secure-surface": {"muster-local"},
@@ -79,10 +79,10 @@ ALLOWED = {
         "muster-agent",
         "muster-platform",
         "muster-paths",
-        "muster-logs",  # The hourly log uploader the daemon composes (ADR 0227).
-        "muster-monitors",  # The monitors actor's brightness rules (ADR 0432).
-        "muster-desk",  # The desk.v1 service's codec, admission and engine (ADR 0428).
-        "muster-i18n",  # The desk's update deferral and refusal text (ADR 0412, 0429).
+        "muster-logs",  # The hourly log uploader the daemon composes (ADR 0022).
+        "muster-monitors",  # The monitors actor's brightness rules (ADR 0017).
+        "muster-desk",  # The desk.v1 service's codec, admission and engine (ADR 0017).
+        "muster-i18n",  # The desk's update deferral and refusal text (ADRs 0018 and 0017).
     },
     # A client of the daemon's socket, like the command line: it serves an
     # external task scheduler's protocol and hands every turn to musterd.
@@ -99,14 +99,14 @@ ALLOWED = {
         "muster-terminal",
         "muster-core",
         "muster-net",
-        "muster-fileguard",  # Validates the file protection draft (ADR 0378).
-        "muster-i18n",  # ViewModel display strings (ADR 0412).
-        "muster-desk",  # The draft's arrangement rules, public API only (ADR 0436).
-        "muster-monitors",  # The displays' detail line and apply mode (ADR 0436).
+        "muster-fileguard",  # Validates the file protection draft (ADR 0023).
+        "muster-i18n",  # ViewModel display strings (ADR 0018).
+        "muster-desk",  # The draft's arrangement rules, public API only (ADR 0017).
+        "muster-monitors",  # The displays' detail line and apply mode (ADR 0017).
     },
     "muster-ffi": {"muster-paths", "muster-app-core", "muster-terminal", "muster-i18n"},
     # The C ABI of the Endpoint Security system extension, a separate root
-    # process (ADR 0378): its storage and the decision, nothing else.
+    # process (ADR 0023): its storage and the decision, nothing else.
     "muster-fileguard-ffi": {"muster-fileguard"},
 }
 

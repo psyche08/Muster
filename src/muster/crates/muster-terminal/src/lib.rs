@@ -260,7 +260,7 @@ pub fn line_delta(previous: &[String], current: &[String]) -> Option<LineDelta> 
 }
 
 /// One screen row with its style runs and cell widths (the `TerminalLine`
-/// encoding, ADR 0376).
+/// encoding, ADR 0015).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StyledRow {
     pub text: String,

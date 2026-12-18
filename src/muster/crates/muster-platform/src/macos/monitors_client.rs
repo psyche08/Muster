@@ -1,5 +1,5 @@
 //! musterd's side of the monitors helper, `muster-panel --monitors`
-//! (ADR 0432): it starts the helper, matches replies to requests, pings the
+//! (ADR 0017): it starts the helper, matches replies to requests, pings the
 //! helper's main thread, and turns answers into the values
 //! `muster-monitors` decides with. The protocol is
 //! [`crate::monitors_wire`]; the helper is [`super::monitors_helper`].
@@ -60,7 +60,7 @@ pub struct Ready {
     pub display_services: bool,
     /// The IOAVService I2C calls could be loaded.
     pub ddc: bool,
-    /// The display configuration call could be found (ADR 0434).
+    /// The display configuration call could be found (ADR 0017).
     pub configuration: bool,
 }
 
@@ -307,7 +307,7 @@ impl MonitorsClient {
         written(self.set(uuid, Value::of_hardware(hardware), true).await)
     }
 
-    /// Disconnects or reconnects a display (ADR 0434). The helper's main
+    /// Disconnects or reconnects a display (ADR 0017). The helper's main
     /// thread runs the last-display guard and the call in one turn and may
     /// stay busy for seconds: while this is in flight, musterd allows
     /// [`CONFIGURATION_PING_DEADLINE`] for a ping's echo. Read the answer

@@ -1,4 +1,4 @@
-//! The C ABI of the macOS Endpoint Security extension (ADR 0378), declared
+//! The C ABI of the macOS Endpoint Security extension (ADR 0023), declared
 //! in `include/muster_fileguard.h`.
 //!
 //! The extension is a separate root process launched by the system, not an
@@ -35,7 +35,7 @@ pub const RULES_FILE: &str = "rules.json";
 /// The account that manages the rules (`muster_fileguard::Owner`), next to
 /// them.
 pub const OWNER_FILE: &str = "owner.json";
-/// Present while a configuration profile forces the rules (ADR 0501): the
+/// Present while a configuration profile forces the rules (ADR 0023): the
 /// stored rules are the profile's, and go with it.
 pub const MANAGED_FILE: &str = "managed";
 /// The most files one event names (rename, link, clone, copy, exchange: 2).
@@ -75,7 +75,7 @@ impl System {
     }
 }
 
-/// A process running when the process tree started (ADR 0525).
+/// A process running when the process tree started (ADR 0023).
 #[derive(Clone, Debug)]
 pub struct Running {
     pub pid: i32,
@@ -113,7 +113,7 @@ pub struct Engine {
     applying: Mutex<()>,
     /// Taken after `active` whenever both are held.
     events: Arc<Mutex<Records>>,
-    /// The recorder thread's queue (ADR 0526): a denial or an audit is
+    /// The recorder thread's queue (ADR 0023): a denial or an audit is
     /// handed to it, so that deciding never formats a record or waits for
     /// `events`. `None` when the thread could not start, and records are
     /// then made where the decision is.
@@ -127,7 +127,7 @@ pub struct Engine {
     roots_notice: Mutex<String>,
     /// Why the policy a profile forces is not in force (`ExtensionStatus`).
     policy_error: Mutex<String>,
-    /// Who started whom, for rules with `tree:` entries (ADR 0525). Never
+    /// Who started whom, for rules with `tree:` entries (ADR 0023). Never
     /// held while another lock is taken.
     tree: Mutex<Lineage>,
     denied: AtomicU64,
@@ -452,7 +452,7 @@ impl Engine {
         };
     }
 
-    /// The policy a configuration profile forces (ADR 0501): `Some` with
+    /// The policy a configuration profile forces (ADR 0023): `Some` with
     /// its rule set while one does, `None` once none does. A forced policy
     /// replaces the rules in force, whoever manages them, and nobody can
     /// change it from the app; when its profile is removed its rules go
@@ -595,7 +595,7 @@ impl Engine {
     /// Decides one event of the process `actor`, whose parent the event
     /// names as `parent`. When a rule in force has `tree:` entries, the
     /// event carries the process's ancestors from the process tree, or none
-    /// when the tree holds neither (ADR 0525).
+    /// when the tree holds neither (ADR 0023).
     pub fn judge(&self, event: &Event, actor: Pid, parent: Pid) -> Verdict {
         let (compiled, era) = self.compiled();
         let verdict = if compiled.uses_ancestry() {
@@ -656,7 +656,7 @@ impl Engine {
     }
 
     /// Counts a denial or an audit, and hands it to the recorder thread
-    /// (ADR 0526).
+    /// (ADR 0023).
     fn note(&self, compiled: &Arc<Compiled>, era: u64, event: &Event, pid: i32, verdict: Verdict) {
         let counter = match verdict.decision {
             Decision::Allow => return,
@@ -1513,7 +1513,7 @@ unsafe fn on_engine<R: Default>(engine: *const Engine, f: impl FnOnce(&Engine) -
 }
 
 /// Whether a rule in force has `tree:` entries: the extension then feeds
-/// the process tree (ADR 0525).
+/// the process tree (ADR 0023).
 ///
 /// # Safety
 /// `engine` must be null or live.
@@ -1655,7 +1655,7 @@ pub unsafe extern "C" fn muster_fileguard_apply(
     }
 }
 
-/// Applies the policy a configuration profile forces (ADR 0501): its rule
+/// Applies the policy a configuration profile forces (ADR 0023): its rule
 /// set (JSON) while `present`, none otherwise. 1 when the rules in force
 /// changed, 0 when they did not, -1 when the policy changed nothing
 /// because it was refused (`error` says why, as the status does).
@@ -2471,7 +2471,7 @@ mod tests {
         let engine = Engine::open(dir.path());
         engine.apply(&rules(1), OWNER.into()).unwrap();
         // A decision snapshots the rules and the recorder thread records it
-        // afterwards (ADR 0526); the rules change hands in between.
+        // afterwards (ADR 0023); the rules change hands in between.
         let era = engine.read().era;
         engine
             .apply(&RuleSet::new(2, Vec::new()).to_json(), OWNER.into())
@@ -2615,7 +2615,7 @@ mod tests {
 
     #[test]
     fn deciding_never_waits_for_the_records() {
-        // ADR 0526: a denial is counted at once and recorded off the
+        // ADR 0023: a denial is counted at once and recorded off the
         // decision path, so a held records lock does not hold it up.
         let dir = tempfile::tempdir().unwrap();
         let engine = Arc::new(Engine::open(dir.path()));
@@ -2695,7 +2695,7 @@ mod tests {
     /// Services translocating an app inside the rule, Time Machine mounting
     /// a local snapshot); others may not. What such a mount shows is not
     /// followed: below its mount point no rule names the files, and reading
-    /// them there is not judged (ADR 0378, the exempt mounter's exposure).
+    /// them there is not judged (ADR 0023, the exempt mounter's exposure).
     #[test]
     fn an_exempt_mount_shows_the_files_where_no_rule_watches() {
         let dir = tempfile::tempdir().unwrap();
@@ -3142,7 +3142,7 @@ mod tests {
         assert!(blocks_more(&exact, &set(&[(inside, Exact, Block)])));
         assert!(blocks_more(&set(&[(notes, Subtree, Audit)]), &current));
         // A rule of the default policy that lists nobody yet blocks nothing,
-        // and covers nothing for a rule that comes after it (ADR 0522).
+        // and covers nothing for a rule that comes after it (ADR 0023).
         let mut listing_nobody = set(&[("/Users/example", Subtree, Block)]);
         listing_nobody.rules[0].others = Others::Allow;
         assert!(!blocks_more(&current, &listing_nobody));
@@ -3150,7 +3150,7 @@ mod tests {
         let mut listing_one = listing_nobody.clone();
         listing_one.rules[0].refused = vec!["team:ABCDE12345".parse().unwrap()];
         assert!(blocks_more(&current, &listing_one));
-        // A turned-off rule blocks nothing either (ADR 0525).
+        // A turned-off rule blocks nothing either (ADR 0023).
         let mut off = set(&[("/Users/example", Subtree, Block)]);
         off.rules[0].disabled = true;
         assert!(!blocks_more(&current, &off));
@@ -3158,7 +3158,7 @@ mod tests {
     }
 
     /// A profile's policy replaces the rules whoever manages them, nobody
-    /// changes it from the app, and it leaves with the profile (ADR 0501).
+    /// changes it from the app, and it leaves with the profile (ADR 0023).
     #[test]
     fn a_forced_policy_replaces_the_rules_until_its_profile_is_removed() {
         let dir = tempfile::tempdir().unwrap();

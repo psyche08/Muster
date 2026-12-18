@@ -1,5 +1,5 @@
 # Desktop Chat mode: the Claude and ChatGPT apps' conversations
-# (update/desktop_chats.rs, ADR 0412).
+# (update/desktop_chats.rs, ADR 0018).
 
 [choose_app]
 en = "Choose Claude or ChatGPT"

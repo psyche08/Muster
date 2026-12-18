@@ -1,4 +1,4 @@
-// The DSH-aligned session trace page (ADR 0083): a toolbar, a 50pt three-lane
+// The DSH-aligned session trace page (ADR 0007): a toolbar, a 50pt three-lane
 // time overview and a turn-grouped ledger over `chat.trace`. Pure layout lives
 // in TraceModel.swift; this file only draws it. Display only: every span and
 // its status is Rust-projected, and missing timing stays missing.

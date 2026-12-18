@@ -1,4 +1,4 @@
-// The mini map (ADR 0437 §7, ADR 0438 §5, ADR 0436 §10): fitting the desk
+// The mini map (archived ADR 0437 §7, archived ADR 0438 §5, archived ADR 0436 §10): fitting the desk
 // into 56 pt in the panel and 160 pt in Settings, tile styles and fills,
 // the pointer and the arrow, the accessibility sentences, the tile menus
 // and the activation that opens the arrangement.

@@ -1,4 +1,4 @@
-//! One task's scheduler grant on this Mac (ADR 0097): its persistence, the
+//! One task's scheduler grant on this Mac (ADR 0004): its persistence, the
 //! local `agent_scheduler` RPC, and each reserved desktop operation, run
 //! under a scheduled Locked Use lease while the console is locked or on a
 //! quiet unlocked console. The grant's rules are `muster_core::scheduler_grant`;
@@ -125,9 +125,9 @@ impl Scheduler {
 /// operation checks that this grant is still live.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Holder {
-    /// A task scheduler grant (ADR 0097).
+    /// A task scheduler grant (ADR 0004).
     Task(String),
-    /// A local dispatch grant (ADR 0199).
+    /// A local dispatch grant (ADR 0004).
     Dispatch(String),
 }
 
@@ -170,7 +170,7 @@ enum Inner {
 }
 
 impl Job {
-    /// A creation for a grant other than a task's (ADR 0199).
+    /// A creation for a grant other than a task's (ADR 0004).
     pub(crate) fn create(holder: Holder, r: v1::AgentNativeCreateRequest) -> Self {
         Self {
             provider: r.provider.clone(),
@@ -180,7 +180,7 @@ impl Job {
         }
     }
 
-    /// A send for a grant other than a task's (ADR 0199).
+    /// A send for a grant other than a task's (ADR 0004).
     pub(crate) fn send(holder: Holder, provider: String, r: v1::AgentSendRequest) -> Self {
         Self {
             provider,
@@ -303,7 +303,7 @@ fn parse(o: &v1::AgentSchedulerOperate, scope: &grant::Scope) -> Result<Parsed, 
     let (inner, ledger) = match kind {
         Kind::Create => {
             // A Multica run's grant binds its own directory and text; its
-            // session goes to the workspace folder (ADR 0221).
+            // session goes to the workspace folder (ADR 0014).
             let (directory, prompt) = if scope.task_id.starts_with("multica:") {
                 multica_create::native_destination(&scope.task_id, &scope.directory, &o.text)?
             } else {
@@ -314,7 +314,7 @@ fn parse(o: &v1::AgentSchedulerOperate, scope: &grant::Scope) -> Result<Parsed, 
                 provider: scope.provider.clone(),
                 directory,
                 prompt,
-                // The scheduler grant (ADR 0097) names no model or effort:
+                // The scheduler grant (ADR 0004) names no model or effort:
                 // the app's current choice is kept.
                 ..Default::default()
             };
@@ -467,7 +467,7 @@ fn adoptable(sessions: &[v1::AgentSession], scope: &grant::Scope, id: &str) -> b
     })
 }
 
-/// Binds an existing session to a role instead of creating one (ADR 0097).
+/// Binds an existing session to a role instead of creating one (ADR 0004).
 /// It reads the provider's session registry and never touches the desktop.
 async fn adopt(daemon: &Arc<Daemon>, a: v1::AgentSchedulerAdopt) -> Result<Resp, Error> {
     if a.task_id.starts_with("multica:") {
@@ -1065,7 +1065,7 @@ mod tests {
         preflight(&daemon, claude.provider).unwrap();
         preflight(&daemon, orca.provider).unwrap();
 
-        // Orca's control is always on (ADR 0502): an empty list refuses
+        // Orca's control is always on (ADR 0011): an empty list refuses
         // an app driven through its windows, never Orca.
         for granted in [false, true] {
             let (_dir, daemon) = offering(granted, Vec::new()).await;

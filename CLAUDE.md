@@ -13,7 +13,7 @@ validation, commit, and security requirements.
 - Never publish a plain Xcode build, an `install-mac.sh` bundle or a
   `ditto` copy of one. It has no `Contents/MacOS/UpdateMac` or `sq.version`,
   so it cannot update itself: every automatic check fails with "not
-  properly installed" (ADR 0457).
+  properly installed" (ADR 0021).
 - Before publishing, check that the zip contains `UpdateMac` and
   `Contents/Resources/sq.version` with the package version.
 

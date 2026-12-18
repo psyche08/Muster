@@ -1,4 +1,4 @@
-//! Where a new agent session can run (ADR 0389): the sub-folders of one
+//! Where a new agent session can run (ADR 0020): the sub-folders of one
 //! folder, and the folders the device's own apps already name — Codex
 //! projects and Claude environments. Folder names only; nothing inside a
 //! folder is read beyond whether it holds `.git`.
@@ -79,7 +79,7 @@ pub fn list(path: &str, home: Option<&Path>) -> Result<v1::DirectoryList, String
 }
 
 /// Codex projects with one local root, from the app's global state
-/// (`local-projects`, as in ADR 0066/0297; read by `codex_global_state`).
+/// (`local-projects`, as in ADR 0007; read by `codex_global_state`).
 pub fn codex_projects(projects: &serde_json::Value) -> Vec<v1::DirectoryPlace> {
     let Some(projects) = projects.as_object() else {
         return Vec::new();
@@ -105,7 +105,7 @@ pub fn codex_projects(projects: &serde_json::Value) -> Vec<v1::DirectoryPlace> {
     places
 }
 
-/// Local Claude environments, each named for its main folder (ADR 0230),
+/// Local Claude environments, each named for its main folder (ADR 0007),
 /// from the app's `ccd-session-presets.json`. "This computer" names none.
 pub fn claude_environments(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
     let Ok(state) = serde_json::from_slice::<serde_json::Value>(bytes) else {

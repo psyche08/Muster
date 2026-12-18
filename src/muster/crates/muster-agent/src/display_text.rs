@@ -1,4 +1,4 @@
-//! Display text that crosses a process boundary (ADR 0412 slice 3).
+//! Display text that crosses a process boundary (archived ADR 0412 slice 3).
 //!
 //! The daemon runs on another device, often in another language, and has no
 //! way to know the client's. So text a daemon writes for a person travels as

@@ -1,5 +1,5 @@
 // What a desktop app shows before its main page while musterd is not
-// running, or runs from an older registration (ADR 0227). Shared Rust
+// running, or runs from an older registration (ADR 0018). Shared Rust
 // decides which; this view only words it and forwards the answer.
 #if canImport(SwiftUI)
 import SwiftUI

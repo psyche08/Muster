@@ -29,7 +29,7 @@ final class MacConversationTests: XCTestCase {
         w.isReleasedWhenClosed = false; w.contentViewController = c; w.setContentSize(NSSize(width: 600, height: 600)); w.orderFront(nil); settle(); return w
     }
     /// The session header's raw-text switch must redraw the conversation that
-    /// is open, as reopening it does (ADR 0392 device acceptance).
+    /// is open, as reopening it does (ADR 0010 device acceptance).
     func testRawTextSwitchRedrawsTheOpenConversation() throws {
         let defaults = UserDefaults.standard, key = ConversationRendering.preferenceKey
         let saved = defaults.object(forKey: key)
@@ -480,7 +480,7 @@ final class MacConversationTests: XCTestCase {
         let c = MacConversationController(); var value = chat(0..<150)
         var work = Muster_App_ChatBlock(); work.id = "work"; work.kind = "working"
         work.title = "Working"; work.defaultExpanded = true; work.children = [value.timeline[0]]
-        // A running turn's title ticks every second (ADR 0411).
+        // A running turn's title ticks every second (ADR 0010).
         work.progress.startedUnix = UInt64(Date().timeIntervalSince1970) - 59
         work.progress.tokensLabel = "3.4k tokens"
         value.timeline[0] = work

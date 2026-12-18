@@ -54,7 +54,7 @@ struct Session {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     catboss_model: String,
     /// The model and service tier the provider reported for this session,
-    /// used only to price turn usage (ADR 0375). Display only.
+    /// used only to price turn usage (ADR 0010). Display only.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     usage_model: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -63,7 +63,7 @@ struct Session {
     /// repeated report is not counted as a new request in a later turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     usage_total: Option<u64>,
-    /// The model and reasoning effort chosen in Muster (ADR 0377), as the
+    /// The model and reasoning effort chosen in Muster (ADR 0010), as the
     /// CLI names them; empty keeps the CLI's own. Kept with the session so a
     /// child started again after a restart runs the same way. Older
     /// journals lack them and read as empty.
@@ -72,7 +72,7 @@ struct Session {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     effort: String,
     /// The CLI's suggested next prompt after the last completed turn, its
-    /// `composer_suggestion_state`, and the turn it follows (ADR 0413).
+    /// `composer_suggestion_state`, and the turn it follows (ADR 0010).
     /// Memory only: never journaled, gone with the child.
     #[serde(skip)]
     suggestion: String,
@@ -81,17 +81,17 @@ struct Session {
     #[serde(skip)]
     suggestion_turn: String,
     /// Codex: a `thread/sample` for this session is in flight; usage it
-    /// may report is not the user's turn (ADR 0375, 0413).
+    /// may report is not the user's turn (ADR 0010).
     #[serde(skip)]
     sampling: bool,
     /// Claude: the content blocks recent messages have shown, by message
     /// id. Claude Code sends one `assistant` frame per block, so a block's
     /// API index is the count of blocks its message showed before it
-    /// (ADR 0415). The most recent few messages only.
+    /// (ADR 0008). The most recent few messages only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     claude_blocks: Vec<(String, usize)>,
     /// The journal item of a provider retry notice still open; its turn's
-    /// end clears it (ADR 0415).
+    /// end clears it (ADR 0008).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     retry: String,
 }
@@ -110,7 +110,7 @@ pub struct CreateOptions {
     /// Empty selects the CLI's ordinary account and configuration.
     pub catboss_model: String,
     /// The CLI's own model, as it names it; empty keeps its default. Kept
-    /// with the session like a model chosen later (ADR 0377, 0389).
+    /// with the session like a model chosen later (ADRs 0010 and 0020).
     pub model: String,
 }
 impl Session {
@@ -153,7 +153,7 @@ pub struct NativeRuntime {
     /// the caller supplies them again — instead of launching a provider with
     /// a credential that expired while the daemon was down.
     session_env: Mutex<HashMap<String, Vec<(String, String)>>>,
-    /// Sessions a client watches; only these get suggestions (ADR 0413).
+    /// Sessions a client watches; only these get suggestions (ADR 0010).
     watched: Mutex<HashSet<String>>,
     /// The Claude CLI refused `--prompt-suggestions` once: it is too old.
     no_prompt_suggestions: AtomicBool,
@@ -505,7 +505,7 @@ impl NativeRuntime {
                 && s.worktree == wanted.worktree
                 && s.catboss_model == wanted.catboss_model
         });
-        // A create recorded before ADR 0443 kept the verbatim spelling.
+        // A create recorded before archived ADR 0443 kept the verbatim spelling.
         let same_dir = crate::local_path::plain_text(&dir) == wanted.directory;
         if same_dir && provider == wanted.agent && same_session {
             Ok(Some(id))
@@ -535,7 +535,7 @@ impl NativeRuntime {
         }
         // Claude: Muster names the conversation before its first child
         // starts and journals the name, so every later child — after an
-        // exit, a crash or a restart — resumes it (ADR 0410).
+        // exit, a crash or a restart — resumes it (ADR 0008).
         let s = self.session(id)?;
         let mut fresh = false;
         if s.agent == "claude" && s.provider_id.is_empty() {
@@ -601,7 +601,7 @@ impl NativeRuntime {
             let flag = if resume { "--resume" } else { "--session-id" };
             args.extend([flag.into(), s.provider_id.clone()]);
         }
-        // The journaled choice (ADR 0377); a CatBoss session's gateway names
+        // The journaled choice (ADR 0010); a CatBoss session's gateway names
         // its own model. Values were checked when they were chosen.
         if s.agent == "claude" && s.catboss_model.is_empty() {
             if options::valid_value(&s.model) {
@@ -624,7 +624,7 @@ impl NativeRuntime {
         } else {
             Some(catboss::Launch::new(&self.journal_dir, &s)?)
         };
-        // Claude Code's own next-prompt suggestions (ADR 0413); not on the
+        // Claude Code's own next-prompt suggestions (ADR 0010); not on the
         // CatBoss route until it is checked there, and not after the CLI
         // refused the flag.
         let suggest = s.agent == "claude"
@@ -703,7 +703,7 @@ impl NativeRuntime {
                     .write(json!({"method":"initialized","params":{}}))
                     .await?;
                 // The thread waits for the first send (`thread`): reading
-                // options needs only an initialized app-server (ADR 0377).
+                // options needs only an initialized app-server (ADR 0010).
             } else {
                 let reply = process
                     .request("initialize", json!({"subtype":"initialize","hooks":{}}))
@@ -733,7 +733,7 @@ impl NativeRuntime {
     }
     /// Codex: the session's thread on this child, started or resumed once.
     /// Codex saves a thread only with its first turn, so a thread is started
-    /// only to send one; reading options never starts one (ADR 0377).
+    /// only to send one; reading options never starts one (ADR 0010).
     async fn thread(&self, id: &str, process: &Arc<Process>) -> Result<(), Error> {
         if process.thread.load(Ordering::Acquire) {
             return Ok(());
@@ -769,7 +769,7 @@ impl NativeRuntime {
             resume["threadId"] = json!(s.provider_id);
             // Muster reads its own journal, not the thread's turns; a long
             // thread's full history in one reply could pass the 8 MiB line
-            // bound or the request timeout and fail every resume (ADR 0410).
+            // bound or the request timeout and fail every resume (ADR 0008).
             resume["excludeTurns"] = json!(true);
             match process.resume(resume, &s.provider_id).await? {
                 Some(reply) => (reply, true),
@@ -1029,13 +1029,13 @@ fn unknown() -> Error {
 fn db_error(_: rusqlite::Error) -> Error {
     unavailable("CLI session store unavailable")
 }
-/// How long End process waits for a stopped child to be reaped (ADR 0540):
+/// How long End process waits for a stopped child to be reaped (ADR 0008):
 /// past the 3 seconds the reader gives it before SIGKILL, with margin.
 const END_WAIT: Duration = Duration::from_secs(8);
 
 impl NativeRuntime {
     /// Sessions whose live child is in the middle of a turn. A daemon
-    /// restart would stop those children (ADR 0417 defers updates for them).
+    /// restart would stop those children (ADR 0021 defers updates for them).
     pub fn running_turns(&self) -> usize {
         self.store
             .lock()
@@ -1136,7 +1136,7 @@ impl NativeRuntime {
                 let live = !s.generation.is_empty();
                 let pending = live
                     && evidence.and_then(|e| e.pending_generation.as_ref()) == Some(&s.generation);
-                // What End process checks (ADR 0540): a live child, no turn
+                // What End process checks (ADR 0008): a live child, no turn
                 // running and no prompt of any child waiting.
                 let endable = live
                     && s.state != "running"
@@ -1163,7 +1163,7 @@ impl NativeRuntime {
                     AgentSession {
                         id: self.key(s),
                         title,
-                        // Sessions created before ADR 0443 kept the verbatim spelling.
+                        // Sessions created before archived ADR 0443 kept the verbatim spelling.
                         cwd: crate::local_path::plain_text(&s.cwd),
                         updated_unix: evidence.map_or(s.created_at, |e| e.updated) / 1000,
                         last_turn_outcome: outcome.to_owned(),
@@ -1201,7 +1201,7 @@ impl NativeRuntime {
             .collect())
     }
     /// The suggestion a client may show for session `id` and its state
-    /// (ADR 0413); empty while a turn runs or no child is live.
+    /// (ADR 0010); empty while a turn runs or no child is live.
     pub(super) fn suggestion(&self, id: &str) -> (String, String) {
         self.store
             .lock()
@@ -1223,7 +1223,7 @@ impl NativeRuntime {
         Ok((state, Self::read_items(&store, id)?))
     }
     /// Applies one operation under `mutations`. Only End process has an
-    /// outcome beyond success: whether it stopped a process (ADR 0540).
+    /// outcome beyond success: whether it stopped a process (ADR 0008).
     pub(super) async fn apply(
         &self,
         id: &str,
@@ -1262,10 +1262,10 @@ impl NativeRuntime {
                 .any(|i| i["body"]["resolution"]["state"] == "pending"))
     }
     /// Ends the child serving session `id`, with `mutations` held, so no
-    /// send, answer or options read races it (ADR 0540). Refuses while a
+    /// send, answer or options read races it (ADR 0008). Refuses while a
     /// turn runs or a prompt waits, never interrupts and never starts a
     /// child. The conversation stays journaled: the next message resumes
-    /// it (ADR 0410).
+    /// it (ADR 0008).
     async fn end_locked(&self, id: &str) -> Result<Ended, Error> {
         let s = self.session(id)?;
         if self.busy(&s)? {
@@ -1292,7 +1292,7 @@ impl NativeRuntime {
         Ok(Ended::Stopped)
     }
     /// Ends session `id`'s idle child before Muster archives the session
-    /// (ADR 0540, amending ADR 0212). A busy session keeps its child and
+    /// (ADR 0008, amending archived ADR 0212). A busy session keeps its child and
     /// gets Conflict; a session with no child gets `NotRunning`.
     pub(super) async fn release(&self, id: &str) -> Result<Ended, Error> {
         // A session that journals no generation has no live child:
@@ -1340,11 +1340,11 @@ impl NativeRuntime {
                 json!({"threadId":s.provider_id,"input":[{"type":"text","text":text}]});
             // Codex keeps a turn's model and effort for later turns too;
             // sending the journaled choice each time also covers a thread
-            // resumed after a restart (ADR 0377).
+            // resumed after a restart (ADR 0010).
             if s.catboss_model.is_empty() {
                 if !s.model.is_empty() {
                     params["model"] = json!(s.model);
-                    // Price this turn at the model it runs on (ADR 0375).
+                    // Price this turn at the model it runs on (ADR 0010).
                     let model = s.model.clone();
                     self.update(id, |s| s.usage_model = model)?;
                 }
@@ -1659,7 +1659,7 @@ impl NativeRuntime {
     }
     /// Answers questions an agent asked without waiting (`delivery:
     /// async`): the answer is the next message of the conversation, so it
-    /// needs no waiting child, only an idle session (ADR 0415).
+    /// needs no waiting child, only an idle session (ADR 0008).
     async fn answer_async(
         &self,
         id: &str,
@@ -1685,7 +1685,7 @@ impl NativeRuntime {
     }
     /// Journals one provider frame. `Some` is a reply the child needs at
     /// once: an answer to a request Muster cannot put to the person
-    /// (ADR 0415).
+    /// (ADR 0008).
     fn event(&self, id: &str, generation: &str, frame: &Value) -> Result<Option<Value>, Error> {
         let s = self.session(id)?;
         if s.generation != generation {
@@ -1707,7 +1707,7 @@ impl process::Owner for NativeRuntime {
 mod tests {
     use super::*;
 
-    /// ADR 0377: a Codex thread journaled without a turn (as an options read
+    /// ADR 0010: a Codex thread journaled without a turn (as an options read
     /// once left one) was never saved, so Codex cannot resume it. With no
     /// conversation journaled the next send starts a new thread; once the
     /// session has one, a refused resume is still an error.
@@ -1766,7 +1766,7 @@ mod tests {
                     .filter(|m| m.starts_with("thread/") || m == "turn/start")
                     .collect();
             if conversation {
-                // ADR 0410: said plainly, not as an unknown outcome.
+                // ADR 0008: said plainly, not as an unknown outcome.
                 assert!(
                     matches!(&sent, Err(Error::Unavailable(m)) if m.contains("could not resume")),
                     "{sent:?}"
@@ -1777,7 +1777,7 @@ mod tests {
                 sent.unwrap();
                 assert_eq!(methods, ["thread/resume", "thread/start", "turn/start"]);
             }
-            // ADR 0410: a resume never asks for the thread's whole history.
+            // ADR 0008: a resume never asks for the thread's whole history.
             let resume = provider_frames(cwd.path())
                 .into_iter()
                 .find(|f| f["method"] == "thread/resume")
@@ -1892,7 +1892,7 @@ mod tests {
             .count()
     }
 
-    /// ADR 0410: a Claude session is named, and the name journaled, when
+    /// ADR 0008: a Claude session is named, and the name journaled, when
     /// its first child starts. A child that never got a message left no
     /// conversation, so the CLI cannot resume it: the next child starts it
     /// under the same name, and the CLI's report is not journaled as a turn.
@@ -1932,7 +1932,7 @@ mod tests {
         drop(runtime);
     }
 
-    /// ADR 0410: once Claude has answered in a session, a conversation the
+    /// ADR 0008: once Claude has answered in a session, a conversation the
     /// CLI no longer has (its transcript was removed) is not silently
     /// replaced by a new one: the send is refused, saying why, and nothing
     /// is journaled.
@@ -1979,7 +1979,7 @@ mod tests {
         drop(runtime);
     }
 
-    /// ADR 0375 with ADR 0377: a Codex turn run on a chosen model is priced
+    /// ADR 0010: a Codex turn run on a chosen model is priced
     /// at that model, not at the one the thread reported when it opened.
     #[cfg(unix)]
     #[tokio::test]
@@ -2008,7 +2008,7 @@ mod tests {
         drop(runtime);
     }
 
-    /// ADR 0377: a choice the catalog dropped is listed while it is the
+    /// ADR 0010: a choice the catalog dropped is listed while it is the
     /// session's model, and no longer once another is chosen.
     #[cfg(unix)]
     #[tokio::test]
@@ -2132,11 +2132,11 @@ mod tests {
         }
     }
 
-    /// ADR 0540: End process stops an idle child Muster owns, and only an
+    /// ADR 0008: End process stops an idle child Muster owns, and only an
     /// idle one: a waiting prompt refuses it and leaves the child alone.
     /// The conversation stays journaled, a second End finds nothing to
     /// stop and starts nothing, and the next message resumes the
-    /// conversation in a new child (ADR 0410).
+    /// conversation in a new child (ADR 0008).
     #[cfg(unix)]
     #[tokio::test]
     async fn end_process_stops_an_idle_child_and_the_next_message_resumes_it() {
@@ -2274,7 +2274,7 @@ mod tests {
         }
     }
 
-    /// ADR 0540: End never starts a child and never interrupts a running
+    /// ADR 0008: End never starts a child and never interrupts a running
     /// turn. A child that only read the model catalog runs no turn, so it
     /// may be ended, also when the journal no longer knows the last turn's
     /// state, as after a restart.
@@ -2331,7 +2331,7 @@ mod tests {
         drop(runtime);
     }
 
-    /// ADR 0540: End takes the same lock as a send or a model read, so it
+    /// ADR 0008: End takes the same lock as a send or a model read, so it
     /// waits for one in progress, and a send and an End never act on one
     /// child at once: whichever goes second sees what the first left, and
     /// the child serving the turn is alive either way.
@@ -2415,7 +2415,7 @@ mod tests {
         }
     }
 
-    /// ADR 0540: a child whose last handle goes before its reader task
+    /// ADR 0008: a child whose last handle goes before its reader task
     /// runs, as when a failed send stops the child it just started and
     /// drops it, still clears the session's generation, so the catalog
     /// offers no End for a child that is gone. On this single-threaded
@@ -2462,7 +2462,7 @@ mod tests {
         drop(runtime);
     }
 
-    /// ADR 0540: End finding no child clears a generation journaled for
+    /// ADR 0008: End finding no child clears a generation journaled for
     /// one that is gone, so the catalog stops offering End; it signals and
     /// starts nothing.
     #[cfg(unix)]
@@ -2498,7 +2498,7 @@ mod tests {
         drop(runtime);
     }
 
-    /// ADR 0540: Muster's archive of a session with no child takes no lock,
+    /// ADR 0008: Muster's archive of a session with no child takes no lock,
     /// so it never waits for another session's send or model read. One
     /// with a live child waits its turn and ends it.
     #[cfg(unix)]
@@ -2666,7 +2666,7 @@ mod tests {
         }
         rt.shutdown();
     }
-    /// ADR 0410 against the installed Claude Code, without inference: a
+    /// ADR 0008 against the installed Claude Code, without inference: a
     /// conversation named by a child that got no message is not on disk, so
     /// the CLI refuses `--resume` and the runtime starts it under its name;
     /// once the session has an answer, the same refusal is reported instead.

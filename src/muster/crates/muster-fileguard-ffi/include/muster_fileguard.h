@@ -1,5 +1,5 @@
 /* muster-fileguard-ffi: the C ABI of Muster's Endpoint Security system
- * extension (ADR 0378). Shared Rust owns the rule set, its storage, the
+ * extension (ADR 0023). Shared Rust owns the rule set, its storage, the
  * decision for every event and the status; the extension only translates
  * es_message_t into these structs and answers the kernel with the verdict.
  * The layout is pinned by the Rust test the_c_layout_matches_the_header. */
@@ -85,7 +85,7 @@ typedef struct MfgProcess {
     /* audit_token_to_pidversion: every exec changes it. */
     uint32_t pidversion;
     /* The parent_audit_token's pid and pid version, for a process the
-     * process tree does not hold yet (ADR 0525). */
+     * process tree does not hold yet (ADR 0023). */
     int32_t parent_pid;
     uint32_t parent_pidversion;
 } MfgProcess;
@@ -153,7 +153,7 @@ MfgVerdict muster_fileguard_evaluate(const MusterFileGuard *engine, uint32_t eve
 bool muster_fileguard_apply(const MusterFileGuard *engine, MfgCaller caller, const uint8_t *rules,
                             size_t len, MfgBuffer *error);
 
-/* Applies the policy a configuration profile forces (ADR 0501): its rule
+/* Applies the policy a configuration profile forces (ADR 0023): its rule
  * set (JSON) while present, none otherwise; a forced policy replaces the
  * rules whoever manages them and leaves with its profile. Returns 1 when
  * the rules in force changed, 0 when they did not, -1 when the policy was
@@ -185,7 +185,7 @@ bool muster_fileguard_check_roots(const MusterFileGuard *engine);
 /* Counts an answer given without asking (MFG_COUNT_*). */
 void muster_fileguard_count(const MusterFileGuard *engine, uint32_t what);
 
-/* The process tree (ADR 0525). A rule's tree: entries name an ancestor of
+/* The process tree (ADR 0023). A rule's tree: entries name an ancestor of
  * the process that touches a file; the extension feeds the tree only
  * while muster_fileguard_uses_ancestry is true, from a second
  * Endpoint Security client without path muting. Subscribe to the fork,

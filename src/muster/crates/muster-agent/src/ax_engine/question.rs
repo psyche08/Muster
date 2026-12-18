@@ -1,4 +1,4 @@
-//! The question form of a conversation, found in one capture (ADR 0343
+//! The question form of a conversation, found in one capture (ADR 0006
 //! D3, plan 6.2).
 //!
 //! The transcript supplies the exact questions. This finds, among the nodes
@@ -114,7 +114,7 @@ impl<E> Tree<E> {
     ///
     /// `None` when the capture stopped early or a node has no element: a
     /// form is chosen as the only match among everything that was to be
-    /// read, which a partial tree cannot show (ADR 0056).
+    /// read, which a partial tree cannot show (ADR 0009).
     pub fn of(
         capture: &Capture,
         controls: &Controls,
@@ -408,7 +408,7 @@ impl<E> Tree<E> {
         })
     }
     /// Why `form_for` found nothing, as counts and AX roles only, never any
-    /// prompt, option or answer text (ADR 0114): how the prompt appears, how
+    /// prompt, option or answer text (ADR 0001): how the prompt appears, how
     /// each option's labels resolve to controls anywhere (`<controls>c/
     /// <enabled>e`), and what each ancestor of the first exact prompt offers
     /// until the climb stops at the composer or at wrap-up prose. `u/z/m`
@@ -711,7 +711,7 @@ impl<E> Tree<E> {
             // Labels are in preference order: the first that names a control
             // here decides, and two controls of that name are ambiguous.
             // Claude's paged card has the footer's Next and the pager's "Next
-            // question" side by side; Next is the command (ADR 0461).
+            // question" side by side; Next is the command (ADR 0020).
             let mut decided = None;
             for label in labels {
                 let found: Vec<_> = (0..self.nodes.len())
@@ -1163,7 +1163,7 @@ mod tests {
 
     #[test]
     fn claude_radio_page_selects_then_activates_its_own_next_by_keyboard() {
-        // A two-question page as the failed answers' logs imply (ADR 0134):
+        // A two-question page as the failed answers' logs imply (ADR 0006):
         // radio options with text children and the page's own Back and Next.
         // The second prompt is not in the tree until Next acts.
         let mut second = question("1", "Second?");
@@ -1416,7 +1416,7 @@ mod tests {
     /// Claude's current paged card (its own frontend, 2026-12): a pager
     /// in the header ("Previous question", "1 of 2", "Next question") and a
     /// footer with Skip and Next, or Submit on the last page. There is no
-    /// Back. Before ADR 0461 the second page offered no Back, so an answer
+    /// Back. Before ADR 0020 the second page offered no Back, so an answer
     /// that found the card there was refused, and the first page's Next
     /// was ambiguous with the pager's "Next question".
     #[test]

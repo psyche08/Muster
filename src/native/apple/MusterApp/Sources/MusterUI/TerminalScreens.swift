@@ -313,7 +313,7 @@ enum TerminalMetrics {
 }
 
 /// How the grid is drawn: the source application's theme when the core sent
-/// one (an iTerm2 profile, a Ghostty configuration; ADR 0376), else Muster's
+/// one (an iTerm2 profile, a Ghostty configuration; ADR 0015), else Muster's
 /// defaults. Display only.
 struct TerminalAppearance: Equatable {
     enum CursorShape { case block, bar, underline }
@@ -539,7 +539,7 @@ struct TerminalGridView: View {
         var cursorColumn = Int(terminal.cursorX)
         for line in terminal.lines {
             let y = CGFloat(line.index) * cell.height
-            // The core places every character (ADR 0376): text, style runs
+            // The core places every character (ADR 0015): text, style runs
             // and the cursor count characters, `cell_widths` gives their cells.
             let layout = TerminalRowLayout(line)
             let count = layout.scalars.count

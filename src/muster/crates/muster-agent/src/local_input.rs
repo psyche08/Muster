@@ -1,4 +1,4 @@
-//! Local input that can reach one desktop app (ADR 0115).
+//! Local input that can reach one desktop app (ADR 0006).
 //!
 //! The HID counters count every key and pointer event on the Mac, but most of
 //! them go to whatever the person is using, not to the app Muster drives in
@@ -150,7 +150,7 @@ struct Track {
     reached: u64,
     queried: Instant,
     /// Watched until then whatever its last query, so a generation read
-    /// long before still compares sample by sample (ADR 0534).
+    /// long before still compares sample by sample (ADR 0024).
     kept_until: Option<Instant>,
 }
 

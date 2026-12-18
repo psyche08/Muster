@@ -6,7 +6,7 @@
 //!   an active admin in the fold of its causal past (Genesis signs itself);
 //! - a removed device id returns only through a new Add signed by an active
 //!   admin causally after the Remove (a re-add); entries the removed device
-//!   signed that the Remove does not include stay invalid (ADR 0218);
+//!   signed that the Remove does not include stay invalid (ADR 0003);
 //! - Update is last-writer-wins by (lamport, hash);
 //! - entries signed by an admin that a Remove does not causally include are
 //!   invalid, so a stolen admin key cannot backfill;
@@ -62,7 +62,7 @@ pub type NetworkId = EntryHash;
 pub enum DeviceKind {
     Desktop,
     Phone,
-    /// A Linux machine: a controlled-only device (ADR 0404).
+    /// A Linux machine: a controlled-only device (ADR 0003).
     Server,
 }
 
@@ -543,7 +543,7 @@ impl Member {
         !self.removed
     }
     /// An active admin. A controlled-only device is never one, whatever its
-    /// record says, so entries it signs are never valid (ADR 0404).
+    /// record says, so entries it signs are never valid (ADR 0003).
     pub fn is_admin(&self) -> bool {
         self.active() && self.record.role == Role::Admin && !self.record.kind.controlled_only()
     }
@@ -700,7 +700,7 @@ impl State {
                 // First Add inserts a member. A later Add for a removed
                 // device re-adds it: the new record supersedes the tombstone,
                 // and the presence epoch resets so no binding signed before
-                // the Remove can revive (ADR 0218).
+                // the Remove can revive (ADR 0003).
                 self.members.insert(
                     record.device_id,
                     Member {
@@ -1024,7 +1024,7 @@ impl Roster {
             }
             Body::Add(record) => {
                 // A re-add of a removed device is a fresh authorization by an
-                // active admin and replaces the tombstone (ADR 0218).
+                // active admin and replaces the tombstone (ADR 0003).
                 if past.active(&record.device_id).is_some() {
                     return Err(Error::Rejected("device is already an active member".into()));
                 }
@@ -1185,7 +1185,7 @@ impl Roster {
             // entry X signed that the Remove does not causally include —
             // unless X was re-added: an entry E signed by X stays valid when
             // an accepted re-add of X causally descends from the Remove and lies
-            // causally before E (ADR 0218).
+            // causally before E (ADR 0003).
             let mut newly_excluded = HashSet::new();
             let readds: HashMap<DeviceId, Vec<usize>> =
                 accepted
@@ -1323,7 +1323,7 @@ impl Author<'_> {
     /// address its removal reserved: no active member holds it, and the
     /// device's stale routes still point there.
     /// A controlled-only device joins as a member with no scopes: it never
-    /// acts on another device (ADR 0404).
+    /// acts on another device (ADR 0003).
     pub fn add(&self, mut record: DeviceRecord) -> Result<Entry, Error> {
         if record.kind.controlled_only() {
             record.role = Role::Member;
@@ -1462,7 +1462,7 @@ mod tests {
         (Ipv4Addr::new(192, 168, 14, 0), 24)
     }
 
-    /// ADR 0404: a Linux device joins with no scopes, never becomes an
+    /// ADR 0003: a Linux device joins with no scopes, never becomes an
     /// admin, and nothing it signs enters the roster, even after an older
     /// admin promoted it with an entry this rule did not yet refuse.
     #[test]
@@ -1801,7 +1801,7 @@ mod tests {
         .add(record(&SoftSigner::generate(), "x", DeviceKind::Server))
         .unwrap();
         assert!(matches!(roster.insert(late), Err(Error::Rejected(_))));
-        // The active admin re-adds the removed one (ADR 0218): the new
+        // The active admin re-adds the removed one (ADR 0003): the new
         // record wins and the returning admin can sign again.
         let mut returning = record(&admin, "mac-a-again", DeviceKind::Desktop);
         returning.role = Role::Admin;
@@ -1919,7 +1919,7 @@ mod tests {
     }
 
     /// A removed device's pre-Remove entries stay invalid across a re-add;
-    /// only what it signs causally after the re-add counts (ADR 0218).
+    /// only what it signs causally after the re-add counts (ADR 0003).
     #[test]
     fn readd_does_not_revive_pre_remove_entries() {
         let admin = SoftSigner::generate();

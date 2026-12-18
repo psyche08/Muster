@@ -1,4 +1,4 @@
-//! l4forwarder (ADR 0105): forwards TCP and UDP from listening addresses to
+//! l4forwarder (ADR 0024): forwards TCP and UDP from listening addresses to
 //! upstream addresses, byte for byte and datagram for datagram. Its use in a
 //! Muster network is to offer a service that listens only on a member's
 //! loopback at that member's vnet address; who may reach that address and

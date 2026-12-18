@@ -1,4 +1,4 @@
-// What a failed native send's look needs from the OS (ADR 0116): a PNG of an
+// What a failed native send's look needs from the OS (ADR 0022): a PNG of an
 // app's largest on-screen window through ScreenCaptureKit, and musterd's own
 // login-keychain item for the owner's LLM API key. Buffers handed to Rust are
 // freed with muster_vision_free, which clears them first.

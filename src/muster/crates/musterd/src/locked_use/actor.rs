@@ -1,8 +1,8 @@
 //! The owner task: one console lease from challenge to relock, driven by
 //! commands and a 50 ms tick. A lease runs one operation (and its provider
 //! queue), keeps a terminal session open while its requester renews it, or
-//! runs this Mac's own unattended `/compact` (ADR 0087) or one operation its
-//! task scheduler grant reserved (ADR 0097).
+//! runs this Mac's own unattended `/compact` (ADR 0004) or one operation its
+//! task scheduler grant reserved (ADR 0004).
 
 use super::*;
 
@@ -51,13 +51,13 @@ pub(super) async fn run(
     terminal: Option<TerminalLease>,
     local: Option<LocalJob>,
 ) {
-    // A member's lease kept as the standing unlock becomes one (ADR 0511).
+    // A member's lease kept as the standing unlock becomes one (ADR 0004).
     let mut manual = gate.is_device();
     // Set once a member's lease is kept as the standing unlock: that
     // member's request has ended, and its withdrawal no longer ends the
-    // lease (ADR 0524).
+    // lease (ADR 0004).
     let mut kept_standing = false;
-    // A Remote viewer asked to end the standing unlock (ADR 0533): accept no
+    // A Remote viewer asked to end the standing unlock (ADR 0016): accept no
     // new operation, and relock once the ones in flight have finished.
     let mut ending_standing = false;
     let mut last_maintenance = Instant::now();
@@ -83,7 +83,7 @@ pub(super) async fn run(
     };
     let mut guard: Option<Box<dyn ConsoleGuard>> = None;
     // The monitors helper stays stopped from before the watchdog starts until
-    // this transaction ends (desk-and-displays §7.4, ADR 0432).
+    // this transaction ends (desk-and-displays §7.4, ADR 0017).
     let mut monitors_hold = None;
     let mut pending: Option<Reply> = None;
     let mut cancel = CancellationToken::new();
@@ -98,7 +98,7 @@ pub(super) async fn run(
     let mut action_finished = false;
     let mut release_pending = false;
     // This transaction asked the OS to lock; its cover then waits for the
-    // lock screen before it comes off (ADR 0544).
+    // lock screen before it comes off (ADR 0004).
     let mut relocked = false;
     let mut lock_screen = LockScreenWait::default();
     let mut queue = std::collections::VecDeque::<Queued>::new();
@@ -690,7 +690,7 @@ pub(super) async fn run(
                 }
                 // The console reads locked before the lock screen is drawn:
                 // the cover stays until it shows, so the desktop never does
-                // in between (ADR 0544). The watchdog keeps it meanwhile.
+                // in between (ADR 0004). The watchdog keeps it meanwhile.
                 if guard.is_some() && lock_screen.holds(&os, relocked, o.screen) {
                     continue;
                 }
@@ -802,7 +802,7 @@ pub(super) async fn run(
                 let current = owner.current.lock().unwrap();
                 // With the standing unlock on, the console stays unlocked
                 // under the cover once the operations are done, until local
-                // input (ADR 0511). A failed check stops the lease instead.
+                // input (ADR 0004). A failed check stops the lease instead.
                 let kept = rx.is_empty() && {
                     let policy = daemon.policy().read().unwrap();
                     muster_core::StandingUnlock::active_in(&policy)
@@ -827,7 +827,7 @@ pub(super) async fn run(
                     // Its answer goes now: the Mac stays unlocked by design,
                     // so there is no relock to wait for. Held back, the
                     // requester gave up and its withdrawal relocked the Mac
-                    // (ADR 0524).
+                    // (ADR 0004).
                     if outcome.is_some() {
                         if let Some(reply) = pending.take() {
                             let _ = reply.send(outcome.take().unwrap());
@@ -1023,7 +1023,7 @@ pub(super) fn start_action(
     (job, delivery)
 }
 
-/// This Mac's own `/compact` under its unattended lease (ADR 0087). Each OS
+/// This Mac's own `/compact` under its unattended lease (ADR 0004). Each OS
 /// call is admitted only while the lease is live, inside its first window,
 /// on the same console with no local input, unlocked, and while this Mac
 /// still allows Locked Use, agent control and idle compaction.
@@ -1093,8 +1093,8 @@ pub(super) fn start_compact(
     (job, delivery)
 }
 
-/// One operation of a task scheduler grant (ADR 0097) or a local dispatch
-/// grant (ADR 0199) under its scheduled lease. Each OS call is admitted only
+/// One operation of a task scheduler grant (ADR 0004) or a local dispatch
+/// grant (ADR 0004) under its scheduled lease. Each OS call is admitted only
 /// while the lease is live, inside its first window, on the same console with
 /// no local input, unlocked, while this Mac still allows Locked Use and agent
 /// control of the app, and while the job's grant is neither revoked nor
@@ -1263,7 +1263,7 @@ mod covered_navigation_tests {
 }
 
 /// Keeps a cover the gate released on until the OS lock screen shows (ADR
-/// 0544). The probe reads loginwindow through Accessibility, so it runs off
+/// 0004). The probe reads loginwindow through Accessibility, so it runs off
 /// the owner's task, which keeps pulsing the watchdog meanwhile.
 #[derive(Default)]
 struct LockScreenWait {

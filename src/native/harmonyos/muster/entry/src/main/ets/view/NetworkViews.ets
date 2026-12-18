@@ -758,7 +758,7 @@ export struct SettingsView {
     }
   }
 
-  /** System, English or 简体中文 (ADR 0412); the core hears the language the catalog then resolves. */
+  /** System, English or 简体中文 (ADR 0018); the core hears the language the catalog then resolves. */
   private chooseLanguage(index: number): void {
     if (languagePrefs.choose(LANGUAGE_TAGS[index] ?? '')) this.model.syncLocale();
   }
@@ -883,7 +883,7 @@ function hasDeviceControls(vm: ViewModel, deviceId: string): boolean {
   return lockedUseOf(vm, deviceId) !== undefined || maskOf(vm, deviceId) !== undefined;
 }
 
-/** Locked Use and the forced mask side by side (ADR 0212); Rust decides what each switch allows. */
+/** Locked Use and the forced mask side by side (ADR 0004); Rust decides what each switch allows. */
 @ComponentV2
 struct DeviceControlTiles {
   @Param @Require core: MusterCore;

@@ -20,7 +20,7 @@ pub(crate) struct Occupancy(Mutex<Option<Occupant>>, AtomicUsize);
 
 pub(super) struct Reservation(Arc<Occupancy>, Arc<()>);
 
-/// One admitted Remote viewer, counted until it is dropped (ADR 0533).
+/// One admitted Remote viewer, counted until it is dropped (ADR 0016).
 pub(super) struct Admitted(Arc<Occupancy>);
 
 impl Drop for Admitted {
@@ -55,7 +55,7 @@ impl Occupancy {
     }
 
     /// A Remote viewer is admitted, connecting, viewing or driving this
-    /// desktop. The standing unlock waits for it (ADR 0533).
+    /// desktop. The standing unlock waits for it (ADR 0016).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn engaged(&self) -> bool {
         self.occupied() || self.1.load(Ordering::SeqCst) > 0

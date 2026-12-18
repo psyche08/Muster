@@ -1,5 +1,5 @@
 //! The [`Host`] `musterd` implements: every turn runs in `NativeRuntime`
-//! behind the daemon's own socket (ADR 0009).
+//! behind the daemon's own socket (ADR 0014).
 //!
 //! Nothing here owns session state or decides authorization. A session id is
 //! the daemon's, an operation carries an `op_id` so the daemon's ledger can
@@ -153,10 +153,10 @@ impl Host for RpcHost {
     /// Until Shared Rust grows that operation, the version this server
     /// reports must stay below a scheduler's steering floor, so the scheduler
     /// never believes the capability is there (see `Identity::version` and
-    /// ADR 0009).
+    /// ADR 0014).
     async fn interject(&self, session: &str, text: &str) -> Result<(), String> {
         self.send(session, text).await.map_err(|error| {
-            format!("{error} (mid-turn steering is not implemented; see ADR 0009)")
+            format!("{error} (mid-turn steering is not implemented; see ADR 0014)")
         })
     }
 

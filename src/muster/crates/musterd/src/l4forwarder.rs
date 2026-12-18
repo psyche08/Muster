@@ -1,11 +1,11 @@
-//! Runs the bundled l4forwarder addon (ADR 0107) while this machine has a
+//! Runs the bundled l4forwarder addon (ADR 0024) while this machine has a
 //! configuration for it. musterd only supervises the process: the rules and
 //! every forwarding decision belong to the addon, and who may reach its
 //! listeners stays the roster's and the local policy's say.
 //!
 //! The configuration is `l4forwarder.json` in the state directory. Its
 //! appearance starts the addon, a change restarts it, its removal stops it;
-//! a file-system watch reports each, so nothing is polled (ADR 0108).
+//! a file-system watch reports each, so nothing is polled (ADR 0024).
 //! The addon's standard input is a pipe from musterd and it runs with
 //! `--supervised`, so it exits with musterd even when musterd is killed.
 

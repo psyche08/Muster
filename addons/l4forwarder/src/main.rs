@@ -17,7 +17,7 @@ struct Args {
     #[arg(long)]
     check: bool,
     /// Exit when standard input closes: the supervisor (musterd) is gone,
-    /// even if it could not stop this process itself (ADR 0107)
+    /// even if it could not stop this process itself (ADR 0024)
     #[arg(long)]
     supervised: bool,
 }
@@ -40,7 +40,7 @@ fn main() -> anyhow::Result<()> {
     // Reading standard input blocks a runtime thread until the input ends.
     // Dropping the runtime would wait for that read, so a signal received
     // while the supervisor keeps the input open would never end the process
-    // (ADR 0328). Nothing left needs a clean stop: exiting closes every
+    // (ADR 0024). Nothing left needs a clean stop: exiting closes every
     // socket.
     runtime.shutdown_background();
     served

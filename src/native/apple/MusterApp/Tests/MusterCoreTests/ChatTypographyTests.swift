@@ -1,5 +1,5 @@
 // The Agent-session typography tokens keep Codex desktop's default values on
-// macOS (ADR 0342). Each expectation names the Codex CSS it comes from.
+// macOS (ADR 0010). Each expectation names the Codex CSS it comes from.
 #if canImport(SwiftUI) && os(macOS)
 import SwiftUI
 import XCTest

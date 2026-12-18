@@ -59,7 +59,7 @@ internal sealed class Core : IDisposable
     nint handle;
     readonly bool attachOnly;
     readonly string? fixtureSocket;
-    // The language Rust text uses: the one this desktop's catalog resolved (ADR 0412).
+    // The language Rust text uses: the one this desktop's catalog resolved (ADR 0018).
     string locale = L.T("core_locale");
     bool localeSet;
     public string Socket => fixtureSocket ?? Path.Combine(attachOnly ? InstalledDirectory : StateDirectory, "musterd.sock");

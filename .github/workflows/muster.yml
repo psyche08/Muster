@@ -52,12 +52,12 @@ jobs:
           workspaces: src/muster
       - run: cargo fmt --all --check
       - run: scripts/check-layers.py
-      # Display strings in English and Simplified Chinese (ADR 0412).
+      # Display strings in English and Simplified Chinese (ADR 0018).
       - run: python3 scripts/check-i18n.py
         working-directory: .
       - run: cargo clippy --workspace --tests
       # Without --tests no dev-dependency turns on the software key, so this
-      # checks the release Linux daemon's TPM-only identity (ADR 0404).
+      # checks the release Linux daemon's TPM-only identity (ADR 0003).
       - run: cargo clippy -p musterd -p muster-platform
       - run: cargo test --workspace --no-fail-fast
       - name: vnet in network namespaces

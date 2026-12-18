@@ -78,7 +78,7 @@ function Install-MachineRelease {
         }
         $name = 'MusterStream'
         $svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
-        # LocalSystem starts the secure-surface helper for UAC prompts (ADR 0397).
+        # LocalSystem starts the secure-surface helper for UAC prompts (ADR 0016).
         # Releases before it ran the service as LocalService.
         $account = 'LocalSystem'
         $formerAccount = 'NT AUTHORITY\LocalService'
@@ -367,7 +367,7 @@ $installed.WaitForExit()
 if ($installed.ExitCode -ne 0) { throw "Machine update failed (exit $($installed.ExitCode))." }
 
 # A ZIP upgrade changes the Program Files version directory. Follow only
-# the relay beside the previously selected Muster executable (ADR 0491).
+# the relay beside the previously selected Muster executable (ADR 0005).
 function Get-UpdatedCodexRelay([string]$oldApp, [string]$current, [string]$active) {
     if (!$oldApp -or !$current) { return }
     $versions = [IO.Path]::GetDirectoryName($active)

@@ -1,4 +1,4 @@
-//! One long-lived shell in the Multica container for supervision (ADR 0456).
+//! One long-lived shell in the Multica container for supervision (ADR 0014).
 //!
 //! Apple's per-container runtime helper keeps about 75 KB for every
 //! `container exec` until the container stops. Supervision therefore opens one

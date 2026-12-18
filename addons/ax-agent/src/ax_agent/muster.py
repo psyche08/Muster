@@ -1,4 +1,4 @@
-"""The `muster ax` commands (ADR 0534 D1), run as child processes.
+"""The `muster ax` commands (archived ADR 0534 D1), run as child processes.
 
 The addon talks to musterd only through the muster CLI. Each call runs one
 `muster ax ...` command with a short allowlisted environment, so no Claude
@@ -241,7 +241,7 @@ class AxOutcome:
 
 @dataclass(frozen=True)
 class AxSession:
-    """A loopback endpoint and a per-session token from musterd's gateway (ADR 0534 D3)."""
+    """A loopback endpoint and a per-session token from musterd's gateway (archived ADR 0534 D3)."""
 
     base_url: str
     token: str = field(repr=False)

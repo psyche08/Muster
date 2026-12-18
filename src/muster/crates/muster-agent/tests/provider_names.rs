@@ -1,4 +1,4 @@
-//! The Accessibility engine does not decide by an app's name (ADR 0343
+//! The Accessibility engine does not decide by an app's name (ADR 0006
 //! D10): what differs between apps is profile data. This reads the source
 //! of the engine's files and fails when production code in one of them
 //! holds a provider's name as a string literal, beyond the files and
@@ -67,13 +67,13 @@ const NOT_YET: [(&str, usize); 7] = [
     // one-window look asks for (`claude::desktop_navigation_title` in
     // `NavigationHost::sidebar`) names Claude by a module path, which this
     // test does not count: it becomes a source fact asked of the driver
-    // (ADR 0341).
+    // (ADR 0013).
     ("muster-platform/src/macos/native_app.rs", 4),
     // The new-session page (plan 6.8).
     ("muster-platform/src/macos/native_create.rs", 24),
     ("muster-platform/src/macos/native_create/codex_picker.rs", 2),
     // The return row read from Claude's registry (`claude_return_row`):
-    // it becomes a source fact asked of the driver (ADR 0341).
+    // it becomes a source fact asked of the driver (ADR 0013).
     ("muster-platform/src/macos/navigation_restore.rs", 1),
 ];
 

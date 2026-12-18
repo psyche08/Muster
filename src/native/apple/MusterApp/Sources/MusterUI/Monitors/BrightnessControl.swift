@@ -1,4 +1,4 @@
-// What a brightness slider sends (menu-bar-ui §4.7, ADR 0437 §7): Rust's
+// What a brightness slider sends (menu-bar-ui §4.7, archived ADR 0437 §7): Rust's
 // `apply` decides, never the method. CONTINUOUS rows preview while dragging,
 // no faster than `preview_interval_ms` and newest first, then commit on
 // release; ON_RELEASE rows send only the commit. Arrow keys and VoiceOver

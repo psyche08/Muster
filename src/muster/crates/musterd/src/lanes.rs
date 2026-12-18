@@ -1,4 +1,4 @@
-//! This Mac's desk lane interfaces (ADR 0452): muster-platform's interface
+//! This Mac's desk lane interfaces (ADR 0017): muster-platform's interface
 //! reader and kernel-event watcher, as muster-net's `InterfaceSource`.
 //!
 //! The source is installed with the desk adapter. muster-net reads it only

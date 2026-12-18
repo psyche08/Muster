@@ -1,4 +1,4 @@
-//! Problem reports filed as a GitHub App (ADR 0395). The owner creates the
+//! Problem reports filed as a GitHub App (ADR 0022). The owner creates the
 //! App from a manifest ([`super::setup`]), and GitHub hands its id and
 //! private key straight to the collector, which keeps them in
 //! `<root>/github-app.json` (mode 0600). No token passes through a person.

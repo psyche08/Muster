@@ -1,7 +1,7 @@
 //! The collector: `POST /v1/logs`, `POST /v1/reports` ([`reports`], ADR
-//! 0391), `GET /healthz` and, on loopback only, the GitHub App setup pages
-//! ([`setup`], ADR 0395), behind nginx as
-//! `muster-logs-cdn.linsheng.dev` (ADR 0394) or on its own TLS listener.
+//! 0022), `GET /healthz` and, on loopback only, the GitHub App setup pages
+//! ([`setup`], ADR 0022), behind nginx as
+//! `muster-logs-cdn.linsheng.dev` (ADR 0022) or on its own TLS listener.
 //! Each upload is verified (signature, digest, limits,
 //! clock), ranges already held are dropped, and every new chunk's gzip
 //! member is appended to its stream's file for the day:
@@ -16,7 +16,7 @@
 //! A day's file is a sequence of gzip members (`zcat` reads it whole).
 //! Days older than the retention are removed. The collector takes no
 //! authorization decision: a valid signature proves the uploader holds the
-//! device key, not that it is a member of the network it names (ADR 0228).
+//! device key, not that it is a member of the network it names (ADR 0022).
 
 use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
@@ -68,11 +68,11 @@ pub struct Options {
     pub max_skew: Duration,
     /// Connections served at once.
     pub max_connections: usize,
-    /// Where problem reports are filed at start (ADR 0391); `None` answers
+    /// Where problem reports are filed at start (ADR 0022); `None` answers
     /// 503 until the GitHub App is set up.
     pub github: Option<Arc<GitHub>>,
     /// The GitHub App setup pages, when a repository is configured
-    /// (ADR 0395).
+    /// (ADR 0022).
     pub setup: Option<Arc<setup::Setup>>,
     /// Reports one device may send per hour.
     pub device_reports_per_hour: u32,

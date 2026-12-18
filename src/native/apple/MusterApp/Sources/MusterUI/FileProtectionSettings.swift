@@ -6,7 +6,7 @@ import AppKit
 import Security
 #endif
 
-/// Settings › 文件保护 (ADR 0378, macOS only): the Endpoint Security system
+/// Settings › 文件保护 (ADR 0023, macOS only): the Endpoint Security system
 /// extension and its rules. It renders FileGuardView and sends intents;
 /// Shared Rust owns the state machine, validates every rule and decides what
 /// the adapter's facts mean.
@@ -39,7 +39,7 @@ struct FileProtectionSettings: View {
             }
             HStack {
                 // The rules as a configuration profile the extension reads
-                // (ADR 0501), before the extension itself (ADR 0522):
+                // (ADR 0023), before the extension itself:
                 // offered once there is a rule that stops something.
                 if view.showsRules {
                     Button(view.installProfileLabel) { core.fileGuard(.installProfile) }
@@ -59,7 +59,7 @@ struct FileProtectionSettings: View {
                 }
                 Button("刷新") { core.fileGuard(.refresh) }.disabled(view.busy)
             }
-            // For a Mac an MDM server manages (ADR 0522): saved, not opened.
+            // For a Mac an MDM server manages (ADR 0023): saved, not opened.
             if view.canExportAccessProfile {
                 Button("导出 MDM 描述文件") { core.fileGuard(.exportAccessProfile) }
                     .accessibilityIdentifier("fileguard-export-access-profile")
@@ -121,7 +121,7 @@ struct FileProtectionSettings: View {
                 Button("添加策略") { core.fileGuard(.edit) }
                     .disabled(!view.canEdit)
                     .accessibilityIdentifier("fileguard-add")
-                // MSanta's policy (ADR 0525): from this Mac, or a file.
+                // MSanta's policy (ADR 0023): from this Mac, or a file.
                 if !view.importLocalLabel.isEmpty {
                     Button(view.importLocalLabel) { core.fileGuard(.import) }
                         .accessibilityIdentifier("fileguard-import-local")
@@ -183,7 +183,7 @@ struct FileProtectionSettings: View {
     }
 }
 
-/// The policy editor (ADR 0525), laid out as MSanta's Policy Center: the
+/// The policy editor (ADR 0023), laid out as MSanta's Policy Center: the
 /// paths a policy protects, a block list that wins, an allow list, and what
 /// happens to every other process. Fields are sent as typed; the core
 /// resolves the paths, validates the policy against the whole set and
@@ -283,7 +283,7 @@ private struct FileGuardPolicyEditor: View {
                     Text(view.othersHint)
                 }
                 Section {
-                    // Every operation is on by default (ADR 0525), so the
+                    // Every operation is on by default (ADR 0023), so the
                     // list starts folded.
                     DisclosureGroup(isExpanded: $showsOperations) {
                         ForEach(view.operations, id: \.key) { op in

@@ -1,4 +1,4 @@
-// Settings › Integrations › AX agent (ADR 0534 D5).
+// Settings › Integrations › AX agent (archived ADR 0534 D5).
 #if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
@@ -110,7 +110,7 @@ struct AxAgentDraft: Equatable {
 /// The LLM endpoint the AX agent addon reaches through musterd, and the apps
 /// it may drive. Rust owns the state (`AxAgentStatus`); this view keeps only
 /// what is being typed (`AxAgentDraft`). The key field is write-only, as in
-/// the vision settings (ADR 0116): musterd keeps the key in its own keychain
+/// the vision settings (ADR 0022): musterd keeps the key in its own keychain
 /// item, says only whether one is stored, and never lets it leave musterd.
 struct AxAgentSettings: View {
     let core: MusterCore
@@ -163,7 +163,7 @@ struct AxAgentSettings: View {
                     .disabled(status.busy || !status.keyStored || !readable)
                     .accessibilityIdentifier("ax-agent-test")
                 // CLEAR_KEY also resets settings this build cannot decode
-                // (ADR 0534 D3), with or without a key.
+                // (archived ADR 0534 D3), with or without a key.
                 if status.settings == .unknownForm {
                     Button("Reset AX Agent Settings", role: .destructive) { clearKey() }
                         .disabled(status.busy)

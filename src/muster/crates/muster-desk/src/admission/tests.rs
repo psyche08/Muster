@@ -543,7 +543,7 @@ fn relay_path_refused_unless_allowed() {
     admitted(&Seat::new(A).enter(&w.facts(B), &enter(150.0)));
 }
 
-/// §5.5 check 2, ADR 0452: a pair bound to a desk lane admits only over
+/// §5.5 check 2, ADR 0017: a pair bound to a desk lane admits only over
 /// the lane; a lane is never relayed, so `allow_relay` does not apply.
 #[test]
 fn bound_pair_admits_only_over_the_lane() {

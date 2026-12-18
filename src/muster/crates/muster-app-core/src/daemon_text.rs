@@ -1,4 +1,4 @@
-//! Text a daemon names from the catalog (ADR 0412 slice 3). The daemon sends
+//! Text a daemon names from the catalog (archived ADR 0412 slice 3). The daemon sends
 //! a name and its English; this app shows the name in its own language, and
 //! the English only when this build does not know the name.
 

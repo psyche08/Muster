@@ -1,11 +1,11 @@
 import Foundation
 
-/// One row the core sent, placed on the grid (ADR 0376). The core counts a
+/// One row the core sent, placed on the grid (ADR 0015). The core counts a
 /// row's text, its style runs and the cursor in characters (Unicode
 /// scalars), and says in `cell_widths` how many cells each one takes: two
 /// for a wide character, none for a mark drawn with the character before it.
 /// Units past the text are blank cells of one column each. A row with no
-/// widths (every row from a core before ADR 0376) takes one cell per
+/// widths (every row from a core before archived ADR 0376) takes one cell per
 /// character, as released clients draw it.
 public struct TerminalRowLayout: Sendable {
     /// The row's characters, as the core counts them.
@@ -62,7 +62,7 @@ public struct TerminalRowLayout: Sendable {
 
     /// The columns a grid the client cannot resize needs. `cols` may count
     /// the widest row's characters, for clients that draw one character per
-    /// column (ADR 0376); a client that draws by cell needs only the cells:
+    /// column (ADR 0015); a client that draws by cell needs only the cells:
     /// the widest row's text and styled blanks, and the cursor's cell.
     public static func gridColumns(
         _ lines: [Muster_V1_TerminalLine], cols: Int, cursor: (x: Int, y: Int)?

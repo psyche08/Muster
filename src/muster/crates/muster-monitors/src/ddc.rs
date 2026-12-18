@@ -2,7 +2,7 @@
 // Sources/Flowbar/Displays/DDC.swift under the MIT License; the copyright
 // notice and license text are in docs/third-party/flowbar-MIT.txt. The reply
 // checksum and the MCDP29xx chip address come from Muster's own DDC adapter
-// of ADR 0222
+// of archived ADR 0222
 // (`git show 1826043a:src/native/apple/MusterMacShim/Sources/LockedUse/Dimming.m`).
 
 //! DDC/CI frames for VCP 0x10 (luminance), checked in Rust.
@@ -225,7 +225,7 @@ mod tests {
             maximum: 100,
         };
         let expected = Ok(reading);
-        // From the source address, as ADR 0222's adapter read it.
+        // From the source address, as archived ADR 0222's adapter read it.
         let mut buffer = [0u8; READ_LEN];
         buffer[..11].copy_from_slice(&REPLY);
         assert_eq!(parse_reply(&buffer, LUMINANCE), expected);

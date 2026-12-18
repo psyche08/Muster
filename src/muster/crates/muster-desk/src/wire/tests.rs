@@ -453,8 +453,8 @@ fn unknown_role_stream_reset_without_penalty() {
     assert_eq!(errors.count(), 0);
 }
 
-/// `Heartbeat.echo_held_us` (field 5, ADR 0449) round-trips, a hold of 0
-/// included, and a heartbeat without it, as a peer older than ADR 0449
+/// `Heartbeat.echo_held_us` (field 5, ADR 0017) round-trips, a hold of 0
+/// included, and a heartbeat without it, as a peer older than archived ADR 0449
 /// sends, reads as no hold rather than a hold of 0.
 #[test]
 fn heartbeat_hold_round_trips() {
@@ -481,7 +481,7 @@ fn heartbeat_hold_round_trips() {
         assert_eq!(read(&bytes), [Incoming::Frame(sent.f.unwrap())]);
     }
 
-    // Fields 1 to 4 only, as a peer older than ADR 0449 encodes them.
+    // Fields 1 to 4 only, as a peer older than archived ADR 0449 encodes them.
     let mut old = Vec::new();
     for (number, value) in [(1u64, 7u64), (2, 3), (3, 900), (4, 2)] {
         put_varint(number << 3, &mut old);
@@ -609,7 +609,7 @@ fn doc_bounds() {
         assert!(error.is_protocol_error(), "{name}");
     }
 
-    // Layout validation is the replica's (ADR 0425): these documents are
+    // Layout validation is the replica's (ADR 0017): these documents are
     // within bounds, and their tiles do not validate.
     let layout = |tiles: Vec<proto::Tile>| {
         let mut d = wire.clone();

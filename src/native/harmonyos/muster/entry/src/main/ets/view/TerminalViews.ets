@@ -242,7 +242,7 @@ export struct TerminalView {
     let cursorRow: TerminalRowLayout | null = null;
     for (const line of terminal.lines ?? []) {
       const top = (line.index ?? 0) * this.cellHeight;
-      // The core places every character (ADR 0376): text, style runs and the
+      // The core places every character (ADR 0015): text, style runs and the
       // cursor count characters, `cell_widths` gives their cells.
       const layout = new TerminalRowLayout(line.text ?? '', line.cellWidths);
       if ((line.index ?? 0) === cursorY) cursorRow = layout;

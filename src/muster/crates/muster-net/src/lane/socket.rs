@@ -1,4 +1,4 @@
-//! A lane's UDP socket (ADR 0452).
+//! A lane's UDP socket (ADR 0017).
 //!
 //! On macOS one dual-stack socket on `[::]:0` per lane interface, bound to
 //! that interface with `IPV6_BOUND_IF` and `IP_BOUND_IF`: every send leaves
@@ -169,7 +169,7 @@ mod tests {
         }
     }
 
-    /// Decides one endpoint or two (ADR 0452): a v4-mapped send from a
+    /// Decides one endpoint or two (ADR 0017): a v4-mapped send from a
     /// socket bound to lo0, to an address only another interface routes,
     /// fails, so the binding pins IPv4 too; and the probe reports the error
     /// instead of dropping it. Skipped on a host with no route to the

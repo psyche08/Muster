@@ -7,12 +7,12 @@ import Speech
 #endif
 import SwiftUI
 
-/// The composer's microphone (ADR 0377): an OS-only effect. It records one
+/// The composer's microphone (ADR 0010): an OS-only effect. It records one
 /// clip as 16 kHz mono 16-bit PCM WAV (Apple's recognizer and both
 /// speech-to-text formats accept it), at most `maxSeconds` long, into a
 /// private temporary file that is read once and deleted. Shared Rust bounds,
 /// sends and transcribes the bytes; nothing here keeps or logs them. When
-/// Rust says this device recognizes the clip (ADR 0503), the Speech
+/// Rust says this device recognizes the clip (ADR 0010), the Speech
 /// Recognition permission is asked before recording, not after the person
 /// has spoken. Used from the main thread only.
 final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
@@ -183,7 +183,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 }
 
 /// What the composer makes of the chat's voice slot while it waits for the
-/// words of recording `id` (ADR 0377).
+/// words of recording `id` (ADR 0010).
 enum VoiceSlot: Equatable {
     /// Not this recording's answer yet.
     case wait

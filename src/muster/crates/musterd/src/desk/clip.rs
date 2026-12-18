@@ -1,4 +1,4 @@
-//! Clipboard sharing over `desk.v1` (ADR 0431; desk-and-displays §3, §4.2,
+//! Clipboard sharing over `desk.v1` (ADR 0017; desk-and-displays §3, §4.2,
 //! §4.7, §5.9, §6.3, §6.7, §10): the pasteboard helper's lifetime, the clip
 //! streams each way, and both halves of the gate around them. What a clip
 //! is, which copies a Mac sends and how a transfer is cut and reassembled
@@ -9,7 +9,7 @@
 //! **The helper.** `muster-panel --desk-pasteboard` holds the pasteboard on
 //! its own main thread, spawned by musterd as an ordinary child. It runs
 //! only while this Mac takes part in the desk (sharing on, the run active,
-//! no stop reason) and shares with at least one Mac it added (ADR 0455,
+//! no stop reason) and shares with at least one Mac it added (ADR 0017,
 //! [`clipboard::helper_wanted`]). When it stops being wanted (a pause,
 //! "Pause Sharing and Quit", the chord, a received `run.active = false`,
 //! the interruption stop, the last shared Mac gone), every transfer is
@@ -26,7 +26,7 @@
 //! (`authorize(peer, Desk(Clipboard))`), the peer declared
 //! [`Features::CLIP`] in its `Hello` reply, and the peer's latest `Status`
 //! is `AVAILABLE` and grants this Mac the clipboard (it shares back), and
-//! over a relayed PeerLink path admits over one (ADR 0455). Each transfer is its own stream: `Hello{CLIP}` with the
+//! over a relayed PeerLink path admits over one (ADR 0017). Each transfer is its own stream: `Hello{CLIP}` with the
 //! link's nonce, the `ClipHeader` naming this Mac's run epoch, then the
 //! chunks, then the end of the stream. Per peer one transfer is in flight
 //! and one copy waits behind it; a newer copy replaces the waiting one
@@ -40,7 +40,7 @@
 //! again at every chunk and every tick, the [`FenceFacts`] are checked:
 //! `authorize(peer, Desk(Clipboard))`, this Mac's own `run.active`, the
 //! header's epoch against this Mac's run epoch, a stream on a lane or a
-//! direct PeerLink path unless this Mac allows relaying (ADR 0455), and the
+//! direct PeerLink path unless this Mac allows relaying (ADR 0017), and the
 //! peer's last `Status` not paused or stopped. A refusal resets the stream
 //! and drops what it held. A complete clip is written to the pasteboard
 //! with the remote marker, latest first, so it is never sent on (no echo).
@@ -130,7 +130,7 @@ pub(crate) trait Launcher: Send + Sync {
 
 /// `muster-panel --desk-pasteboard`, the bundle's helper on the general
 /// pasteboard. The macOS daemon starts the desk service with the input
-/// adapter and [`panel::PanelLauncher`] (S9, ADR 0429:
+/// adapter and [`panel::PanelLauncher`] (S9, ADR 0017:
 /// `Daemon::start_desk_adapter`); tests use `FakePasteboard` instead.
 #[cfg(target_os = "macos")]
 pub(crate) mod panel {
@@ -248,7 +248,7 @@ pub(crate) enum Outcome {
 pub(crate) struct Route {
     /// This Mac's control link to the peer.
     pub link: u64,
-    /// That link's carrier, which its clip streams open on (ADR 0452).
+    /// That link's carrier, which its clip streams open on (ADR 0017).
     pub via: Via,
     /// The `Hello` that opens a clip stream on that link.
     pub hello: wire::Hello,
@@ -275,7 +275,7 @@ pub(crate) struct FenceFacts {
 
 impl FenceFacts {
     /// The fence for a stream on a desk lane (`lane`, never relayed) or on
-    /// PeerLink (ADR 0455).
+    /// PeerLink (ADR 0017).
     fn fence(&self, lane: bool) -> Fence<'_> {
         Fence {
             authorized: self.authorized,

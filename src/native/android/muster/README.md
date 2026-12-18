@@ -28,7 +28,7 @@ scripts/build-ffi.sh          # libmuster_ffi.a for arm64-v8a
 The Gradle protobuf plugin runs protoc; CMake links the JNI library
 against the archive by ABI (`core/src/main/cpp/CMakeLists.txt`).
 
-Every native library must load on 16 KB-page devices (ADR 0420): NDK r30
+Every native library must load on 16 KB-page devices (ADR 0020): NDK r30
 and `-Wl,-z,max-page-size=16384` give `libmuster_jni.so` 16 KB LOAD
 segments. Check a build with
 `zipalign -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk`
@@ -38,7 +38,7 @@ segments. Check a build with
 ## Release on GitHub
 
 The APK for people outside development is an asset of the product's GitHub
-release, where the update reminder looks for it (ADR 0419). Build it with the
+release, where the update reminder looks for it (ADR 0021). Build it with the
 release key, which stays on the release Mac:
 
 ```sh
@@ -119,7 +119,7 @@ keyboard (the same code structure, the same dictionary):
   MacBook's layout (`input/MacLayout.kt`: `` ` ``1–0 delete, tab Q–P, caps
   lock A–L return, shift Z–M shift, fn ⌃ ⌥ ⌘ space ⌘ ⌥ ⌃, with each key's
   width in proportion, under an edit row of copy, paste, Home, End, Page Up,
-  Page Down and the four arrows, ADR 0389). Modifiers are sticky (tap:
+  Page Down and the four arrows, ADR 0020). Modifiers are sticky (tap:
   the next key; double tap: locked); in a field the arrows move the caret
   with the same arithmetic as HarmonyOS (`input/TextEdits.kt`, UTF-16
   offsets), option by word, command and fn by line or to either end,
@@ -140,7 +140,7 @@ ports of the HarmonyOS host tests) without a device.
 
 ## Languages
 
-The shell speaks English and Simplified Chinese (ADR 0412). Every display
+The shell speaks English and Simplified Chinese (ADR 0018). Every display
 string lives in `app/src/main/res/values/strings.xml` (English, the default)
 and `values-zh-rCN/strings.xml` (Simplified Chinese), under the same key:
 snake_case, prefixed by area (`chat_`, `network_`, `terminal_`, `keyboard_`,

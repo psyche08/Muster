@@ -17,7 +17,7 @@
 //! main-thread turn, and passes them to [`guard`]. The guard holds at the
 //! moment of the call only. If the displays that stayed go away later
 //! (unplugged, or a lid closed), [`crate::recover`] decides when musterd
-//! reconnects one by itself (ADR 0448), and counts those calls in
+//! reconnects one by itself (ADR 0017), and counts those calls in
 //! [`Disconnected::recoveries`]. The configuration lasts for the login
 //! session, so a logout brings every display back too.
 
@@ -328,7 +328,7 @@ mod tests {
         };
         assert_eq!(decode(text.as_bytes()), [remembered(D3, false), five]);
         assert!(decode(b"[").is_empty());
-        // ADR 0448: the recovery count round-trips, reads as 0 from a record
+        // ADR 0017: the recovery count round-trips, reads as 0 from a record
         // written before it, and a fresh disconnect starts it again.
         assert!(decode(text.as_bytes()).iter().all(|d| d.recoveries == 0));
         list[1].recoveries = 2;

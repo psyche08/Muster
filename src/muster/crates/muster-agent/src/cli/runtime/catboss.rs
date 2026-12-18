@@ -1,5 +1,5 @@
-//! Child-only gateway configuration for a native coding session (ADR 0336),
-//! also used by a Multica task routed through CatBoss (ADR 0374).
+//! Child-only gateway configuration for a native coding session (ADR 0008),
+//! also used by a Multica task routed through CatBoss (ADR 0014).
 use super::{Error, Path, PathBuf, Session, unavailable};
 use tokio::process::Command;
 
@@ -129,7 +129,7 @@ impl Launch {
     }
 
     /// Configure a child whose protocol Muster relays without reading it
-    /// (ADR 0374). Codex cannot be given the model in `thread/start`, so it
+    /// (ADR 0014). Codex cannot be given the model in `thread/start`, so it
     /// goes in argv; a model the relayed client names in its own request
     /// still wins. Claude gets it from [`Self::configure`]; pass its argv
     /// through [`without_model`] first so the route's model is the only one.
@@ -145,7 +145,7 @@ impl Launch {
 }
 
 /// A relayed Claude argv without its own `--model`, so the route's CatBoss
-/// model is the one the CLI uses (ADR 0374).
+/// model is the one the CLI uses (ADR 0014).
 pub fn without_model(args: &[String]) -> Vec<String> {
     let mut kept = Vec::with_capacity(args.len());
     let mut skip = false;

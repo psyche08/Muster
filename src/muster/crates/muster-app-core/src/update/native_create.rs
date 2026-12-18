@@ -1,5 +1,5 @@
 //! A new desktop (Code mode) session in the provider's own app on a Mac,
-//! started by its first message (ADR 0150). It is one ledgered operation on
+//! started by its first message (ADR 0007). It is one ledgered operation on
 //! that Mac, run through Locked Use when the Mac is locked, so it goes
 //! through `op_request_from` and settles as OpDone("native_create").
 use super::*;
@@ -69,7 +69,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         provider: input.provider,
         directory,
         prompt: input.prompt,
-        // Empty keeps the Mac app's current choice (ADR 0181, 0389).
+        // Empty keeps the Mac app's current choice (ADRs 0007 and 0020).
         model,
         orca_agent,
         ..Default::default()

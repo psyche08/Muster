@@ -250,7 +250,7 @@ pub fn echo_mismatch(value: Option<&str>, text: &str) -> &'static str {
 }
 
 /// Whether the send-readiness Focus step may focus the composer (ADR
-/// 0414). Where focusing a control can bring the app to the front (UIA
+/// 0006). Where focusing a control can bring the app to the front (UIA
 /// `SetFocus` on Windows), it runs only when the target is already in
 /// front or a console lease covers the operation. Otherwise the step is
 /// skipped, and readiness ends as "send button not ready" instead of
@@ -391,7 +391,7 @@ pub struct QuestionEditorWait {
 }
 impl QuestionEditorWait {
     /// Codex's native question field ignores the two attribute-based clears
-    /// observed in ADR 0098. Other editors retain their existing strategy.
+    /// observed in archived ADR 0098. Other editors retain their existing strategy.
     pub fn for_provider(provider: &str) -> Self {
         Self {
             focused_delete: provider == "codex",
@@ -412,7 +412,7 @@ impl QuestionEditorWait {
             && question.allow_text
             && !question.multi_select
         {
-            // Codex exposes an empty paragraph even beside suggestions (ADR 0463).
+            // Codex exposes an empty paragraph even beside suggestions (ADR 0006).
             wait.allow_empty_line = profile.provider() == "codex";
             if question.options.is_empty() {
                 wait.editor_placeholders = profile

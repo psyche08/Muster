@@ -1,5 +1,5 @@
 // The component that draws a timeline block, by the kind Shared Rust gave it
-// (ADR 0416). Rust decides every kind, title and default; this only picks the
+// (ADR 0009). Rust decides every kind, title and default; this only picks the
 // view, so each kind the core emits is drawn on purpose. The core's contract
 // test lists the kinds (muster-app-core `render/block_kinds.rs`);
 // tests/block-presentation.test.cjs mirrors it. A kind from a newer core

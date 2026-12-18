@@ -4,8 +4,8 @@ using VoiceAction = Muster.V1.VoiceInputRequest.Types.Action;
 
 namespace Muster.Windows;
 
-// The owner's own speech-to-text service (ADR 0377), opened from the
-// composer's microphone before voice input is set up (ADR 0389). Presets
+// The owner's own speech-to-text service (ADR 0010), opened from the
+// composer's microphone before voice input is set up (ADR 0020). Presets
 // fill the fields, the key is write-only, and Shared Rust validates, stores
 // and tests; the dialog closes once Rust reports the microphone available.
 internal sealed class VoiceInputDialog : Form

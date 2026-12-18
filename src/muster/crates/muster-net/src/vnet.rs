@@ -2,7 +2,7 @@
 //! to the member that owns the destination vip. Inbound packets must come
 //! from the peer's own vip and, for a new flow, pass the same port
 //! authorization as forward streams. Servers can only return packets for
-//! authorized inbound flows, including echo requests (ADR 0471).
+//! authorized inbound flows, including echo requests (ADR 0002).
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;

@@ -1,4 +1,4 @@
-// The one way to start an agent session (ADR 0389): a device, any provider
+// The one way to start an agent session (ADR 0020): a device, any provider
 // it offers (a native CLI or a desktop app), a folder typed, picked from
 // recent folders, projects and environments, or browsed on that device, and
 // an optional model. Rust owns every choice (`AgentsView.new_session`) and

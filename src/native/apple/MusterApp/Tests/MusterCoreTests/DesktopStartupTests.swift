@@ -104,7 +104,7 @@ final class DesktopStartupTests: XCTestCase {
     }
 
     /// An automatic start that needs the administrator's password keeps
-    /// that fact on the question it falls back to (ADR 0405).
+    /// that fact on the question it falls back to (ADR 0018).
     @MainActor
     func testAutomaticStartKeepsThePasswordRequirementOnFailure() async throws {
         let (model, fixture, config, desktop) = launch(.start(needsAdmin: true, automatic: true))
@@ -131,7 +131,7 @@ final class DesktopStartupTests: XCTestCase {
     }
 
     /// The delegate and the window's `.task` both ask; the check runs once,
-    /// and a later ask leaves the gate the first one reached (ADR 0437 §1).
+    /// and a later ask leaves the gate the first one reached (archived ADR 0437 §1).
     @MainActor
     func testStartOnceRunsTheStartOnceAndKeepsTheGate() async throws {
         let (model, fixture, config, desktop) = launch(.start(needsAdmin: true, automatic: false))

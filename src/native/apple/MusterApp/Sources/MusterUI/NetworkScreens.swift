@@ -565,12 +565,12 @@ struct SettingsView: View {
     @State private var orcaInstalled = false
     #endif
     @State private var newBundle = ""
-    /// The page shown; Rust holds it (ADR 0438 §1).
+    /// The page shown; Rust holds it (archived ADR 0438 §1).
     @State private var navigation = SettingsNavigation()
-    /// A button's Rust confirmation, shown as an alert (ADR 0438 §3).
+    /// A button's Rust confirmation, shown as an alert (archived ADR 0438 §3).
     @State private var confirmation: SettingsConfirmation?
 
-    /// Raises the main window for a sent button that asks it (ADR 0437 §2).
+    /// Raises the main window for a sent button that asks it (archived ADR 0437 §2).
     @Environment(\.presentAction) private var presentAction
 
     /// What the Settings pages send.
@@ -772,7 +772,7 @@ struct SettingsView: View {
         sharedMacsTile(showsAccess: false)
     }
 
-    /// The one Shared Macs tile with Manage… (ADR 0438 §6), which on the
+    /// The one Shared Macs tile with Manage… (archived ADR 0438 §6), which on the
     /// Access page also mirrors each Mac's access to this Mac; a macOS
     /// desktop core only.
     @ViewBuilder
@@ -787,7 +787,7 @@ struct SettingsView: View {
     }
 
     #if os(macOS)
-    /// The standing unlock (ADR 0511): after the delay locked and untouched,
+    /// The standing unlock (ADR 0004): after the delay locked and untouched,
     /// this Mac unlocks under the Locked Use cover until local input.
     @ViewBuilder
     private var standingUnlockSettings: some View {
@@ -1000,7 +1000,7 @@ struct SettingsView: View {
         }
     }
 
-    /// Settings › Shared Macs (ADR 0438 §2); a macOS desktop core only.
+    /// Settings › Shared Macs (archived ADR 0438 §2); a macOS desktop core only.
     @ViewBuilder
     private var sharedMacsSettings: some View {
         #if os(macOS)
@@ -1008,7 +1008,7 @@ struct SettingsView: View {
         #endif
     }
 
-    /// Settings › Displays (ADR 0438 §4); a macOS desktop core only.
+    /// Settings › Displays (archived ADR 0438 §4); a macOS desktop core only.
     @ViewBuilder
     private var displaysSettings: some View {
         #if os(macOS)
@@ -1039,7 +1039,7 @@ struct SettingsView: View {
             }
             // The arrangement sheet over Shared Macs while the draft is open.
             // Arrange… on the page asks Rust for the draft and the page, so
-            // the sheet follows Rust's answer (ADR 0438 §5).
+            // the sheet follows Rust's answer (archived ADR 0438 §5).
             .arrangementSheet(vm.desk, on: navigation.shown(in: visibleCategories), send: { [core] in core.send($0) })
             #else
             if let category = navigation.pushed(in: visibleCategories) {
@@ -1075,9 +1075,9 @@ struct SettingsView: View {
             }
         }
         #endif
-        // A sharing change keeps the Access draft's edits (ADR 0438 §6).
+        // A sharing change keeps the Access draft's edits (archived ADR 0438 §6).
         .onChange(of: vm.policy) { old, new in policy = AccessPolicyDraft.next(policy, old: old, new: new) }
-        // Rust's page, once per id (ADR 0436 §9); also when Settings appears,
+        // Rust's page, once per id (archived ADR 0436 §9); also when Settings appears,
         // so it reopens on the page last shown.
         .onChange(of: vm.settingsSection, initial: true) { _, target in navigation.apply(target) }
     }
@@ -1089,7 +1089,7 @@ struct SettingsView: View {
 #endif
 
 #if canImport(SwiftUI)
-/// Locked Use and the forced mask side by side under a Mac (ADR 0212). Both
+/// Locked Use and the forced mask side by side under a Mac (ADR 0004). Both
 /// rows are Rust projections; a phone sees the mask, a desktop only Locked Use.
 struct DeviceControlTiles: View {
     let core: MusterCore

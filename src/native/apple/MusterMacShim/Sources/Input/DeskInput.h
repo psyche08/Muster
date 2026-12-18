@@ -1,5 +1,5 @@
 // Desk input shim: the C ABI between musterd's desk input engine (Rust,
-// muster-platform/src/macos/desk_input.rs) and macOS (ADR 0424).
+// muster-platform/src/macos/desk_input.rs) and macOS (ADR 0017).
 //
 // Written clean-room from docs/DESK_INPUT_SPEC.md, sections 2.3 and 4; each
 // item names the requirement (Rnn) it implements. The shim is mechanism only

@@ -1,4 +1,4 @@
-//! The session list of an app, found on captures (ADR 0343 D2, D3).
+//! The session list of an app, found on captures (archived ADR 0343 D2, D3).
 //!
 //! Two captures, as the live scan made two walks: one of the app's shell,
 //! which finds the areas that hold a session list and reads nothing a list
@@ -30,7 +30,7 @@ pub struct Rules<'a> {
     /// `in_window` rule, where the app has one, then says which landmark
     /// is the list.
     pub one_window: bool,
-    /// The main landmark is kept and not read (ADR 0307).
+    /// The main landmark is kept and not read (ADR 0006).
     pub skip_main: bool,
 }
 
@@ -83,7 +83,7 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
         } = self.rules.controls.sessions;
         let in_window = self.rules.in_window();
         // A transcript never holds the session list, and a long one would
-        // use up the node ceiling before the list is reached (ADR 0307).
+        // use up the node ceiling before the list is reached (ADR 0006).
         if self
             .rules
             .controls
@@ -99,7 +99,7 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
         }
         // Only an app whose conversation views are web areas of their own
         // may have them left out: where one web area holds both the list
-        // and the conversation, leaving it out hides the list (ADR 0091).
+        // and the conversation, leaving it out hides the list (ADR 0009).
         if separate_conversation_views
             && in_window.is_none()
             && node.role == "AXWebArea"
@@ -435,7 +435,7 @@ pub fn list<H: AxHost + ?Sized>(
     }
     // No list beside the main landmark: the sidebar is hidden, an alert
     // stands in for it, or the app moved it. The main landmark is read
-    // too (ADR 0307).
+    // too (ADR 0006).
     let mut second = look(&mut *host, false)?;
     let mut passes = first.passes;
     passes.append(&mut second.passes);
@@ -779,7 +779,7 @@ mod tests {
         // The link whose labels are the title and "Running".
         assert_eq!(found.candidates, [45]);
         assert_eq!(capture.tree.nodes[45].role, "AXLink");
-        // This build names the "more" control as a whole (ADR 0343 D12).
+        // This build names the "more" control as a whole (archived ADR 0343 D12).
         assert_eq!(capture.tree.nodes[738].title, "Show more sessions");
         assert_eq!(found.more, [738]);
     }

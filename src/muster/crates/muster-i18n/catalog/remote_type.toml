@@ -1,4 +1,4 @@
-# Typing into a Remote session from a phone (update/remote_type.rs, ADR 0412).
+# Typing into a Remote session from a phone (update/remote_type.rs, ADR 0018).
 
 [too_long]
 en = "Too much text for one input; send it in parts"

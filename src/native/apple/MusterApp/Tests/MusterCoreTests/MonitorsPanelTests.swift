@@ -1,4 +1,4 @@
-// The panel's Displays section (ADR 0437 §7, menu-bar-ui §4.7 and §4.9):
+// The panel's Displays section (archived ADR 0437 §7, menu-bar-ui §4.7 and §4.9):
 // preview throttling, commits on release and on ±5 % steps, the thumb and
 // the write states, and Disconnect… confirmed inline before it is sent.
 #if os(macOS)

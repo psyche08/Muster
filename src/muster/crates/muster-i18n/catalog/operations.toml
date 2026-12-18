@@ -1,5 +1,5 @@
 # Remote operations that need a presence proof or Locked Use
-# (update/operations.rs, ADR 0412).
+# (update/operations.rs, ADR 0018).
 
 [chat_loading_stopped]
 en = "Chat loading stopped"

@@ -1,5 +1,5 @@
 #![cfg(unix)]
-//! Live CatBoss checks (ADRs 0336 and 0374) against the host's own gateway
+//! Live CatBoss checks (ADRs 0008 and 0014) against the host's own gateway
 //! and native CLIs, through Muster's real program discovery. Ignored by
 //! default, and skipped unless `MUSTER_LIVE_CATBOSS=1`:
 //!
@@ -203,7 +203,7 @@ async fn a_codex_catboss_session_answers_through_the_gateway() {
     assert!(reply.contains("OK"), "{reply:?}");
 }
 
-/// ADR 0374: a CatBoss route on this Mac resolves to the native CLI that
+/// ADR 0014: a CatBoss route on this Mac resolves to the native CLI that
 /// real discovery finds, with the gateway port the sessions use, and that
 /// port serves the route's model.
 #[test]

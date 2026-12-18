@@ -3,7 +3,7 @@ import Foundation
 import MusterCore
 import SwiftUI
 
-/// What a Settings control sends (ADR 0438 §2, §3). A control that carries
+/// What a Settings control sends (archived ADR 0438 §2, §3). A control that carries
 /// a value sends its typed intent; a button sends `menu_action` with the key
 /// of the message that carries it, at once or after its confirmation, then
 /// does what its `presentation` asks, as the panel does. Swift never reads
@@ -39,7 +39,7 @@ struct SettingsActions {
     }
 
     /// "Share with {mac}" flipped either way: Rust's `share_action`, which
-    /// asks first when it turns a share on (ADR 0436 §5). Nothing here
+    /// asks first when it turns a share on (archived ADR 0436 §5). Nothing here
     /// grants in one click.
     func flipShare(_ member: Muster_App_DeskMemberRow) {
         guard member.hasShareAction else { return }
@@ -57,17 +57,17 @@ struct SettingsActions {
 
     /// "Connect over": every selection, as chosen. app-core writes only a
     /// real change, since every write forgets what a pair learned (ADR
-    /// 0452, ADR 0436 §5), so the rule has one home.
+    /// 0017, archived ADR 0436 §5), so the rule has one home.
     func setInterface(_ value: String) {
         desk(.setInterface(value))
     }
 
-    /// A brightness slider's preview or commit (ADR 0438 §4).
+    /// A brightness slider's preview or commit (archived ADR 0438 §4).
     func setLevel(_ level: Muster_App_SetLevel) {
         monitors(.setLevel(level))
     }
 
-    /// "Ask before dimming": musterd's stored setting (ADR 0438 §4).
+    /// "Ask before dimming": musterd's stored setting (archived ADR 0438 §4).
     func setAskBeforeDim(_ ask: Bool) {
         monitors(.setAskBeforeDim(ask))
     }
@@ -80,7 +80,7 @@ struct SettingsActions {
         }))
     }
 
-    /// The page to show, sent by a sidebar choice (ADR 0436 §9).
+    /// The page to show, sent by a sidebar choice (archived ADR 0436 §9).
     func open(_ section: Muster_App_SettingsSection) {
         send(.openSettings(Muster_App_OpenSettings.with { $0.section = section }))
     }
@@ -108,7 +108,7 @@ private struct PresentActionKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// What a sent action's `presentation` asks of the windows. Muster.app
-    /// hands in its `WindowPresenter.present(_:)` (ADR 0437 §2), so a
+    /// hands in its `WindowPresenter.present(_:)` (archived ADR 0437 §2), so a
     /// Settings button that opens a page raises the main window the way the
     /// panel's and the status menu's do; MusterDev and the phone hand in
     /// nothing.
@@ -119,7 +119,7 @@ extension EnvironmentValues {
 }
 
 /// A `PanelAction` waiting for its confirmation, shown as an alert with
-/// Rust's text (ADR 0438 §3).
+/// Rust's text (archived ADR 0438 §3).
 struct SettingsConfirmation: Identifiable {
     let id = UUID()
     let row: String

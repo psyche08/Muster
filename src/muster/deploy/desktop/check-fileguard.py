@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks that a Muster.app carries the file protection system extension
-(ADR 0378, ADR 0501), signed so that macOS will install and run it.
+(ADR 0023), signed so that macOS will install and run it.
 
     check-fileguard.py Muster.app          # a built bundle
     check-fileguard.py Muster-osx-arm64-Portable.zip
@@ -8,7 +8,7 @@
 It refuses a bundle whose extension is missing, whose signature does not
 verify, that lacks the Endpoint Security entitlement or its provisioning
 profile, or whose app may not install system extensions. It also refuses
-an extension that the MDM profile the app saves (ADR 0522) would not
+an extension that the MDM profile the app saves (ADR 0023) would not
 match: another bundle identifier, another team than the app's, or a
 signature that does not satisfy the profile's code requirement. A zip is
 checked as Velopack packed it, so the re-signed bundle is what is checked.

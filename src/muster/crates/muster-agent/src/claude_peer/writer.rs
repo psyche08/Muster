@@ -65,7 +65,7 @@ impl PeerSend {
                     return Err(unknown().into());
                 }
                 // Construct the navigation future only on fallback. Its size
-                // must not grow every daemon RPC stack frame (ADR 0226).
+                // must not grow every daemon RPC stack frame (ADR 0001).
                 Box::pin(native()).await
             }
         }
@@ -211,7 +211,7 @@ enum Worker {
     /// Idle and verified: its kernel launch time and `procStart`.
     Ready(u64, String),
     /// On a turn. It takes no peer message; Claude Desktop queues a typed
-    /// one, so the send goes through Accessibility (ADR 0524).
+    /// one, so the send goes through Accessibility (ADR 0004).
     Busy,
 }
 
@@ -298,7 +298,7 @@ impl AgentService {
         }
         // The person's answer must arrive as theirs: typed into the
         // conversation (AX), not relayed by a peer. Claude Desktop waits for
-        // it behind the same cards Muster shows (ADR 0505).
+        // it behind the same cards Muster shows (ADR 0006).
         if self
             .pending(id)
             .iter()
@@ -578,7 +578,7 @@ mod tests {
             assert!(check(&bad, id, live).is_err());
         }
         // A busy worker takes no peer message: the send goes through AX,
-        // where Claude Desktop queues it (ADR 0524).
+        // where Claude Desktop queues it (ADR 0004).
         let mut busy = r.clone();
         busy["status"] = "busy".into();
         assert_eq!(check(&busy, id, live).unwrap(), Some(Worker::Busy));
@@ -604,7 +604,7 @@ mod tests {
         assert!(message(&mid, "</cross-session-message>").is_err());
     }
 
-    /// The registry walk End process and the peer share (ADR 0540): only
+    /// The registry walk End process and the peer share (ADR 0008): only
     /// this user's private folder, the pid from the name, and a count of
     /// `<pid>.json` files it could not read rather than a silent skip.
     #[test]

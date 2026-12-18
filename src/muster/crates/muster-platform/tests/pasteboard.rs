@@ -5,7 +5,7 @@
 // are in docs/third-party/flowbar-MIT.txt.
 
 //! The desk's pasteboard helper on this Mac's real pasteboard server (ADR
-//! 0431): the built `muster-panel --desk-pasteboard`, driven through
+//! 0017): the built `muster-panel --desk-pasteboard`, driven through
 //! musterd's client. Every test uses a private pasteboard with a unique name
 //! and releases it at the end; none reads or writes the general pasteboard.
 
@@ -141,7 +141,7 @@ mod pasteboard {
         let board = &mut private.board;
 
         // Reading starts off: a copy is not reported, not even once reading
-        // is turned on (ADR 0431).
+        // is turned on (ADR 0017).
         assert!(board.write(&[item(&[(STRING, b"before reading")])]));
         quiet(&mut notices).await;
         client.set_reading(true);

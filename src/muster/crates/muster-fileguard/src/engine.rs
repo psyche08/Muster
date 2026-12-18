@@ -196,7 +196,7 @@ pub struct Process<'a> {
 }
 
 /// The ancestors of the process that caused an event, its parent first,
-/// from the extension's process tree (ADR 0525).
+/// from the extension's process tree (ADR 0023).
 #[derive(Clone, Copy, Debug, Default)]
 pub enum Ancestry<'a> {
     /// Neither the process nor its parent is in the tree: a rule with a
@@ -254,7 +254,7 @@ pub struct Verdict {
 
 impl Verdict {
     /// What the extension answers when it cannot decide: missed deadline,
-    /// internal error, unknown event. File protection fails open (ADR 0378).
+    /// internal error, unknown event. File protection fails open (ADR 0023).
     pub const FAIL_OPEN: Verdict = Verdict {
         decision: Decision::Allow,
         cache: false,
@@ -313,7 +313,7 @@ struct CompiledRule {
 }
 
 /// Whom a compiled rule stops (`Rule::refused`, `Rule::allowed`,
-/// `Rule::others`, ADR 0525).
+/// `Rule::others`, ADR 0023).
 #[derive(Clone, Debug, Default)]
 struct Stops {
     refused: Box<[Listed]>,
@@ -834,7 +834,7 @@ impl CompiledRule {
         }
     }
 
-    /// Whether the rule leaves the process alone (ADR 0525). From the
+    /// Whether the rule leaves the process alone (ADR 0023). From the
     /// accessor towards launchd, the closest process an entry names
     /// decides, and the block list wins at the same depth: the accessor is
     /// matched by every entry, an ancestor by `tree:` entries alone. A rule
@@ -2708,7 +2708,7 @@ mod tests {
             assert_eq!(verdict.operation, Some(Operation::Read), "{from}");
         }
         // The process that mounts is judged by the rule's exceptions: what
-        // the mount shows is not followed afterwards (ADR 0378).
+        // the mount shows is not followed afterwards (ADR 0023).
         let mut exempt = rule(
             "secret",
             "/Users/example/Secret",
@@ -2739,7 +2739,7 @@ mod tests {
         assert_eq!(translocate(tool()), Decision::Deny);
     }
 
-    /// A rule that stops only the processes it lists (ADR 0522).
+    /// A rule that stops only the processes it lists (ADR 0023).
     fn refusing(path: &str, refused: &[&str]) -> Rule {
         Rule {
             refused: refused.iter().map(|r| r.parse().unwrap()).collect(),

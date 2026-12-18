@@ -1,4 +1,4 @@
-//! One-time setup of the GitHub App that files problem reports (ADR 0395).
+//! One-time setup of the GitHub App that files problem reports (ADR 0022).
 //!
 //! The owner forwards a local port to the collector over SSH and opens
 //! [`PAGE`]. Its button sends GitHub a manifest: an App named

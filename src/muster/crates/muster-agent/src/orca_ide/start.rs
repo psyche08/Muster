@@ -1,7 +1,7 @@
-//! Starting Orca when Muster needs it and no Orca runs (ADR 0527).
+//! Starting Orca when Muster needs it and no Orca runs (ADR 0011).
 //!
 //! Orca's sessions are read through its runtime, which only a running Orca
-//! serves (ADR 0468): with Orca closed, Muster lists none of them and can
+//! serves (ADR 0011): with Orca closed, Muster lists none of them and can
 //! create none. This module decides when Muster starts Orca. The host
 //! starts it through Launch Services in the background and hidden, with
 //! Orca's own flag for a launch that takes no foreground ([`ARGS`]). That

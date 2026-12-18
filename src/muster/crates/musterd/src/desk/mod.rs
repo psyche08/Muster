@@ -1,17 +1,17 @@
 //! Keyboard-and-mouse sharing between Macs: this Mac's receiver-owned desk
-//! grants (ADR 0426). Each Mac decides who may come in, one Mac at a time;
+//! grants (ADR 0017). Each Mac decides who may come in, one Mac at a time;
 //! no roster scope grants a desk right, and the grants never replicate.
 //!
 //! This module holds what authorization needs about this Mac ([`target`]),
 //! the local owner's `DeskRequest` operations, and the `desk.v1` service
-//! over PeerLink (ADR 0428): [`service`] runs the streams, [`engine`] the
+//! over PeerLink (ADR 0017): [`service`] runs the streams, [`engine`] the
 //! desk, [`policy`] the gate and the admission facts, [`diagnostics`] the
 //! per-link measurements, [`clip`] clipboard sharing over the same links
-//! (ADR 0431), [`capture`] the pure half of this Mac's own capture (which
+//! (ADR 0017), [`capture`] the pure half of this Mac's own capture (which
 //! Macs its pointer may enter, holds, the events waiting for an `Admit`).
 //! [`binding`] decides which carrier each pair's links use, PeerLink or a
-//! desk lane bound to one interface (ADR 0452).
-//! [`adapter`] holds the input adapter (ADR 0429): on a macOS desktop the
+//! desk lane bound to one interface (ADR 0017).
+//! [`adapter`] holds the input adapter (ADR 0017): on a macOS desktop the
 //! daemon runs the service with the macOS input adapter ([`mac`]), fed by
 //! the session signals ([`session`]) and keeping the crash record
 //! ([`held`]), and with the bundle's pasteboard helper
@@ -20,7 +20,7 @@
 //! permissions, holds unattended updates while this Mac shares
 //! ([`Desk::sharing_with`]) and keeps sharing off while Flowbar's Universal
 //! Control is connected ([`flowbar`]). The Mac being driven shows no banner
-//! of its own (ADR 0429 §3).
+//! of its own (archived ADR 0429 §3).
 
 pub(crate) mod adapter;
 pub(crate) mod binding;
@@ -72,20 +72,20 @@ pub(crate) struct Desk {
     /// beside the one it replaces.
     lifecycle: tokio::sync::Mutex<()>,
     /// This Mac's session signals, which the signals thread writes and the
-    /// macOS adapter's service reads (ADR 0429). Off macOS nothing reads it.
+    /// macOS adapter's service reads (ADR 0017). Off macOS nothing reads it.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     feed: Arc<session::Feed>,
     /// The Mac this Mac shares keyboard and mouse with now, as the desk
-    /// engine publishes it for the update deferral (ADR 0429).
+    /// engine publishes it for the update deferral (ADR 0017).
     sharing: Mutex<Option<DeviceId>>,
-    /// What the Flowbar guard lists processes with (ADR 0429).
+    /// What the Flowbar guard lists processes with (ADR 0017).
     processes: Mutex<Processes>,
     /// Flowbar's Universal Control ran at the last look while this Mac's
     /// owner never chose to share: sharing reads off until it ends, with
-    /// nothing written (ADR 0450, [`flowbar::hold`]).
+    /// nothing written (ADR 0017, [`flowbar::hold`]).
     held: AtomicBool,
     /// Every `--interface` write bumps it, even of the same value; the desk
-    /// engine then forgets the bindings it learned (ADR 0452).
+    /// engine then forgets the bindings it learned (ADR 0017).
     interface_writes: AtomicU64,
 }
 
@@ -155,7 +155,7 @@ impl Desk {
     }
 
     /// Whether `DeviceInfo.services` lists `desk.v1`: while the service runs
-    /// with the macOS input adapter (ADR 0429), or with a ready fake adapter
+    /// with the macOS input adapter (ADR 0017), or with a ready fake adapter
     /// under test.
     pub(crate) fn advertises(&self) -> bool {
         self.service().is_some_and(|s| s.advertises())
@@ -166,10 +166,10 @@ impl Desk {
         self.feed.clone()
     }
 
-    /// The Mac this Mac shares keyboard and mouse with now (ADR 0429): the
+    /// The Mac this Mac shares keyboard and mouse with now (ADR 0017): the
     /// Mac its own input is on, or the visitor here whose input was seen
     /// in the last five minutes. While there is one, unattended updates
-    /// wait (extending ADR 0417's deferral set).
+    /// wait (extending archived ADR 0417's deferral set).
     pub(crate) fn sharing_with(&self) -> Option<DeviceId> {
         *self.sharing.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -194,7 +194,7 @@ impl Desk {
     }
 
     /// Whether Flowbar's Universal Control holds a default the owner never
-    /// chose off (ADR 0450).
+    /// chose off (ADR 0017).
     pub(crate) fn held(&self) -> bool {
         self.held.load(Ordering::Acquire)
     }
@@ -205,7 +205,7 @@ impl Desk {
     }
 
     /// How many `--interface` writes this run of musterd has seen (ADR
-    /// 0452).
+    /// 0017).
     pub(crate) fn interface_writes(&self) -> u64 {
         self.interface_writes.load(Ordering::Acquire)
     }
@@ -218,7 +218,7 @@ impl Desk {
 }
 
 /// A permission as `DeviceState` shows it: "granted" or "missing" on macOS
-/// once the adapter read it, "" otherwise (ADR 0429).
+/// once the adapter read it, "" otherwise (ADR 0017).
 pub(crate) fn device_permission(
     daemon: &Daemon,
     access: fn(&InputPermissions) -> Access,
@@ -245,7 +245,7 @@ pub(crate) fn member_name(daemon: &Daemon, peer: &DeviceId) -> String {
         .unwrap_or_else(|| peer.short())
 }
 
-/// The will-sleep hook (ADR 0427, 0429): everything injected on this Mac is
+/// The will-sleep hook (ADR 0017): everything injected on this Mac is
 /// released before the sleep is acknowledged. Runs on the hook thread.
 #[cfg(target_os = "macos")]
 pub(crate) fn will_sleep(daemon: &Daemon) {
@@ -285,7 +285,7 @@ pub(crate) async fn stop_service(daemon: &Daemon) {
     daemon.desk.set_run_active(false);
     daemon.desk.set_sharing(None);
     // No guard watches a Flowbar hold without the service; the next one
-    // looks again at once (ADR 0450).
+    // looks again at once (ADR 0017).
     daemon.desk.set_held(false);
 }
 
@@ -319,7 +319,7 @@ pub(crate) fn target(daemon: &Daemon, locked: bool) -> TargetState {
 }
 
 /// Whether this Mac shares keyboard and mouse now: the owner's switch, a
-/// stop, and Flowbar's hold of a default never chosen (ADR 0450). No
+/// stop, and Flowbar's hold of a default never chosen (ADR 0017). No
 /// reader in musterd looks at the stored switch alone: it asks here,
 /// through [`target`], or with [`Desk::held`] under its own policy lock.
 pub(crate) fn shares(daemon: &Daemon) -> bool {
@@ -341,7 +341,7 @@ fn now_ms() -> u64 {
 /// The desk policy as the wire shows it: no pairing binding. `enabled` is
 /// whether this Mac shares now; while Flowbar's Universal Control holds a
 /// default (`held`), it reads off with `stopped_reason` "flowbar" for as
-/// long as the hold lasts (ADR 0450).
+/// long as the hold lasts (ADR 0017).
 pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
     let held = held && desk.sharing.is_none() && desk.enabled();
     let stopped_reason = if held {
@@ -372,10 +372,10 @@ pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
 /// Reads what earlier builds stored, once at daemon start, and stores
 /// `policy` in the new form so the next start reads it as written.
 ///
-/// - Builds before ADR 0450 stored the switch as `enabled`, which started
+/// - Builds before archived ADR 0450 stored the switch as `enabled`, which started
 ///   off and was written on every save. [`DeskPolicy`] reads it when the
 ///   policy loads; this logs what that reading gave.
-/// - Builds before ADR 0455 stored `send_clipboard` and three rights per
+/// - Builds before archived ADR 0455 stored `send_clipboard` and three rights per
 ///   entry. [`DeskPolicy`] reads each entry's share from its
 ///   keyboard-and-mouse right and drops `send_clipboard`, and sets
 ///   `clipboard_notice` when that starts the clipboard going to or from a
@@ -408,22 +408,22 @@ pub(crate) fn note_stored_policy(
     if old_switch {
         if let Some(reason) = &desk.stopped_reason {
             log::info!(
-                "desk: keyboard and mouse sharing stays stopped ({reason}) until it is turned on (ADR 0450)"
+                "desk: keyboard and mouse sharing stays stopped ({reason}) until it is turned on (ADR 0017)"
             );
         } else if desk.sharing == Some(false) {
             log::info!(
-                "desk: keyboard and mouse sharing stays off: it was off with Macs added; `muster desk sharing on` turns it on (ADR 0450)"
+                "desk: keyboard and mouse sharing stays off: it was off with Macs added; `muster desk sharing on` turns it on (ADR 0017)"
             );
         } else {
             log::info!(
-                "desk: keyboard and mouse sharing is on by default now; `muster desk sharing off` keeps it off (ADR 0450)"
+                "desk: keyboard and mouse sharing is on by default now; `muster desk sharing off` keeps it off (ADR 0017)"
             );
         }
     }
     if old_rights {
         let shared = desk.grants.values().filter(|grant| grant.share).count();
         log::info!(
-            "desk: one right per Mac now, and the clipboard follows sharing (ADR 0455): {shared} of {} Macs shared{}; `muster desk sharing off` stops all of it",
+            "desk: one right per Mac now, and the clipboard follows sharing (ADR 0017): {shared} of {} Macs shared{}; `muster desk sharing off` stops all of it",
             desk.grants.len(),
             if desk.clipboard_notice {
                 ", the clipboard newly among them"
@@ -436,7 +436,7 @@ pub(crate) fn note_stored_policy(
     Ok(())
 }
 
-/// A stored entry from before ADR 0455 whose clipboard or displays right
+/// A stored entry from before archived ADR 0455 whose clipboard or displays right
 /// differed from its keyboard-and-mouse right.
 fn split_rights(grant: &serde_json::Value) -> bool {
     let right = |key: &str| grant.get(key).and_then(serde_json::Value::as_bool) == Some(true);
@@ -472,7 +472,7 @@ pub(crate) fn status(daemon: &Daemon) -> Result<v1::DeskStatus, Error> {
 }
 
 /// `DeskStatus` with the running engine's mode, reasons, peers,
-/// document and crossings (ADR 0436), and its diagnostics when asked
+/// document and crossings (ADR 0017), and its diagnostics when asked
 /// (one-shot answers only). With no desk service the mode is `OFF`.
 pub(crate) async fn full_status(
     daemon: &Daemon,
@@ -661,7 +661,7 @@ fn stopped() -> Error {
     ))
 }
 
-/// The side of `DeskRequest.place` (ADR 0451).
+/// The side of `DeskRequest.place` (ADR 0017).
 fn side(value: i32) -> Result<muster_desk::arrange::Side, Error> {
     use muster_desk::arrange::Side;
     match v1::DeskSide::try_from(value) {
@@ -711,12 +711,12 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
                 daemon_errors::DESK_ENGINE_ANSWERS_REQUEST
             )));
         }
-        // The owner's choice (ADR 0450): an off on a Mac sharing by default
+        // The owner's choice (ADR 0017): an off on a Mac sharing by default
         // is written, and either choice clears a stop that came by itself
         // (§5.9).
         Op::SetEnabled(on) => write(daemon, |desk| Ok(desk.choose(on)))?,
         Op::SetOptions(options) => {
-            // Checked before anything is written (ADR 0452).
+            // Checked before anything is written (ADR 0017).
             let interface = options
                 .interface
                 .as_deref()
@@ -749,7 +749,7 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
                     desk.allow_relay = on;
                 }
                 // There is no `send_clipboard` any more: the clipboard
-                // follows sharing (ADR 0455), and an older CLI's field is
+                // follows sharing (ADR 0017), and an older CLI's field is
                 // dropped as unknown when the request is decoded.
                 if let Some(interface) = &interface {
                     edited |= desk.set_interface(interface);
@@ -758,7 +758,7 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
             })?;
             // Any `--interface` write, even of the same value, forgets what
             // this Mac learned; the desk engine then offers a new run token,
-            // which tells every peer to forget too (ADR 0452).
+            // which tells every peer to forget too (ADR 0017).
             if interface.is_some() {
                 daemon.desk.interface_writes.fetch_add(1, Ordering::AcqRel);
                 log::info!(
@@ -827,7 +827,7 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
             removed || released
         }
         Op::DeclineInvite(id) => kv.take_invite(&edit, device(&id)?, now_ms())?,
-        // The owner saw the one-time notice (ADR 0455); `false` asks nothing.
+        // The owner saw the one-time notice (ADR 0017); `false` asks nothing.
         Op::DismissClipboardNotice(dismissed) => {
             dismissed
                 && write(daemon, |desk| {
@@ -862,7 +862,7 @@ fn device(hex: &str) -> Result<DeviceId, Error> {
     DeviceId::from_hex(hex).map_err(|e| Error::Invalid(e.to_string().into()))
 }
 
-/// `DeskOptions.interface` in the form the policy stores (ADR 0452):
+/// `DeskOptions.interface` in the form the policy stores (ADR 0017):
 /// `vnet` is `peerlink`, and a BSD name stays as typed.
 fn parse_interface(text: &str) -> Result<String, Error> {
     muster_net::lane::LaneBinding::parse(text)
@@ -875,7 +875,7 @@ fn parse_interface(text: &str) -> Result<String, Error> {
         })
 }
 
-/// The entry a request stores (ADR 0455). `share` is field 2, an older
+/// The entry a request stores (ADR 0017). `share` is field 2, an older
 /// client's `input`, so its `--no-input` is never widened, and its
 /// separate clipboard and displays rights are dropped as unknown.
 fn rights(grant: &v1::DeskGrant, pairing: DesktopPairing) -> DeskGrant {

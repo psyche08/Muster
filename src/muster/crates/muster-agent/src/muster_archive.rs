@@ -1,6 +1,6 @@
-//! Muster's own archive for CLI-started sessions (ADR 0212). A session the
+//! Muster's own archive for CLI-started sessions (ADR 0004). A session the
 //! provider's desktop app does not list cannot be archived through that app
-//! (ADR 0111), and its provider store is never written. Muster keeps the ids
+//! (ADR 0007), and its provider store is never written. Muster keeps the ids
 //! it was asked to archive, with the time, in its own file and leaves those
 //! sessions out of its catalog until the provider records newer activity.
 use crate::Error;

@@ -4,9 +4,9 @@ use crate::service::watch::watch_homes;
 use crate::*;
 
 impl AgentService {
-    /// CLI agent turns in progress in this daemon (ADR 0417), with the
+    /// CLI agent turns in progress in this daemon (ADR 0021), with the
     /// turns Muster continued in its own Codex child while the Codex app
-    /// is closed (ADR 0515).
+    /// is closed (ADR 0005).
     pub fn cli_turns_running(&self) -> usize {
         let resumed = {
             #[cfg(target_os = "macos")]

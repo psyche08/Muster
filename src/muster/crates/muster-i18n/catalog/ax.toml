@@ -1,4 +1,4 @@
-# The AX agent's background commands and its settings (ADR 0534).
+# The AX agent's background commands and its settings (ADR 0024).
 
 [not_listed]
 en = "{app} is not on the AX agent's app list; add it in Muster's settings"

@@ -91,7 +91,7 @@ pub enum Msg {
     UpdateLease(Result<crate::desktop_update::Lease, crate::desktop_update::LeaseError>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     UpdateTick(u64),
-    /// The phone download page's published build (ADR 0417).
+    /// The phone download page's published build (ADR 0021).
     AppUpdateChecked(Result<crate::app_update::Release, String>),
     BrowserStatus {
         device: String,
@@ -115,18 +115,18 @@ pub enum Msg {
         what: &'static str,
         result: Result<Option<v1::NetworkStatus>, Error>,
     },
-    /// A problem report prepared for review (ADR 0391).
+    /// A problem report prepared for review (ADR 0022).
     ReportPrepared {
         seq: u64,
         device: String,
         result: Result<v1::ReportPrepared, Error>,
     },
-    /// A problem report filed, or why not (ADR 0391).
+    /// A problem report filed, or why not (ADR 0022).
     ReportFiled {
         seq: u64,
         result: Result<v1::ReportFiled, Error>,
     },
-    /// A folder listing for the new-session form (ADR 0389).
+    /// A folder listing for the new-session form (ADR 0020).
     NewSessionListed {
         seq: u64,
         device: String,
@@ -204,7 +204,7 @@ pub enum Msg {
     /// An AX agent request's answer, and after a failed change the
     /// settings as musterd then holds them.
     AxAgent(Result<v1::AxAgentStatus, Error>, Option<v1::AxAgentStatus>),
-    /// Time to ask the file protection extension again (ADR 0378).
+    /// Time to ask the file protection extension again (ADR 0023).
     FileGuardPoll,
     VoiceInput(Result<v1::VoiceInputStatus, Error>),
     Transcript {
@@ -245,7 +245,7 @@ pub enum Msg {
         device: String,
         result: Result<v1::AgentSessionPage, Error>,
     },
-    /// Sharing's status from the desk watch `epoch` (ADR 0436).
+    /// Sharing's status from the desk watch `epoch` (ADR 0017).
     Desk {
         epoch: u64,
         status: Box<v1::DeskStatus>,
@@ -264,7 +264,7 @@ pub enum Msg {
         quit: u64,
         result: Result<Box<v1::DeskStatus>, Error>,
     },
-    /// This Mac's displays from the monitors watch `epoch` (ADR 0436).
+    /// This Mac's displays from the monitors watch `epoch` (ADR 0017).
     Monitors {
         epoch: u64,
         status: Box<v1::MonitorsStatus>,
@@ -286,7 +286,7 @@ pub enum Msg {
         result: Result<Box<v1::MonitorsStatus>, Error>,
     },
     /// An arrangement Apply's answer for draft `draft`; `conflict` when
-    /// musterd refused it because the layout changed (ADR 0436 §10).
+    /// musterd refused it because the layout changed (archived ADR 0436 §10).
     DeskApplied {
         draft: u64,
         conflict: bool,
@@ -296,7 +296,7 @@ pub enum Msg {
         epoch: u64,
         windows: Vec<app::SubscriptionWindow>,
     },
-    /// The menu bar's ambient feed (ADR 0435): its own path, so a reload of
+    /// The menu bar's ambient feed (ADR 0017): its own path, so a reload of
     /// the main list never drops it. `menu_epoch` names the feed watch.
     MenuCatalog {
         device: String,
@@ -316,7 +316,7 @@ pub enum Msg {
         session: String,
         earlier: bool,
         reset: bool,
-        /// The page came from a server that pages outlines (ADR 0160).
+        /// The page came from a server that pages outlines (ADR 0010).
         outline: bool,
         result: Result<(Vec<v1::AgentMessage>, bool), Error>,
     },
@@ -592,7 +592,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::Vision(request) => vision::request(state, ctx, request),
         It::AxAgent(request) => ax_agent::request(state, ctx, request),
         It::FileGuard(action) => file_guard::intent(state, ctx, action),
-        // Display only: every later render uses it (ADR 0412).
+        // Display only: every later render uses it (ADR 0018).
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
         It::VoiceInput(request) => voice::request(state, ctx, request),
         It::VoiceTranscribe(t) => voice::transcribe(state, ctx, t),
@@ -880,7 +880,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::BrowserResult { device, result } => network::msg_browser_result(state, device, result),
         Msg::Policy(Ok(policy)) => {
             // Sharing is written through DeskRequest, not the Access page:
-            // a change to it alone keeps an open allowlist draft (ADR 0436).
+            // a change to it alone keeps an open allowlist draft (ADR 0017).
             let access = |p: &v1::Policy| v1::Policy {
                 desk: None,
                 ..p.clone()

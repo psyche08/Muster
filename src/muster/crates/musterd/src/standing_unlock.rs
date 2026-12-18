@@ -1,4 +1,4 @@
-//! The standing unlock (ADR 0511). Once this Mac has been locked, with no
+//! The standing unlock (ADR 0004). Once this Mac has been locked, with no
 //! local input, for the owner's delay, it unlocks itself under the Locked Use
 //! cover and stays so until local input locks it again. The lease rules live
 //! in Shared Rust (`muster_core::locked_use`); this loop only decides when to
@@ -28,7 +28,7 @@ pub(crate) async fn run(daemon: Weak<Daemon>) {
         let locked = daemon.platform().locked();
         let idle = muster_platform::macos::input::user_input_idle();
         // A Remote viewer drives the real lock screen; an unlock under the
-        // cover would end its session (ADR 0533).
+        // cover would end its session (ADR 0016).
         let viewer = daemon.desktop_occupancy.engaged();
         if !due.ready(delay, locked && !viewer, idle, now) {
             continue;
@@ -48,7 +48,7 @@ pub(crate) async fn run(daemon: Weak<Daemon>) {
 /// When to ask: the console locked, with no local input, for the delay, and
 /// at most once per delay while asking fails. The caller reports a console
 /// with a Remote viewer as not locked, so the delay counts again from when the
-/// viewer leaves (ADR 0533).
+/// viewer leaves (ADR 0016).
 #[derive(Default)]
 struct Due {
     locked_since: Option<Instant>,

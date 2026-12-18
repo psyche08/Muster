@@ -1,6 +1,6 @@
-//! End process (ADR 0540): stops the idle process that serves one session
+//! End process (ADR 0008): stops the idle process that serves one session
 //! right now. The conversation is kept, and the next prompt starts a
-//! process for it again (ADR 0410).
+//! process for it again (ADR 0008).
 //!
 //! Every End is ledgered under [`KIND`] and needs an `op_id`, so a retry of
 //! the same request answers from the ledger and never signals twice. The
@@ -88,7 +88,7 @@ async fn cli_child(
 }
 
 /// A desktop app's agent session on a Mac: only an idle Claude desktop
-/// worker, where the app's profile declares `end_process` (ADR 0540). The
+/// worker, where the app's profile declares `end_process` (ADR 0008). The
 /// session's capability is checked first ([`require_capability`]), before
 /// the ledger. End then takes the app's provider queue and desktop lock,
 /// as Muster's sends, answers, interrupts and idle compaction of that app
@@ -180,7 +180,7 @@ fn end_deps() -> muster_agent::EndDeps {
     }
 }
 
-/// Runs `end` once for the request's `op_id` (ADR 0540). It answers the
+/// Runs `end` once for the request's `op_id` (ADR 0008). It answers the
 /// `result_id`; a repeat of the same request answers DUPLICATE with the
 /// first result and does not run `end` again.
 async fn ledgered<F>(

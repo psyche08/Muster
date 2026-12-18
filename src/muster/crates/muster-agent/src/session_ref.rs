@@ -1,4 +1,4 @@
-//! The grammar of session ids (ADR 0341). A session id says which domain
+//! The grammar of session ids (ADR 0013). A session id says which domain
 //! owns the session; this module is the one place that reads it. It parses
 //! and never guesses: an id that matches no other form is an App session,
 //! whose provider only the catalog knows.
@@ -6,7 +6,7 @@
 use crate::desktop_chat::ChatApp;
 use crate::model::Provider;
 
-/// The namespace of CLI session ids created before ADR 0322; saved
+/// The namespace of CLI session ids created before archived ADR 0322; saved
 /// bindings and older peers still use it.
 pub const LEGACY_CLI_NAMESPACE: &str = "orca";
 /// Cloud session ids carry the provider: `cloud:claude:session_…`.

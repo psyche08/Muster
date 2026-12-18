@@ -1,4 +1,4 @@
-//! What a failed native send's look needs from macOS (ADR 0116): a PNG of
+//! What a failed native send's look needs from macOS (ADR 0022): a PNG of
 //! the app's window, and musterd's own login-keychain item for the owner's
 //! LLM API key. The policy lives in `muster_agent::vision`.
 

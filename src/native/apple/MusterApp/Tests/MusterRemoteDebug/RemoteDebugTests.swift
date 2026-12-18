@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-/// Remote screenshots and input for the installed Muster app (ADR 0396).
+/// Remote screenshots and input for the installed Muster app (ADR 0001).
 ///
 /// This is a UI-test runner, not a test: `testServe` answers requests on
 /// 127.0.0.1 until a client posts `/stop`. It drives the app by bundle id,

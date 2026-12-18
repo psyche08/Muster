@@ -63,7 +63,7 @@ struct AppFile {
 }
 
 /// `[plugin]`: Muster's plugin inside the app serves its sessions over a
-/// local socket (DeepSeek Harness, ADR 0074).
+/// local socket (DeepSeek Harness, ADR 0012).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PluginSection {
@@ -73,7 +73,7 @@ struct PluginSection {
 }
 
 /// `[runtime]`: the app itself serves its sessions over a local interface
-/// of its own, which a descriptor file in its home names (Orca, ADR 0340).
+/// of its own, which a descriptor file in its home names (Orca, ADR 0011).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuntimeSection {
@@ -237,7 +237,7 @@ struct CapabilitiesSection {
     model_options: bool,
     #[serde(default)]
     organization: bool,
-    /// End process (ADR 0540); off unless the profile turns it on.
+    /// End process (ADR 0008); off unless the profile turns it on.
     #[serde(default)]
     end_process: bool,
 }

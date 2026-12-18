@@ -2,7 +2,7 @@
 //! Swift static library in src/native/apple/MusterMacShim, behind the `sep`
 //! feature), the TPM on Windows and Linux, a stored software key elsewhere.
 //! Linux has no fallback: without a TPM the daemon does not start (ADR
-//! 0404), except in a test build (`linux-soft-key`). Which one musterd uses is
+//! 0003), except in a test build (`linux-soft-key`). Which one musterd uses is
 //! decided here, not in musterd. An identity already in the store is kept
 //! whatever the build: the roster names this device by it, and a build
 //! with the feature must not silently become a different device.
@@ -93,7 +93,7 @@ pub fn prepare_linux_service() -> anyhow::Result<()> {
     }
 }
 
-/// The TPM's device key, and nothing else (ADR 0404). The store remembers
+/// The TPM's device key, and nothing else (ADR 0003). The store remembers
 /// which key this device paired with, so a TPM whose owner hierarchy was
 /// cleared (a new key) stops the daemon instead of silently becoming another
 /// device. A store made with a software key is refused rather than kept.

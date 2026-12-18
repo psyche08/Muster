@@ -296,7 +296,7 @@ pub const MAX_OPERATIONS: usize = 4;
 /// returned: a row says that Orca took the operation, not what became of
 /// it, and whether the message was recorded is asked of Orca for each id.
 /// The table's meaning comes from Orca's installed code and one copied
-/// store; it is not confirmed on a running instance (ADR 0340).
+/// store; it is not confirmed on a running instance (ADR 0011).
 pub fn operations(db: &Path, session: &str, mark: &str) -> Result<Vec<String>, Error> {
     if mark.len() != 32 || !mark.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Ok(Vec::new());

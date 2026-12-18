@@ -1,4 +1,4 @@
-// Pause Sharing and Quit (ADR 0437 §8, ADR 0436 §8): send
+// Pause Sharing and Quit (archived ADR 0437 §8, archived ADR 0436 §8): send
 // DeskIntent.pause_for_quit with a fresh id and quit when DeskView echoes
 // that id in `paused_for_quit`, which app-core sets only after musterd
 // answers the set_enabled(false) it sent. With no echo after 2 s, log a

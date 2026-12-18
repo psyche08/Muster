@@ -1,6 +1,6 @@
 //! Claude Desktop Code peer messages are provider metadata. Project only
 //! verified local Muster envelopes in their original desktop transcript.
-//! Rendering history never grants input authority (ADR 0477).
+//! Rendering history never grants input authority (ADR 0005).
 use serde_json::Value;
 
 fn address(mid: &str) -> String {
@@ -56,7 +56,7 @@ const QUESTION_TAIL: u64 = 256 * 1024;
 /// [`crate::claude_cards::awaits_person`]. A peer message is another
 /// program's, not the person's own input, and an agent rightly refuses to
 /// take a decision or a consent from it, so the answer is typed into the
-/// conversation as the person instead (ADR 0505). Unreadable means no.
+/// conversation as the person instead (ADR 0006). Unreadable means no.
 pub(crate) fn awaits_person(transcript: &std::path::Path) -> bool {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let Ok(mut file) = std::fs::File::open(transcript) else {

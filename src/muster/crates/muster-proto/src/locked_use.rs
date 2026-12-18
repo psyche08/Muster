@@ -89,7 +89,7 @@ pub fn digest(op: &v1::LockedUseOperation) -> [u8; 32] {
 mod tests {
     use super::*;
     use crate::v1;
-    /// End process (ADR 0540) signals only a process Muster verified on its
+    /// End process (ADR 0008) signals only a process Muster verified on its
     /// own host and drives no window, so it is not a Locked Use operation.
     #[test]
     fn end_process_is_not_a_locked_use_operation() {

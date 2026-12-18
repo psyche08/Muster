@@ -1,4 +1,4 @@
-//! The device key against a TPM simulator (ADR 0404). Start one and name its
+//! The device key against a TPM simulator (ADR 0003). Start one and name its
 //! command port, then run the tests:
 //!
 //!   swtpm socket --tpm2 --server type=tcp,port=2321 --ctrl type=tcp,port=2322 \

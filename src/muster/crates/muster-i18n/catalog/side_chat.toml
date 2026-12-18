@@ -1,5 +1,5 @@
 # Side chats: asking, creating and ending one (muster-app-core
-# update/side_chat.rs; ADR 0412).
+# update/side_chat.rs; ADR 0018).
 
 [unavailable]
 en = "Side chat is unavailable for this session"

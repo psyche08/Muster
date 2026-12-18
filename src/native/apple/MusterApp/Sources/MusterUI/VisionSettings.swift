@@ -2,7 +2,7 @@ import MusterCore
 import SwiftUI
 
 /// The owner's own vision-capable LLM, which looks at the app window a native
-/// send failed in (ADR 0116). The key field is write-only: musterd keeps the
+/// send failed in (ADR 0022). The key field is write-only: musterd keeps the
 /// key in its own keychain item and only says whether one is stored.
 struct VisionSettings: View {
     let core: MusterCore

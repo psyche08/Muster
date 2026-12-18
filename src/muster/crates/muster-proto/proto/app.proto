@@ -64,21 +64,21 @@ message Intent {
     muster.v1.MulticaMutation multica_mutation = 139;
     bool multica_mutation_acknowledge = 138;
     muster.v1.VisionRequest vision = 93;
-    // Settings › Integrations › AX agent on a macOS desktop (ADR 0534 D5):
+    // Settings › Integrations › AX agent on a macOS desktop (archived ADR 0534 D5):
     // GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
     // SESSION (its token is the addon's) and every request in an embedded
     // core.
     muster.v1.AxAgentRequest ax_agent = 418;
-    // End process on one catalog row or the open chat (ADR 0540), sent
+    // End process on one catalog row or the open chat (ADR 0008), sent
     // after the shell's confirmation with the key captured when it opened.
     AgentEndProcess agent_end_process = 419;
-    muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0377)
+    muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0010)
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
-    // The one new-session form (ADR 0389); 342 is the Remote keyboard's.
+    // The one new-session form (ADR 0020); 342 is the Remote keyboard's.
     NewSessionSelect new_session_select = 343;
     NewSessionBrowse new_session_browse = 344;
     NewSessionCreate new_session_create = 345;
-    // Report a problem: logs and chosen sessions, redacted (ADR 0391).
+    // Report a problem: logs and chosen sessions, redacted (ADR 0022).
     ReportAction report = 346;
 
     OpenAgents open_agents = 30;
@@ -128,15 +128,15 @@ message Intent {
     NativeCreate native_create = 136;
     AgentLoadWork agent_load_work = 137;
 
-    FileGuardAction file_guard = 320; // macOS file protection (ADR 0378)
+    FileGuardAction file_guard = 320; // macOS file protection (ADR 0023)
     // The display language the shell resolved, as a BCP 47 tag ("en",
-    // "zh-Hans"): the system's, or the override in Settings (ADR 0412).
+    // "zh-Hans"): the system's, or the override in Settings (ADR 0018).
     string set_locale = 360;
-    AppUpdateAction app_update_action = 417; // the phone update reminder (ADR 0417)
-    // The menu bar panel on a macOS desktop (ADR 0435); ignored elsewhere.
+    AppUpdateAction app_update_action = 417; // the phone update reminder (ADR 0021)
+    // The menu bar panel on a macOS desktop (ADR 0017); ignored elsewhere.
     MenuPanel menu_panel = 372;
     MenuAction menu_action = 373;
-    // Sharing and this Mac's displays on a macOS desktop (ADR 0436);
+    // Sharing and this Mac's displays on a macOS desktop (ADR 0017);
     // ignored elsewhere.
     DeskIntent desk = 370;
     MonitorsIntent monitors = 371;
@@ -144,7 +144,7 @@ message Intent {
   }
 }
 
-// One recording for the open chat's composer (ADR 0377). `id` is the
+// One recording for the open chat's composer (ADR 0010). `id` is the
 // shell's nonce, echoed in ChatView.voice.transcript_id with the text.
 message VoiceTranscribe {
   string id = 1;
@@ -179,7 +179,7 @@ message DesktopUpdateView {
   bool can_install = 7;
   bool automatic = 8;
 }
-// A phone's reminder that a newer build is published (ADR 0417, ADR 0535).
+// A phone's reminder that a newer build is published (ADR 0021).
 // Shared Rust checks at launch and decides when it shows: at most once per
 // published version and day, never for a TestFlight installation. The shell
 // shows a dialog with these texts and reports the choice; Rust opens the
@@ -211,7 +211,7 @@ message DeviceLockedUseView {
   bool busy = 4;
   string status = 5;
 }
-// One Mac's forced mask (ADR 0171/0212) in the Settings device list, beside
+// One Mac's forced mask (ADR 0004) in the Settings device list, beside
 // its Locked Use switch. Turning it on needs the Mac unlocked.
 message DeviceBlackoutView {
   string device_id = 1;
@@ -272,7 +272,7 @@ message SetRelay {
 // other apps (macOS Accessibility); a desktop only.
 message RequestAccessibility {}
 // macOS: Screen Recording for musterd, so a failed native send's window can
-// be looked at (ADR 0116).
+// be looked at (ADR 0022).
 message RequestScreenRecording {}
 // macOS: Automation for the terminal source this Mac offers, and iTerm2's
 // Python API where that is the source.
@@ -290,7 +290,7 @@ message EditApplicationAccess {
   bool enabled = 2;
 }
 message ApplicationAccessView {
-  reserved 3; // Orca's control switch: always on since ADR 0502.
+  reserved 3; // Orca's control switch: always on since archived ADR 0502.
   reserved "orca_enabled";
   repeated string bundles = 1;
   string orca_bundle_id = 2;
@@ -330,19 +330,19 @@ message OrcaCreate {
   string directory = 2;
   string agent = 3;
   string catboss_model = 4;
-  string model = 5; // the CLI's own model; empty keeps its default (ADR 0389)
+  string model = 5; // the CLI's own model; empty keeps its default (ADR 0020)
 }
 // A new desktop (Code mode) session in the provider's own app on a Mac,
-// started by its first message (ADR 0150). It starts no CLI.
+// started by its first message (ADR 0007). It starts no CLI.
 message NativeCreate {
   string device_id = 1;
   string provider = 2;  // codex | claude
   string directory = 3; // absolute, on that Mac
   string prompt = 4;    // the session's first message
-  string model = 5;     // as the app's picker names it; empty keeps its choice (ADR 0389)
+  string model = 5;     // as the app's picker names it; empty keeps its choice (ADR 0020)
 }
 
-// One form for every new agent session (ADR 0389): the device, then any
+// One form for every new agent session (ADR 0020): the device, then any
 // provider it can start a session in, then where and with which model.
 message NewSessionProvider {
   string id = 1;          // codex-cli | claude-cli | claude | codex …
@@ -391,9 +391,9 @@ message NewSessionCreate {
   string directory = 3; // absolute, on that device
   string model = 4;     // empty keeps the provider's default
   string prompt = 5;    // the first message; required for an app session
-  bool catboss = 6;     // CLI only: `model` is a CatBoss gateway model ID (ADR 0336)
+  bool catboss = 6;     // CLI only: `model` is a CatBoss gateway model ID (ADR 0008)
 }
-// A problem report (ADR 0391): a device's log tails and chosen sessions,
+// A problem report (ADR 0022): a device's log tails and chosen sessions,
 // redacted on that device, reviewed here, then filed as an issue in the
 // owner's private repository.
 message ReportAction {
@@ -438,7 +438,7 @@ message AgentOrganize {
   string name = 4;
 }
 // AgentCatalogRow.key or ChatView.end_process_key, captured when the
-// confirmation opened (ADR 0272, ADR 0540).
+// confirmation opened (ADR 0019, ADR 0008).
 message AgentEndProcess {
   string row_key = 1;
 }
@@ -464,7 +464,7 @@ message AgentCatalogRow {
   string activity = 14; // Projected list indicator, independent of action eligibility
   string activity_hint = 15;
   bool can_archive = 13; // Archive is offered (native organization or the daemon's own catalog)
-  bool can_end_process = 16; // End process is offered (ADR 0540)
+  bool can_end_process = 16; // End process is offered (ADR 0008)
 }
 message AgentCatalogSection {
   string key = 1;
@@ -526,7 +526,7 @@ message AgentRespond {
 message AgentInterrupt {}
 message AgentLoadEarlier { bool all = 1; bool latest = 2; bool newer = 3; }
 // A Worked group was expanded: load the work of the block with this ID
-// (ADR 0160). Also the retry after a failed load.
+// (ADR 0010). Also the retry after a failed load.
 message AgentLoadWork { string block = 1; }
 // Desktop Chat mode on one device: `provider` claude | codex. Lists the
 // conversations the desktop app's sidebar shows (read-only).
@@ -626,7 +626,7 @@ message SetPushToken {
 }
 
 // ------------------------------------------------------- file protection
-// macOS file protection (ADR 0378): an Endpoint Security system extension
+// macOS file protection (ADR 0023): an Endpoint Security system extension
 // enforces a rule set Shared Rust validated (muster-fileguard). The shell
 // renders FileGuardView, reports OS facts and carries opaque bytes; it
 // decides neither rule validity nor what a state means.
@@ -644,16 +644,16 @@ message FileGuardAction {
     DISCARD = 8;       // drop draft changes
     OPEN_SETTINGS = 9; // the System Settings pane FileGuardView names
     // Write the draft as a configuration profile that forces it (ADR
-    // 0501) and open it with System Settings › Device Management.
+    // 0023) and open it with System Settings › Device Management.
     INSTALL_PROFILE = 10;
     // Save the profile an MDM server delivers before Muster is installed:
-    // it allows the extension and grants it Full Disk Access (ADR 0522).
+    // it allows the extension and grants it Full Disk Access (ADR 0023).
     // macOS refuses it installed by hand, so it is shown in Finder, not
     // opened.
     EXPORT_ACCESS_PROFILE = 11;
     // Add the policies of an MSanta policy document or a Muster rule set
     // in `data` to the draft, replacing policies of the same name (ADR
-    // 0525). Empty `data`: the MSanta policy on this Mac.
+    // 0023). Empty `data`: the MSanta policy on this Mac.
     IMPORT = 12;
   }
   Action action = 1;
@@ -661,7 +661,7 @@ message FileGuardAction {
   FileGuardRuleView rule = 3;
   bytes data = 4;
 }
-// One policy (ADR 0525): the paths it protects, what it stops there, and
+// One policy (ADR 0023): the paths it protects, what it stops there, and
 // which processes it stops or lets through. The extension stores one rule
 // per path; the core groups them back.
 message FileGuardRuleView {
@@ -749,7 +749,7 @@ message FileGuardView {
   bool can_export_access_profile = 23; // offer EXPORT_ACCESS_PROFILE
   string refused_hint = 24;       // the editor's hint for `block`
   // The rules section: the extension's rules, or before it is installed
-  // the draft a profile installs first (ADR 0522).
+  // the draft a profile installs first (ADR 0023).
   bool shows_rules = 25;
   // Non-empty: offer IMPORT with empty data, the MSanta policy on this Mac.
   string import_local_label = 26;
@@ -776,16 +776,16 @@ message Effect {
     FinishDesktopUpdate finish_desktop_update = 13;
     ActivateNetwork activate_network = 14;
     SendDiagnostic send_diagnostic = 15;
-    CopyText copy_text = 16; // macOS: the menu bar and Settings (ADR 0436)
+    CopyText copy_text = 16; // macOS: the menu bar and Settings (ADR 0017)
 
     FileGuardEffect file_guard = 320; // macOS only; answered with FileGuardFacts
-    // The composer's recording, recognized by the OS (ADR 0503); macOS and
+    // The composer's recording, recognized by the OS (ADR 0010); macOS and
     // iOS only, answered with SpeechFacts.
     TranscribeSpeech transcribe_speech = 341;
   }
 }
 
-// Effect.transcribe_speech (ADR 0503): turn one recording into text with the
+// Effect.transcribe_speech (ADR 0010): turn one recording into text with the
 // OS's own speech recognizer (Apple's Speech framework). Rust chose the
 // provider, the locale and whether a server may help; the shell asks for the
 // Speech Recognition permission if it was never asked, recognizes, and
@@ -935,7 +935,7 @@ enum Screen {
   REMOTE = 16;
 }
 
-// One service device in the switcher (ADR 0389).
+// One service device in the switcher (ADR 0020).
 message DeviceChoice {
   string device_id = 1;
   string name = 2;
@@ -1012,7 +1012,7 @@ message ViewModel {
   GitView git = 19;
   // Rust-selected desktop/server targets; the network roster remains complete.
   repeated muster.v1.MemberView service_devices = 20;
-  // The device switcher above Agents and Terminals (ADR 0389).
+  // The device switcher above Agents and Terminals (ADR 0020).
   DevicePickerView device_picker = 341;
   bool selected_device_has_services = 21;
   bool local_device_has_services = 22;
@@ -1034,25 +1034,25 @@ message ViewModel {
   muster.v1.MulticaStatus multica = 35;
   muster.v1.MulticaPage multica_page = 36;
   muster.v1.VisionStatus vision = 37;
-  // The AX agent's endpoint and app list (ADR 0534 D5); `supported` only
+  // The AX agent's endpoint and app list (archived ADR 0534 D5); `supported` only
   // from a macOS desktop's musterd. Never carries a session token.
   muster.v1.AxAgentStatus ax_agent = 419;
-  muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0377)
+  muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0010)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;
   bool require_locked_use_auth = 40;
   repeated DeviceBlackoutView device_blackout = 41; // same rows as device_locked_use
   SessionLoadMarker session_load = 38; // opaque, Rust-owned diagnostic marker
-  FileGuardView file_guard = 320; // macOS desktop only (ADR 0378)
-  ReportView report = 346; // the open problem report (ADR 0391); absent when closed
-  AppUpdatePrompt app_update = 417; // phones only (ADR 0417); absent when hidden
-  // The menu bar summary (ADR 0435): macOS desktops only, absent on phones
+  FileGuardView file_guard = 320; // macOS desktop only (ADR 0023)
+  ReportView report = 346; // the open problem report (ADR 0022); absent when closed
+  AppUpdatePrompt app_update = 417; // phones only (ADR 0021); absent when hidden
+  // The menu bar summary (ADR 0017): macOS desktops only, absent on phones
   // and in embedded cores.
   MenuBarView menu_bar = 372;
-  // Sharing and this Mac's displays (ADR 0436): macOS desktops only.
+  // Sharing and this Mac's displays (ADR 0017): macOS desktops only.
   DeskView desk = 370;
   MonitorsView monitors = 371;
-  // A one-shot request to show a Settings page (ADR 0436).
+  // A one-shot request to show a Settings page (ADR 0017).
   SettingsTarget settings_section = 373;
 }
 
@@ -1168,18 +1168,18 @@ message AgentsView {
   repeated string create_agents = 6; // Native CLI provider keys.
   map<string, string> create_agent_labels = 19; // Titles keyed by create_agents.
   bool creating = 7;
-  // Desktop session creation (ADR 0150): the desktops it can target, the
+  // Desktop session creation (ADR 0007): the desktops it can target, the
   // apps it creates in, whether one is under way, and the input of the last
   // one that was refused, to correct and submit again.
   repeated muster.v1.MemberView native_create_hosts = 14;
   repeated string native_create_apps = 15;
   bool native_creating = 16;
   NativeCreate native_create_draft = 17;
-  NewSessionView new_session = 20; // the one creation form (ADR 0389)
+  NewSessionView new_session = 20; // the one creation form (ADR 0020)
   repeated string errors = 4;
   string device_id = 1;
   repeated muster.v1.AgentSession sessions = 2;
-  // How each session in `sessions` was started (ADR 0212): one label per
+  // How each session in `sessions` was started (ADR 0004): one label per
   // entry, in the same order; empty when the launch is unknown.
   repeated string launch_labels = 18;
   bool loading = 3;
@@ -1220,7 +1220,7 @@ message ChatView {
   UnconfirmedSend unconfirmed = 28;
   uint64 content_revision = 29; // changes even when an existing message grows
   // Empty-composer hint, never user input. It is the suggestion when there
-  // is one (ghost text, ADR 0413), otherwise the app's own hint.
+  // is one (ghost text, ADR 0010), otherwise the app's own hint.
   string composer_placeholder = 30;
   // The suggestion the user may accept into their editable draft (Tab, or
   // the composer's accept control); empty when there is none.
@@ -1238,7 +1238,7 @@ message ChatView {
   string code_error = 39;
   bool has_newer = 40;
   repeated string compact_wrap_up_ids = 41; // optional Claude wrap-ups with direct reply buttons
-  // The composer's model and effort (ADR 0377): the selected option, else
+  // The composer's model and effort (ADR 0010): the selected option, else
   // the model the transcript last recorded; empty when unknown.
   string current_model = 45;
   string current_effort = 46;
@@ -1254,7 +1254,7 @@ message ChatView {
   // row: waiting, working, done, then unknown. A group without a subagent
   // is left out, and every subagent is in exactly one group.
   repeated SubagentGroup subagent_groups = 54;
-  // The open chat's row key when End process is offered (ADR 0540), empty
+  // The open chat's row key when End process is offered (ADR 0008), empty
   // otherwise. The shell captures it when its confirmation opens.
   string end_process_key = 55;
 }
@@ -1266,7 +1266,7 @@ message SubagentGroup {
   string title = 3;                // the group's heading, in the app's language
 }
 
-// Voice input in the composer (ADR 0377, ADR 0503). The shell records; Rust
+// Voice input in the composer (ADR 0010). The shell records; Rust
 // has the device's own recognizer (Effect.transcribe_speech) or the owner's
 // speech-to-text service turn the recording into text and answers here.
 message ComposerVoiceView {
@@ -1276,10 +1276,10 @@ message ComposerVoiceView {
   string text = 4;
   string error = 5;         // for transcript_id, when it failed
   // Voice input is possible here but not yet set up: the mic is shown and
-  // opens the voice settings instead of recording (ADR 0389).
+  // opens the voice settings instead of recording (ADR 0020).
   bool setup = 6;
   // The recording will be recognized on this device: the shell asks for the
-  // Speech Recognition permission before it records (ADR 0503).
+  // Speech Recognition permission before it records (ADR 0010).
   bool on_device = 7;
 }
 
@@ -1311,19 +1311,19 @@ message ChatBlock {
   repeated MessagePart parts = 11;
   // working only: "" when children are complete; otherwise "unloaded",
   // "loading" or "failed" (with details_error). An expanded block whose
-  // details are unloaded or failed asks with AgentLoadWork (ADR 0160).
+  // details are unloaded or failed asks with AgentLoadWork (ADR 0010).
   string details = 12;
   string details_error = 13;
-  // working only (ADR 0411): the live Working block of a running turn. Absent
+  // working only (ADR 0010): the live Working block of a running turn. Absent
   // on every other block.
   ChatTurnProgress progress = 14;
   // admitted_send only: "" plain, "attention" (not yet confirmed in the
   // conversation) or "failed". Shells style by this, never by the title,
-  // which is display text in the person's language (ADR 0412).
+  // which is display text in the person's language (ADR 0018).
   string tone = 40;
 }
 
-// A running turn's clock and tokens, decided by Shared Rust (ADR 0411). The
+// A running turn's clock and tokens, decided by Shared Rust (ADR 0010). The
 // shell shows the block's title, then the elapsed time it ticks from
 // started_unix, then tokens_label, joined with " · ".
 message ChatTurnProgress {
@@ -1407,7 +1407,7 @@ message TerminalView {
   string desktop_attach_command = 13;
   string iterm2_attach_command = 14;
   repeated muster.v1.TerminalSource native_sources = 15;
-  // The source application's appearance (ADR 0376); absent = client default.
+  // The source application's appearance (ADR 0015); absent = client default.
   muster.v1.TerminalTheme theme = 16;
   bool cursor_hidden = 17;
 }
@@ -1467,7 +1467,7 @@ message TraceSpan {
   uint64 duration_seconds = 9; // approximate: source timestamps have second precision
   // The person's message that opens a turn (a `turn` span). Shells find a
   // turn's start by this, not by the title, which is display text in the
-  // app's language (ADR 0412 slice 3b).
+  // app's language (archived ADR 0412 slice 3b).
   bool user_message = 10;
 }
 
@@ -1486,7 +1486,7 @@ message SessionTerminalView {
 }
 
 message MessagePart {
-  string kind = 1; // markdown | code | mermaid (ADR 0392); shells show an unknown kind as code
+  string kind = 1; // markdown | code | mermaid (ADR 0010); shells show an unknown kind as code
   string text = 2;
   string language = 3;
   string command_id = 4; // nonempty only for complete, executable shell fences
@@ -1522,9 +1522,9 @@ message PendingAgentSend {
 
 // --------------------------------------------------------------- menu bar
 //
-// The macOS menu bar item and its panel (ADR 0435). Every state a shell
+// The macOS menu bar item and its panel (ADR 0017). Every state a shell
 // styles or branches on is an enum; text sits beside it and is never
-// compared (ADR 0412). Shared Rust orders, caps and counts every list; the
+// compared (ADR 0018). Shared Rust orders, caps and counts every list; the
 // shell draws the rows in the order given and keeps the section order as
 // fixed presentation.
 
@@ -1545,7 +1545,7 @@ enum ActionRole {
 
 // A confirmation shown before the action is sent: inline in the panel,
 // which never takes key focus for a sheet; a sheet or an alert in Settings
-// (ADR 0436).
+// (ADR 0017).
 message Confirm {
   string title = 1;
   string message = 2;
@@ -1559,7 +1559,7 @@ message Confirm {
 enum Presentation {
   PRESENTATION_NONE = 0;
   PRESENTATION_RAISE_MAIN_WINDOW = 1; // send, then raise the main window
-  // The three-rights Allow form, removed by ADR 0436.
+  // The three-rights Allow form, removed by archived ADR 0436.
   reserved 2;
   reserved "PRESENTATION_EXPAND_FORM";
 }
@@ -1606,7 +1606,7 @@ enum MenuBarMode {
 // The icon's one badge, by priority PROBLEM > NEEDS_YOU > WORKING > NONE.
 enum MenuBarBadge {
   MENU_BAR_BADGE_NONE = 0;
-  MENU_BAR_BADGE_WORKING = 1;   // a running turn; waiting never counts (ADR 0411)
+  MENU_BAR_BADGE_WORKING = 1;   // a running turn; waiting never counts (ADR 0010)
   MENU_BAR_BADGE_NEEDS_YOU = 2;
   MENU_BAR_BADGE_PROBLEM = 3;   // any attention row whose tone is FAILED
 }
@@ -1638,9 +1638,9 @@ message MenuBarView {
   More attention_more = 8;
   repeated MenuSessionRow sessions = 9;       // NEEDS_* first, then WORKING; at most 4
   More sessions_more = 10;
-  repeated MenuHostNotice offline_hosts = 11; // ADR 0366: an offline host's activity is unconfirmed
+  repeated MenuHostNotice offline_hosts = 11; // ADR 0009: an offline host's activity is unconfirmed
   string sessions_empty = 12;                 // set only when `sessions` is empty
-  repeated MenuDeviceRow devices = 13;        // Rust order (ADR 0389), at most 6
+  repeated MenuDeviceRow devices = 13;        // Rust order (ADR 0020), at most 6
   More devices_more = 14;
   bool quit_keeps_sharing = 15;
   string quit_caption = 16;
@@ -1665,7 +1665,7 @@ enum AttentionKind {
   ATTENTION_SERVICE = 8;                      // drawn as the setup card, not as a row
   ATTENTION_RELAY_BLOCKED = 9;
   ATTENTION_NEEDS_UPDATE = 10;
-  ATTENTION_CLIPBOARD_NOTICE = 11;            // ADR 0455's one-time notice (ADR 0436)
+  ATTENTION_CLIPBOARD_NOTICE = 11;            // the desk's one-time clipboard notice (ADR 0017)
 }
 
 message MenuAttentionRow {
@@ -1677,7 +1677,7 @@ message MenuAttentionRow {
   string scope_label = 6;
   repeated PanelAction actions = 7;           // at least one; at most one PRIMARY
   // The three-rights Allow form: Allow is a Confirm with no checkboxes
-  // (ADR 0455, ADR 0436).
+  // (ADR 0017).
   reserved 8;
   reserved "allow";
 }
@@ -1691,19 +1691,19 @@ enum MenuSessionKind {
 }
 
 message MenuSessionRow {
-  string key = 1;                             // device, provider and session ID (ADR 0103/0104)
+  string key = 1;                             // device, provider and session ID (ADR 0009)
   MenuSessionKind kind = 2;
   string title = 3;
-  string origin_label = 4;                    // client once, then device (ADR 0366)
+  string origin_label = 4;                    // client once, then device (ADR 0009)
   string hint = 5;
-  ChatTurnProgress progress = 6;              // WORKING only (ADR 0411)
+  ChatTurnProgress progress = 6;              // WORKING only (ADR 0010)
   // "Dismiss" on FAILED_UNSEEN. The row itself opens with
   // MenuAction{row_key: key, action_id: "open"}.
   repeated PanelAction actions = 7;
 }
 
 // One offline host whose last known sessions needed the person or were
-// working: "Mac-B is offline · 2 sessions unconfirmed" (ADR 0366).
+// working: "Mac-B is offline · 2 sessions unconfirmed" (ADR 0009).
 message MenuHostNotice {
   string device_id = 1;
   string text = 2;
@@ -1735,12 +1735,12 @@ message MenuPanel {
 }
 
 // Intent.menu_action: any PanelAction, from the panel or Settings: its id,
-// for the `key` of the message that carries it (ADR 0436). A session row
+// for the `key` of the message that carries it (ADR 0017). A session row
 // sends "open" to open its conversation in the main window.
 message MenuAction {
   string row_key = 1;
   string action_id = 2;
-  // The three rights an Allow form chose (ADR 0436).
+  // The three rights an Allow form chose (ADR 0017).
   reserved 3;
   reserved "rights";
   bool dont_ask = 4;  // S13's Dim all; ignored for every grant
@@ -1749,8 +1749,8 @@ message MenuAction {
 // ------------------------------------------------ sharing and displays
 //
 // Sharing between Macs and this Mac's displays on a macOS desktop
-// (ADR 0436). One switch shares keyboard and mouse and the clipboard with
-// every shared Mac, and each added Mac has one share right (ADR 0455).
+// (ADR 0017). One switch shares keyboard and mouse and the clipboard with
+// every shared Mac, and each added Mac has one share right (ADR 0017).
 // Every message that carries PanelActions carries the `key` they are sent
 // back with: a button sends Intent.menu_action{row_key: key, action_id:
 // id}. Controls that carry a value send DeskIntent or MonitorsIntent.
@@ -1815,7 +1815,7 @@ message DeskView {
   string lock_label = 44;
   bool allow_relay = 30;               // "Allow sharing over relay connections"
   string interface = 31;               // the selected DeskChoice.value
-  repeated DeskChoice interface_options = 32;  // "Connect over" (ADR 0452)
+  repeated DeskChoice interface_options = 32;  // "Connect over" (ADR 0017)
   string empty_text = 33;
   PanelAction empty_action = 34;
   string notice = 35;                  // the last refused write, until the next success
@@ -1873,7 +1873,7 @@ enum TileState {
   TILE_STATE_OFFLINE = 2;              // shown from the cache: hatched
 }
 
-// One side of one Mac another Mac can be put on (ADR 0451).
+// One side of one Mac another Mac can be put on (ADR 0017).
 message DeskPlaceOption {
   muster.v1.DeskSide side = 1;
   string of = 2;                       // the other Mac's device id
@@ -2038,12 +2038,13 @@ message DisconnectedMonitor {
 }
 
 // This Mac's displays (ViewModel.monitors). Remote groups, Dim all and
-// Restore are ADR 0433's and take the next free numbers.
+// Restore belong to a later monitors slice (ADR 0017) and take the next
+// free numbers.
 message MonitorsView {
   bool supported = 1;                  // true whenever present
   bool loading = 2;                    // the displays are not listed yet
   string scope_label = 3;              // "This Mac"
-  repeated MonitorGroup groups = 4;    // this Mac's only, until ADR 0433
+  repeated MonitorGroup groups = 4;    // this Mac's only, until archived ADR 0433
   repeated DisconnectedMonitor disconnected = 5;
   string notice = 6;
   Tone notice_tone = 7;
@@ -2091,14 +2092,14 @@ message DeskIntent {
     DragTile drag_tile = 5;
     string select_tile = 6;            // a tile key; "" clears
     MoveTile move_tile = 7;            // the inspector's X and Y
-    muster.v1.DeskPlace place = 8;     // a DeskPlaceOption, applied at once (ADR 0451)
+    muster.v1.DeskPlace place = 8;     // a DeskPlaceOption, applied at once (ADR 0017)
     uint64 pause_for_quit = 9;         // Pause Sharing and Quit; echoed in DeskView.paused_for_quit
   }
 }
 
 // A member's share right turned off. app-core drops `on: true`: a share
 // is turned on only through DeskMemberRow.share_action and its Confirm,
-// so no surface grants in one click (ADR 0436 §5).
+// so no surface grants in one click (archived ADR 0436 §5).
 message DeskShare {
   string device_id = 1;
   bool on = 2;

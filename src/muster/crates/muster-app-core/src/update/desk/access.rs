@@ -1,4 +1,4 @@
-//! A member's two access lines (ADR 0436 §5): the inbound line is that Mac
+//! A member's two access lines (archived ADR 0436 §5): the inbound line is that Mac
 //! using this Mac, read from this Mac's own state; the outbound line is this
 //! Mac using that Mac, read from its `DeskPeerStatus`. The first rule that
 //! holds wins.
@@ -10,7 +10,7 @@ use muster_proto::v1::{self, DeskAvailability, DeskLaneState, DeskPath, DeskReas
 /// What the lines are read from.
 pub(super) struct Facts<'a> {
     pub mac: &'a str,
-    /// This Mac's share right for it (ADR 0455).
+    /// This Mac's share right for it (ADR 0017).
     pub share: bool,
     /// This Mac's switch.
     pub enabled: bool,
@@ -250,7 +250,7 @@ fn severity(line: &app::AccessLine) -> u8 {
 /// The panel's one line: the more severe direction, outbound on a tie, and
 /// "Both ways" when both are full. A one-way FULL line is never the
 /// summary: an offline, connecting, paused or locked Mac reads as such, not
-/// as "{mac} can use this Mac" (ADR 0436 §5).
+/// as "{mac} can use this Mac" (archived ADR 0436 §5).
 pub(super) fn summary(inbound: &app::AccessLine, outbound: &app::AccessLine) -> app::AccessLine {
     if inbound.state() == AccessState::Full && outbound.state() == AccessState::Full {
         return line(AccessState::Full, Tone::Success, t!(desk::BOTH_WAYS));

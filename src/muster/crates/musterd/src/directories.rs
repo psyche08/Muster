@@ -1,4 +1,4 @@
-//! Folder names for choosing where a new agent session runs (ADR 0389).
+//! Folder names for choosing where a new agent session runs (ADR 0020).
 use crate::Error;
 use muster_proto::v1;
 

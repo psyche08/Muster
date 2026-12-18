@@ -16,7 +16,7 @@ impl AgentService {
     /// controller state. Walk upward so descendants outside the 200-child wire
     /// summary still count, with provider boundaries and cycle protection.
     /// With `sides`, side chats count too: they are listed only under their
-    /// parent (ADR 0383), so a Codex thread the parent attached and a Muster
+    /// parent (ADR 0007), so a Codex thread the parent attached and a Muster
     /// side chat that is answering show on the parent's row. The parent's own
     /// conversation leaves them out: its indicator says "Subagents", and a
     /// side chat is not one.
@@ -45,7 +45,7 @@ impl AgentService {
             }
         };
         // Only each child's state is read here, and a catalog holds
-        // thousands of subagents: build no full summary for them (ADR 0514).
+        // thousands of subagents: build no full summary for them (ADR 0009).
         for child in inner
             .catalog
             .values()
@@ -219,7 +219,7 @@ impl AgentService {
             id: id.to_string(),
             provider: d.provider.as_str().into(),
             title: meta.title,
-            // The app may have recorded the verbatim spelling (ADR 0443).
+            // The app may have recorded the verbatim spelling (ADR 0019).
             cwd: crate::local_path::plain_text(&meta.cwd.to_string_lossy()),
             state: state.as_str().into(),
             process_state: process_state.as_str().into(),
@@ -279,7 +279,7 @@ impl AgentService {
         Some(session)
     }
 
-    /// Whether End process is offered on app session `id` (ADR 0540): only
+    /// Whether End process is offered on app session `id` (ADR 0008): only
     /// on a fresh registration of Claude's own desktop worker for it, one
     /// that is interactive, idle for ten minutes with only quiet children,
     /// and that nothing else holds, on a session Muster may control and
@@ -456,7 +456,7 @@ impl AgentService {
 
     /// Whether another app's own interface drives the session now: a live
     /// plugin controller is attached to it, such as Orca's for a Codex or
-    /// Claude Code CLI that runs in one of its terminals (ADR 0446). Its
+    /// Claude Code CLI that runs in one of its terminals (ADR 0011). Its
     /// operations then take that controller's route, not the provider's
     /// desktop app.
     pub fn driven_by_plugin(&self, id: &str) -> bool {
@@ -497,7 +497,7 @@ impl AgentService {
     /// Every unarchived session this host lists, side chats included, newest
     /// first. Lookups need side chats: the session that owns a pending
     /// interaction, whether an agent is working, an AX selection prefix. A
-    /// list a person sees filters them with `catalog::listed` (ADR 0383).
+    /// list a person sees filters them with `catalog::listed` (ADR 0007).
     pub fn list(&self, provider: Option<Provider>, limit: usize) -> Vec<AgentSession> {
         let inner = self.inner.lock().unwrap();
         self.list_locked(&inner, provider, limit)
@@ -505,7 +505,7 @@ impl AgentService {
 
     /// Membership and native names from the same committed discovery snapshot.
     /// Side chats are reached through their parent's sub-sessions, so the
-    /// catalog leaves them out (ADR 0383).
+    /// catalog leaves them out (ADR 0007).
     pub fn catalog_snapshot(&self) -> CatalogSnapshot {
         let inner = self.inner.lock().unwrap();
         let mut sessions = self.list_locked(&inner, None, usize::MAX);
@@ -534,8 +534,8 @@ impl AgentService {
     /// `State`) sent so far, shared by every watching client, with a number
     /// that changes each time it is built. It is built again only when such
     /// an event came since the last build: clients that ask with none in
-    /// between share one build instead of making one each (ADR 0514). How
-    /// often a client asks stays its own (ADR 0168).
+    /// between share one build instead of making one each (ADR 0009). How
+    /// often a client asks stays its own (ADR 0009).
     pub fn watched_catalog(&self, _watch: &CatalogWatch) -> (u64, Arc<CatalogSnapshot>) {
         use tokio::sync::broadcast::error::TryRecvError;
         let mut feed = self.catalog_feed.lock().unwrap();
@@ -543,7 +543,7 @@ impl AgentService {
         while let Some(events) = &mut feed.events {
             match events.try_recv() {
                 // The events a watched catalog was rebuilt on before it was
-                // shared (ADR 0168).
+                // shared (ADR 0009).
                 Ok(Event::ListChanged | Event::State(_)) | Err(TryRecvError::Lagged(_)) => {
                     feed.dirty = true
                 }
@@ -660,7 +660,7 @@ mod tests {
 
     /// End process is offered on an app session only from a fresh
     /// registration of Claude's own desktop worker, with every gate held
-    /// (ADR 0540). Each gate alone withholds it; a Codex worker's
+    /// (ADR 0008). Each gate alone withholds it; a Codex worker's
     /// observation never offers it, however running it reads.
     #[tokio::test]
     async fn end_process_is_offered_only_from_a_fresh_claude_worker_registration() {
@@ -966,7 +966,7 @@ mod tests {
         assert_eq!(session.descendant_activity, "waiting_approval");
     }
     /// Descendant activity reads each nested child's state without building
-    /// its summary (ADR 0514): that state is the summary's, for a
+    /// its summary (ADR 0009): that state is the summary's, for a
     /// subagent, an open subsession, a top-level session and an unknown id.
     #[tokio::test]
     async fn summary_state_is_the_state_of_the_summary() {
@@ -989,7 +989,7 @@ mod tests {
     }
 
     /// Watching clients share one catalog: it is built again only after an
-    /// event, and then shows what changed (ADR 0514).
+    /// event, and then shows what changed (ADR 0009).
     #[tokio::test]
     async fn the_watched_catalog_is_built_once_per_change() {
         let service = app_family();

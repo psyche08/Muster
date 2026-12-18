@@ -1,4 +1,4 @@
-//! Reads a capture from a live app (ADR 0343 D2): one bounded walk in
+//! Reads a capture from a live app (archived ADR 0343 D2): one bounded walk in
 //! document order under a plan from Shared Rust. This file knows how to
 //! read elements; which subtrees to read and what the result means are
 //! decided in `muster_agent::ax_engine`.
@@ -225,7 +225,7 @@ const HELD: usize = 8;
 /// How many walks a host remembers the time of.
 const WALKS: usize = 64;
 
-/// A running app as the engine's host (ADR 0343 D8): each capture is one
+/// A running app as the engine's host (archived ADR 0343 D8): each capture is one
 /// walk of this file, and a node of a capture the host still holds can be
 /// walked below or handed to an action.
 pub(super) struct LiveHost {

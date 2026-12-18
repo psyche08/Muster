@@ -1,4 +1,4 @@
-//! Device check for ADR 0528: application-directed keys sent through
+//! Device check for ADR 0006: application-directed keys sent through
 //! `app_keys::send`, the route every desktop-app key takes, to a process
 //! the operator started for the check. Never point it at an app a person is
 //! using: it types the keys it is given into that app's focused element.
@@ -12,9 +12,9 @@
 //! Before every key it checks that the pid still runs a command line with
 //! `MUSTER_APP_KEYS_COMMAND` in it and is not the frontmost app. It fails if
 //! a key was not sent by the route the setting names, or moved the input
-//! counters and idle time Muster reads (ADR 0115), or if an Accessibility
+//! counters and idle time Muster reads (ADR 0006), or if an Accessibility
 //! key restarted macOS's own idle timer (`HIDIdleTime`). It prints that
-//! timer for the process route, which restarts it (ADR 0528). Run it while
+//! timer for the process route, which restarts it (ADR 0006). Run it while
 //! nobody uses the Mac. Whether the keys arrived is read back by the target
 //! app itself.
 
@@ -141,7 +141,7 @@ mod app_keys {
                 "an Accessibility key restarted macOS's idle timer"
             );
         }
-        // A reading at the cap means "at least this long" (ADR 0448).
+        // A reading at the cap means "at least this long" (ADR 0017).
         let after = input::user_input_idle();
         let least = (idle + elapsed).min(input::USER_INPUT_IDLE_CAP);
         assert!(

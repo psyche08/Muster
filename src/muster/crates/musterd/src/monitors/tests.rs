@@ -5,8 +5,8 @@
 // aLoneDisplayCannotBeDisconnected) under the MIT License; the copyright
 // notice and license text are in docs/third-party/flowbar-MIT.txt.
 
-//! The monitors actor against an in-process helper (ADR 0432, ADR 0434,
-//! ADR 0448). Time is tokio's paused clock, so the 1 s ping, the 2 s and
+//! The monitors actor against an in-process helper (ADR 0017).
+//! Time is tokio's paused clock, so the 1 s ping, the 2 s and
 //! 10 s deadlines, the 3 s settle, the restart backoff and the recovery's
 //! 30 s grace run as they do on a Mac, without waiting. The fake helper
 //! disconnects nothing: a configuration only flips its own display's
@@ -344,7 +344,7 @@ impl Helper for FakeHelper {
         }
         let mut displays = self.shared.displays.lock().unwrap();
         // A recovery's reconnect is refused while any other display is
-        // active, as the helper's `configure` does (ADR 0448).
+        // active, as the helper's `configure` does (ADR 0017).
         if configuration.recover
             && !displays
                 .iter()
@@ -643,7 +643,7 @@ fn dimmed(at: u64) -> Entry {
 }
 
 /// The status says once the helper has listed the displays, so the app
-/// can tell "not listed yet" from "no display" (ADR 0436).
+/// can tell "not listed yet" from "no display" (ADR 0017).
 #[tokio::test(start_paused = true)]
 async fn listed_after_first_list() {
     let rig = rig(Vec::new());
@@ -1209,7 +1209,7 @@ async fn flowbar_sync_holds_a_dim_until_it_ends() {
     .await;
 }
 
-// ---- disconnect and reconnect (ADR 0434)
+// ---- disconnect and reconnect (ADR 0017)
 
 const SECOND: &str = "0A000000-0000-4000-8000-00000000000B";
 const GONE: &str = "0F000000-0000-4000-8000-0000000000F1";
@@ -1551,7 +1551,7 @@ fn ask_disconnect(
     tokio::spawn(async move { monitors.request(Op::Disconnect(uuid.into())).await })
 }
 
-/// ADR 0223: no display configuration is sent while a cover is up, since a
+/// ADR 0004: no display configuration is sent while a cover is up, since a
 /// display change would count against it.
 #[tokio::test(start_paused = true)]
 async fn no_configuration_under_a_cover() {
@@ -1822,7 +1822,7 @@ async fn a_configuration_pauses_ddc_until_it_settles() {
     assert!(!rig.shared.calls().contains(&Call::Kill(1)));
 }
 
-// ---- ADR 0448: reconnecting a display when none is left active
+// ---- ADR 0017: reconnecting a display when none is left active
 
 /// The built-in display (ID 1) and an external one (ID 2).
 fn built_in_and_external() -> Vec<Display> {
@@ -1911,7 +1911,7 @@ fn recovery_count(store: &Store) -> u8 {
         .map_or(0, |entry| entry.recoveries)
 }
 
-/// ADR 0448: with the built-in display disconnected, unplugging the last
+/// ADR 0017: with the built-in display disconnected, unplugging the last
 /// external display leaves nothing to draw on. Nothing happens while nobody
 /// is at the Mac; 30 s after the first touch musterd reconnects the built-in
 /// display by itself, and once a list shows it active it is a panel again
@@ -1951,7 +1951,7 @@ async fn recovers_the_built_in_display_when_the_last_external_one_goes() {
     );
 }
 
-/// ADR 0448: nothing is reconnected while a display is active, or while a
+/// ADR 0017: nothing is reconnected while a display is active, or while a
 /// display this Mac did not disconnect is listed asleep: it wakes by
 /// itself. Once it is unplugged, input from after that counts.
 #[tokio::test(start_paused = true)]
@@ -1996,7 +1996,7 @@ async fn no_recovery_while_a_display_is_active_or_asleep() {
     assert!(recovery_times(&rig.shared)[0] >= unplugged + GRACE);
 }
 
-/// ADR 0448: with nobody at the Mac nothing is reconnected, however long,
+/// ADR 0017: with nobody at the Mac nothing is reconnected, however long,
 /// and a musterd that starts while no display is active counts no input
 /// from before it either. The first touch after the start does.
 #[tokio::test(start_paused = true)]
@@ -2022,7 +2022,7 @@ async fn recovery_needs_someone_at_the_mac_also_after_a_restart() {
     assert_eq!(recoveries(&again.shared), [recovering(NATIVE, 1)]);
 }
 
-/// ADR 0448: nothing is reconnected before the session is known, off the
+/// ADR 0017: nothing is reconnected before the session is known, off the
 /// console, while the session logs out or while the system sleeps, and not
 /// sooner than 30 s after the wake. A locked screen holds nothing:
 /// unlocking needs a display. That a touch from before a wake, a return to
@@ -2059,7 +2059,7 @@ async fn recovery_waits_for_the_session_but_not_for_an_unlock() {
     assert_eq!(recoveries(&rig.shared), [recovering(NATIVE, 1)]);
 }
 
-/// ADR 0448: a person's reconnect queued or running holds the recovery,
+/// ADR 0017: a person's reconnect queued or running holds the recovery,
 /// and once it brings the display back there is nothing left to recover.
 #[tokio::test(start_paused = true)]
 async fn a_persons_reconnect_holds_the_recovery() {
@@ -2086,7 +2086,7 @@ async fn a_persons_reconnect_holds_the_recovery() {
     assert_eq!(rig.shared.configurations().len(), 2);
 }
 
-/// ADR 0448: nothing is reconnected under a cover. After the release the
+/// ADR 0017: nothing is reconnected under a cover. After the release the
 /// helper starts again once the displays have been steady, though the
 /// session reads the screens asleep (only the disconnected display is
 /// online), and the reconnect comes 30 s after the release at the
@@ -2129,7 +2129,7 @@ enum Held {
     Covered,
 }
 
-/// ADR 0448: input counts only after the anchor. One key press while the
+/// ADR 0017: input counts only after the anchor. One key press while the
 /// recovery is held (the key that wakes the Mac, a key in another user's
 /// session, during a logout or under a cover) comes before the wake, the
 /// return, the login or the release that ends the hold, so it does not
@@ -2187,7 +2187,7 @@ async fn a_touch_while_held_does_not_count() {
     }
 }
 
-/// ADR 0448: a reconnect that changes nothing is made at most three times,
+/// ADR 0017: a reconnect that changes nothing is made at most three times,
 /// 10 s and then 30 s apart. Each is counted with the display before the
 /// call, so a musterd that starts again does not try again; a list with a
 /// display active clears the count.
@@ -2234,7 +2234,7 @@ fn uuids_of(list: &[Disconnected]) -> Vec<&str> {
     list.iter().map(|entry| entry.uuid.as_str()).collect()
 }
 
-/// ADR 0448: an external display plugged back while the recovery's
+/// ADR 0017: an external display plugged back while the recovery's
 /// reconnect waits for the helper's main thread is found active in the
 /// same turn as the call, which is then not made. The count, saved before
 /// the call, is given back, and the built-in display stays disconnected.
@@ -2273,7 +2273,7 @@ async fn a_display_plugged_back_during_the_recovery_wins() {
     );
 }
 
-/// ADR 0448: an active display no list shows (one whose UUID cannot be
+/// ADR 0017: an active display no list shows (one whose UUID cannot be
 /// read) makes the helper refuse. The recovery then waits for the displays
 /// to change or a wake, and each refusal uses one of its three attempts, so
 /// it cannot loop; the display's own count is given back each time.
@@ -2299,7 +2299,7 @@ async fn refusals_for_an_unlisted_active_display_are_bounded() {
     assert_eq!(uuids_of(&stored_disconnected(&rig.store)), [NATIVE]);
 }
 
-/// ADR 0448: a list that fails neither ends the recovery nor lets it go on:
+/// ADR 0017: a list that fails neither ends the recovery nor lets it go on:
 /// the reading before the reconnect is asked for again every 5 s, and only
 /// a list that succeeds lets the display be reconnected.
 #[tokio::test(start_paused = true)]

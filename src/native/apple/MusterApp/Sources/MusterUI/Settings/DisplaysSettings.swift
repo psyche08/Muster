@@ -2,15 +2,15 @@
 import MusterCore
 import SwiftUI
 
-/// Settings › Displays (ADR 0438 §4): this Mac's displays from
-/// `MonitorsView`, until ADR 0433 adds other Macs'. Each display shows its
+/// Settings › Displays (archived ADR 0438 §4): this Mac's displays from
+/// `MonitorsView`, until archived ADR 0433 adds other Macs'. Each display shows its
 /// detail line, its brightness, how it is controlled, the DDC/CI switch and
 /// Rust's actions; displays this Mac disconnected are listed with Reconnect
 /// and Forget. Every string but the labels of the controls is Rust's.
 ///
 /// "Ask before dimming" writes musterd's stored setting once the displays
 /// are listed; Dim all, Restore and "Who can change these displays" wait
-/// for ADR 0433: `MonitorsView` projects none of them yet.
+/// for a later monitors slice (ADR 0017): `MonitorsView` projects none of them yet.
 struct DisplaysSettings: View {
     let monitors: Muster_App_MonitorsView
     let actions: SettingsActions
@@ -26,7 +26,7 @@ struct DisplaysSettings: View {
         case notice
     }
 
-    /// Which sections show for a view (ADR 0438 §4).
+    /// Which sections show for a view (archived ADR 0438 §4).
     static func sections(_ monitors: Muster_App_MonitorsView) -> [Part] {
         var parts: [Part] = []
         if monitors.loading { parts.append(.loading) }
@@ -105,7 +105,7 @@ struct DisplaysSettings: View {
     }
 
     /// musterd's stored "Ask before dimming"; nothing dims here until
-    /// ADR 0433.
+    /// archived ADR 0433.
     private var options: some View {
         Section {
             Toggle(monitors.askBeforeDimLabel,
@@ -138,7 +138,7 @@ struct DisplaysSettingsRow: View {
     let actions: SettingsActions
     @State private var slider = DisplayLevelSlider()
 
-    /// What a row shows under its title, in order (ADR 0438 §4).
+    /// What a row shows under its title, in order (archived ADR 0438 §4).
     enum Part: Hashable {
         case detail
         /// The "Brightness" slider.

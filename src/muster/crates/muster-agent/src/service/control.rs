@@ -34,7 +34,7 @@ impl AgentService {
                 agent_errors::CLOUD_SESSION_NOT_DRIVEN_THROUGH_DESKTOP
             )));
         }
-        // Driven through another app's interface (ADR 0446), the session
+        // Driven through another app's interface (ADR 0011), the session
         // does not need its provider's desktop app to show it.
         if self.driven_by_plugin(id) {
             return Ok(());
@@ -76,7 +76,7 @@ impl AgentService {
     }
 
     /// Choices belong to the selected native session, not to a cached transcript.
-    /// Whether archiving `id` is Muster's own (ADR 0212): no native window,
+    /// Whether archiving `id` is Muster's own (ADR 0004): no native window,
     /// no provider write, so it needs neither Accessibility nor Locked Use.
     pub fn archives_in_muster(&self, request: &muster_proto::v1::AgentOrganizeRequest) -> bool {
         request.action == muster_proto::v1::agent_organize_request::Action::Archive as i32
@@ -100,8 +100,8 @@ impl AgentService {
                 .catalog
                 .get(&session.id)
                 .map_or(0, Discovered::modified_unix);
-            // Archiving a CLI session also ends its idle child (ADR 0540,
-            // amending ADR 0212). A busy child is left alone: its activity
+            // Archiving a CLI session also ends its idle child (ADR 0008,
+            // amending archived ADR 0212). A busy child is left alone: its activity
             // brings the session back anyway.
             if Domain::of(&session.id) == Domain::Cli
                 && let Some(cli) = &self.cli
@@ -289,7 +289,7 @@ impl AgentService {
     }
 
     /// Runs the provider's own `/compact` in an idle desktop session, under the
-    /// same checks as a send, without replacing a draft (ADR 0083).
+    /// same checks as a send, without replacing a draft (ADR 0007).
     pub async fn compact(&self, id: &str) -> Result<(), Error> {
         self.require_desktop_input(id)?;
         entered(self.controller(id)?).compact().await

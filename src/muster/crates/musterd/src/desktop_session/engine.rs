@@ -109,7 +109,7 @@ mod process {
         }
         /// Stop the engine and wait, bounded, until the OS has reaped it, so
         /// the next engine binds the same fixed ports only after this one
-        /// has released them (ADR 0533).
+        /// has released them (ADR 0016).
         pub async fn stop(&self) {
             if let Ok(mut child) = self.0.lock() {
                 let _ = child.start_kill();

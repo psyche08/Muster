@@ -888,7 +888,7 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
             }))
             .await
     ));
-    // A desktop session needs Agent control of its provider (ADR 0150):
+    // A desktop session needs Agent control of its provider (ADR 0007):
     // Claude is refused before the request is read; Codex passes
     // authorization and is refused only for its (empty) first message.
     let create = |provider: &str| {
@@ -1122,7 +1122,7 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
             "agents".into(),
             "agents:codex".into(),
             "agents:claude".into(),
-            // A provider removed in ADR 0447: a roster that still grants it
+            // A provider removed in ADR 0013: a roster that still grants it
             // is accepted, and the grant matches nothing.
             "agents:catdesk".into(),
         ],
@@ -1667,7 +1667,7 @@ async fn side_chat_rpc() {
                 .iter()
                 .any(|s| s.id == child.id)
         );
-        // A side chat is reached through its parent, never the list (ADR 0383).
+        // A side chat is reached through its parent, never the list (ADR 0007).
         let listed = sessions(&local, &child.provider).await.unwrap();
         assert!(listed.iter().any(|id| id == parent) && !listed.contains(&child.id));
         let Resp::AgentSideAnswer(ended) = local

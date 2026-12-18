@@ -1,5 +1,5 @@
 # The session trace's span titles and details (muster-app-core trace.rs;
-# ADR 0412). Shells find a turn's start by TraceSpan.user_message, so every
+# ADR 0018). Shells find a turn's start by TraceSpan.user_message, so every
 # title here is display text.
 
 [user_message]

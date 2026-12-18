@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The C ABI the macOS Endpoint Security extension links (ADR 0378): the active rule set, its root-owned storage, decisions and recent records"
+description = "The C ABI the macOS Endpoint Security extension links (ADR 0023): the active rule set, its root-owned storage, decisions and recent records"
 
 [lib]
 name = "muster_fileguard_ffi"

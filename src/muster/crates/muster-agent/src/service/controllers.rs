@@ -84,7 +84,7 @@ impl AgentService {
     }
 
     /// A Codex or Claude Code CLI session that Orca's identity record does
-    /// not name, while Orca runs (ADR 0516): its agent, its record, and
+    /// not name, while Orca runs (ADR 0011): its agent, its record, and
     /// Orca's data directory and live link. The daemon then looks for the
     /// CLI's process in one of Orca's terminals. `None` for any other
     /// session, and for one already driven through a plugin.
@@ -157,7 +157,7 @@ impl AgentService {
     /// session's Orca terminal through Accessibility: `None` unless the
     /// failure was Orca's runtime not answering before anything was
     /// dispatched; otherwise the terminal's last known place, or why it
-    /// cannot be used (ADR 0502). Answered once per failure.
+    /// cannot be used (ADR 0011). Answered once per failure.
     pub fn orca_ax_fallback(
         &self,
         session: &str,
@@ -184,7 +184,7 @@ impl AgentService {
     }
 
     /// Watches the session's transcript for `text` as a new user message
-    /// after it was typed into Orca's terminal (ADR 0502). Unconfirmed is
+    /// after it was typed into Orca's terminal (ADR 0011). Unconfirmed is
     /// an unknown outcome: the message is never typed again.
     pub async fn orca_ax_receipt(
         &self,
@@ -223,7 +223,7 @@ impl AgentService {
                 }
                 ControllerEvent::Interaction(interaction) => {
                     // The window's copy of an approval answered over IPC
-                    // stays out of sight (ADR 0517).
+                    // stays out of sight (ADR 0005).
                     #[cfg(any(windows, target_os = "macos"))]
                     let withdrawn =
                         interaction.kind == "approval" && self.desktop_approvals_own(&session);

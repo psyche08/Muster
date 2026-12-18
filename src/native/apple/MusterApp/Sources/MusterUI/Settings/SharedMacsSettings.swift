@@ -2,7 +2,7 @@
 import MusterCore
 import SwiftUI
 
-/// Settings › Shared Macs (ADR 0438 §2): this Mac's one share switch, the
+/// Settings › Shared Macs (archived ADR 0438 §2): this Mac's one share switch, the
 /// mini map with Arrange…, every added Mac with its one share right, the
 /// Macs that can be added, the options and the permissions. It draws
 /// `DeskView` as Rust projects it and sends what the person does; every
@@ -22,7 +22,7 @@ struct SharedMacsSettings: View {
         case permissions
     }
 
-    /// Which sections show for a view (ADR 0438 §2). While the view is
+    /// Which sections show for a view (archived ADR 0438 §2). While the view is
     /// loading it carries only the switch's label, so the options and the
     /// release line wait for musterd's answer.
     static func sections(_ desk: Muster_App_DeskView) -> [Part] {
@@ -36,7 +36,7 @@ struct SharedMacsSettings: View {
         return parts
     }
 
-    /// Arrange… (ADR 0438 §5): `layout.arrange` while Rust projects a
+    /// Arrange… (archived ADR 0438 §5): `layout.arrange` while Rust projects a
     /// layout, nil otherwise. Pressing it sends `menu_action` on
     /// `layout.key`; Rust opens the draft and points Settings at Shared
     /// Macs, and the sheet shows over the page while the draft is open
@@ -139,7 +139,7 @@ struct SharedMacsSettings: View {
     // MARK: Arrangement
 
     /// The 160 pt mini map, the panel's view, then Arrange…, trailing
-    /// (ADR 0438 §5). A click on the map, or Return on it, is Arrange…; a
+    /// (archived ADR 0438 §5). A click on the map, or Return on it, is Arrange…; a
     /// tile's context menu offers Rust's actions (Arrange… and Stop Sharing
     /// with the Mac), asked first through an alert when Rust confirms.
     @ViewBuilder

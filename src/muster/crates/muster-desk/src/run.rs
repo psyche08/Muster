@@ -1,4 +1,4 @@
-//! The desk's run register (ADR 0425).
+//! The desk's run register (ADR 0017).
 //!
 //! Whether a Mac takes part in the desk is its own local switch
 //! (`DeskPolicy.enabled`, never replicated) and `run.active`, this

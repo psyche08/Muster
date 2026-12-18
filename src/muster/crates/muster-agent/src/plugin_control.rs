@@ -92,7 +92,7 @@ pub fn prompt_id(session: &str, operation: &str) -> String {
 }
 
 /// The App session a native creation names, derived from its ledger
-/// operation (ADR 0167): a retry of the same operation can only name the same
+/// operation (ADR 0012): a retry of the same operation can only name the same
 /// session, and its first message's receipt is exact. It carries the
 /// version-4 form that the plugin's task methods accept; the plugin creates
 /// it only where no session of that name exists.

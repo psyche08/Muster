@@ -131,7 +131,7 @@ impl QueuedMessage {
     }
 }
 
-/// An option Muster wrote, as a shell shows it (ADR 0412 slice 3b): the id
+/// An option Muster wrote, as a shell shows it (archived ADR 0412 slice 3b): the id
 /// is the option string AgentRespond carries; the label is catalog text.
 pub(crate) fn action(
     option: &str,
@@ -656,7 +656,7 @@ mod tests {
 
     /// A queued message's options go out as actions too: the id is the
     /// option AgentRespond carries, the label is catalog text and Delete is
-    /// destructive (ADR 0412 slice 3b).
+    /// destructive (archived ADR 0412 slice 3b).
     #[test]
     fn queue_options_are_actions_a_shell_can_show_in_its_language() {
         let shown = QueuedMessage::test("codex:1", "run the tests").interaction("s");

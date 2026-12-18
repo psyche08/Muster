@@ -20,7 +20,7 @@ The following preserves that day's progress, including its not-yet-implemented/v
 - `muster-relay`: Registration caps, per-device/source rate limits, mailbox limits, offline-device push hooks (`PUSH_REG` + `--push-command`), systemd/Caddy deployment files (`deploy/relay/`). Mailbox roster cold start: store on `Node` publication, reconcile after registration and every 10 minutes (`tests/mailbox.rs`).
 - Documents: [PROTOCOL.md](../PROTOCOL.md) (wire formats), [SECURITY.md](../SECURITY.md) (threat model/invariants); CI in `.github/workflows/muster.yml`.
 - Native shells (`src/native/`, see README): One Apple SwiftUI package built and run with Xcode 27 on macOS and iOS Simulator. Mac App creates networks, invites, and approves over musterd socket; iPhone Simulator pastes invitations, joins, directly connects to Mac through local Relay, lists/follows Claude/Codex sessions live, and views active iTerm2 sessions (draws/scales/scrolls the peer grid without resizing its window; core determines `TerminalView.resizable`). Simulator SEP device keys work; Presence keys, scanning, and push await real devices.
-- macOS `musterd`: `cargo build -p musterd --features sep` uses `muster-platform/build.rs` and swiftc to build/static-link SepSign and Swift runtime; started locally and connected to iTerm2 API (cookies via osascript, handshake headers via tungstenite), listing/pushing real sessions. Files follow macOS conventions: daemon bundled in `Muster.app` (`Contents/MacOS/musterd`), run by launchd from the system LaunchAgent `/Library/LaunchAgents/dev.linsheng.musterd.plist` that the App installs from `Contents/Resources/SystemLaunchAgent` (ADR 0227; SMAppService registration until then), state in `~/Library/Application Support/Muster`, logs in `~/Library/Logs/Muster` (`musterd::paths`); Relay is configured/persisted in App Settings or `muster relay` (`DeviceSetRelay`).
+- macOS `musterd`: `cargo build -p musterd --features sep` uses `muster-platform/build.rs` and swiftc to build/static-link SepSign and Swift runtime; started locally and connected to iTerm2 API (cookies via osascript, handshake headers via tungstenite), listing/pushing real sessions. Files follow macOS conventions: daemon bundled in `Muster.app` (`Contents/MacOS/musterd`), run by launchd from the system LaunchAgent `/Library/LaunchAgents/dev.linsheng.musterd.plist` that the App installs from `Contents/Resources/SystemLaunchAgent` (ADR 0018; SMAppService registration until then), state in `~/Library/Application Support/Muster`, logs in `~/Library/Logs/Muster` (`musterd::paths`); Relay is configured/persisted in App Settings or `muster relay` (`DeviceSetRelay`).
 - Relay deployment: `muster.linsheng.dev:9443` (UDP) and `wss://muster.linsheng.dev` (nginx to loopback WebSocket), `deploy/relay/install.sh`; verified registration by Mac and physical iPhone, followed by LAN direct connectivity. Rescanning enrolled devices has `pair::serve` resend the roster without approval. `MusterMacShim` SepSign static library; Android JNI shim + Kotlin wrapper + Keystore + Compose (not SDK-built); HarmonyOS NAPI shim + ArkTS wrapper + HUKS + ArkUI (not DevEco-built). Windows remains P4 per §5.
 
 Not yet done: local storage encryption (D3), Ghostty / PTY fallback (Linux PTY exists), Windows shell, Codex desktop AX adapter, Android FCM registration (iOS APNs registration exists in the shell; HarmonyOS push unwired).
@@ -149,21 +149,20 @@ acceptance was performed in this change.
 - Boundaries: there is no in-app Multica upgrade, image pull, stop or rollback.
   The manual upgrade, login and data-root migration runbooks are in
   [DESKTOP_UPDATES.md](../DESKTOP_UPDATES.md) and
-  `src/muster/deploy/multica/README.md`. ADR 0009 remains Proposed/historical;
-  ADR 0053's execution status statement is superseded by ADR 0064/0077; ADR
-  0060, 0064 and 0072 keep their own pending acceptance.
+  `src/muster/deploy/multica/README.md`. ADR 0014 states the Multica decisions
+  in force and the acceptance still pending.
 - Verification: the change's tests cover the bridge handshake, task-scoped
   session key and wrapper provisioning, guided-install stages/output bounds and
   timeout, app-core busy/reconnect behavior, and Claude scheduler terminal
   frames; they use fake executables, temporary directories, duplex streams and
   a fake scheduler host. A real container, installer, terminal login,
   reboot/app-upgrade recovery, real provider turn and real scheduler task remain
-  unverified. The device records in ADR 0052/0054/0060/0064/0072 are historical
+  unverified. The device records in ADR 0014 are historical
   and were not reproduced.
 
 ### 8.13 CatDesk Removed (2026-12-10)
 
-[ADR 0447](../adr/0447-remove-catdesk-support.md) removed CatDesk support:
+[ADR 0013](../adr/0013-agent-providers.md) removed CatDesk support:
 its profile, store viewer, command-socket runtime, page-row session list and
 selection-replacement drafting are gone. The §8.2, §8.7 and §8.8 entries
 that describe CatDesk are history. Settings, grants and catalog rows that

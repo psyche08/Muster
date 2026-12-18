@@ -1,5 +1,5 @@
 # The macOS menu bar item and its panel (muster-app-core update/menu_bar.rs;
-# ADR 0435). Count plurals are two keys that Rust chooses by the count, as in
+# ADR 0017). Count plurals are two keys that Rust chooses by the count, as in
 # timeline.toml.
 
 # The header line and the icon's VoiceOver label.
@@ -15,7 +15,7 @@ note = "VoiceOver label and tooltip of the menu bar icon. {summary} is the heade
 [icon_label_sharing]
 en = "Muster: {summary} · {sharing}"
 zh-Hans = "Muster 状态：{summary} · {sharing}"
-note = "The icon's label while this Mac's keyboard and mouse are on another Mac or another Mac's are here (ADR 0436). {sharing} is the sharing status line, for example \"Controlling Mac-B\"."
+note = "The icon's label while this Mac's keyboard and mouse are on another Mac or another Mac's are here (ADR 0017). {sharing} is the sharing status line, for example \"Controlling Mac-B\"."
 
 [session_needs_you]
 en = "{count} session needs you"
@@ -109,7 +109,7 @@ zh-Hans = "打开 Muster"
 en = "Restart Service"
 zh-Hans = "重启服务"
 
-# Shared actions of the panel and Settings (ADR 0436).
+# Shared actions of the panel and Settings (ADR 0017).
 [open_settings]
 en = "Open Settings…"
 zh-Hans = "打开设置…"

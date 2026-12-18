@@ -1,6 +1,6 @@
 # What the person can do after a desktop Accessibility failure. The host
 # sends a stable key in OpResult.recovery; the client shows this text after
-# the host's message (update/operations.rs, ADR 0414 D5, ADR 0412 slice 3).
+# the host's message (update/operations.rs, archived ADR 0414 D5, archived ADR 0412 slice 3).
 # The keys match muster_agent::ax_engine::failure::Recovery::key().
 
 [with_hint]

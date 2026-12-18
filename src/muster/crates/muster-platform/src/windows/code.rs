@@ -1,6 +1,6 @@
 //! Adapt public Windows package activation and UI Automation to Code threads.
 //!
-//! Each stop names its stage (ADR 0384): the user's error says it briefly and
+//! Each stop names its stage (ADR 0005): the user's error says it briefly and
 //! one WARN line says it with counts and flags. Neither carries UI text.
 use super::{
     chat::{self, Element},
@@ -42,7 +42,7 @@ use native_code_send::CHAT_ACTIONS;
 const BUTTONS: [&str; 2] = ["AXButton", "AXPopUpButton"];
 
 /// How long the thread's header may keep re-rendering after Codex was asked
-/// to open the thread (ADR 0398).
+/// to open the thread (ADR 0005).
 const SETTLE: Duration = Duration::from_secs(4);
 /// How long the header's Chat actions button must stay the same element
 /// before its menu is opened, and the pause between reads.
@@ -85,7 +85,7 @@ impl LinkStop {
     }
 }
 /// Whether a UI Automation call failed because its element went away
-/// between the snapshot and the call: Codex re-rendered it (ADR 0398).
+/// between the snapshot and the call: Codex re-rendered it (ADR 0005).
 fn gone(error: &windows::core::Error) -> bool {
     error.code().0 as u32 == UIA_E_ELEMENTNOTAVAILABLE
 }
@@ -360,7 +360,7 @@ impl Surface {
     }
     /// Wait until the header's Chat actions button is the same element in
     /// two snapshots [`STEADY`] apart, so that the menu is not opened on a
-    /// header Codex is about to replace (ADR 0398). Returns at the deadline
+    /// header Codex is about to replace (ADR 0005). Returns at the deadline
     /// regardless; the read that follows reports what it finds.
     fn steady(&self, deadline: Instant) -> Result<(), Error> {
         let client = chat::client().map_err(uia)?;
@@ -504,7 +504,7 @@ impl Surface {
             }
         }
         // Choosing the item closes the menu; let the button say so before
-        // the next read opens it again (ADR 0398).
+        // the next read opens it again (ADR 0005).
         let closed = Instant::now() + Duration::from_secs(1);
         while Instant::now() < closed
             && unsafe { opened.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded)
@@ -565,7 +565,7 @@ impl Window for Surface {
         launch_route(route, || self.check())
     }
     /// Wait for a steady header, then read; read again while Codex is still
-    /// re-rendering the thread, for up to [`SETTLE`] (ADR 0398). Any other
+    /// re-rendering the thread, for up to [`SETTLE`] (ADR 0005). Any other
     /// stop ends the read at once.
     fn thread_link(&self) -> Result<String, Error> {
         let deadline = Instant::now() + SETTLE;
@@ -644,7 +644,7 @@ impl Window for Surface {
         }
         // `BSTR::new()` and `BSTR::from("")` are null pointers, which
         // Chromium's SetValue refuses; an allocated empty string is not
-        // (ADR 0398).
+        // (ADR 0005).
         let empty = unsafe { SysAllocString(w!("")) };
         unsafe { value.SetValue(&empty) }.map_err(uia)?;
         let deadline = Instant::now() + CLEARED;
@@ -716,7 +716,7 @@ impl Window for Surface {
 
 /// A read-only report of what this adapter sees in the running Codex app,
 /// for calibrating it against a new app build (`muster debug ax-code`; ADR
-/// 0384). Counts and flags only: no titles, addresses or text. Nothing is
+/// 0005). Counts and flags only: no titles, addresses or text. Nothing is
 /// pressed, focused or typed.
 pub(crate) fn diagnostic() -> Result<String, String> {
     chat::console_ready().map_err(|e| e.to_string())?;
@@ -821,7 +821,7 @@ pub(crate) fn diagnostic() -> Result<String, String> {
         buttons(&["AXButton"], &SEND),
         buttons(&BUTTONS, &BUSY)
     ));
-    // Formats only, never the clipboard's data (ADR 0398).
+    // Formats only, never the clipboard's data (ADR 0005).
     out.push_str(&match link_clipboard::borrowable() {
         Ok((formats, true)) => {
             format!(
@@ -859,7 +859,7 @@ pub fn attach_code(
         return Err(Stage::Process.fail(format!("{} verified top-level windows", windows.len())));
     };
     // UIPI drops input to a process above this daemon's integrity level:
-    // a Definite refusal instead of presses that do nothing (ADR 0414).
+    // a Definite refusal instead of presses that do nothing (ADR 0006).
     if provider::elevated(pid) {
         return Err(Stage::Process.fail("the app runs as administrator"));
     }
@@ -946,7 +946,7 @@ mod device {
     /// Run on the console of a PC where the Codex desktop app shows a
     /// thread the tester owns, with an empty composer. Writes a prompt into
     /// that composer, takes it back, and reads the composer again: the
-    /// take-back must work against Codex's own value provider (ADR 0398).
+    /// take-back must work against Codex's own value provider (ADR 0005).
     #[test]
     #[ignore = "drives the Codex desktop app on a device"]
     fn a_written_prompt_is_taken_back_out_of_the_composer() {

@@ -43,7 +43,7 @@ enum ConversationStyle: String, CaseIterable, Identifiable {
     }
     /// The conversation body. Codex is the baseline token; the Claude look
     /// keeps its larger serif-sized body and the DeepSeek look DSH's tighter
-    /// leading (ADR 0342).
+    /// leading (ADR 0010).
     var body: ChatFont {
         switch self {
         case .codex: return .body
@@ -115,7 +115,7 @@ enum ChatStyle {
 /// One typography role for the Agent-session surfaces: the session list, the
 /// conversation, code and diffs, tool rows, cards, the composer and the
 /// session header. macOS uses Codex desktop's default values (UI 14px, code
-/// 12px; ADR 0342 has the source table). iOS keeps Dynamic Type: each role
+/// 12px; ADR 0010 has the source table). iOS keeps Dynamic Type: each role
 /// names the text style it scales with, and its size is that style's size at
 /// the user's setting, multiplied by `scale`.
 ///

@@ -1,4 +1,4 @@
-//! This Mac's displays (ADR 0436 §6), on Mac-A's desktop core: a built-in
+//! This Mac's displays (archived ADR 0436 §6), on Mac-A's desktop core: a built-in
 //! panel driven by DisplayServices and a Studio Display driven by DDC/CI.
 //! Statuses are written as musterd sends them; the watch tests run against
 //! the in-process daemon, which controls no display.
@@ -681,7 +681,7 @@ fn refused_request_sets_notice_until_next_success() {
     assert_eq!(view.notice_tone(), Tone::Attention);
 }
 
-/// ADR 0433 adds remote groups, Dim all and Restore; until then this Mac's
+/// A later monitors slice (ADR 0017) adds remote groups, Dim all and Restore; until then this Mac's
 /// displays are all there is.
 #[test]
 fn no_dim_restore_or_remote_groups_before_s13() {
@@ -754,7 +754,7 @@ async fn ddc_switch_sends_set_ddc() {
 }
 
 /// "Ask before dimming" shows musterd's stored setting once the displays
-/// are listed and writes it back; it is not a Dim control (ADR 0433).
+/// are listed and writes it back; it is not a Dim control (a later monitors slice, ADR 0017).
 #[tokio::test]
 async fn ask_before_dim_reads_and_writes_the_stored_setting() {
     let dir = tempfile::tempdir().unwrap();

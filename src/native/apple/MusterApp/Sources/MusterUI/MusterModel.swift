@@ -19,7 +19,7 @@ import AppKit
 import IOKit.pwr_mgt
 #endif
 
-/// How a desktop app brings up its musterd before the main page (ADR 0227).
+/// How a desktop app brings up its musterd before the main page (ADR 0018).
 /// Both closures run Shared Rust off the main thread.
 public struct DesktopLaunch: Sendable {
     /// The installed app, whose daemon launchd runs (false: a development
@@ -220,7 +220,7 @@ public final class MusterModel: ObservableObject {
     /// window opened later must not check again and clear a gate or an
     /// error: after the first start, only the person's `retry()`,
     /// `startService()` and `continueWithoutMigration()` start again
-    /// (ADR 0437 §1).
+    /// (archived ADR 0437 §1).
     @discardableResult
     public func startOnce(_ begin: () -> Void) -> Bool {
         guard !startRequested else { return false }
@@ -337,7 +337,7 @@ public final class MusterModel: ObservableObject {
             if finish.exit {
                 core.answer(effect: id, ok: true)
                 // The same exit as a restart: a sheet's modal session must
-                // not hold the request while the updater waits (ADR 0406).
+                // not hold the request while the updater waits (ADR 0018).
                 DesktopRestart.quit()
             } else {
                 DesktopUpdateLifecycle.restoreService()
@@ -354,7 +354,7 @@ public final class MusterModel: ObservableObject {
                 core.answer(effect: id, ok: true)
                 // Leave the modal session before terminating: AppKit can
                 // otherwise defer the request and the relauncher waits
-                // without opening a new app (ADR 0406).
+                // without opening a new app (ADR 0018).
                 core.desktopSetup(.dismiss)
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 150_000_000)
@@ -398,11 +398,11 @@ public final class MusterModel: ObservableObject {
             }
         case .copyText(let copy):
             // The menu bar and Settings copy a path or a diagnostic line
-            // (ADR 0436).
+            // (ADR 0017).
             copyToPasteboard(copy.text)
             core.answer(effect: id, ok: true)
         case .transcribeSpeech(let request):
-            // The composer's recording, recognized on this device (ADR 0503);
+            // The composer's recording, recognized on this device (ADR 0010);
             // Rust words whatever the facts say.
             #if canImport(Speech)
             Task {
@@ -572,7 +572,7 @@ final class PrivacyCover {
 
 #if os(macOS)
 extension MusterModel {
-    /// Muster.app's start, once per process (ADR 0437 §1): file logging,
+    /// Muster.app's start, once per process (archived ADR 0437 §1): file logging,
     /// the root helper's registration, then the desktop start against this
     /// Mac's musterd. The app delegate calls it at launch, so the core runs
     /// whether or not a window opens; the window's `.task` calls it too and

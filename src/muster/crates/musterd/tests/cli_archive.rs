@@ -1,5 +1,5 @@
 //! A CLI-started session that the provider's desktop app does not list is
-//! archived in Muster's own catalog (ADR 0212): no native window and no
+//! archived in Muster's own catalog (ADR 0004): no native window and no
 //! provider write, so a locked Mac needs no Locked Use operation for it,
 //! while a desktop-listed session still does.
 use muster_core::{Author, DeviceKind, DeviceRecord, HwSigner, Scope, SoftSigner};

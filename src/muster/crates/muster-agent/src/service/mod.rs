@@ -1,4 +1,4 @@
-//! `AgentService`'s methods, one module per concern (ADR 0341). The struct
+//! `AgentService`'s methods, one module per concern (ADR 0013). The struct
 //! and its state stay at the crate root, so every module reads the same
 //! private fields.
 

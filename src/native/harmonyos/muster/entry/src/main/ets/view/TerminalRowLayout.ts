@@ -1,9 +1,9 @@
-// One terminal row the core sent, placed on the grid (ADR 0376). The core
+// One terminal row the core sent, placed on the grid (ADR 0015). The core
 // counts a row's text, its style runs and the cursor in characters (Unicode
 // scalars, not UTF-16 units), and says in `cell_widths` how many cells each
 // one takes: two for a wide character, none for a mark drawn with the
 // character before it. Units past the text are blank cells of one column
-// each. A row with no widths (every row from a core before ADR 0376) takes
+// each. A row with no widths (every row from a core before archived ADR 0376) takes
 // one cell per character. The same layout as the Apple shell's
 // TerminalRowLayout.
 

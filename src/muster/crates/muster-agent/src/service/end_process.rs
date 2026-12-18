@@ -1,4 +1,4 @@
-//! End process for a Claude desktop session (ADR 0540): one SIGTERM to the
+//! End process for a Claude desktop session (ADR 0008): one SIGTERM to the
 //! idle worker Claude Code runs for it, and only after that worker was read
 //! twice, each time from the live registry and the kernel.
 //!

@@ -106,9 +106,9 @@ fn access_for(req: &Req) -> Access {
         | Req::PolicySet(_)
         | Req::NetworkRefresh(_)
         | Req::DesktopUpdateLease(_)
-        // Desk grants are this Mac's owner's alone (ADR 0426).
+        // Desk grants are this Mac's owner's alone (ADR 0017).
         | Req::Desk(_)
-        // This Mac's display brightness, for now (ADR 0432).
+        // This Mac's display brightness, for now (ADR 0017).
         | Req::Monitors(_)
         // A forward makes this machine reach into a member's loopback, so it
         // is the local owner's to ask for; the member decides its own side.
@@ -147,12 +147,12 @@ fn access_for(req: &Req) -> Access {
             }))
             .unwrap_or(Access::LocalOnly),
         // Choosing where a new session runs: whoever may create one in some
-        // provider may see folder names, never their files (ADR 0389).
+        // provider may see folder names, never their files (ADR 0020).
         Req::DirectoryList(_) => agents(true),
         // Whoever may read some agent session here; each chosen session is
-        // checked against its provider in `dispatch` (ADR 0391).
+        // checked against its provider in `dispatch` (ADR 0022).
         Req::ReportPrepare(_) | Req::ReportSubmit(_) => agents(false),
-        // A desktop session in the provider's own app (ADR 0150).
+        // A desktop session in the provider's own app (ADR 0007).
         Req::AgentNativeCreate(r) => Access::Need(Permission::Agent {
             provider: Some(r.provider.clone()),
             control: true,
@@ -269,7 +269,7 @@ fn op_result_keyed(status: Status, text: Text, result_id: impl Into<String>) -> 
 }
 
 /// A rejected or undecidable result names what the person can do next when
-/// an Accessibility failure ended the operation (ADR 0414 D5). The key is
+/// an Accessibility failure ended the operation (archived ADR 0414 D5). The key is
 /// taken only when that failure's error is the one the result reports.
 fn with_recovery(
     mut result: Resp,
@@ -556,7 +556,7 @@ impl Handler for MusterHandler {
                 return fail(error);
             }
             // Look only after the console reservation is released, so a
-            // Locked Use transaction never waits for an LLM (ADR 0116).
+            // Locked Use transaction never waits for an LLM (ADR 0022).
             drop(_console_write);
             drop(turn);
             match look {
@@ -568,7 +568,7 @@ impl Handler for MusterHandler {
 }
 
 /// An ordinary native send whose failure the owner's LLM may look at
-/// (ADR 0116). Locked Use operations never reach here.
+/// (ADR 0022). Locked Use operations never reach here.
 fn vision_target(daemon: &Daemon, request: &Req) -> Option<crate::vision::Target> {
     let Req::AgentSend(r) = request else {
         return None;
@@ -673,7 +673,7 @@ fn authorize_request(
                 daemon_errors::NOT_ACTIVE_MEMBER
             )));
         };
-        // Linux devices are controlled only (ADR 0404): no request of theirs
+        // Linux devices are controlled only (ADR 0003): no request of theirs
         // is served here, not even the member-level ones.
         if member.record.kind.controlled_only() {
             return Err(Error::Unauthorized(muster_agent::display!(
@@ -698,7 +698,7 @@ fn authorize_request(
             )));
         }
         // Browser CDP works while the screen stays locked, and never turns into
-        // an unlock lease. `locked.control` admits it on its own (ADR 0120).
+        // an unlock lease. `locked.control` admits it on its own (ADR 0004).
         if matches!(request, Req::BrowserCall(_)) && daemon.platform().locked() {
             let policy = daemon.policy().read().unwrap();
             if !authorize(
@@ -996,7 +996,7 @@ fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<St
 }
 
 /// What one pass of visibility checks over many sessions shares: Multica
-/// ownership read once, and each provider's grant asked once (ADR 0514).
+/// ownership read once, and each provider's grant asked once (ADR 0009).
 /// Make one for each pass: a later pass must read both again.
 struct VisibilityPass {
     /// `None` when the store could not be read: nothing is shown.
@@ -1209,7 +1209,7 @@ impl<'a> AgentVisibility<'a> {
 
     /// Newest sessions first, as `AgentService::list` pages them, from the
     /// visible providers only. AgentList and search show no side chat; they
-    /// are reached through their parent (ADR 0383).
+    /// are reached through their parent (ADR 0007).
     fn list(
         &self,
         agent: &muster_agent::AgentService,
@@ -1557,7 +1557,7 @@ fn terminal_for<'a>(
 #[derive(Clone, Debug)]
 enum Target {
     Port(u16),
-    /// Its web window, by origin (ADR 0049).
+    /// Its web window, by origin (ADR 0024).
     Window(String),
 }
 
@@ -1622,7 +1622,7 @@ async fn dispatch(
         }
         Req::DesktopUpdateLease(r) => {
             // The automatic updater never interrupts work in progress; it
-            // asks again a minute later (ADR 0417).
+            // asks again a minute later (ADR 0021).
             if r.unattended
                 && let Some(reason) = daemon.update_deferral()
             {
@@ -1880,7 +1880,7 @@ async fn dispatch(
                 "idle-compact" => crate::idle_compact::debug(daemon, &r.arg)?,
                 "orca-start" => crate::orca_start::debug(daemon, &r.arg)?,
                 "key-route" => crate::key_route::debug(daemon, &r.arg)?,
-                // The DDC requests this musterd sent lately (ADR 0432).
+                // The DDC requests this musterd sent lately (ADR 0017).
                 "monitors-ddc-log" => {
                     let monitors = daemon.monitors().ok_or_else(|| {
                         Error::Unavailable(muster_agent::display!(
@@ -1891,7 +1891,7 @@ async fn dispatch(
                     log.iter().map(|entry| format!("{entry}\n")).collect()
                 }
                 // The reconnect musterd makes when no display is left
-                // active: its state and latest events (ADR 0448).
+                // active: its state and latest events (ADR 0017).
                 "monitors-recovery" => {
                     let monitors = daemon.monitors().ok_or_else(|| {
                         Error::Unavailable(muster_agent::display!(
@@ -2029,7 +2029,7 @@ async fn dispatch(
                 let mut errors = Vec::new();
                 for terminal in daemon.terminals() {
                     let source = terminal.source();
-                    // Waits on the owner's answer, bounded (ADR 0399).
+                    // Waits on the owner's answer, bounded (ADR 0018).
                     let permission = tokio::task::spawn_blocking(move || match source {
                         "ghostty" => muster_platform::macos::ghostty::request(),
                         "iterm2" => muster_platform::macos::automation::iterm_request(),
@@ -2063,7 +2063,7 @@ async fn dispatch(
             Resp::DeviceInfo(daemon.device_info())
         }
         // Input Monitoring for keyboard-and-mouse sharing is musterd's too
-        // (ADR 0429, input-spec R102): the desk input adapter asks.
+        // (ADR 0017, input-spec R102): the desk input adapter asks.
         Req::DeviceRequestInputMonitoring(_) => {
             #[cfg(target_os = "macos")]
             {
@@ -2109,7 +2109,7 @@ async fn dispatch(
         }
         // A loopback port here standing for one on a member, or for that
         // member's web window. Every connection is its own stream, which the
-        // member decides on its own side (ARCHITECTURE §3.5, ADR 0049); this
+        // member decides on its own side (ARCHITECTURE §3.5, ADR 0024); this
         // side only carries bytes.
         Req::ForwardOpen(r) => {
             if daemon.kind().controlled_only() {
@@ -2536,7 +2536,7 @@ async fn dispatch(
         Req::AgentScheduler(r) => {
             crate::scheduler::call_cancellable(daemon, r, events.cancelled()).await?
         }
-        // Local owner only, like the scheduler (ADR 0199).
+        // Local owner only, like the scheduler (ADR 0004).
         Req::AgentDispatch(r) => crate::dispatch::call(daemon, r).await?,
         Req::OrcaCreate(mut r) => {
             use muster_proto::Message as _;
@@ -2792,7 +2792,7 @@ async fn dispatch(
                             }
                         } else {
                             let current_grants = catalog_grants();
-                            // At most once a refresh interval (ADR 0168), and
+                            // At most once a refresh interval (ADR 0009), and
                             // only once the shared catalog is newer than this
                             // page: some event came since.
                             let refresh_due = catalog_only
@@ -2966,7 +2966,7 @@ async fn dispatch(
         }
         Req::AgentHandoff(r) => Resp::AgentHandoff(crate::handoff::exchange(daemon, ctx, r)?),
         Req::AgentMessages(r) => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
-        // End process (ADR 0540): no window and no Locked Use; a CLI
+        // End process (ADR 0008): no window and no Locked Use; a CLI
         // session also skipped the console reservation (independent).
         // Boxed for the same reason as the organize arm below.
         Req::AgentEndProcess(r) => Box::pin(crate::agent_end_process::run(daemon, r)).await?,
@@ -3075,7 +3075,7 @@ fn independent_session(daemon: &Daemon, request: &Req) -> bool {
             .is_ok_and(|id| matches!(Domain::of(&id), Domain::Cli | Domain::Cloud))
         || muster_archive(daemon, request)
 }
-/// An archive Muster keeps in its own catalog (ADR 0212): it drives no native
+/// An archive Muster keeps in its own catalog (ADR 0004): it drives no native
 /// window and writes no provider store, so Locked Use does not apply.
 fn muster_archive(daemon: &Daemon, request: &Req) -> bool {
     matches!(request, Req::AgentOrganize(r) if muster_archive_request(daemon, r))
@@ -3170,7 +3170,7 @@ async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error
     .await
 }
 
-/// A CLI session's model and effort (ADR 0377): the child's own catalog,
+/// A CLI session's model and effort (ADR 0010): the child's own catalog,
 /// with no desktop, Accessibility or Locked Use involved. Reading may start
 /// the child; a choice is journaled with the session.
 async fn cli_options(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
@@ -3443,7 +3443,7 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
         return create_native_terminal(daemon, r).await;
     }
     // The console is this lease's: the creation looks for its receipt as
-    // briefly as a scheduled one, then read-only after relock (ADR 0150).
+    // briefly as a scheduled one, then read-only after relock (ADR 0007).
     if let Req::AgentNativeCreate(r) = request {
         native_creation(daemon, &r)?;
         return crate::native_create::scheduled(
@@ -3473,7 +3473,7 @@ async fn quiet_before_send(
 }
 
 /// Whether an error from preparing an Accessibility send means
-/// Accessibility could not reach the conversation before typing (ADR 0543).
+/// Accessibility could not reach the conversation before typing (ADR 0005).
 #[cfg(target_os = "macos")]
 fn accessibility_unreachable(error: &Error) -> bool {
     use muster_agent::route::AccessibilityFailure;
@@ -3496,7 +3496,7 @@ fn accessibility_failure(error: &Error) -> muster_agent::route::AccessibilityFai
 /// Accessibility could not reach a running app's conversation and typed
 /// nothing: the app's own channel (Codex app-server IPC, the Claude peer)
 /// carries the prompt in the same provider FIFO and ledger entry (ADR
-/// 0543). Without such a channel, or once the console authorization
+/// 0005). Without such a channel, or once the console authorization
 /// ended, the Accessibility error stands. Never starts the app.
 #[cfg(target_os = "macos")]
 async fn send_without_accessibility(
@@ -3603,7 +3603,7 @@ async fn claude_ax_fallback(
 
 /// Types a message for a session an Orca terminal runs into that terminal
 /// through Accessibility, after Orca's runtime did not answer before
-/// anything was dispatched (ADR 0502). Same provider FIFO and ledger
+/// anything was dispatched (ADR 0011). Same provider FIFO and ledger
 /// entry; Shared Rust identifies the terminal and refuses anything
 /// ambiguous, and the provider's transcript confirms the message.
 #[cfg(target_os = "macos")]
@@ -3656,7 +3656,7 @@ async fn orca_ax_fallback(
 }
 
 /// Bind the original request before touching a window. A duplicate must
-/// neither prepare the UI nor run the submission closure (ADR 0494).
+/// neither prepare the UI nor run the submission closure (ADR 0005).
 async fn prepared_send<F>(
     daemon: &Daemon,
     request: v1::AgentSendRequest,
@@ -3752,7 +3752,7 @@ fn desktop_ipc_fallback_preserves_delivery_and_recovery() {
 }
 
 /// The Codex app-server serving the desktop: the opt-in relay's child or
-/// the managed daemon, checked before any RPC (ADR 0476, 0517).
+/// the managed daemon, checked before any RPC (ADR 0005).
 #[cfg(windows)]
 pub(crate) fn codex_owner(pid: u32) -> bool {
     crate::desktop_session::console_worker::codex_owner(pid)
@@ -3862,12 +3862,12 @@ async fn native_operation(
     {
         agent.check_terminal_owner(id).await?;
         // A CLI in an Orca terminal that Orca's record does not name is
-        // found by its process instead (ADR 0516).
+        // found by its process instead (ADR 0011).
         #[cfg(target_os = "macos")]
         crate::orca_pane::adopt(agent, id).await;
     }
     // A session driven through its app's plugin (DeepSeek Harness, ADR
-    // 0074) needs no Accessibility, input quiet or navigation; the queue,
+    // 0012) needs no Accessibility, input quiet or navigation; the queue,
     // the desktop lock, Locked Use and the ledger apply as to any session.
     let route = session
         .as_ref()
@@ -3928,7 +3928,7 @@ async fn native_operation(
     .to_owned();
     let preparation_started = std::time::Instant::now();
     // A Codex desktop approval the app-server asked Muster too is answered
-    // over IPC: no window, navigation or Accessibility (ADR 0517).
+    // over IPC: no window, navigation or Accessibility (ADR 0005).
     #[cfg(any(windows, target_os = "macos"))]
     let ipc_answer = matches!(&request, Req::AgentRespond(r)
         if r.answers.is_empty() && agent.answers_over_ipc(&session, &r.interaction));
@@ -3940,7 +3940,7 @@ async fn native_operation(
         crate::agent_bridge::hold_plugin_prompt(daemon, agent, &session).await
     } else if matches!(&request, Req::AgentSend(_)) {
         // The foreground window is checked once the send is known to drive
-        // the app (below), never for a peer or IPC delivery (ADR 0509).
+        // the app (below), never for a peer or IPC delivery (ADR 0005).
         crate::agent_bridge::hold_send(daemon, agent, &session).await
     } else if ipc_answer {
         crate::agent_bridge::hold_without_window(daemon, agent, &session, what).await
@@ -3972,7 +3972,7 @@ async fn native_operation(
     }
     // A prompt to a running desktop app takes Accessibility first; the
     // app's own channels carry it only when Accessibility could not reach
-    // the conversation (ADR 0543). Nothing here starts the app.
+    // the conversation (ADR 0005). Nothing here starts the app.
     #[cfg(target_os = "macos")]
     let ax_first = !plugin
         && matches!(&request, Req::AgentSend(_))
@@ -4014,7 +4014,7 @@ async fn native_operation(
     };
     // A Codex thread whose app is closed and that no other process has
     // open continues in Muster's own app-server child, with the same
-    // queue, ledger and write guard (ADR 0515). Its refusals are recorded
+    // queue, ledger and write guard (ADR 0005). Its refusals are recorded
     // like the app's: a duplicate of an earlier operation gets that
     // operation's outcome, not a new refusal.
     #[cfg(target_os = "macos")]
@@ -4042,7 +4042,7 @@ async fn native_operation(
     #[cfg(not(any(windows, target_os = "macos")))]
     let native = !plugin && !ipc_answer;
     // Why Accessibility could not prepare a prompt it was to carry first,
-    // for the app's own channel inside the same ledger entry (ADR 0543).
+    // for the app's own channel inside the same ledger entry (ADR 0005).
     #[cfg(target_os = "macos")]
     let ax_failed = &std::sync::Mutex::new(None::<Error>);
     #[cfg(target_os = "macos")]
@@ -4114,7 +4114,7 @@ async fn native_operation(
         };
         let prepared = accessibility.await;
         // Accessibility typed nothing yet: the submission decides whether
-        // the app's own channel carries the prompt (ADR 0543).
+        // the app's own channel carries the prompt (ADR 0005).
         #[cfg(target_os = "macos")]
         let prepared = match prepared {
             Err(error) if ax_first && accessibility_unreachable(&error) => {
@@ -4175,7 +4175,7 @@ async fn native_operation(
                 if plugin {
                     let sent = agent.send_to_plugin(&r.session, &text).await;
                     // Once, only when Orca's runtime did not answer before
-                    // anything was dispatched (ADR 0502).
+                    // anything was dispatched (ADR 0011).
                     #[cfg(target_os = "macos")]
                     if sent.is_err()
                         && muster_agent::control_guard::current_delivery()
@@ -4238,7 +4238,7 @@ async fn native_operation(
                 return Ok(response);
             }
             // Accessibility could not reach the conversation: the prompt
-            // went, or was refused, through the app's own channel (ADR 0543).
+            // went, or was refused, through the app's own channel (ADR 0005).
             #[cfg(target_os = "macos")]
             if ax_fell_back.load(std::sync::atomic::Ordering::Acquire) {
                 let mut response = response;
@@ -4250,7 +4250,7 @@ async fn native_operation(
                 return Ok(response);
             }
             // Orca's runtime did not answer: the message went, or was
-            // refused, through Accessibility (ADR 0502).
+            // refused, through Accessibility (ADR 0011).
             #[cfg(target_os = "macos")]
             if orca_fallback.load(std::sync::atomic::Ordering::Acquire) {
                 let mut response = response;
@@ -4415,8 +4415,8 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
 
 /// Whether this build's Accessibility adapter controls desktop agent
 /// sessions beyond a prompt, which its DeviceInfo advertises as
-/// `muster_proto::APP_CONTROL` (ADR 0384). A Windows build's Codex adapter
-/// only sends (ADR 0281). On a platform without a desktop adapter only a
+/// `muster_proto::APP_CONTROL` (ADR 0005). A Windows build's Codex adapter
+/// only sends (ADR 0005). On a platform without a desktop adapter only a
 /// controller attached in-process drives a session, and its own checks
 /// decide, as before.
 pub(crate) const APP_CONTROL: bool = !cfg!(windows);
@@ -5155,7 +5155,7 @@ mod setup_permission_tests {
         ));
     }
 
-    /// ADR 0377: voice input's settings and the owner's speech-to-text key
+    /// ADR 0010: voice input's settings and the owner's speech-to-text key
     /// serve only the local owner; no member reads, sets or spends them.
     #[test]
     fn voice_input_is_local_only() {
@@ -5195,7 +5195,7 @@ mod setup_permission_tests {
         assert!(needs_presence(&Req::NetworkReaddress(
             v1::NetworkReaddressRequest::default()
         )));
-        // ADR 0120: administering the network is the one that still asks.
+        // ADR 0004: administering the network is the one that still asks.
         // A `locked.control` request does not.
         assert!(!needs_presence(&Req::DeviceSetCover(
             v1::DeviceSetCoverRequest::default()
@@ -5337,7 +5337,7 @@ mod setup_permission_tests {
         assert_ne!(Route::of_app("unknown"), Route::Plugin);
     }
 
-    /// Orca's control is always on (ADR 0502): every operation its
+    /// Orca's control is always on (ADR 0011): every operation its
     /// profile declares is admitted, and the local list neither needs nor
     /// withholds its entry.
     #[test]
@@ -5537,7 +5537,7 @@ mod host_adapter_tests {
 
     /// Only a Windows build refuses, before any queue, what its Codex
     /// adapter does not implement; it advertises no control service, and
-    /// every other build advertises one and refuses nothing here (ADR 0384).
+    /// every other build advertises one and refuses nothing here (ADR 0005).
     #[test]
     fn only_a_windows_build_limits_desktop_sessions_to_prompts() {
         let app = muster_agent::profile::app("codex").unwrap();
@@ -5567,7 +5567,7 @@ mod host_adapter_tests {
     /// host that does not advertise the control service refuses everything
     /// but a prompt and files to a desktop agent session, naming the
     /// operation; a prompt, a Chat-mode conversation, a Windows host that
-    /// advertises the service, and any other platform pass (ADR 0384).
+    /// advertises the service, and any other platform pass (ADR 0005).
     #[test]
     fn a_windows_host_refuses_all_but_a_prompt_and_says_what() {
         let app = muster_agent::profile::app("codex").unwrap();
@@ -5687,7 +5687,7 @@ mod host_adapter_tests {
     }
 }
 
-/// End process in the handler (ADR 0540): who may ask, which sessions skip
+/// End process in the handler (ADR 0008): who may ask, which sessions skip
 /// the console reservation, and what is refused before the ledger.
 #[cfg(test)]
 mod end_process_tests {
@@ -6156,7 +6156,7 @@ mod interrupt_settle_tests {
         settle(outcome, Some(delivery))
     }
 
-    /// ADR 0414: a Stop whose press errored after the delivery attempt may
+    /// ADR 0006: a Stop whose press errored after the delivery attempt may
     /// have fired. It must stay undecided, never be reported as not sent,
     /// or a retry could stop the next turn.
     #[tokio::test]
@@ -6205,7 +6205,7 @@ mod interrupt_settle_tests {
         }
     }
 
-    /// ADR 0414 D5: the result names the recovery of the Accessibility
+    /// archived ADR 0414 D5: the result names the recovery of the Accessibility
     /// failure that ended the operation, and nothing for other errors.
     #[tokio::test]
     async fn a_failed_press_carries_its_recovery_key() {
@@ -6244,7 +6244,7 @@ mod named_error_tests {
 
     /// A refusal keeps its English for logs and released clients and sends
     /// its message by name, without the kind, for the client to show in its
-    /// own language (ADR 0412 slice 3b).
+    /// own language (archived ADR 0412 slice 3b).
     #[test]
     fn a_refusal_carries_its_message_by_name() {
         let error = Error::Invalid(muster_agent::display!(daemon_errors::EMPTY_TERMINAL_ID));

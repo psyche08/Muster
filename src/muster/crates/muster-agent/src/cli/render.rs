@@ -262,7 +262,7 @@ pub(super) fn project(
                 }
                 summary = turn_summary(&key, &body["usage"], row.ts_unix);
             }
-            // Per-request usage is folded into its turn boundary (ADR 0375).
+            // Per-request usage is folded into its turn boundary (ADR 0010).
             Some("usage") => continue,
             _ => row.text = "[Unsupported CLI journal item]".into(),
         }
@@ -274,7 +274,7 @@ pub(super) fn project(
     }
     Ok((messages, pending))
 }
-/// The turn a send opened and no `turn:` boundary has closed (ADR 0411):
+/// The turn a send opened and no `turn:` boundary has closed (ADR 0010):
 /// when the send was journaled and the output tokens its responses reported
 /// so far. Codex sums the turn's `usage:<turn>` item; Claude's responses wait
 /// in the pending item until the turn's `result`, which clears it.
@@ -311,7 +311,7 @@ pub(super) fn progress(items: &[Value]) -> Option<muster_proto::v1::TurnProgress
     })
 }
 /// The usage footer of a finished CLI turn. Its cost is the sum of the
-/// requests' own estimates, as transcript turns are priced (ADR 0375).
+/// requests' own estimates, as transcript turns are priced (ADR 0010).
 fn turn_summary(key: &str, usage: &Value, ts_unix: u64) -> Option<AgentMessage> {
     let count = |field: &str| usage[field].as_u64();
     let counts = [

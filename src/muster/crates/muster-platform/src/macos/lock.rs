@@ -29,7 +29,7 @@ pub struct SessionState {
 /// Read only, and deliberately so: unlike `ax-dump` this does not call
 /// `enable_manual_accessibility`, because setting `AXManualAccessibility` or
 /// `AXEnhancedUserInterface` changes the app being measured and would confound
-/// the reading (ADR 0129).
+/// the reading (ADR 0006).
 fn windows_diagnostic(pid: u32, point: Option<(f64, f64)>) -> String {
     use super::ax::Element;
     let app = Element::application(pid);
@@ -207,7 +207,7 @@ impl Platform for MacPlatform {
             // is locked -- including under a Locked Use cover -- the
             // Accessibility API hands back the application element in place of
             // window elements, for every app, so a walk reports no `AXWindow`
-            // and the attribute reads mislabel (ADR 0131 corrects ADR 0129,
+            // and the attribute reads mislabel (archived ADR 0131 corrects archived ADR 0129,
             // which took that artifact for a blind spot in this action).
             "ax-dump" => {
                 if !super::ax::trusted() {

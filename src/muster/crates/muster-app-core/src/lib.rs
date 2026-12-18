@@ -41,7 +41,7 @@ use muster_agent::display_text::Text;
 
 /// The English (`Display`) is what code compares and logs; a person sees
 /// [`daemon_text::Shown::shown`], which renders a message the daemon named
-/// in this app's language (ADR 0412 slice 3b).
+/// in this app's language (archived ADR 0412 slice 3b).
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid: {0}")]

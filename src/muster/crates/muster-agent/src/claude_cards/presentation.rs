@@ -89,7 +89,7 @@ impl Presentation {
     }
     /// The card a successful result shows: Markdown, in which the words
     /// Muster adds itself are catalog text the client renders in its own
-    /// language (ADR 0412). `None` when the result draws no card.
+    /// language (ADR 0018). `None` when the result draws no card.
     pub fn result_text(&mut self, id: &str, result: &Value, metadata: &Value) -> Option<Text> {
         use muster_i18n::k::claude_cards;
         let (name, args) = self.calls.remove(id)?;

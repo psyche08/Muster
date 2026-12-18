@@ -18,10 +18,10 @@ public struct MusterConfig: Codable, Equatable {
     public var allowLoopback: Bool
     /// The app's release version the core reports (settings, heartbeat).
     public var version: String?
-    /// The display language for Rust-made text, "en" or "zh-Hans" (ADR 0412).
+    /// The display language for Rust-made text, "en" or "zh-Hans" (ADR 0018).
     public var locale: String? = nil
     /// Where this app was installed from, an OS fact for the update reminder
-    /// (ADR 0417): "testflight", or nil for the OTA page and development.
+    /// (ADR 0021): "testflight", or nil for the OTA page and development.
     public var installSource: String? = nil
 
     enum CodingKeys: String, CodingKey {

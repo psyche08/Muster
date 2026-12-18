@@ -450,7 +450,7 @@ fn a_peer_that_turned_the_lane_away_reads_peer_down_until_it_offers() {
 }
 
 /// Status reads the table the driver last read, never the system: while
-/// no lane is wanted nothing is read and nothing is listed (ADR 0452 §2),
+/// no lane is wanted nothing is read and nothing is listed (archived ADR 0452 §2),
 /// however often status asks.
 #[test]
 fn interfaces_come_only_from_the_drivers_reads() {

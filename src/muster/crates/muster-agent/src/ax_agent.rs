@@ -1,4 +1,4 @@
-//! The AX agent's rules (ADR 0534): which apps it may drive, what a
+//! The AX agent's rules (ADR 0024): which apps it may drive, what a
 //! snapshot shows, which writes a node takes, how references and operation
 //! ids work, and what the loopback gateway forwards. musterd applies them;
 //! the platform adapter only reads and acts on elements it is told to.
@@ -575,7 +575,7 @@ pub enum Acted {
 /// What a key the platform sent did. A key posted through the
 /// Accessibility call returns success with no sign of delivery, and
 /// macOS 27.3 delivered none to an AppKit window behind the frontmost app
-/// (ADR 0528): unless `frontmost`, its outcome is unknown, and the agent
+/// (ADR 0006): unless `frontmost`, its outcome is unknown, and the agent
 /// reads the app again instead of assuming it landed.
 pub fn key_sent(route: crate::native_key::Route, frontmost: bool) -> Acted {
     match route {

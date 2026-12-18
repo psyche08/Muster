@@ -1,4 +1,4 @@
-//! `POST /v1/reports` (ADR 0391): a problem report the owner chose to send.
+//! `POST /v1/reports` (ADR 0022): a problem report the owner chose to send.
 //! It is verified like an upload (signature, digest, limits, clock), kept
 //! under
 //!

@@ -1,4 +1,4 @@
-// The menu bar status item (ADR 0437 §6): the glyph, tooltip and dimming
+// The menu bar status item (archived ADR 0437 §6): the glyph, tooltip and dimming
 // from StatusItemState, the right-click menu from StatusMenu, and the
 // MenuPanel report that keeps app-core's ambient session feed alive while
 // the item is shown. AppKit glue only; the decisions are in the pure types.
@@ -15,7 +15,7 @@ public final class StatusItemController: NSObject {
     private var subscriptions: Set<AnyCancellable> = []
     /// What the item shows now.
     public private(set) var state: StatusItemState?
-    /// The panel a left click opens (ADR 0437 §7).
+    /// The panel a left click opens (archived ADR 0437 §7).
     public private(set) var panel: MenuPanelController!
     /// Replaces the panel for a left click that would open it.
     public var onClick: ((StatusItemState.Click, NSStatusBarButton) -> Void)?

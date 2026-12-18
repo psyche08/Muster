@@ -1,4 +1,4 @@
-// ADR 0497. The panel exposes only the global switch. Settings owns the
+// ADR 0017. The panel exposes only the global switch. Settings owns the
 // layout, permissions, members, and clipboard explanation.
 #if os(macOS)
 import MusterCore

@@ -1,7 +1,7 @@
-//! When no DDC/CI request may be sent (decision 6; ADR 0223, whose context
-//! records the DDC link resets that superseded ADR 0222).
+//! When no DDC/CI request may be sent (decision 6; ADR 0004. Archived ADR 0223's
+//! context records the DDC link resets that superseded archived ADR 0222.)
 //!
-//! On the Mac ADR 0222 tested, DDC requests sent while the console locked or
+//! On the Mac archived ADR 0222 tested, DDC requests sent while the console locked or
 //! unlocked, or while a display woke, reset the display connection, and a
 //! level written during the reset read back correctly and was then undone by
 //! the display. So no DDC request, read or write, is sent while any of these
@@ -15,7 +15,7 @@
 //! - a privacy cover, Locked Use or a blackout is up;
 //! - a desk lock-together lock is pending;
 //! - a display configuration Muster asked for (a disconnect or reconnect,
-//!   ADR 0434) is waiting or running.
+//!   ADR 0017) is waiting or running.
 //!
 //! The pause starts at the first lock edge from any source: the session
 //! poll, the lock hint, a Muster-issued lock, or a lock-together request sent
@@ -279,7 +279,7 @@ impl Quiet {
     /// When the displays will have been steady for [`SETTLE`]: the last
     /// unlock, wake, reconfiguration, cover release, end of a configuration
     /// Muster asked for, or change in the display list, plus [`SETTLE`].
-    /// Sleep and covers do not hold it back; the recovery of ADR 0448 and a
+    /// Sleep and covers do not hold it back; the recovery of ADR 0017 and a
     /// helper restarting after a cover use it where the displays Muster
     /// disconnected may read asleep for as long as no display is left.
     pub fn steady_at(&self) -> Mono {
@@ -435,7 +435,7 @@ mod tests {
         assert_eq!(quiet.ddc(at(100.0)), Err(Pause::Locked));
     }
 
-    /// ADR 0434: a display configuration Muster asks for pauses DDC from
+    /// ADR 0017: a display configuration Muster asks for pauses DDC from
     /// before it is sent, however long it runs, and holds reapplies back;
     /// its end settles as a reconfiguration does. Only a signal ends the
     /// pause, so no wake-up is asked for meanwhile.
@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(quiet.ddc(at(40.0)), Ok(()), "no change, no settle");
     }
 
-    /// ADR 0448: `steady_at` moves with every change that settles, and
+    /// ADR 0017: `steady_at` moves with every change that settles, and
     /// sleep does not hold it back.
     #[test]
     fn steady_at_ignores_sleep_but_not_changes() {

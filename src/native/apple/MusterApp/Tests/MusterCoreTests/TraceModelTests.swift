@@ -1,4 +1,4 @@
-// Pure-model tests for the DSH-aligned trace page (ADR 0083). Foundation +
+// Pure-model tests for the DSH-aligned trace page (ADR 0007). Foundation +
 // MusterCore/MusterUI only: no SwiftUI, so these run on Linux CI.
 import XCTest
 import MusterCore

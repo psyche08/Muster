@@ -147,7 +147,7 @@ async fn registration_approval_signed_proxy_persistence_and_revocation() {
         remote.call(blackout).await.is_err(),
         "a desktop with Locked Control cannot change mobile blackout"
     );
-    // ADR 0120: `locked.control` admits the request on its own, so which key
+    // ADR 0004: `locked.control` admits the request on its own, so which key
     // signed it no longer decides anything. Enrollment still has to persist,
     // which is what the roster assertions below check.
     assert!(cover(&remote, &SoftSigner::generate()).await.is_ok());
@@ -182,7 +182,7 @@ async fn registration_approval_signed_proxy_persistence_and_revocation() {
     }
     ca.call(enroll(false, true)).await.unwrap();
     assert_eq!(projected_enrollment(), Some(false));
-    // ADR 0120: revoking the binding no longer takes Locked Use away — the
+    // ADR 0004: revoking the binding no longer takes Locked Use away — the
     // `locked.control` scope is the lever for that, and revoking it stops even
     // a live transaction. What revocation must still do is clear the stored
     // binding, which the roster assertion below checks.

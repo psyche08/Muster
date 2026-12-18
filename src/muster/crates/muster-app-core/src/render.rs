@@ -68,7 +68,7 @@ fn subagent_group(row: &muster_proto::v1::AgentSession) -> &'static str {
     }
 }
 
-/// The state a shell prints. Only a side chat ends (ADR 0383): an ordinary
+/// The state a shell prints. Only a side chat ends (ADR 0007): an ordinary
 /// session whose app or worker process exited is idle until a send resumes
 /// it. `process_state` keeps that evidence, and Rust's own decisions read the
 /// unprojected state.
@@ -93,7 +93,7 @@ fn composer_disabled_reason(state: &State, session: &muster_proto::v1::AgentSess
 }
 
 /// Whether `device` resumes an ordinary session whose app or worker
-/// process exited, and starts a side chat on it (ADR 0383). An older host
+/// process exited, and starts a side chat on it (ADR 0007). An older host
 /// refuses both as ended and does not advertise
 /// [`muster_proto::AGENT_SEND_EXITED`]. This device's own daemon, and a host
 /// this client has not heard from, are taken to resume it: the host still
@@ -364,7 +364,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             .as_ref()
             .and_then(|n| n.members.iter().find(|m| m.device_id == state.target()))
             // A Linux device is controlled only and holds no access to edit
-            // (ADR 0404).
+            // (ADR 0003).
             .filter(|m| m.kind != "server")
             .map(|m| crate::access::view(&m.scopes, network_advanced)),
         join_access: Some(crate::access::join_defaults(network_advanced)),
@@ -387,7 +387,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             "chat" | "cli" | "orca" | "sidechat"
         );
         // A card is offered only where its answer can be carried out: a
-        // Windows host's desktop agent sessions take prompts only (ADR 0384).
+        // Windows host's desktop agent sessions take prompts only (ADR 0005).
         let limit = host_limit(state, &chat.session);
         let disabled = composer_disabled_reason(state, &chat.session);
         let (queued, interactions): (Vec<_>, Vec<_>) =
@@ -406,7 +406,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         // desktop composer on request; never for a read-only session or a
         // running turn.
         // A suggestion follows a finished turn: never while one runs, even
-        // before the daemon's next snapshot drops it (ADR 0413).
+        // before the daemon's next snapshot drops it (ADR 0010).
         let suggestion = if chat.session.read_only
             || matches!(chat.session.state.as_str(), "running" | "waiting_approval")
         {
@@ -546,7 +546,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && !chat.session.cwd.is_empty()
                 && offers(state, &chat.session, Capability::Files),
             provider_label: provider_label(&chat.session),
-            // The empty composer shows it as ghost text (ADR 0413).
+            // The empty composer shows it as ghost text (ADR 0010).
             composer_placeholder: if suggestion.is_empty() {
                 composer_placeholder(
                     &chat.session,
@@ -766,7 +766,7 @@ pub(crate) struct Renderer {
     content_key: Option<(u64, String, String, bool)>,
     timeline: Vec<app::ChatBlock>,
     trace: Vec<app::TraceSpan>,
-    /// The display locale the caches above were rendered in (ADR 0412).
+    /// The display locale the caches above were rendered in (ADR 0018).
     locale: Option<muster_i18n::Locale>,
     #[cfg(test)]
     timeline_builds: usize,
@@ -841,7 +841,7 @@ impl Renderer {
             chat.timeline = self.timeline.clone();
             chat.trace = self.trace.clone();
             // Progress changes far more often than the content; it is set on
-            // the cached timeline, never rebuilt into it (ADR 0411).
+            // the cached timeline, never rebuilt into it (ADR 0010).
             if let Some(source) = &state.chat {
                 crate::timeline::turn_progress(
                     &mut chat.timeline,
@@ -886,7 +886,7 @@ mod tests {
             ("idle", "", "idle"),
             ("running", "", "running"),
             ("idle", "unknown", "idle"),
-            // Only a side chat ends (ADR 0383): an exited process is idle.
+            // Only a side chat ends (ADR 0007): an exited process is idle.
             ("ended", "", "idle"),
         ] {
             let session = v1::AgentSession {
@@ -914,7 +914,7 @@ mod tests {
         }
     }
 
-    /// End process in a chat (ADR 0540) names the listed row it acts on,
+    /// End process in a chat (ADR 0008) names the listed row it acts on,
     /// under the same rule as that row, and never a side chat.
     #[test]
     fn the_open_chat_offers_end_process_by_its_row_key() {
@@ -1090,7 +1090,7 @@ mod tests {
         assert!(groups(&state).is_empty());
     }
 
-    /// ADR 0389: the switcher lists this device, then the online ones, then
+    /// ADR 0020: the switcher lists this device, then the online ones, then
     /// the offline ones, and turns into a list past four devices.
     #[test]
     fn the_device_picker_orders_by_presence_and_overflows() {
@@ -1327,7 +1327,7 @@ mod tests {
     }
 
     /// A host's new token count re-renders the Working block's progress
-    /// without rebuilding the timeline (ADR 0411).
+    /// without rebuilding the timeline (ADR 0010).
     #[test]
     fn turn_progress_updates_without_rebuilding_the_timeline() {
         let mut state = State::new(false, None);
@@ -1873,7 +1873,7 @@ mod tests {
             view_model(&state).chat.unwrap().composer_suggestion,
             "Commit and install it"
         );
-        // The suggestion is the empty composer's ghost text (ADR 0413).
+        // The suggestion is the empty composer's ghost text (ADR 0010).
         assert_eq!(
             view_model(&state).chat.unwrap().composer_placeholder,
             "Commit and install it"
@@ -1938,7 +1938,7 @@ mod tests {
         );
     }
 
-    /// ADR 0377: the composer names the model (the selected option, else
+    /// ADR 0010: the composer names the model (the selected option, else
     /// the transcript's last), offers a choice only where one can be made,
     /// and shows the microphone only once voice input is configured.
     #[test]
@@ -2026,7 +2026,7 @@ mod tests {
         assert!(!view_model(&state).chat.unwrap().can_choose_model);
         state.chat.as_mut().unwrap().session.mode = "cli".into();
 
-        // ADR 0389: a device that can record but has no service yet still
+        // ADR 0020: a device that can record but has no service yet still
         // shows the microphone, as the way into the voice settings.
         state.voice_input = v1::VoiceInputStatus {
             supported: true,
@@ -2045,7 +2045,7 @@ mod tests {
         };
         let voice = view_model(&state).chat.unwrap().voice.unwrap();
         assert!(voice.available && !voice.setup && !voice.on_device);
-        // ADR 0503: Apple's on-device recognizer needs no key, and the
+        // ADR 0010: Apple's on-device recognizer needs no key, and the
         // shell is told to ask for the Speech Recognition permission.
         state.voice_input = v1::VoiceInputStatus {
             supported: true,
@@ -2093,7 +2093,7 @@ fn join_text(join: &app::JoinView) -> String {
 }
 
 /// Whether the composer offers a model and effort choice for `session`
-/// (ADR 0377): a desktop app or Orca session whose profile declares one, or
+/// (ADR 0010): a desktop app or Orca session whose profile declares one, or
 /// a Codex / Claude Code CLI session on a Mac whose daemon chooses them.
 pub(crate) fn chooses_model(state: &State, session: &muster_proto::v1::AgentSession) -> bool {
     match session.mode.as_str() {
@@ -2140,7 +2140,7 @@ fn current_model(chat: &crate::state::Chat) -> String {
 /// The platform and services `device` last reported: this device's own,
 /// or a member's from its latest DeviceInfo poll that succeeded. A failed
 /// poll or a reconnect does not forget them; they go when the member leaves
-/// the network (`State::known_hosts`, ADR 0384). `None` for a host this
+/// the network (`State::known_hosts`, ADR 0005). `None` for a host this
 /// client has not heard from.
 pub(crate) fn host_services<'a>(state: &'a State, device: &str) -> Option<(&'a str, &'a [String])> {
     if state.is_self(device) {
@@ -2163,7 +2163,7 @@ pub(crate) fn host_services<'a>(state: &'a State, device: &str) -> Option<(&'a s
 
 /// What the adapter of the session's host implements, apart from what the
 /// provider's profile declares: a Windows host's desktop agent sessions
-/// take prompts only (ADR 0384). The host is judged by what it last
+/// take prompts only (ADR 0005). The host is judged by what it last
 /// reported, so the limit holds while it reconnects. A host this client
 /// has never heard from is not limited.
 pub(crate) fn host_limit(
@@ -2180,7 +2180,7 @@ pub(crate) fn host_limit(
 }
 
 /// The open chat's catalog row key when End process is offered for it (ADR
-/// 0540), empty otherwise. End acts on the listed row with this key, so
+/// 0008), empty otherwise. End acts on the listed row with this key, so
 /// that row and the chat's own session must both pass the catalog's rule,
 /// and the chat must not be sending.
 fn end_process_key(state: &State, chat: &crate::state::Chat) -> String {
@@ -2204,7 +2204,7 @@ fn end_process_key(state: &State, chat: &crate::state::Chat) -> String {
 
 /// Whether the session's app declares a capability in its profile
 /// (`muster_agent::route`) and the adapter of its host implements it.
-/// Orca's control needs no owner's switch (ADR 0502), so no machine's
+/// Orca's control needs no owner's switch (ADR 0011), so no machine's
 /// services narrow its profile. A provider this build has no profile for
 /// (a newer daemon's app) is not hidden: the target still decides every
 /// call.
@@ -2260,7 +2260,7 @@ fn composer_placeholder(session: &muster_proto::v1::AgentSession, has_messages: 
 
 /// What the selected device's page offers (ARCHITECTURE §3.7: decided here,
 /// rendered by the shells; the target still authorizes every call).
-/// Chips for up to this many devices; more get a searchable list (ADR 0389).
+/// Chips for up to this many devices; more get a searchable list (ADR 0020).
 const DEVICE_CHIPS: usize = 4;
 
 /// The device switcher above Agents and Terminals: this device first, then
@@ -2415,7 +2415,7 @@ fn local_mac(state: &State) -> Option<muster_proto::v1::DeviceState> {
 /// its grant lands in this session and the restart that makes it take is
 /// offered, and it stays closed once the owner closed it. With
 /// Accessibility granted, Screen Recording and the Locked Use plugin wait
-/// in Settings, which opens the same page (ADR 0227).
+/// in Settings, which opens the same page (ADR 0018).
 fn setup_page_open(state: &State, device: &muster_proto::v1::DeviceState) -> bool {
     !state.desktop_setup_dismissed
         && (device.accessibility == "missing" || state.desktop_accessibility_granted)
@@ -2423,7 +2423,7 @@ fn setup_page_open(state: &State, device: &muster_proto::v1::DeviceState) -> boo
 
 /// Whether the main window shows this Mac's setup page by itself. The menu
 /// bar's service card sends the person there, so it follows the same rule
-/// (ADR 0435).
+/// (ADR 0017).
 pub(crate) fn desktop_setup_visible(state: &State) -> bool {
     local_mac(state).is_some_and(|device| setup_page_open(state, &device))
 }
@@ -2531,7 +2531,7 @@ mod host_capability_tests {
     use super::*;
     use muster_proto::v1;
 
-    /// Orca's control is always on (ADR 0502): its operations are offered
+    /// Orca's control is always on (ADR 0011): its operations are offered
     /// for a session of any Mac, whether or not the Mac advertises the
     /// service an older build used for its owner's switch, and also of one
     /// this client knows nothing of. A read-only session offers none.
@@ -2574,7 +2574,7 @@ mod host_capability_tests {
 
     /// A Windows host's Codex desktop thread offers a prompt and its files
     /// and nothing the host's adapter would refuse; its Chat-mode
-    /// conversations and a Mac's threads keep their controls (ADR 0384).
+    /// conversations and a Mac's threads keep their controls (ADR 0005).
     #[test]
     fn a_windows_hosts_desktop_threads_offer_only_a_prompt() {
         let mut state = State::new(true, Some("phone".into()));
@@ -2678,7 +2678,7 @@ mod desktop_setup_tests {
 
     /// A missing Screen Recording grant is shown and its restart offered in
     /// the page, but with Accessibility granted it no longer opens the page
-    /// by itself (ADR 0227). An OS that has no such permission reports
+    /// by itself (ADR 0018). An OS that has no such permission reports
     /// nothing and is never asked.
     #[test]
     fn missing_screen_recording_waits_in_the_page_while_accessibility_is_granted() {
@@ -2825,7 +2825,7 @@ mod desktop_setup_tests {
         let mut state = ready();
         device(&mut state).locked_use_setup = "needs_installation".into();
         let view = desktop_setup(&state);
-        // Offered in the page Settings opens, not by itself (ADR 0227).
+        // Offered in the page Settings opens, not by itself (ADR 0018).
         assert!(!view.visible && view.can_install && !view.plugin_ready && !view.ready);
         device(&mut state).locked_use_setup = "ready".into();
         assert!(desktop_setup(&state).ready);
@@ -2868,7 +2868,7 @@ mod history_projection_tests {
         state.agents.sessions[0].title = "new".into();
         check(&mut renderer, &state);
         // A host's report arriving after its sessions changes their rows:
-        // an older host does not resume an exited session (ADR 0383).
+        // an older host does not resume an exited session (ADR 0007).
         state.agents.sessions[0].state = "ended".into();
         state.agents.sessions[0].process_state = "ended".into();
         check(&mut renderer, &state);

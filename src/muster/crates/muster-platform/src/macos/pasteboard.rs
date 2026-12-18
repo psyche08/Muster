@@ -5,7 +5,7 @@
 // under the MIT License; the copyright notice and license text are in
 // docs/third-party/flowbar-MIT.txt.
 
-//! `muster-panel --desk-pasteboard` (ADR 0431): the desk's pasteboard
+//! `muster-panel --desk-pasteboard` (ADR 0017): the desk's pasteboard
 //! helper. A pasteboard owner can take seconds to hand over a lazily
 //! provided value, so musterd never touches the pasteboard itself: this
 //! helper makes every call on its own main thread, and musterd's client
