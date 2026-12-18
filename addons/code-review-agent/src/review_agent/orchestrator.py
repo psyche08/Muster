@@ -31,7 +31,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import knowledge, knowledge_repo, verify
+from . import knowledge, knowledge_repo, mcode, verify
 from .activity import Activity
 from .budget import CreditLedger
 from .config import REQUIREMENT_ID, Config
@@ -117,6 +117,12 @@ class Orchestrator:
     def emit(self, type_: str, payload: dict[str, Any], *, delivery_id: str | None = None) -> tuple[int, bool]:
         if type_ not in EVENT_TYPES:
             raise EventError(f"unknown event type {type_!r}; known: {', '.join(EVENT_TYPES)}")
+        if payload.get("project") == mcode.MCODE_PROJECT:
+            repo = str(payload.get("repo") or "")
+            try:
+                payload = {**payload, "project": mcode.register(self.cfg, self.store, repo), "mcode_repo": repo}
+            except mcode.McodeError as exc:
+                raise EventError(str(exc)) from None
         self._validate(type_, payload)
         return self.store.enqueue_event(type_, payload, subject=event_subject(type_, payload),
                                         delivery_id=delivery_id)
@@ -210,7 +216,7 @@ class Orchestrator:
                     raise EventError("each linked pr needs an integer pr")
 
     def _known_project(self, name: Any) -> None:
-        if name not in self.cfg.projects:
+        if name not in self.cfg.projects and not (isinstance(name, str) and mcode.restore(self.cfg, self.store, name)):
             raise EventError(f"unknown project {name!r}; configured: {sorted(self.cfg.projects)}")
 
     async def _dispatch(self, event_id: int, type_: str, p: dict[str, Any], subject: str | None) -> Outcome:
@@ -219,6 +225,9 @@ class Orchestrator:
             newer = self.store.newer_pending_event(subject or "", event_id, PR_EVENTS)
             if newer:
                 return Outcome(event_id, "skipped", f"superseded by event {newer}")
+            p, skip = self._mcode_sync(event_id, p)
+            if skip:
+                return skip
             self._record_pr(p)
             return await self.run_round(review_key(p["project"], p["pr"]), event_id=event_id, trigger=type_,
                                         require_new_commits=True)
@@ -232,6 +241,9 @@ class Orchestrator:
                                             trigger="review requested in a comment", trigger_comment=comment)
             return Outcome(event_id, "done", "comment stored for the next round")
         if type_ == "review.run" and "project" in p:
+            p, skip = self._mcode_sync(event_id, p)
+            if skip:
+                return skip
             self._record_pr(p)
             return await self.run_round(review_key(p["project"], p["pr"]), event_id=event_id, trigger="manual run")
         if type_ in ("review.run", "requirement.review"):
@@ -245,6 +257,50 @@ class Orchestrator:
         if type_ == "pr.closed":
             return self._closed(event_id, p)
         raise EventError(f"no handler for {type_}")
+
+    def _language(self, project: str) -> str:
+        return self.cfg.projects[project].language or self.cfg.review.language
+
+    def _mcode_sync(self, event_id: int, p: dict[str, Any]) -> tuple[dict[str, Any], Outcome | None]:
+        """For an MCode PR: its title, author, branches and head from MCode, and new comments by people."""
+        repo = self.cfg.projects[p["project"]].mcode
+        if not repo:
+            return p, None
+        client = mcode.Client(self.cfg.mcode.tool, timeout_s=self.cfg.mcode.timeout_s)
+        try:
+            view = client.view(repo, p["pr"])
+        except mcode.McodeError as exc:
+            raise EventError(str(exc)) from None
+        fields = mcode.pr_fields(view)
+        if view.get("state") != "OPEN":
+            self.store.upsert_pr(p["project"], p["pr"], **{k: v for k, v in fields.items() if k != "head_sha"},
+                                 state="merged" if view.get("state") == "MERGED" else "closed")
+            return p, Outcome(event_id, "skipped", f"{repo}#{p['pr']} is {view.get('state')}")
+        wanted = p.get("head_sha")
+        if wanted and fields["head_sha"] and not fields["head_sha"].startswith(str(wanted)):
+            return p, Outcome(event_id, "skipped", f"{repo}#{p['pr']} has a newer head "
+                                                   f"{fields['head_sha'][:8]}; a later event reviews it")
+        merged = {**p, **{k: v for k, v in fields.items() if v and not p.get(k)}}
+        merged["head_sha"] = fields["head_sha"] or p.get("head_sha")
+        try:
+            listing = client.comments(repo, p["pr"])
+        except mcode.McodeError as exc:
+            log.warning("%s", exc)
+            return merged, None
+        seen_key = f"mcode.seen.{p['project']}#{p['pr']}"
+        seen = int(self.store.get_meta(seen_key) or 0)
+        newest = seen
+        for c in sorted(listing.get("comments") or [], key=lambda c: int(c.get("id") or 0)):
+            cid = int(c.get("id") or 0)
+            newest = max(newest, cid)
+            if cid <= seen or c.get("ai") or c.get("author") == listing.get("me"):
+                continue
+            place = f"{c.get('path')}:{c.get('line')}: " if c.get("path") else ""
+            state = f" [{c['state']}]" if c.get("state") else ""
+            self.store.add_comment(p["project"], p["pr"], str(c.get("author", "")),
+                                   f"{place}{c.get('text', '')}{state}")
+        self.store.set_meta(seen_key, str(newest))
+        return merged, None
 
     def _record_pr(self, p: dict[str, Any]) -> Any:
         fields = {k: p.get(k) for k in ("title", "body", "author", "base_ref", "head_ref", "head_sha")}
@@ -476,7 +532,7 @@ class Orchestrator:
         activity = Activity(log_dir / "activity.jsonl")
         activity("panel", "stage", f"round {round_no} started ({trigger})")
 
-        language = self.cfg.review.language
+        language = self._language(project)
         tools = self._tools(key, scopes, integrations, log_dir, req_id, f"review-{slug(key).lower()}-{round_no}")
         # Keep part of the budget back for checking severe findings one by one.
         verify_cfg = self.cfg.verify
@@ -561,6 +617,13 @@ class Orchestrator:
         )
         report_paths = self.publisher.publish(key=key, round_no=round_no, markdown=report_md, output=output,
                                               scopes={project: primary})
+        repo = self.cfg.projects[project].mcode
+        if repo and "mcode" in self.cfg.review.publish:
+            activity("panel", "stage", "posting on MCode")
+            posted = mcode.McodePublisher(self.cfg, self.store).publish(
+                repo=repo, pr=number, head=primary.head_sha, round_no=round_no,
+                findings=self.store.findings(key), verdict=structured["verdict"])
+            report_paths["mcode"] = posted.as_dict()
         self.store.finish_round(
             round_row["id"], status="completed", verdict=structured["verdict"],
             summary=structured["summary"], output=output, cost_usd=cost,
@@ -600,7 +663,7 @@ class Orchestrator:
                     base.log("verify", "error", f"could not reset {s.project}: {exc}")
 
         return await verify.verify(self.runner, findings, picked, base=base, budget_usd=budget, review_key=key,
-                                   language=self.cfg.review.language, reset=reset)
+                                   language=self._language(primary.project), reset=reset)
 
     def _tools(self, key: str, scopes: dict[str, ProjectScope], integrations: list[str], log_dir: Path,
                requirement: str | None, compose_project: str) -> ReviewTools:
@@ -642,8 +705,8 @@ class Orchestrator:
                     prompt=build_answer_prompt(review_key=key, message=message, author=author,
                                                open_findings=[_view(r) for r in
                                                               self.store.findings(key, ("open", "acknowledged"))],
-                                               language=self.cfg.review.language),
-                    system_prompt=system_prompt("claude", language=self.cfg.review.language, primary=project),
+                                               language=self._language(project)),
+                    system_prompt=system_prompt("claude", language=self._language(project), primary=project),
                     cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=allowance,
                     resume=review["session_id"] if self.cfg.review.resume_sessions else None,
                     transcript_path=log_dir / "transcript.jsonl", stage="answer", output_schema=ANSWER_SCHEMA,

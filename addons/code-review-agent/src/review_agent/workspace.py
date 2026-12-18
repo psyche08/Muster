@@ -82,7 +82,7 @@ class Workspaces:
         mirror = self.ensure_mirror(project)
         refspecs = ["+refs/heads/*:refs/heads/*"]
         if pr is not None and cfg.fetch_pr_refs:
-            refspecs.append(f"+refs/pull/{pr}/head:refs/review/pr/{pr}")
+            refspecs.append(f"+{cfg.pr_ref.format(pr=pr)}:refs/review/pr/{pr}")
         try:
             git("fetch", "--quiet", "--prune", "origin", *refspecs, git_dir=mirror)
         except GitError:

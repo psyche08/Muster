@@ -25,7 +25,7 @@ from .kit import REVIEW_SKILLS
 SEVERITIES = list(config.SEVERITIES)
 CATEGORIES = [
     "correctness", "security", "concurrency", "performance", "api-contract", "cross-project", "build", "tests",
-    "design", "duplication", "over-engineering", "comments", "maintainability", "style",
+    "design", "duplication", "over-engineering", "comments", "docs", "maintainability", "style",
 ]
 DESIGN_VERDICTS = ["sound", "questionable", "wrong", "n/a"]
 

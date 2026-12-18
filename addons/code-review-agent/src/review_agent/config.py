@@ -15,7 +15,7 @@ DEFAULT_STATE_DIR = "~/.code-review-agent"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 SANDBOX_BACKENDS = ("docker", "local")
 AGENT_WRITES = ("pending", "auto", "off")
-PUBLISHERS = ("file", "github")
+PUBLISHERS = ("file", "github", "mcode")
 # Claude is the lead: it runs the sandbox tools, answers operator messages
 # and merges the reports. Codex is an optional second, independent reviewer.
 ENGINES = ("claude", "codex")
@@ -220,6 +220,40 @@ class ProjectConfig:
     # Projects checked out at their default branch beside every PR of this
     # one, so reviewers can read the other side of its contracts.
     related: tuple[str, ...] = ()
+    # The ref a PR's head is fetched from; {pr} is its number. GitHub-like
+    # hosts: refs/pull/{pr}/head. MCode: refs/pull-requests/{pr}/from.
+    pr_ref: str = "refs/pull/{pr}/head"
+    # Language of this project's reviews; empty: review.language.
+    language: str = ""
+    # <project>/<repo> on MCode, the code host Tusk Server watches; set for
+    # the projects made from [mcode] (see mcode.py).
+    mcode: str | None = None
+
+
+@dataclass(frozen=True)
+class McodeConfig:
+    # Repositories on MCode whose PRs may be reviewed, as <project>/<repo>
+    # glob patterns, such as "sec/*" or "*/*". Empty: no MCode reviews. A PR
+    # event names its repository with {"project": "mcode", "repo": ...}; the
+    # agent makes a project for each repository the first time.
+    repos: tuple[str, ...] = ()
+    # Where a repository is cloned from; {repo} is <project>/<repo>, such as
+    # "ssh://git@git.example.com/{repo}.git". Needed with repos.
+    git_url: str = ""
+    # Tusk Server's MCode command (view, list, post, comment, approve,
+    # resolve), signed in as you. Posting through it speaks for you on the PR.
+    tool: str = "~/Library/Application Support/Tusk Server/bin/tusk-mcode"
+    language: str = "简体中文"
+    # At most this many line comments per round, blockers first.
+    max_comments: int = 10
+    # Lowest severity posted as a line comment; lower ones stay in the report.
+    min_severity: str = "minor"
+    # On someone else's PR that lists you as a reviewer: comment 通过 and
+    # approve when the round leaves no blocker or major finding open.
+    approve: bool = True
+    # Added to every MCode project's review notes.
+    review_notes: str = ""
+    timeout_s: int = 300
 
 
 @dataclass(frozen=True)
@@ -251,6 +285,7 @@ class Config:
     codex: CodexConfig = field(default_factory=CodexConfig)
     knowledge: KnowledgeConfig = field(default_factory=KnowledgeConfig)
     verify: VerifyConfig = field(default_factory=VerifyConfig)
+    mcode: McodeConfig = field(default_factory=McodeConfig)
 
     def project(self, name: str) -> ProjectConfig:
         try:
@@ -388,6 +423,15 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
             raise ConfigError(f"[integrations.{name}] probe_service must be another service of the compose file")
         integrations[name] = profile
 
+    mcode = _build(McodeConfig, _tuples(section("mcode"), "repos"), "mcode")
+    if mcode.min_severity not in SEVERITIES or mcode.max_comments < 0:
+        raise ConfigError(f"mcode.min_severity must be one of {SEVERITIES} and mcode.max_comments at least 0")
+    if mcode.repos and "{repo}" not in mcode.git_url:
+        raise ConfigError("[mcode] repos needs git_url with {repo}, such as \"ssh://git@git.example.com/{repo}.git\"")
+    mcode = replace(mcode, tool=str(_resolve_path(mcode.tool, base_dir)))
+    if "mcode" in review.publish and not mcode.repos:
+        raise ConfigError("review.publish names mcode but [mcode] repos is empty")
+
     state_dir = _resolve_path(raw.get("state_dir", DEFAULT_STATE_DIR), base_dir)
     model = replace(model, home=str(_resolve_path(model.home, base_dir) if model.home else state_dir / "claude"))
     codex = replace(codex, home=str(_resolve_path(codex.home, base_dir) if codex.home else state_dir / "codex"))
@@ -406,6 +450,7 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         codex=codex,
         knowledge=knowledge,
         verify=verify,
+        mcode=mcode,
     )
 
 

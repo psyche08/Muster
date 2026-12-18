@@ -57,6 +57,22 @@ def sorted_findings(rows: Iterable[Any]) -> list[Any]:
                                        f["line"] or 0))
 
 
+def mcode_line(posted: dict[str, Any]) -> str:
+    parts = [f"{len(posted.get('posted', []))} line comment(s) posted"]
+    if posted.get("skipped"):
+        parts.append(f"{len(posted['skipped'])} skipped ({clip(posted['skipped'][0].get('reason', ''), 40)})")
+    if posted.get("docs_comment"):
+        parts.append("docs comment posted")
+    if posted.get("resolved"):
+        parts.append(f"{len(posted['resolved'])} resolved")
+    if posted.get("approved"):
+        parts.append(f"approval: {posted['approved']}")
+    line = "MCode: " + " · ".join(parts)
+    if posted.get("errors"):
+        line += "\n⚠️ " + clip("; ".join(posted["errors"]), 300)
+    return line
+
+
 def render_outcome(outcome: Outcome, store: Store, *, max_findings: int = 5, max_chars: int = 1800) -> str:
     where = f" {outcome.review_key}" if outcome.review_key else ""
     lines: list[str] = []
@@ -73,6 +89,9 @@ def render_outcome(outcome: Outcome, store: Store, *, max_findings: int = 5, max
             lines.append(finding_line(f, round_no=outcome.round))
         if len(rows) > max_findings:
             lines.append(f"… {len(rows) - max_findings} more: review-agent findings {outcome.review_key}")
+        posted = (outcome.details.get("published") or {}).get("mcode")
+        if posted is not None:
+            lines.append(mcode_line(posted))
         if outcome.report:
             lines.append(f"Report: {outcome.report}")
     elif outcome.status == "failed":

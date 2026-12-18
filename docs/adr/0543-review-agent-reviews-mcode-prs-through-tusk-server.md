@@ -1,0 +1,161 @@
+# ADR 0543: Review agent reviews MCode PRs through Tusk Server
+
+- Date: 2026-12-18
+- Status: Accepted; reviews of MCode PRs (fetch, post, resolve, approve) implemented and tested with a fake `tusk-mcode`; a live MCode PR pending; replies to comments and fixes on the owner's PRs are later steps
+- Related: [0537](0537-review-agent-two-reviewers-sessions-knowledge-and-app.md) (two reviewers, sessions, knowledge), [0542](0542-review-agent-through-a-model-gateway-in-homes-of-its-own.md) (the model gateway)
+
+## Context
+
+The owner's company hosts code on MCode. Tusk Server, the owner's own
+service on the M4mini, watches MCode's notices and runs trigger rules. Three
+rules handled PRs:
+
+- **pr-review.** It reviews a PR when it is opened or its source branch is
+  updated. It posts line comments (待解决问题) tagged 【AI 审查·阻塞】,
+  【AI 审查·建议】 or 【AI 审查·文档】, at most ten. It resolves the AI's own
+  comments once they are fixed. On someone else's PR with no blocking
+  problem, it comments 通过 and approves. The full result is sent to the
+  owner as a direct message.
+- **pr-reply.** It answers comment threads.
+- **pr-fix.** It fixes the problems that the AI review raised on the owner's
+  own PRs.
+
+Each rule started a Codex or Claude Code session with a long prompt. That
+prompt carried all the steps: fetching, checking the PR's state, the
+`tusk-mcode` calls and their exit codes. The sessions ran through CatBoss.
+On 2026-12-18 the OpenAI credit behind them ran out, so the three rules were
+paused (`live: false`).
+
+The owner decided that the review agent replaces them. It already has the
+things these rules lacked:
+
+- two reviewers that check each other's findings;
+- one session per PR that later rounds resume;
+- findings reconciled across rounds;
+- a credit budget;
+- signed, gateway-only operation (ADR 0542).
+
+This ADR covers the first step, pr-review. Tusk Server gets a matching
+runner in its own repository. It hands the agent an event and delivers the
+agent's result.
+
+## Decision
+
+**MCode projects are made from the repository name.**
+
+- An event names an MCode repository instead of a configured project:
+  `{"project": "mcode", "repo": "<project>/<repo>", "pr": N, "head_sha": ...}`.
+- `[mcode] repos` is a list of glob patterns, such as `"*/*"` or `"sec/*"`.
+  A repository that matches gets a project named `mc-<project>-<repo>` the
+  first time it is seen.
+  - Long names are cut and end in a hash, so they fit the 40-character
+    project name.
+- The project's settings:
+  - it is cloned from `mcode.git_url`;
+  - PR heads are fetched from `refs/pull-requests/<N>/from`, through a new
+    per-project `pr_ref`;
+  - its reviews are written in `mcode.language` (simplified Chinese), through
+    a new per-project `language`;
+  - its review notes ask for documentation findings.
+- The mapping from project name to repository is stored in the database's
+  meta table. A worker that started before the repository was first seen
+  therefore knows the project too.
+- A repository that does not match is refused when the event is emitted.
+- The corporate git host is not a default. It is written in the operator's
+  configuration, which keeps it out of this public repository.
+
+**MCode supplies the PR.**
+
+- Before a round, `tusk-mcode view` supplies the PR's title, description,
+  author, target branch and head.
+  - A PR that is no longer open is recorded as merged or closed and skipped.
+  - A PR whose head moved past the event's `head_sha` is skipped; a later
+    notice reviews the newer head.
+- People's new comments from `tusk-mcode list` are stored as PR comments, so
+  that reviewers see them. The AI's own comments and the owner's are left
+  out.
+- A new finding category, `docs`, holds what the PR's ADRs or design
+  documents leave out.
+
+**An `mcode` publisher posts through `tusk-mcode`.** It runs after the
+report is written, and only on a PR that is still open at the reviewed head.
+
+- **Line comments.** New findings of `min_severity` (default minor) and
+  above that have a line go to `post` in one call. They are sent blockers
+  first, at most `max_comments` (default 10).
+  - Each text starts with 【AI 审查·阻塞】 (blocker or major), 【AI 审查·建议】
+    or 【AI 审查·文档】 and has at most 400 characters.
+  - `post` checks the PR's state, its head and each line against MCode's
+    diff, and drops comments the PR already has.
+  - The comment id that comes back is stored per finding.
+  - Nits stay in the report.
+- **Documentation findings without a line** become one general comment.
+- **Resolving.** When a later round finds a posted finding fixed, its
+  comment is resolved.
+- **Approving.** The agent comments 通过 and then approves when all of these
+  hold:
+  - someone else wrote the PR;
+  - the owner is one of its reviewers;
+  - the PR is open, not a draft, and still at the reviewed head;
+  - no blocker or major finding is open;
+  - the verdict is not request changes.
+
+  It never withdraws an approval and never rejects a PR.
+- **No retries.** No call is retried, and none falls back to another way of
+  posting. What happened goes into `details.published.mcode`. With
+  `--format im` it also goes into a `MCode:` line of the result, which
+  Tusk Server delivers to the owner.
+
+## Alternatives
+
+- **Keep the Tusk rules and switch their model to Claude.** This would be
+  the smallest change. But the rules would stay one-shot sessions. They
+  would have no second reviewer, no findings carried across rounds and no
+  budget, and every step would stay in a prompt that the model may misread.
+- **Let the model call `tusk-mcode` as a tool.** This is closer to the old
+  rules. But it hands a session that reads untrusted PR code the power to
+  post, resolve and approve as the owner. Here the model only produces
+  findings, and fixed code decides what is posted.
+- **Configure each MCode repository as a project.** The owner reviews PRs
+  in many repositories and is added to new ones without notice. Every new
+  one would need a configuration change before its first review.
+- **Talk to MCode's API directly.** `tusk-mcode` already holds the
+  owner's sign-in. It also carries the checks that keep posting safe: the
+  PR's state, the head, lines in the diff, duplicates, and a canary that
+  confirms the first comment landed. Copying those checks would mean
+  keeping two implementations in step.
+
+## Consequences
+
+- Reviewing MCode needs Tusk Server on the same computer: its `tusk-mcode`
+  and its sign-in. Without it, `view` fails and the event fails.
+- A PR's first round clones the whole repository over ssh into
+  `<state>/mirrors`. Large repositories cost disk on the state volume.
+- MCode reviews spend from the same monthly credit budget as other reviews.
+  The old rules ran on almost every notice. If the budget runs out, events
+  are deferred to the next cycle.
+- Replies to comment threads (pr-reply) and fixes on the owner's PRs
+  (pr-fix) are not part of this step. Their rules stay paused until later
+  steps add them.
+
+## Verification
+
+- `tests/test_mcode.py` uses a fake `tusk-mcode`, which answers from a JSON
+  file and logs every call, and a local repository with MCode's PR ref
+  layout. It covers:
+  - project names;
+  - the configuration checks;
+  - refusal of unlisted repositories;
+  - PR data taken from `view`;
+  - people's comments in the prompt;
+  - posting, with tags, the severity floor and the docs comment;
+  - resolving and approving in a second round, and no approval while a
+    blocker is open;
+  - skipping a stale head and a merged PR;
+  - a worker that did not know the project yet;
+  - no approval on the owner's own PR.
+- The engine suite passes, except
+  `test_shell_mode_reports_ready_and_ends_with_its_app`. That test reads
+  `/proc` and fails on macOS without this change too.
+- Not verified yet: a round on a live MCode PR through Tusk Server's
+  runner.

@@ -355,11 +355,68 @@ sandbox steps without the model.
    to that project's PR, and memory suggestions are saved. The cost goes into
    the credit ledger, the PR's context goes into the knowledge base, and a
    Markdown/JSON report is written to `<state>/reports/<review>/round-<n>.md`;
-   with `publish = ["file", "github"]` it is also posted to the PR with `gh`.
+   with `publish = ["file", "github"]` it is also posted to the PR with `gh`,
+   and with `"mcode"` the findings go to an MCode PR (see
+   [PRs on MCode](#prs-on-mcode)).
 
 Every round keeps its prompt, tool-call transcripts (`verify-<n>.jsonl` for
 each check), activity log, CLI stderr and sandbox logs in
 `<state>/workspaces/<review>/.review-logs/round-<n>/`.
+
+## PRs on MCode
+
+The agent also reviews PRs on MCode, the code host Tusk
+Server watches. It needs Tusk Server on the same computer: its `tusk-mcode`
+command, signed in as you, reads PRs and posts on them. Configure which
+repositories may be reviewed and add the publisher:
+
+```toml
+[review]
+publish = ["file", "mcode"]
+
+[mcode]
+repos = ["*/*"]                 # <project>/<repo> globs, such as "sec/*"
+git_url = "ssh://git@git.example.com/{repo}.git"   # your MCode git host
+# tool = "~/Library/Application Support/Tusk Server/bin/tusk-mcode"
+# language = "简体中文"           # MCode reviews; review.language stays for the rest
+# max_comments = 10
+# min_severity = "minor"        # nits stay in the report
+# approve = true
+```
+
+An event names the repository instead of a configured project:
+
+```sh
+review-agent --format im emit pr.synchronize \
+  -p '{"project": "mcode", "repo": "sec/api", "pr": 7, "head_sha": "c162993e"}'
+```
+
+The first event of a repository makes a project for it, `mc-<project>-<repo>`
+(`mc-sec-api`), cloned over ssh with PR heads from
+`refs/pull-requests/<N>/from`; it is kept in the database for later runs.
+Before a round, `tusk-mcode view` supplies the PR's title, description,
+author, target branch and head; a PR that is no longer open, or whose head
+moved past the event's `head_sha`, is skipped. People's new comments (from
+`tusk-mcode list`) go into the round like PR comments. MCode projects ask for
+documentation findings too (category `docs`): what the repository's ADRs or
+design documents should explain.
+
+After the round:
+
+- New findings of `min_severity` and above that have a line are posted with
+  `tusk-mcode post` as line comments (待解决问题), blockers first, at most
+  `max_comments`, tagged 【AI 审查·阻塞】 (blocker, major), 【AI 审查·建议】
+  or 【AI 审查·文档】. `post` itself skips lines outside the PR's diff and
+  comments the PR already has. Documentation findings without a line become
+  one general comment.
+- Comments of findings this round found fixed are resolved.
+- On someone else's PR that lists you as a reviewer, open, at the reviewed
+  head, with no blocker or major finding open and a verdict other than
+  request changes, the agent comments 通过 and approves. It never withdraws
+  an approval or rejects a PR.
+
+None of these calls is retried; what happened is in the result
+(`details.published.mcode`, and a `MCode:` line with `--format im`).
 
 ## Two reviewers
 
