@@ -1,8 +1,10 @@
 # review-agent
 
+Decisions: [ADR 0024](../../docs/adr/0024-add-ons.md).
+
 An event-driven code review agent built on the
 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), kept
-as an addon beside Muster ([ADR 0507](../../docs/adr/0507-code-review-agent-addon.md)).
+as an addon beside Muster ([ADR 0024](../../docs/adr/0024-add-ons.md)).
 It does not depend on any Muster crate.
 
 - **Event-driven**: an external CLI, CI job, git hook or webhook relay calls
@@ -29,7 +31,7 @@ It does not depend on any Muster crate.
 
 ## Using a Claude plan's monthly credits
 
-Since 2026-10-07, Max, Ultra and Team plans include monthly API credits
+Max, Ultra and Team plans include monthly API credits
 ([support article](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)).
 They cover the Agent SDK when it runs with an **API key from the Claude Console
 organization linked to the plan**. To use them:
