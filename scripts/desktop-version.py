@@ -5,23 +5,24 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+# "Release record" below means that version's section in docs/RELEASES.md.
 ANCHOR = "83af86ad489cdd4915827cfa1ba285f0f75bcb6d"  # First-parent integration of 1.2.0 (139).
 MAIN_BASE = "fa0922ca08b5a0785102b9ff32c9b4e0e81db88e"  # Main baseline when the integration PR was prepared.
-MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0372).
-PRE_150 = "94f9cdeb5dc7775b4e57a0b7df9e4623aae4e7a7"  # Parent of the 1.5.0 integration (ADR 0402).
-PRE_160 = "1e42c76f4e3cf1c1169f32a9b8f3d96653c8d436"  # Parent of the 1.6.0 integration on main (ADR 0403).
-PRE_161 = "8e561a11db6a21eacc7b079180ecc26aeb422b85"  # Parent of the 1.6.1 integration on main (ADR 0407).
-PRE_170 = "8d2b4d84e3239b97e7de9ee6ec8cdc0dc74d052e"  # Parent of the 1.7.0 integration on main (ADR 0453).
-PRE_171 = "50c5f81cc707a9c34fcc5155da574aea6523cae7"  # Parent of the 1.7.1 integration on main (ADR 0464).
-PRE_172 = "1fb33727374901f4e4383c98737c745b712a3da4"  # Parent of the 1.7.2 integration (ADR 0466).
-PRE_180 = "82a1cf19dafd5f272d0b2a31734cdbd0dc9769be"  # Parent of 1.8.0 (ADR 0488).
-PRE_181 = "d8966da22195765d916f0fffa53ccd4d08af7ac2"  # Parent of 1.8.1 (ADR 0490).
-PRE_182 = "6f4cfc2612f18f7ad230c04bc70ab917f63834c6"  # Parent of 1.8.2 (ADR 0499).
-PRE_183 = "f5ebc1f1698c09a9704af76d3841c7a06cf803d6"  # Parent of 1.8.3 (ADR 0500).
-PRE_190 = "469f9332782070fd2d9f7288ea4d94019c337c5c"  # Parent of 1.9.0 (ADR 0511).
-PRE_191 = "e6b60aeffbcfccf7a64aaea88522e4a4c5abdf14"  # Parent of 1.9.1 (ADR 0518).
-PRE_192 = "3cb5792e8fdcc1904537f8c82fbc505397b67632"  # Parent of 1.9.2 (ADR 0523, moved for the HarmonyOS link fix).
-PRE_193 = "c60ed842f5fac1150d708851518756679e53eb98"  # Parent of 1.9.3 (ADR 0541).
+MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0021).
+PRE_150 = "94f9cdeb5dc7775b4e57a0b7df9e4623aae4e7a7"  # Parent of the 1.5.0 integration (the 1.5.0 release record).
+PRE_160 = "1e42c76f4e3cf1c1169f32a9b8f3d96653c8d436"  # Parent of the 1.6.0 integration on main (the 1.6.0 release record).
+PRE_161 = "8e561a11db6a21eacc7b079180ecc26aeb422b85"  # Parent of the 1.6.1 integration on main (the 1.6.1 release record).
+PRE_170 = "8d2b4d84e3239b97e7de9ee6ec8cdc0dc74d052e"  # Parent of the 1.7.0 integration on main (the 1.7.0 release record).
+PRE_171 = "50c5f81cc707a9c34fcc5155da574aea6523cae7"  # Parent of the 1.7.1 integration on main (the 1.7.1 release record).
+PRE_172 = "1fb33727374901f4e4383c98737c745b712a3da4"  # Parent of the 1.7.2 integration (the 1.7.2 release record).
+PRE_180 = "82a1cf19dafd5f272d0b2a31734cdbd0dc9769be"  # Parent of 1.8.0 (the 1.8.0 release record).
+PRE_181 = "d8966da22195765d916f0fffa53ccd4d08af7ac2"  # Parent of 1.8.1 (the 1.8.1 release record).
+PRE_182 = "6f4cfc2612f18f7ad230c04bc70ab917f63834c6"  # Parent of 1.8.2 (the 1.8.2 release record).
+PRE_183 = "f5ebc1f1698c09a9704af76d3841c7a06cf803d6"  # Parent of 1.8.3 (the 1.8.3 release record).
+PRE_190 = "469f9332782070fd2d9f7288ea4d94019c337c5c"  # Parent of 1.9.0 (the 1.9.0 release record).
+PRE_191 = "e6b60aeffbcfccf7a64aaea88522e4a4c5abdf14"  # Parent of 1.9.1 (the 1.9.1 release record).
+PRE_192 = "3cb5792e8fdcc1904537f8c82fbc505397b67632"  # Parent of 1.9.2 (the 1.9.2 release record, moved for the HarmonyOS link fix).
+PRE_193 = "c60ed842f5fac1150d708851518756679e53eb98"  # Parent of 1.9.3 (the 1.9.3 release record).
 # Product-version milestones, newest first: the first integration after each
 # commit on its first-parent line takes that number, later ones advance the patch.
 MILESTONES = ((PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
