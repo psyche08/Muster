@@ -163,12 +163,18 @@ replaces". Each add-on's README is its fact document.
   loopback; default `https://api.anthropic.com`), the model, the auth style
   (`x-api-key` or `bearer`) and the app list. Changes run under one settings
   lock and carry only the fields they name. (was 0534)
+- The base URL is the API root, without `/v1`: the gateway adds `/v1/…`
+  itself. A final `/v1` path segment is taken off when the URL is saved, and
+  when a URL stored with one is read, so `https://host/v1` and
+  `https://host` are the same root. (amended 2026-12-19)
 - Settings that cannot be read are never taken for the defaults; every
   action that needs them is refused and says why. `CLEAR_KEY` resets an
   undecodable record once the key is gone. (was 0534)
 - The key is write-only in musterd's login-keychain item
   `dev.linsheng.musterd.ax-agent` / `api-key`. A key stays with the endpoint
-  it was saved for: moving the API root without a new key is refused.
+  it was saved for: moving the API root without a new key is refused. The
+  roots are compared as the gateway uses them, so another spelling of the
+  same root, a trailing slash or a final `/v1` included, is no move.
   (was 0534)
 - The add-on never sees the key. `SESSION` returns a loopback endpoint and a
   random 32-byte token valid for 12 hours. `musterd/src/ax_gateway.rs` binds
@@ -328,5 +334,20 @@ replaces". Each add-on's README is its fact document.
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-19: the AX agent's base URL drops a final `/v1` (§5). The gateway
+  forwards `{root}/v1/…`, so a root entered as `http://127.0.0.1:3425/v1`,
+  the way OpenAI-style settings and many gateways' docs write it, sent every
+  request to `/v1/v1/…`. The endpoint answered 404, `muster ax test` said
+  only "check the key, the auth style and the API base URL", and the Agent
+  SDK reported the 404 as a model that may not exist. Fixing it took a new
+  key, because the old rule counted `/v1` as another root. Now
+  `ax_agent::Config::saved` stores the root without it, and
+  `Config::base_url` reads a root stored with it the same way. A setting
+  saved before therefore works as it is, keeps its key, and reads back
+  without `/v1`. The key still never reaches another origin, and requests
+  still stay under the path the owner entered. Only a whole final `v1`
+  segment goes; `/apiv1`, `/v1beta` and `/v1/anthropic` stay. Verified by
+  `muster-agent` test `a_root_entered_with_its_v1_is_the_same_root`.

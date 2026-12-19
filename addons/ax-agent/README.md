@@ -46,7 +46,9 @@ In Muster on the Mac, open the Integrations page and its **AX agent**
 section:
 
 1. **Base URL**: the API root, `https://api.anthropic.com` by default, or
-   any Anthropic-compatible endpoint (HTTPS, or HTTP to loopback).
+   any Anthropic-compatible endpoint (HTTPS, or HTTP to loopback). Enter
+   the root without `/v1`; Muster adds it, and takes a final `/v1` off when
+   you save.
 2. **Model**: leave it empty for the SDK's default model, or enter a model
    id your endpoint serves. `ax-agent run --model` overrides it per run.
 3. **Auth style and key**: `x-api-key` (Anthropic) or `bearer`, and the key.
