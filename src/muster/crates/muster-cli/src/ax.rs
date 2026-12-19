@@ -232,7 +232,7 @@ pub(crate) async fn run(client: &Client, command: AxCommand) -> anyhow::Result<(
             status(&settings(client, Action::ClearKey, Default::default()).await?)
         }
     };
-    println!("{out}");
+    out!("{out}");
     Ok(())
 }
 
