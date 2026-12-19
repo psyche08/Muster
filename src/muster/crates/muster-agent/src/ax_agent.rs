@@ -3,6 +3,7 @@
 //! ids work, and what the loopback gateway forwards. musterd applies them;
 //! the platform adapter only reads and acts on elements it is told to.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
@@ -132,17 +133,19 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn base_url(&self) -> &str {
+    /// The API root in use. A root saved with its `/v1`, before SAVE took
+    /// it off, reads without it (see [`without_v1`]).
+    pub fn base_url(&self) -> Cow<'_, str> {
         if self.base_url.is_empty() {
-            DEFAULT_BASE_URL
+            Cow::Borrowed(DEFAULT_BASE_URL)
         } else {
-            &self.base_url
+            without_v1(&self.base_url)
         }
     }
 
     /// The checked API root.
     pub fn endpoint(&self) -> Result<url::Url, Error> {
-        crate::vision::checked_base_url(self.base_url())
+        crate::vision::checked_base_url(&self.base_url())
             .map_err(|why| Error::Invalid(display!(ax::BAD_BASE_URL, why = why)))
     }
 
@@ -151,11 +154,12 @@ impl Config {
     /// its value, so a client never writes back one it read before another
     /// client changed it. The app list changes only through
     /// [`Config::allowed`] and [`Config::removed`], so a client holding an
-    /// old list cannot write it back.
+    /// old list cannot write it back. A root entered with its `/v1` is
+    /// stored without it.
     pub fn saved(&self, r: &v1::AxAgentRequest) -> Result<Config, Error> {
-        let base_url = match r.base_url.as_deref().map(str::trim) {
-            Some(DEFAULT_BASE_URL) => String::new(),
-            Some(base_url) => base_url.to_owned(),
+        let base_url = match r.base_url.as_deref().map(|base| without_v1(base.trim())) {
+            Some(base_url) if base_url == DEFAULT_BASE_URL => String::new(),
+            Some(base_url) => base_url.into_owned(),
             None => self.base_url.clone(),
         };
         let next = Config {
@@ -204,14 +208,15 @@ impl Config {
     /// endpoint must carry a new key when one is stored, so a key never
     /// reaches a host the owner did not save it for. The roots are
     /// compared as the gateway uses them (parsed, without a trailing
-    /// slash), so another spelling of the same root is no move.
+    /// slash or a final `/v1`), so another spelling of the same root is
+    /// no move.
     pub fn moves_endpoint(&self, next: &Config) -> bool {
         self.root() != next.root()
     }
 
     fn root(&self) -> String {
         self.endpoint().map_or_else(
-            |_| self.base_url().to_owned(),
+            |_| self.base_url().into_owned(),
             |url| url.as_str().trim_end_matches('/').to_owned(),
         )
     }
@@ -232,7 +237,7 @@ impl Config {
         let (message, message_text) = message.map(Text::split).unwrap_or_default();
         v1::AxAgentStatus {
             supported,
-            base_url: self.base_url().to_owned(),
+            base_url: self.base_url().into_owned(),
             model: self.model.clone(),
             auth: self.auth.name().to_owned(),
             key_stored,
@@ -253,6 +258,28 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// `base` without the `/v1` that ends its path. The gateway puts `/v1/…`
+/// under the API root itself, so a root entered with its `/v1`, as
+/// OpenAI-style settings and many gateways write it, would send every
+/// request to `/v1/v1/…`, which answers 404. Repeated, so the result is a
+/// fixed point. Every other path, and what is not a URL, stays as it is
+/// for [`crate::vision::checked_base_url`] to judge.
+fn without_v1(base: &str) -> Cow<'_, str> {
+    let Ok(mut url) = url::Url::parse(base) else {
+        return Cow::Borrowed(base);
+    };
+    let mut root = url.path().trim_end_matches('/');
+    if !root.ends_with("/v1") {
+        return Cow::Borrowed(base);
+    }
+    while let Some(rest) = root.strip_suffix("/v1") {
+        root = rest.trim_end_matches('/');
+    }
+    let root = root.to_owned();
+    url.set_path(&root);
+    Cow::Owned(url.as_str().trim_end_matches('/').to_owned())
 }
 
 /// A model name, or empty for the SDK's default.
@@ -950,7 +977,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(
-            (saved.base_url(), saved.model.as_str()),
+            (&*saved.base_url(), saved.model.as_str()),
             (DEFAULT_BASE_URL, "")
         );
         assert!(config.moves_endpoint(&saved));
@@ -995,6 +1022,67 @@ mod tests {
             };
             assert!(gateway.moves_endpoint(&moved), "{other}");
         }
+    }
+
+    /// A root entered with its `/v1` is the same root: the gateway adds
+    /// `/v1/…` itself. One saved that way before keeps its key, and its
+    /// requests reach `/v1/messages`, not `/v1/v1/messages`.
+    #[test]
+    fn a_root_entered_with_its_v1_is_the_same_root() {
+        let config = Config::default();
+        let save = |base_url: &str| {
+            config
+                .saved(&v1::AxAgentRequest {
+                    base_url: Some(base_url.into()),
+                    ..Default::default()
+                })
+                .unwrap()
+                .base_url
+        };
+        for (entered, stored) in [
+            ("http://127.0.0.1:3425/v1", "http://127.0.0.1:3425"),
+            (" http://127.0.0.1:3425/v1/ ", "http://127.0.0.1:3425"),
+            ("http://127.0.0.1:3425/v1/v1", "http://127.0.0.1:3425"),
+            (
+                "https://gateway.example.com/anthropic/v1",
+                "https://gateway.example.com/anthropic",
+            ),
+            ("https://api.anthropic.com/v1", ""),
+        ] {
+            assert_eq!(save(entered), stored, "{entered}");
+        }
+        // Only a final `/v1` segment goes.
+        for kept in [
+            "https://gateway.example.com/apiv1",
+            "https://gateway.example.com/v1beta",
+            "https://gateway.example.com/v2",
+            "https://gateway.example.com/v1/anthropic",
+            "https://v1.example.com",
+        ] {
+            assert_eq!(save(kept), kept);
+        }
+        // Saved before SAVE took the `/v1` off: read without it, so the
+        // root that SAVE now stores is no move and needs no new key.
+        let before = Config {
+            base_url: "http://127.0.0.1:3425/v1".into(),
+            ..Default::default()
+        };
+        let root = Config {
+            base_url: "http://127.0.0.1:3425".into(),
+            ..Default::default()
+        };
+        assert_eq!(before.base_url(), "http://127.0.0.1:3425");
+        assert_eq!(
+            before.status(true, true, None).base_url,
+            "http://127.0.0.1:3425"
+        );
+        assert!(!before.moves_endpoint(&root));
+        assert!(!before.moves_sessions(&root, false));
+        let upstream = gateway_upstream(&before.endpoint().unwrap(), "/v1/messages");
+        assert_eq!(
+            upstream.map(String::from).as_deref(),
+            Some("http://127.0.0.1:3425/v1/messages")
+        );
     }
 
     #[test]
