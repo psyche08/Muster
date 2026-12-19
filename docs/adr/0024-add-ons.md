@@ -350,4 +350,8 @@ entry here: what changed, why, and how it was verified.
   without `/v1`. The key still never reaches another origin, and requests
   still stay under the path the owner entered. Only a whole final `v1`
   segment goes; `/apiv1`, `/v1beta` and `/v1/anthropic` stay. Verified by
-  `muster-agent` test `a_root_entered_with_its_v1_is_the_same_root`.
+  `muster-agent` test `a_root_entered_with_its_v1_is_the_same_root`, and on
+  a Mac whose stored root ended in `/v1`: after the upgrade `muster ax status`
+  read the root without it with the key still stored, `muster ax test`
+  answered HTTP 200, and the gateway's `POST /v1/messages` went from 404 to
+  200.
