@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -502,3 +503,4 @@ private struct IdentityRow: Identifiable {
     }
     #endif
 }
+#endif
