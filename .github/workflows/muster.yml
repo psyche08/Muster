@@ -122,7 +122,9 @@ jobs:
 
   macos:
     name: build and test (macOS)
-    runs-on: macos-14
+    # macos-latest, not a pinned image: macos-14 was retired on 2026-11-02 and its
+    # jobs were cancelled without a failure (ADR 0001).
+    runs-on: macos-latest
     defaults:
       run:
         working-directory: src/muster
@@ -140,7 +142,9 @@ jobs:
 
   swift:
     name: Apple shell core on Linux (Swift)
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which setup-swift@v2 refuses
+    # ("Version 26.04 of Ubuntu is not supported").
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
