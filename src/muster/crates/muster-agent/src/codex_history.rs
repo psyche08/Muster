@@ -466,7 +466,7 @@ pub(crate) fn file_change(v: &Value, cwd: Option<&Path>) -> Option<(String, Stri
 /// has), `/` separators and letter case do not matter. `None` when `path`
 /// is not strictly under `root`. The rest keeps the separators `path`
 /// wrote.
-fn relative_to(path: &str, root: &Path) -> Option<String> {
+pub(crate) fn relative_to(path: &str, root: &Path) -> Option<String> {
     let plain = plain_path(path, cfg!(windows));
     let base = plain_path(&root.to_string_lossy(), cfg!(windows));
     let mut rest = Path::new(&plain).components();

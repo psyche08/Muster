@@ -6,6 +6,29 @@ use clap::{Parser, Subcommand};
 use muster_proto::v1::{self, request::Req, response::Resp};
 use muster_rpc::Client;
 
+/// `println!` for the command's own output. A reader that has gone away, as in
+/// `muster info | head -1`, ends the command quietly, as other command-line
+/// tools do; `println!` would panic with "failed printing to stdout".
+macro_rules! out {
+    () => {
+        $crate::write_out(format_args!("\n"))
+    };
+    ($($arg:tt)*) => {
+        $crate::write_out(format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
+/// Writes the command's output; see [`out!`].
+fn write_out(text: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    if let Err(error) = std::io::stdout().lock().write_fmt(text) {
+        if error.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
 mod ax;
 mod desk;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
@@ -305,24 +328,24 @@ enum Command {
 }
 
 fn print_chat_options(o: &v1::AgentChatOptions) {
-    println!("{}", o.session);
+    out!("{}", o.session);
     for m in &o.models {
-        println!(
+        out!(
             "  model  {} {} {}",
             if m.selected { "*" } else { " " },
             m.name,
             m.detail
         );
     }
-    println!(
+    out!(
         "  effort {}",
         if o.effort.is_empty() { "-" } else { &o.effort }
     );
     for e in &o.efforts {
-        println!("         {} {}", if e.selected { "*" } else { " " }, e.name);
+        out!("         {} {}", if e.selected { "*" } else { " " }, e.name);
     }
     if !o.note.is_empty() {
-        println!("  note   {}", o.note);
+        out!("  note   {}", o.note);
     }
 }
 
@@ -376,7 +399,7 @@ async fn forward(
         .await?;
     while let Some(ev) = call.events.recv().await {
         if let v1::event::Ev::ForwardOpened(opened) = ev {
-            println!(
+            out!(
                 "127.0.0.1:{} stands for {what} on {}",
                 opened.local_port,
                 &device[..12]
@@ -440,26 +463,33 @@ fn presence_summary(info: &v1::PresenceInfo) -> String {
 
 fn print_status(s: &v1::NetworkStatus) {
     if !s.has_network {
-        println!("no network (self {})", &s.self_id[..16]);
-        println!("relay: {}", s.relay);
+        out!("no network (self {})", &s.self_id[..16]);
+        out!("relay: {}", s.relay);
         return;
     }
-    println!(
+    out!(
         "network {} ({}) vnet {}",
         s.name,
         &s.network_id[..16],
         s.vnet_cidr
     );
     if !s.access_mode.is_empty() {
-        println!("network access: {}", s.access_mode);
+        out!("network access: {}", s.access_mode);
     }
-    println!(
+    out!(
         "relay: {}  reflected: {}  pending joins: {}",
-        s.relay, s.reflected_addr, s.pending_joins
+        s.relay,
+        s.reflected_addr,
+        s.pending_joins
     );
-    println!(
+    out!(
         "{:<18} {:<8} {:<7} {:<15} {:<9} {:<7} scopes",
-        "device", "kind", "role", "vip", "link", "rtt"
+        "device",
+        "kind",
+        "role",
+        "vip",
+        "link",
+        "rtt"
     );
     for m in &s.members {
         let link = if m.is_self {
@@ -469,7 +499,7 @@ fn print_status(s: &v1::NetworkStatus) {
         } else {
             "-".into()
         };
-        println!(
+        out!(
             "{:<18} {:<8} {:<7} {:<15} {:<9} {:<7} {}",
             format!(
                 "{} {}",
@@ -496,18 +526,18 @@ fn print_op(resp: Resp) -> anyhow::Result<()> {
             let status =
                 v1::op_result::Status::try_from(r.status).unwrap_or(v1::op_result::Status::Unknown);
             match status {
-                v1::op_result::Status::Applied => println!("ok {}", r.result_id),
-                v1::op_result::Status::Duplicate => println!("already applied {}", r.result_id),
+                v1::op_result::Status::Applied => out!("ok {}", r.result_id),
+                v1::op_result::Status::Duplicate => out!("already applied {}", r.result_id),
                 v1::op_result::Status::Rejected => anyhow::bail!("rejected: {}", r.message),
                 v1::op_result::Status::Unknown => anyhow::bail!("outcome unknown: {}", r.message),
-                v1::op_result::Status::UserConfirmed => println!(
+                v1::op_result::Status::UserConfirmed => out!(
                     "user confirmed delivery (no provider receipt): {}",
                     r.message
                 ),
             }
         }
-        Resp::Ack(_) => println!("ok"),
-        other => println!("{other:?}"),
+        Resp::Ack(_) => out!("ok"),
+        other => out!("{other:?}"),
     }
     Ok(())
 }
@@ -547,7 +577,7 @@ async fn json_rpc(client: &Client, path: &std::path::Path, timeout: u64) -> anyh
     loop {
         tokio::select! {
             event = call.events.recv() => match event {
-                Some(event) => println!("{}", serde_json::json!({"event": event})),
+                Some(event) => out!("{}", serde_json::json!({"event": event})),
                 None => break,
             },
             _ = &mut deadline => {
@@ -562,7 +592,7 @@ async fn json_rpc(client: &Client, path: &std::path::Path, timeout: u64) -> anyh
     }
     match call.finish().await {
         Ok(response) => {
-            println!("{}", serde_json::json!({"response": response}));
+            out!("{}", serde_json::json!({"response": response}));
             if let Resp::OpResult(result) = response {
                 anyhow::ensure!(
                     matches!(result.status, 0 | 1),
@@ -573,7 +603,7 @@ async fn json_rpc(client: &Client, path: &std::path::Path, timeout: u64) -> anyh
             Ok(())
         }
         Err(error) => {
-            println!("{}", serde_json::json!({"error": error.to_string()}));
+            out!("{}", serde_json::json!({"error": error.to_string()}));
             Err(error.into())
         }
     }
@@ -706,7 +736,7 @@ async fn serve_acp(argv: &[String]) -> anyhow::Result<()> {
     }
     if parsed.print_version {
         // The probe reads stdout, so nothing else may be printed here.
-        println!("{}", identity.version);
+        out!("{}", identity.version);
         return Ok(());
     }
     let host = std::sync::Arc::new(muster_acp::RpcHost::new(
@@ -745,7 +775,10 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     if matches!(&args.command, Command::Schema) {
-        print!("{}", include_str!("../../muster-proto/proto/muster.proto"));
+        write_out(format_args!(
+            "{}",
+            include_str!("../../muster-proto/proto/muster.proto")
+        ));
         return Ok(());
     }
     if let Command::Browser {
@@ -757,7 +790,7 @@ async fn main() -> anyhow::Result<()> {
         typed.validate()?;
         if args.target.is_none() && !approve_in_app {
             let result = muster_browser::call(&muster_browser::socket_path()?, &typed).await?;
-            println!("{}", serde_json::to_string_pretty(&result)?);
+            out!("{}", serde_json::to_string_pretty(&result)?);
             return Ok(());
         }
     }
@@ -782,7 +815,7 @@ async fn main() -> anyhow::Result<()> {
             if !matches!(client.call(req).await?, Resp::Ack(_)) {
                 anyhow::bail!("unexpected SSH authorization response");
             }
-            println!("ecdsa-sha2-nistp256 {blob}");
+            out!("ecdsa-sha2-nistp256 {blob}");
         }
         Command::Rpc { request, timeout } => json_rpc(&client, &request, timeout).await?,
         Command::Desk { command } => desk::run(&client, command).await?,
@@ -806,7 +839,7 @@ async fn main() -> anyhow::Result<()> {
                 }))
                 .await?
             {
-                Resp::DebugText(text) => println!("{}", text.text),
+                Resp::DebugText(text) => out!("{}", text.text),
                 other => anyhow::bail!("inspection did not return a diagnostic: {other:?}"),
             }
         }
@@ -815,17 +848,17 @@ async fn main() -> anyhow::Result<()> {
                 .call(Req::DeviceInfo(v1::DeviceInfoRequest {}))
                 .await?
             {
-                println!("{} ({})", info.name, info.kind);
-                println!("id: {}", info.device_id);
-                println!("fingerprint: {}", info.fingerprint);
-                println!(
+                out!("{} ({})", info.name, info.kind);
+                out!("id: {}", info.device_id);
+                out!("fingerprint: {}", info.fingerprint);
+                out!(
                     "version {} on {}; services: {}",
                     info.version,
                     info.platform,
                     info.services.join(", ")
                 );
                 if let Some(state) = info.state {
-                    println!(
+                    out!(
                         "accessibility: {}",
                         if state.accessibility.is_empty() {
                             "unknown"
@@ -833,7 +866,7 @@ async fn main() -> anyhow::Result<()> {
                             &state.accessibility
                         }
                     );
-                    println!(
+                    out!(
                         "locked: {}  console: {}  vip: {}  vnet: {}  relay: {}  uptime: {}s",
                         state.locked,
                         state.on_console,
@@ -871,7 +904,7 @@ async fn main() -> anyhow::Result<()> {
                 }))
                 .await?
             {
-                println!("{}", i.text);
+                out!("{}", i.text);
                 eprintln!("expires at unix {}", i.expires_unix);
             }
         }
@@ -900,10 +933,10 @@ async fn main() -> anyhow::Result<()> {
                 .await?
             {
                 if p.joins.is_empty() {
-                    println!("no pending joins");
+                    out!("no pending joins");
                 }
                 for j in p.joins {
-                    println!(
+                    out!(
                         "{} {} ({}) fingerprint {}",
                         &j.device_id[..16],
                         j.name,
@@ -993,9 +1026,9 @@ async fn main() -> anyhow::Result<()> {
                 anyhow::bail!("unexpected Presence reply");
             };
             if summary {
-                println!("{}", presence_summary(&info));
+                out!("{}", presence_summary(&info));
             } else {
-                println!(
+                out!(
                     "candidate_registered={} enrolled={}",
                     !info.public_key.is_empty(),
                     info.enrolled
@@ -1018,7 +1051,7 @@ async fn main() -> anyhow::Result<()> {
             else {
                 anyhow::bail!("unexpected Presence reply");
             };
-            println!(
+            out!(
                 "Presence {}",
                 if revoke {
                     "revoked"
@@ -1100,30 +1133,32 @@ async fn main() -> anyhow::Result<()> {
                     policy = p;
                 }
             }
-            println!("open ports: {}", policy.open_ports.join(", "));
-            println!(
+            out!("open ports: {}", policy.open_ports.join(", "));
+            out!(
                 "offer network: {}",
                 policy
                     .offer_network
                     .map_or("existing port policy", |on| if on { "on" } else { "off" })
             );
             if let Some(grants) = policy.service_grants {
-                println!("service grants: {}", serde_json::to_string(&grants)?);
+                out!("service grants: {}", serde_json::to_string(&grants)?);
             }
-            println!("allow locked control: {}", policy.allow_locked_control);
-            println!(
+            out!("allow locked control: {}", policy.allow_locked_control);
+            out!(
                 "offer agent: {}  offer terminal: {}  offer tasks: {}",
-                policy.offer_agent, policy.offer_terminal, policy.offer_tasks
+                policy.offer_agent,
+                policy.offer_terminal,
+                policy.offer_tasks
             );
-            println!("ax allowlist: {}", policy.ax_allowlist.join(", "));
+            out!("ax allowlist: {}", policy.ax_allowlist.join(", "));
             match &policy.web_window {
-                None => println!("web window: off"),
+                None => out!("web window: off"),
                 Some(window) => {
-                    println!(
+                    out!(
                         "web window: {} through this machine's browser",
                         window.origin
                     );
-                    println!(
+                    out!(
                         "  members read with browser.view and act with browser.control{}",
                         if policy.allow_locked_control {
                             ", also while the screen is locked"
@@ -1132,7 +1167,7 @@ async fn main() -> anyhow::Result<()> {
                         }
                     );
                     if !policy.offer_agent {
-                        println!("  closed to members while offer agent is off");
+                        out!("  closed to members while offer agent is off");
                     }
                 }
             }
@@ -1174,7 +1209,7 @@ async fn main() -> anyhow::Result<()> {
                             .success(),
                         "could not open Muster"
                     );
-                    println!(
+                    out!(
                         "Review the browser request in Muster and choose Run & authenticate. The result appears there."
                     );
                 }
@@ -1196,7 +1231,7 @@ async fn main() -> anyhow::Result<()> {
                             Ok(v1::op_result::Status::Applied | v1::op_result::Status::Duplicate)
                         ) =>
                     {
-                        println!("{}", r.result_id)
+                        out!("{}", r.result_id)
                     }
                     other => print_op(other)?,
                 }
@@ -1212,7 +1247,7 @@ async fn main() -> anyhow::Result<()> {
                 .await?
             {
                 for s in page.sessions {
-                    println!(
+                    out!(
                         "{} {:<6} process={:<7} activity={:<16} {:<9} {}  [{}]",
                         &s.id[..8.min(s.id.len())],
                         s.provider,
@@ -1241,7 +1276,7 @@ async fn main() -> anyhow::Result<()> {
             {
                 for m in page.messages {
                     if let Some(u) = &m.usage {
-                        println!(
+                        out!(
                             "[turn_summary] end_unix={} model={} input={} output={} cache_read={} cache_hit={:.1}% tokens_known={} cost_usd={:.6} cost_known={} source={} pricing_date={} cache_hit_known={} requests={} first_hit={:.1}% first_hit_known={}",
                             m.ts_unix,
                             u.model,
@@ -1260,7 +1295,7 @@ async fn main() -> anyhow::Result<()> {
                             u.first_request_cache_hit_known
                         );
                         if let Some(expiry) = &u.cache_expiry {
-                            println!(
+                            out!(
                                 "[cache_expiry] {} from_unix={} until_unix={} observed_gap_seconds={} {}",
                                 expiry.label,
                                 expiry.from_unix,
@@ -1270,7 +1305,7 @@ async fn main() -> anyhow::Result<()> {
                             );
                         }
                         for change in &u.changes {
-                            println!(
+                            out!(
                                 "[file_change] {} {} +{} -{} counts_known={} diff_bytes={} truncated={}",
                                 change.kind,
                                 change.path,
@@ -1282,7 +1317,7 @@ async fn main() -> anyhow::Result<()> {
                             );
                         }
                     } else {
-                        println!("[{}] {}: {}", m.kind, m.role, m.text);
+                        out!("[{}] {}: {}", m.kind, m.role, m.text);
                     }
                 }
             }
@@ -1297,21 +1332,21 @@ async fn main() -> anyhow::Result<()> {
                 .await?
             {
                 if !catalog.app_running {
-                    println!(
+                    out!(
                         "{}",
                         muster_core::apps::chat_window_unavailable(&catalog.provider)
                     );
                 } else if !catalog.chat_mode {
-                    println!("the app is not in its Chat mode; `chat-open` switches it");
+                    out!("the app is not in its Chat mode; `chat-open` switches it");
                 }
                 if !catalog.busy.is_empty() {
-                    println!("in use by {} operation now", catalog.busy);
+                    out!("in use by {} operation now", catalog.busy);
                 }
                 if catalog.agent_working {
-                    println!("one of its agent sessions is running");
+                    out!("one of its agent sessions is running");
                 }
                 for chat in catalog.chats {
-                    println!(
+                    out!(
                         "{} {} {}",
                         if chat.current { "*" } else { " " },
                         chat.id,
@@ -1319,12 +1354,12 @@ async fn main() -> anyhow::Result<()> {
                     );
                 }
                 if all {
-                    println!("history complete: {}", catalog.history_complete);
+                    out!("history complete: {}", catalog.history_complete);
                     if !catalog.history_warning.is_empty() {
-                        println!("{}", catalog.history_warning);
+                        out!("{}", catalog.history_warning);
                     }
                 }
-                println!("new: {}", catalog.new_session);
+                out!("new: {}", catalog.new_session);
             }
         }
         Command::ChatOpen { provider, chat } => {
@@ -1336,7 +1371,7 @@ async fn main() -> anyhow::Result<()> {
                 }))
                 .await?
             {
-                println!("{} {} activity={} {}", s.id, s.provider, s.state, s.title);
+                out!("{} {} activity={} {}", s.id, s.provider, s.state, s.title);
             }
         }
         Command::ChatOptions { session } => {
@@ -1412,14 +1447,14 @@ async fn main() -> anyhow::Result<()> {
             while let Some(ev) = call.events.recv().await {
                 if let v1::event::Ev::AgentEvent(v1::AgentEvent { ev: Some(ev) }) = ev {
                     match ev {
-                        v1::agent_event::Ev::InteractionResolved(id) => println!("resolved {id}"),
+                        v1::agent_event::Ev::InteractionResolved(id) => out!("resolved {id}"),
                         v1::agent_event::Ev::ListChanged(page) => {
-                            println!("list: {} sessions", page.sessions.len())
+                            out!("list: {} sessions", page.sessions.len())
                         }
                         v1::agent_event::Ev::Message(m) => {
-                            println!("[{}] {}: {}", m.kind, m.role, m.text)
+                            out!("[{}] {}: {}", m.kind, m.role, m.text)
                         }
-                        v1::agent_event::Ev::State(s) => println!(
+                        v1::agent_event::Ev::State(s) => out!(
                             "state: {} process={} activity={} ({}){}",
                             &s.id[..8.min(s.id.len())],
                             if s.process_state.is_empty() {
@@ -1440,12 +1475,15 @@ async fn main() -> anyhow::Result<()> {
                                 (false, _) => format!(" suggestion={:?}", s.composer_suggestion),
                             }
                         ),
-                        v1::agent_event::Ev::Interaction(i) => println!(
+                        v1::agent_event::Ev::Interaction(i) => out!(
                             "interaction {} [{}]: {} options {:?}",
-                            i.id, i.kind, i.prompt, i.options
+                            i.id,
+                            i.kind,
+                            i.prompt,
+                            i.options
                         ),
                         v1::agent_event::Ev::Unavailable(u) => {
-                            println!("unavailable: {}", u.sessions.join(", "))
+                            out!("unavailable: {}", u.sessions.join(", "))
                         }
                     }
                 }
@@ -1459,7 +1497,7 @@ async fn main() -> anyhow::Result<()> {
                 .await?
             {
                 for s in list.sessions {
-                    println!("{} {}x{} {} [{}]", s.id, s.cols, s.rows, s.title, s.source);
+                    out!("{} {}x{} {} [{}]", s.id, s.cols, s.rows, s.title, s.source);
                 }
             }
         }
@@ -1472,7 +1510,7 @@ async fn main() -> anyhow::Result<()> {
                 .await?
             {
                 for line in l.lines {
-                    println!("{}", line.text);
+                    out!("{}", line.text);
                 }
             }
         }
@@ -1517,7 +1555,7 @@ async fn main() -> anyhow::Result<()> {
             {
                 Resp::NetworkStatus(s) => {
                     print_status(&s);
-                    println!("Restart desktop daemons to apply the virtual interfaces.");
+                    out!("Restart desktop daemons to apply the virtual interfaces.");
                 }
                 other => anyhow::bail!("unexpected response {other:?}"),
             }
@@ -1526,7 +1564,7 @@ async fn main() -> anyhow::Result<()> {
             .call(Req::DeviceSetRelay(v1::DeviceSetRelayRequest { relay }))
             .await?
         {
-            Resp::DeviceInfo(info) => println!(
+            Resp::DeviceInfo(info) => out!(
                 "relay {} ({})",
                 info.relay,
                 info.state.map(|s| s.relay).unwrap_or_default()
@@ -1537,7 +1575,7 @@ async fn main() -> anyhow::Result<()> {
             .call(Req::DeviceDebug(v1::DeviceDebugRequest { what, arg }))
             .await?
         {
-            Resp::DebugText(t) => println!("{}", t.text),
+            Resp::DebugText(t) => out!("{}", t.text),
             other => anyhow::bail!("unexpected response {other:?}"),
         },
         Command::Accessibility => match client
@@ -1546,7 +1584,7 @@ async fn main() -> anyhow::Result<()> {
             ))
             .await?
         {
-            Resp::DeviceInfo(info) => println!(
+            Resp::DeviceInfo(info) => out!(
                 "accessibility: {}",
                 info.state.map(|s| s.accessibility).unwrap_or_default()
             ),
@@ -1564,7 +1602,7 @@ async fn main() -> anyhow::Result<()> {
                     rows,
                 }))
                 .await?;
-            println!("resized to {cols}x{rows}");
+            out!("resized to {cols}x{rows}");
         }
         Command::Watch => {
             let mut call = client
@@ -1572,9 +1610,13 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
             while let Some(ev) = call.events.recv().await {
                 match ev {
-                    v1::event::Ev::DeviceState(s) => println!(
+                    v1::event::Ev::DeviceState(s) => out!(
                         "device: locked={} vip={} vnet={} relay={} up={}s",
-                        s.locked, s.vip, s.vnet_up, s.relay, s.uptime_secs
+                        s.locked,
+                        s.vip,
+                        s.vnet_up,
+                        s.relay,
+                        s.uptime_secs
                     ),
                     v1::event::Ev::NetworkStatus(s) => print_status(&s),
                     _ => {}

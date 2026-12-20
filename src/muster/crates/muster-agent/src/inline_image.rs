@@ -136,15 +136,21 @@ fn read_image(root: &Path, rel: &Path) -> Option<Vec<u8>> {
     (bytes.len() <= INPUT_LIMIT).then_some(bytes)
 }
 
+/// A preview of an image under the session directory `cwd`. An absolute
+/// path is compared with `cwd` as the platform compares paths (on Windows a
+/// verbatim prefix, `/` and letter case do not matter);
+/// [`scoped_file`] then checks that the file it opens is under `cwd`.
 fn codex_file(path: &Path, cwd: &Path) -> Option<Vec<u8>> {
     if cwd.is_absolute()
         && cwd.parent().is_some()
-        && let Ok(rel) = if path.is_absolute() {
-            path.strip_prefix(cwd)
+        && let Some(rel) = if path.is_absolute() {
+            path.to_str()
+                .and_then(|path| crate::codex_history::relative_to(path, cwd))
+                .map(std::path::PathBuf::from)
         } else {
-            Ok(path)
+            Some(path.to_owned())
         }
-        && let Some(bytes) = read_image(cwd, rel)
+        && let Some(bytes) = read_image(cwd, &rel)
     {
         return thumbnail(&bytes);
     }
@@ -312,5 +318,48 @@ mod tests {
         )
         .unwrap();
         assert!(m.text.contains(UNAVAILABLE) && m.preview_jpegs.is_empty());
+    }
+
+    #[test]
+    fn viewed_images_under_the_session_directory_show_however_the_path_is_spelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Work");
+        fs::create_dir_all(root.join("renders")).unwrap();
+        fs::write(root.join("renders").join("Front.png"), png()).unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let sep = std::path::MAIN_SEPARATOR;
+        let mut spellings = vec![
+            format!("{root_text}{sep}renders{sep}Front.png"),
+            format!("{root_text}/renders/Front.png"),
+            "renders/Front.png".to_owned(),
+        ];
+        // How Codex on Windows may write the same file: under its canonical
+        // directory, with another letter case, or both (ADR 0019).
+        if cfg!(windows) {
+            spellings.push(format!(r"\\?\{root_text}\renders\Front.png"));
+            spellings.push(format!(r"{}\renders\Front.png", root_text.to_lowercase()));
+        }
+        for path in &spellings {
+            let m = crate::codex_history::project(
+                "1",
+                &json!({"type":"imageView","path":path}),
+                0,
+                Some(&root),
+            )
+            .unwrap();
+            assert_eq!(m.text, "Viewed image: Front.png", "{path}");
+            assert_eq!(m.preview_jpegs.len(), 1, "{path}");
+        }
+        if cfg!(windows) {
+            let verbatim = std::path::PathBuf::from(format!(r"\\?\{root_text}"));
+            let path = format!(r"{root_text}\renders\Front.png");
+            assert!(codex_file(Path::new(&path), &verbatim).is_some());
+        }
+        // Still only under the session directory.
+        fs::write(dir.path().join("Front.png"), png()).unwrap();
+        let outside = dir.path().join("Front.png");
+        assert!(codex_file(&outside, &root).is_none());
+        let beside = format!("{root_text}-other{sep}Front.png");
+        assert!(codex_file(Path::new(&beside), &root).is_none());
     }
 }

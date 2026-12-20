@@ -207,7 +207,7 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
         DeskCommand::Status { json, reset } => {
             let status = call(client, Op::Watch(false)).await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&status)?);
+                out!("{}", serde_json::to_string_pretty(&status)?);
                 if reset {
                     call(client, Op::ResetDiagnostics(true)).await?;
                     eprintln!("diagnostics reset");
@@ -283,7 +283,7 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
                 base: doc.layout,
                 force: false,
             };
-            println!("{}", serde_json::to_string_pretty(&layout)?);
+            out!("{}", serde_json::to_string_pretty(&layout)?);
             return Ok(());
         }
         DeskCommand::Layout {
@@ -673,8 +673,8 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
             .unwrap_or_else(|| id.chars().take(12).collect())
     };
     let policy = status.policy.clone().unwrap_or_default();
-    println!("{}", mode_line(status));
-    println!(
+    out!("{}", mode_line(status));
+    out!(
         "sharing: {}  follow desk locks: {}  relay: {}  interface: {}",
         sharing(&policy),
         policy.follow_desk_locks,
@@ -686,16 +686,16 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
         },
     );
     if let Some(line) = interfaces_line(&status.interfaces) {
-        println!("{line}");
+        out!("{line}");
     }
     for grant in &policy.grants {
         let peer = status.peers.iter().find(|p| p.device_id == grant.device_id);
         for line in entry_lines(&name(&grant.device_id), grant, peer) {
-            println!("{line}");
+            out!("{line}");
         }
     }
     for invite in &status.invites {
-        println!(
+        out!(
             "  invite from {} (expires at unix ms {})",
             name(&invite.device_id),
             invite.expires_unix_ms
@@ -703,7 +703,7 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
     }
     if let Some(doc) = &status.doc {
         let run = doc.run.clone().unwrap_or_default();
-        println!(
+        out!(
             "layout: revision {}, {} displays{}; run {}",
             doc.layout.as_ref().map_or(0, |l| l.lamport),
             doc.tiles.len(),
@@ -715,7 +715,7 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
             if run.active { "active" } else { "stopped" }
         );
         for line in layout_lines(doc, &me, name) {
-            println!("{line}");
+            out!("{line}");
         }
     }
 }
