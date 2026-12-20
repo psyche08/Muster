@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import SwiftUI
 import Observation
 
@@ -45,3 +46,4 @@ struct TranscriptDisclosure: DynamicProperty {
         return Binding(get: { localOverride ?? defaultValue }, set: { localOverride = $0 })
     }
 }
+#endif

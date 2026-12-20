@@ -259,6 +259,38 @@
         }
       }
     },
+    "%lld events" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld events"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个事件"
+          }
+        }
+      }
+    },
+    "%lld failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个失败"
+          }
+        }
+      }
+    },
     "%lld sessions" : {
       "localizations" : {
         "en" : {
@@ -290,6 +322,9 @@
           }
         }
       }
+    },
+    "%lld×" : {
+      "shouldTranslate" : false
     },
     "%u" : {
       "shouldTranslate" : false
@@ -3291,6 +3326,22 @@
         }
       }
     },
+    "Find in preview" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find in preview"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在预览中查找"
+          }
+        }
+      }
+    },
     "Finding a Mac that can show %@ chats…" : {
       "localizations" : {
         "en" : {
@@ -3335,6 +3386,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第一条消息"
+          }
+        }
+      }
+    },
+    "Fit to window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fit to window"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适应窗口"
           }
         }
       }
@@ -5066,6 +5133,22 @@
         }
       }
     },
+    "Next match" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next match"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一个匹配项"
+          }
+        }
+      }
+    },
     "No apps yet. The AX agent drives no app until you add one." : {
       "localizations" : {
         "en" : {
@@ -6154,6 +6237,22 @@
         }
       }
     },
+    "Previous match" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous match"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一个匹配项"
+          }
+        }
+      }
+    },
     "Provider" : {
       "localizations" : {
         "en" : {
@@ -6509,6 +6608,22 @@
         }
       }
     },
+    "Remaining" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remaining"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩余额度"
+          }
+        }
+      }
+    },
     "Remote" : {
       "localizations" : {
         "en" : {
@@ -6761,6 +6876,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重置 AX agent 设置"
+          }
+        }
+      }
+    },
+    "Resets" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resets"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置时间"
           }
         }
       }
@@ -8111,6 +8242,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在提交…"
+          }
+        }
+      }
+    },
+    "Subscription remaining" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscription remaining"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅剩余额度"
           }
         }
       }
@@ -9494,6 +9641,22 @@
         }
       }
     },
+    "Wrap lines" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wrap lines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动换行"
+          }
+        }
+      }
+    },
     "X" : {
       "localizations" : {
         "en" : {
@@ -9570,6 +9733,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要你的输入"
+          }
+        }
+      }
+    },
+    "Zoom in" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大"
+          }
+        }
+      }
+    },
+    "Zoom out" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom out"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缩小"
           }
         }
       }

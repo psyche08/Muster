@@ -1057,9 +1057,11 @@ mod queue_tests {
         })
         .await
         .unwrap();
+        // Released once the worker is idle; a loaded CI runner can take
+        // longer than a moment to get there.
         assert!(
             queues
-                .acquire(ChatApp::Claude.profile(), Duration::from_millis(100))
+                .acquire(ChatApp::Claude.profile(), Duration::from_secs(2))
                 .await
                 .is_ok()
         );

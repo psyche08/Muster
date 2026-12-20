@@ -1,3 +1,6 @@
+// VoiceRecorder needs AVFoundation and SwiftUI, so these run on Apple
+// platforms only.
+#if canImport(SwiftUI)
 import XCTest
 import MusterCore
 @testable import MusterUI
@@ -101,3 +104,4 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertFalse(VoiceSlot.take("", by: first))
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import SwiftUI
 import MusterCore
 #if os(iOS)
@@ -373,4 +374,5 @@ private final class InteractionHostingCell: UICollectionViewCell {
         hosted = nil
     }
 }
+#endif
 #endif

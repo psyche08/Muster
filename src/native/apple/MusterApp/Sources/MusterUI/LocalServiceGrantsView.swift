@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
 
@@ -217,3 +218,4 @@ private struct ServiceGrantEditor: View {
         )
     }
 }
+#endif

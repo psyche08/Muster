@@ -82,6 +82,8 @@ pub(crate) enum LocalJob {
     Scheduled { job: Box<crate::scheduler::Job> },
     /// The standing unlock (ADR 0004): nothing to run; the console stays
     /// unlocked under the cover for members' operations until local input.
+    /// Only the macOS standing unlock starts it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Standing,
 }
 
@@ -140,6 +142,7 @@ enum Command {
     Shutdown,
     /// A Remote viewer is being admitted (ADR 0016): end the standing
     /// unlock once nothing runs under it. Sent only by `Owner::end_standing`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     EndStanding,
 }
 
@@ -531,6 +534,7 @@ impl Owner {
     /// the cover and keep it so, for members' operations, until local input
     /// ends it with a confirmed relock. Answers once the console is
     /// unlocked; the lease then holds by itself.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) async fn standing(self: &Arc<Self>, daemon: Arc<Daemon>) -> Result<Resp, Error> {
         use sha2::{Digest, Sha256};
         let os = self.os.clone().ok_or_else(|| {
@@ -603,6 +607,7 @@ impl Owner {
     /// viewer (ADR 0016): `None` when it holds nothing, `Some(true)` for the
     /// standing unlock and `Some(false)` for any other lease. Unlike
     /// [`Self::active`], contention waits instead of reading as a lease.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn holding(&self) -> Option<bool> {
         self.current
             .lock()
@@ -611,6 +616,7 @@ impl Owner {
             .map(|c| c.standing.load(std::sync::atomic::Ordering::SeqCst))
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn holds_standing(&self) -> bool {
         self.current
             .lock()
@@ -625,6 +631,7 @@ impl Owner {
     /// relock once the operations already running under it finish; it takes
     /// no new ones meanwhile. Any other lease is left alone. Returns whether a
     /// standing unlock was asked to end.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn end_standing(&self) -> bool {
         self.current
             .lock()

@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
 
@@ -89,3 +90,4 @@ struct VisionSettings: View {
         })
     }
 }
+#endif
