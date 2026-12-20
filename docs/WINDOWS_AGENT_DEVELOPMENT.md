@@ -713,6 +713,9 @@ window:
 - the Chat actions buttons: in a toolbar, in all, and those named only in
   help text;
 - the enabled Send and Stop, Steer or Queue buttons;
+- the composer nodes that bound a question card, and the card's controls:
+  Answer question, Submit, Next and Other, radio buttons (and how many are
+  selected), checkboxes and answer fields showing a reply placeholder;
 - how many clipboard formats there are and whether their types are supported.
   A send must still back up each required value within the size limit.
   A failed backup stops before copying a link or drafting the prompt.
@@ -770,13 +773,39 @@ in one WARN line of `musterd.log`,
 The device report names the version of the running musterd; the version
 the shortcut points to may have been updated earlier.
 
-A Windows host's Codex desktop threads take a prompt and files only (ADR 0005). On the paired Mac or phone, confirm that the thread shows the
-composer and files, and no Stop, approval, question or queued cards, model
-choice, organization or completion, also while the Windows host shows
-Reconnecting. An older client that still asks for one of those gets
-"Codex desktop sessions on this Windows PC take prompts only; Muster does
-not offer <operation> here" from the Windows daemon, before any queue or
-ledger entry.
+A Windows host's Codex desktop threads take a prompt, files and the answers
+to question cards (ADR 0005). On the paired Mac or phone, confirm that the
+thread shows the composer, files and a pending question card, and no Stop,
+approval or queued cards, model choice, organization or completion, also
+while the Windows host shows Reconnecting. A client that still asks for one
+of those gets "Codex desktop sessions on this Windows PC take prompts and
+answers to question cards only; Muster does not offer <operation> here" from
+the Windows daemon, before any queue or ledger entry. A Windows host that
+does not advertise `agent.app.questions.v1` (an older build) takes prompts
+only, and its clients hide the card.
+
+## Accept answers to a Codex question card
+
+Use an idle Codex desktop test thread and a synthetic question: ask Codex,
+in that thread, to ask one multiple-choice question with options such as
+`Alpha` and `Beta` through its question tool and do nothing else. With the
+card on screen, run `debug ax-code` and record the question card counts:
+one composer node must bound the card, or the adapter answers nothing.
+Before answering, the ignored device test reads the same tree and presses
+nothing:
+
+```powershell
+cargo test -p muster-platform --lib the_open_thread_reads_as_a_question_tree_bounded_by_its_composer -- --ignored --nocapture
+```
+
+On the paired Mac or phone, pick an option and send the answer once. The
+adapter opens the thread, checks its link, presses the choice and Submit, and
+reports the answer only after Codex's rollout records it. Check that the card
+is gone in the Codex app and that the thread's history shows the answer. A
+stop names its stage in the client's error and in `musterd.log`: `codex
+desktop question card not found …` with content-free counts, or the
+identity and live checks of a send. When the outcome is unknown, check the
+thread in the Codex app before answering again.
 
 ## 配对桌面验收
 
