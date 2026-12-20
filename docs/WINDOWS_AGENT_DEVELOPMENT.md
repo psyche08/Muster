@@ -14,6 +14,15 @@
 模型和发送操作。刷新时核对输入内容、文本选区和阅读位置。滚动到底部后应跟随新回复；
 向上阅读时应留在原处。实机跨设备刷新另按配对测试的 AX-08 验收。
 
+## 安装 Debug 和 Release
+
+在 Windows x64 上用 WiX 3.14 生成 MSI。优先用普通用户构建，再由管理员核对
+SHA-256 并运行 `Install-MsiChannel.ps1`。已信任的管理员开发环境也可使用
+`./src/native/windows/dev.ps1 -Mode Install -Account (whoami)` 安装 Debug，
+加 `-Release` 安装 Release。切换配置时用 `-Version` 指定更高版本。
+首次安装和从 ZIP 迁移需要管理员权限。之后用普通用户验证签名更新、失败回滚、
+应用重启和服务权限。详见 [Windows README](../src/native/windows/README.md)。
+
 ## 普通用户联调 GUI、FFI 和 daemon
 
 在仓库根目录用 PowerShell 7.4 或更高版本运行。开发工具和 Cargo 产物可放在
@@ -429,7 +438,7 @@ cargo test --locked --manifest-path src/muster/Cargo.toml -p muster-terminal reo
 核对输出。通过原始 RPC 验收可沿用 CLI 默认的 30 秒请求时限；手动设置过短的
 时限可能在宿主完成前取消请求。
 
-## 与已交付的 ZIP 对照
+## 与历史 ZIP 对照
 
 如需证明截图来自特定包，在相同源码提交上给测试构建传入发行版本，例如
 `dotnet run --project $project -c Release -p:Version=1.1.57 -- --screenshots $captures`。
@@ -443,7 +452,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath $package
 ```
 
 不匹配时核对源码提交、配置、发行版本与构建输出。记录实际测试的版本、提交、
-包哈希、DPI、截图路径和通过的断言。完整 ZIP 构建、普通用户更新、固定快捷方式、
+包哈希、DPI、截图路径和通过的断言。完整 MSI 构建、普通用户更新、固定快捷方式、
 连接在线节点及隔离 daemon 的操作见 [Windows README](../src/native/windows/README.md)。
 
 便携包更新后，从固定快捷方式打开 **Settings**。`Desktop version` 是当前 GUI 的版本；
@@ -480,7 +489,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath $package
 - **Drive the installed Muster**: on the same user's interactive desktop, find the modal window titled **New session** by the GUI's process ID and check that its owner is the current Muster main window. Find the enabled **Cancel** button in that dialog and call UI Automation's `InvokePattern.Invoke()` once. Query the windows again and confirm the dialog closed and the **Agents** main window is usable again. If the control tree holds only the disabled main window, enumerate the process's top-level windows again; if the dialog still cannot be found, record the on-device step as not verified. This path calls the control directly, with no global key simulation or DLL injection. These are the English names: when **Tools › Language** is 简体中文, or it is System on a Chinese Windows, the window and buttons have Chinese names, so set Language to English before this check. [Microsoft UI Automation](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/invoke-a-control-using-ui-automation)
 - **留存实机画面**：需要核对实际显示效果时，可使用支持 Windows Graphics Capture 的工具，通过系统窗口选择器选中目标窗口再取图。先确认预览包含目标对话框；独立模态窗可能需要单独选择。记录窗口标题、版本和 DPI，在线截图仅保存在本机。仓库的 `--screenshots` 参数用于独立表单测试。[Microsoft 窗口捕获文档](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture)
 
-正式 Windows 安装和更新需要在 UAC 确认后写入 Program Files。开发构建、采集测试截图
+首次 MSI 安装需要管理员确认，后续签名更新由 MusterUpdate 服务安装。开发构建、采集测试截图
 与 UI 测试仍可使用普通用户权限。Wintun 启动授权、TPM 在场确认
 或账户登录由用户在系统窗口完成。验证聊天优先只读重开已有测试会话，新增真实
 消息发送应提前说明用途。公开文档和版本库只使用合成截图、路径和设备记录。
@@ -540,7 +549,7 @@ dotnet run --project src/native/tests/windows-agent-catalog/WindowsAgentCatalog.
 在要配置的 Chrome 配置文件中将 `chrome://extensions/` 粘贴到地址栏，按 Enter。
 也可通过 Chrome 菜单中的 **Extensions → Manage extensions** 进入。打开 **Developer mode**，
 选择 **Load unpacked** 并选中 Muster 显示的目录，再回到 Muster 点 **Check connection**。
-便携包的 `Apply-Update.cmd` 负责注册原生宿主。Chrome 会保存手动选择的解压目录。
+MSI 负责注册原生宿主。Chrome 会保存手动选择的解压目录。
 复核升级时分别记录已注册的宿主路径和测试配置中扩展的来源目录。
 
 验收导航时使用独立的临时 Chrome 配置。通过 UI Automation 核对该窗口的地址栏和

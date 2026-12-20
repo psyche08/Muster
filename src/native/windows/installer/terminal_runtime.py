@@ -74,8 +74,8 @@ def stage_runtime(work):
 
     sources = []
     notices = ["Windows conversation terminal", "",
-               "Corresponding sources and MSYS2 build recipes are included in Terminal-Sources/",
-               "in the distribution ZIP. The unchanged upstream source packages are listed below.",
+               "Corresponding sources and MSYS2 build recipes accompany the distribution.",
+               "The unchanged upstream source packages are listed below.",
                "License texts and copyright notices accompany the libraries and sources.", ""]
     for package, digest in SOURCES.items():
         name = package + ".src.tar.zst"

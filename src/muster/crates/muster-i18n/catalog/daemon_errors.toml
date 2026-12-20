@@ -2082,8 +2082,8 @@ zh-Hans = "该预留属于另一项授权"
 note = "Sent as invalid."
 
 [run_apply_update_ps1_from_extracted]
-en = "Run Apply-Update.ps1 from the extracted Windows package to register the browser host"
-zh-Hans = "请从解压后的 Windows 安装包中运行 Apply-Update.ps1 以注册浏览器宿主"
+en = "Install or repair the Muster MSI to register the browser host"
+zh-Hans = "请安装或修复 Muster MSI 以注册浏览器宿主"
 note = "Sent as unavailable."
 
 [scheduler_desktop_control_requires_macos]

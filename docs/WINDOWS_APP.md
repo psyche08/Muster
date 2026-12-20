@@ -19,6 +19,7 @@ the MSI channel and the `MusterNetwork` service are in
 | `musterd.exe` | The daemon. Started by `Muster.exe` as its child, or by `--resume-existing-device` for an enrolled node. |
 | `muster.exe` | Command line, in the release's `cli` folder. |
 | `muster-vnet.exe` | Network-only node for a computer without the desktop ([network](architecture/network.md)). |
+| `muster-update.exe` | Demand-start LocalSystem updater for signed, newer MSI releases. |
 | `muster-tun.exe` | Wintun helper; runs as the `MusterNetwork` service when installed. |
 | `muster-browser-host.exe` | Chrome native messaging host. |
 
@@ -129,9 +130,9 @@ selectable, wrapping text field with a vertical scroll bar
   changes at once.
 - The daemon is not a Windows service. The desktop starts it, or the
   enrolled user resumes it with `musterd.exe --resume-existing-device`.
-- The portable ZIP has no Authenticode signature. It installs by hand
-  through UAC after the person checks its SHA-256, and it has no MSI
-  update feed.
+- Debug and Release use a single WiX MSI family. Bootstrap, ZIP migration
+  and local builds require administrator approval. Subsequent signed
+  upgrades use `MusterUpdate`. Installed acceptance is still open.
 - The full desktop and the network-only node cannot run for the same
   account at the same time.
 - Desktop chat control needs an unlocked interactive session and depends

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sign a desktop update feed with an offline P-256 release key; never copy the key.
 
-Velopack feeds (releases.<channel>.json) and the Windows Installer patch feed
+Velopack feeds (releases.<channel>.json) and the Windows Installer feed
 (msi.win-x64.json, written by msi-feed.py; ADR 0021) are signed the same way:
 P-256/SHA-256 over UTF8(file name) + LF + the exact JSON bytes.
 """
@@ -18,7 +18,7 @@ parser.add_argument('--key', type=Path, required=True)
 args = parser.parse_args()
 MSI_FEED = 'msi.win-x64.json'
 if args.feed.name not in {f'releases.{p}.json' for p in ('osx-arm64', 'osx-x64', 'win-arm64', 'win-x64')} | {MSI_FEED}:
-    parser.error('expected a platform/architecture release feed or the MSI patch feed')
+    parser.error('expected a platform/architecture release feed or the MSI feed')
 data = args.feed.read_bytes()
 feed = json.loads(data)
 
@@ -41,7 +41,7 @@ if args.feed.name == MSI_FEED:
         msi_feed.check(feed, args.feed.parent)
     except ValueError as error:
         parser.error(str(error))
-    count = len(feed['patches'])
+    count = 1
 else:
     # Only full packages are allowed by the updater. Publish packages before feed.
     for asset in feed['Assets']:

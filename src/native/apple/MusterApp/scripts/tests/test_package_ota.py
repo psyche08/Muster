@@ -20,12 +20,14 @@ def page(mac_version=None, **downloads):
 class PageTests(unittest.TestCase):
     def test_additional_downloads_use_the_product_version_and_are_opt_in(self):
         root = 'https://linsheng.dev:8443/muster/'
-        win = root + 'desktop/Muster-1.0.36-win-x64.zip'
+        win = root + 'desktop/Muster-1.0.36-x64.msi'
         apk = root + 'android/Muster-1.0.36-android.apk'
         for windows in (False, True):
             for android in (False, True):
                 html = page('1.0.40', windows=windows, android=android)
                 self.assertEqual(win in html, windows)
+                self.assertEqual(root + 'desktop/Install-MsiChannel-1.0.36.ps1' in html, windows)
+                self.assertNotIn('Apply-Update.cmd', html)
                 self.assertEqual(apk in html, android)
                 self.assertEqual(root + 'desktop/SHA256SUMS' in html, windows)
                 self.assertEqual(root + 'android/SHA256SUMS' in html, android)

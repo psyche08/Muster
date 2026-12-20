@@ -68,10 +68,9 @@ replaces".
   and again before submitting. (was 0234, 0488)
 - The shell writes the same bounded application log as the Mac app
   ([ADR 0022](0022-diagnostics.md)). (was 0235)
-- The portable x64 ZIP installs by hand through the UAC installer
-  (`Apply-Update.cmd`). It has no Authenticode signature, and its release
-  notes say so. No MSI update feed is published for the ZIP; the MSI
-  channel is part of [ADR 0021](0021-updates-and-distribution.md).
+- Install both Debug and Release with the machine MSI. The desktop
+  delegates updates to Shared Rust and the service in
+  [ADR 0021](0021-updates-and-distribution.md).
   (was 0466)
 
 ### 2. One maximized window per user session
@@ -270,9 +269,7 @@ replaces".
   exclusive lock. (was 0232, 0236)
 - The Codex title-menu selector depends on the provider's toolbar shape and
   must be checked when ChatGPT changes. (was 0488)
-- Without Authenticode, Windows may mark the downloaded ZIP; the person
-  verifies its published SHA-256 and unblocks it before installing.
-  (was 0466)
+- Local development MSI installs need explicit administrator approval.
 
 ## Verification
 
@@ -356,3 +353,7 @@ entry here: what changed, why, and how it was verified.
   WindowsWorktree passed at 192 DPI; the installed paired check of refresh,
   history, disclosure and return to latest is reported separately. (Written
   as archived ADR 0545 on main the same day, then folded in here.)
+
+- 2026-12-20. Use the same WiX machine installation for both profiles to
+  exercise service registration during development. Both local packages
+  compiled and passed MSI table checks. Live service installation remains open.

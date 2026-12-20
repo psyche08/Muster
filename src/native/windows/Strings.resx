@@ -183,7 +183,7 @@
     <value>Local Chrome</value>
   </data>
   <data name="browser_register_host" xml:space="preserve">
-    <value>Run Apply-Update.cmd from the extracted Muster package to register the native host.</value>
+    <value>Install or repair the Muster MSI to register the native host.</value>
   </data>
   <data name="browser_remote_chrome" xml:space="preserve">
     <value>Remote Chrome</value>
