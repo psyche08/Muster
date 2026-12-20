@@ -34,14 +34,14 @@ cases and report installed-device results separately from CI.
 
 ## Architecture Decision Records (ADR)
 
-- A decision about architecture, security, a protocol, a permission or authorization policy, or a cross-platform boundary needs a decision record in `docs/adr/` in the same change. Before changing a domain, read its record and its fact document (`docs/adr/README.md` lists both).
+- A decision about architecture, security, a protocol, a permission or authorization policy, or a cross-platform boundary needs a decision record in `docs/adr/` in the same pull request. Before changing a domain, read its record and its fact document (`docs/adr/README.md` lists both).
 - Changes that make no such decision (pure bug fixes, tests, documentation, refactors, version bumps) need no record. Give each such commit the trailer `ADR: none — <reason>`, in the trailer block with `Co-Authored-By`.
 - A change on a subject an existing record covers amends that record: rewrite its sections so they state the decision in force, and add a dated entry under its `## Amendments` (what changed, why, verification). Take a new number only for a subject no record covers. Do not open a new record that supersedes one in force.
 - There is one record per domain, with a `- Domain:` tag and a fact document. Keep the fact document current in the same change: it is the single source of truth for the domain's current state, and the record holds the decisions and their reasons.
 - A replaced record moves to `docs/adr/archive/` with its old number and a Status line naming the record that replaced it. Numbering restarted at 0001 on 2026-12-18 (ADR 0001): archived numbers are not ADR numbers any more. Cite current records ("ADR 0004"); a precise reference to an archived record says "archived ADR 0436 §10" and links its file.
 - Releases are recorded in `docs/RELEASES.md`, not as decision records.
 - Use `docs/adr/template.md` for a new record and add it to `docs/adr/README.md`. Link the records a pull request adds or amends in its description, and record unresolved validation or manual prerequisites honestly.
-- Run `scripts/check-adr.sh origin/main` before a direct push, or before opening and before merging a pull request. It passes when the branch adds or amends a record directly under `docs/adr/`, or when every commit that is not a merge carries an `ADR: none — <reason>` trailer; an index or template edit alone does not satisfy it.
+- Run `scripts/check-adr.sh origin/main` before opening and before merging the pull request. It passes when the branch adds or amends a record directly under `docs/adr/`, or when every commit that is not a merge carries an `ADR: none — <reason>` trailer; an index or template edit alone does not satisfy it.
 
 ## Turn completion and commits
 
@@ -54,8 +54,7 @@ cases and report installed-device results separately from CI.
 ## Branches, worktrees, and landing work
 
 - Keep the primary checkout on `main`. Do each session's development in its own linked worktree on a new branch started from `origin/main`; do not switch the primary checkout to a session branch.
-- For the repository owner's own updates, land verified work directly from the session worktree without a pull request unless the owner requests one. Fetch `origin/main`, verify it is an ancestor of HEAD, run `scripts/check-adr.sh origin/main`, then `git push origin HEAD:main`. Verify the remote commit and run `scripts/worktree-gc.sh`. If the host rejects direct landing, report the block. Do not force push, change protection rules or open a fallback pull request.
-- For other contributors, when the work the user asked for is complete and its verification is reported, land it in the same turn from the session's worktree: run `scripts/check-adr.sh origin/main`, push the branch, and open a pull request with an English title and description. Wait for its CI checks (`gh pr checks <number> --watch`), merge it with a merge commit (`gh pr merge <number> --merge`), delete the remote branch (`git push origin --delete <branch>`), then run `scripts/worktree-gc.sh`. "No checks reported" means CI did not answer, not that it passed (ADR 0001); say so in the report.
+- When the work the user asked for is complete and its verification is reported, land it in the same turn from the session's worktree: run `scripts/check-adr.sh origin/main`, push the branch, and open a pull request with an English title and description. Wait for its CI checks (`gh pr checks <number> --watch`), merge it with a merge commit (`gh pr merge <number> --merge`), delete the remote branch (`git push origin --delete <branch>`), then run `scripts/worktree-gc.sh`. "No checks reported" means CI did not answer, not that it passed (ADR 0001); say so in the report.
 - If landing fails (CI failure, merge conflict, missing credentials), fix it, or report the failure and the pull request link in the final response. Do not leave finished work unmerged without saying so.
 - Do not remove worktrees or branches by hand. `scripts/worktree-gc.sh` removes only worktrees that are clean, landed on `origin/main`, not in use, and idle, and deletes their branches; it never discards uncommitted or unmerged work. Run it with `--dry-run` to see what it would do.
 
