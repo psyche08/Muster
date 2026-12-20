@@ -14,7 +14,7 @@ enum Awaited {
     /// sessions already there, which cannot be this creation's receipt.
     Create {
         request: v1::AgentNativeCreateRequest,
-        lookup: v1::AgentNativeCreateRequest,
+        lookup: Box<v1::AgentNativeCreateRequest>,
         baseline: Vec<String>,
     },
 }
@@ -84,7 +84,7 @@ impl ReceiptWait {
                 (
                     Awaited::Create {
                         request: request.clone(),
-                        lookup,
+                        lookup: Box::new(lookup),
                         baseline,
                     },
                     request.encode_to_vec(),
