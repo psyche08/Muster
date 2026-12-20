@@ -197,13 +197,14 @@ fn base64url(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The credentials file's text: the file under the source's home, else on
-/// macOS the Keychain item the CLI keeps instead (the system asks the user
-/// once; nothing unlocks a keychain).
-pub fn credentials_text(cloud: &Cloud, home: &Path) -> Result<String, CloudError> {
+/// The credentials file's text under the source's home, else on macOS the
+/// Keychain items the CLI keeps instead (the system asks the user once;
+/// nothing unlocks a keychain). One text from the file; from the Keychain,
+/// every candidate item, so the caller can take the freshest.
+pub fn credentials_texts(cloud: &Cloud, home: &Path) -> Result<Vec<String>, CloudError> {
     let path = home.join(cloud.credentials.file);
     match std::fs::read_to_string(&path) {
-        Ok(text) => return Ok(text),
+        Ok(text) => return Ok(vec![text]),
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             return Err(CloudError::SignedOut(format!(
                 "{} is unreadable: {error}",
@@ -212,10 +213,11 @@ pub fn credentials_text(cloud: &Cloud, home: &Path) -> Result<String, CloudError
         }
         Err(_) => {}
     }
-    if let Some(service) = cloud.credentials.keychain
-        && let Some(text) = keychain_item(service)
-    {
-        return Ok(text);
+    if let Some(service) = cloud.credentials.keychain {
+        let texts = keychain_items(service);
+        if !texts.is_empty() {
+            return Ok(texts);
+        }
     }
     Err(CloudError::SignedOut(format!(
         "no {} under {}; sign in with the CLI on this Mac",
@@ -224,36 +226,121 @@ pub fn credentials_text(cloud: &Cloud, home: &Path) -> Result<String, CloudError
     )))
 }
 
-/// The generic password `service` from the user's keychains, via the
+/// The generic passwords named `service` from the user's keychains, via the
 /// system's own tool; a locked keychain or a refused prompt yields nothing.
+///
+/// The CLI keeps its item under the login user's account name and refreshes
+/// only that one. A keychain can also hold an older item of the same service
+/// under another account, and an ask by service alone returns whichever the
+/// keychain lists first, so the account's item is asked for first and the
+/// service-only answer is kept as a second candidate.
 #[cfg(target_os = "macos")]
-fn keychain_item(service: &str) -> Option<String> {
-    let output = std::process::Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", service, "-w"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
+fn keychain_items(service: &str) -> Vec<String> {
+    let ask = |account: Option<&str>| {
+        let mut command = std::process::Command::new("/usr/bin/security");
+        command.args(["find-generic-password", "-s", service]);
+        if let Some(account) = account {
+            command.args(["-a", account]);
+        }
+        let output = command
+            .arg("-w")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        (!text.is_empty()).then_some(text)
+    };
+    let mut texts: Vec<String> = Vec::new();
+    for text in [
+        login_name().as_deref().and_then(|a| ask(Some(a))),
+        ask(None),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !texts.contains(&text) {
+            texts.push(text);
+        }
+    }
+    texts
+}
+
+/// The login name of the process's user, as the CLI names its Keychain
+/// account.
+#[cfg(target_os = "macos")]
+fn login_name() -> Option<String> {
+    let mut buffer = vec![0 as libc::c_char; 4096];
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: every pointer refers to storage that outlives the call, and
+    // `found` is either null or points at `entry`, whose strings live in
+    // `buffer`.
+    let status = unsafe {
+        libc::getpwuid_r(
+            libc::geteuid(),
+            &mut entry,
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            &mut found,
+        )
+    };
+    if status != 0 || found.is_null() || entry.pw_name.is_null() {
         return None;
     }
-    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    (!text.is_empty()).then_some(text)
+    // SAFETY: `pw_name` is a NUL-terminated string inside `buffer`.
+    let name = unsafe { std::ffi::CStr::from_ptr(entry.pw_name) };
+    name.to_str()
+        .ok()
+        .filter(|n| !n.is_empty())
+        .map(String::from)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn keychain_item(_service: &str) -> Option<String> {
-    None
+fn keychain_items(_service: &str) -> Vec<String> {
+    Vec::new()
 }
 
 pub fn read_credentials(cloud: &Cloud, home: &Path) -> Result<Credentials, CloudError> {
-    let text = credentials_text(cloud, home)?;
-    let json: Value = serde_json::from_str(&text).map_err(|error| {
-        CloudError::SignedOut(format!(
-            "{} is not JSON: {error}; sign in with the CLI on this Mac",
-            cloud.credentials.file
-        ))
-    })?;
-    Credentials::from_json(cloud, &json)
+    freshest_credentials(cloud, credentials_texts(cloud, home)?)
+}
+
+/// The credentials among `texts` whose token lasts longest (one with no
+/// known expiry counts as lasting); the first text's error when none parses.
+pub fn freshest_credentials(cloud: &Cloud, texts: Vec<String>) -> Result<Credentials, CloudError> {
+    let mut best: Option<Credentials> = None;
+    let mut first_error = None;
+    for text in texts {
+        let parsed = serde_json::from_str::<Value>(&text)
+            .map_err(|error| {
+                CloudError::SignedOut(format!(
+                    "{} is not JSON: {error}; sign in with the CLI on this Mac",
+                    cloud.credentials.file
+                ))
+            })
+            .and_then(|json| Credentials::from_json(cloud, &json));
+        match parsed {
+            Ok(credentials) => {
+                let lasts = |c: &Credentials| c.expires_unix.unwrap_or(u64::MAX);
+                if best.as_ref().is_none_or(|b| lasts(&credentials) > lasts(b)) {
+                    best = Some(credentials);
+                }
+            }
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    best.ok_or_else(|| {
+        first_error.unwrap_or_else(|| {
+            CloudError::SignedOut(format!(
+                "no {}; sign in with the CLI on this Mac",
+                cloud.credentials.file
+            ))
+        })
+    })
 }
 
 /// A session as the cloud lists it.
@@ -1161,6 +1248,46 @@ mod tests {
         assert!(codex.credentials.keychain.is_none());
         assert!(matches!(
             read_credentials(codex, missing.path()),
+            Err(CloudError::SignedOut(_))
+        ));
+    }
+
+    /// The Keychain account asked for is the login name the CLI files its
+    /// item under.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_keychain_account_is_the_login_name() {
+        let name = login_name().expect("a login name");
+        if let Ok(user) = std::env::var("USER") {
+            assert_eq!(name, user);
+        }
+    }
+
+    /// A keychain can keep a stale item of the CLI's service beside the one
+    /// the CLI refreshes; the freshest token wins whichever comes first.
+    #[test]
+    fn the_freshest_of_several_keychain_items_is_used() {
+        let claude = crate::profile::cloud("claude").unwrap();
+        let item = |token: &str, ms: u64| {
+            json!({"claudeAiOauth": {"accessToken": token, "expiresAt": ms}}).to_string()
+        };
+        let stale = item("stale", 1_765_000_000_000);
+        let fresh = item("fresh", 2_000_000_000_000);
+        for texts in [
+            vec![stale.clone(), fresh.clone()],
+            vec![fresh.clone(), stale.clone()],
+        ] {
+            let c = freshest_credentials(claude, texts).unwrap();
+            assert_eq!(c.token, "fresh");
+        }
+        let c = freshest_credentials(claude, vec!["not json".into(), fresh]).unwrap();
+        assert_eq!(c.token, "fresh");
+        assert!(matches!(
+            freshest_credentials(claude, vec!["not json".into()]),
+            Err(CloudError::SignedOut(ref m)) if m.contains("not JSON")
+        ));
+        assert!(matches!(
+            freshest_credentials(claude, vec![]),
             Err(CloudError::SignedOut(_))
         ));
     }
