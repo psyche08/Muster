@@ -103,7 +103,10 @@ numbers.
   pull request cancels the run it replaces; each push to `main` and each
   manual run keeps its own. Local checks proportional to the change still run
   before a pull request opens, and reports say which local and hosted checks
-  ran. (was 0016, 0023; amended 2026-12-20)
+  ran. macOS jobs run on `macos-latest`, not a pinned image: GitHub cancels
+  a retired image's jobs without failing them, so a pinned image goes quiet
+  instead of red. The Swift job pins `ubuntu-24.04` while `setup-swift`
+  refuses the newer image. (was 0016, 0023; amended 2026-12-20)
 - The Linux job keeps the full test suite, strict lints and the network
   namespace acceptance. It sets `CARGO_PROFILE_DEV_DEBUG=0`,
   `CARGO_PROFILE_TEST_DEBUG=0` and `CARGO_INCREMENTAL=0` for the job only, so
@@ -341,4 +344,21 @@ entry here: what changed, why, and how it was verified.
   pull request now cancels the run it replaces. The §2 ruleset still requires
   no status check, now because path filters leave many pull requests without
   one. Verified: all five workflows parse, and none still triggers on
-  `claude/**`. VERIFICATION-PENDING
+  `claude/**`. The first runs found what had broken while Actions was off,
+  fixed in the same pull request: macos-14 was retired, so its jobs were
+  cancelled without failing (now `macos-latest`, §3); ubuntu-latest moved
+  to 26.04, which `setup-swift` refuses (the Swift job pins `ubuntu-24.04`)
+  and whose `sudo` ignores `-E` (the vnet acceptance passes cargo's
+  settings by name); 22 display strings broke ADR 0018; Linux builds and
+  lints failed on macOS-only code in `muster-agent`, `musterd` and six
+  MusterUI files, on `String(localized:)`, which Foundation lacks on Linux,
+  and on a voice test of Apple-only code; and the Swift job's core needed
+  the test-only software key, since the runner has no TPM. Three timing
+  tests failed once each on the hosted runners and passed locally and on
+  the next run: two macOS network tests,
+  `concurrent_service_streams_reuse_one_peer_connection` and
+  `payload_identity_ignored`, which lost a stream when the peer connection
+  was replaced, and a Linux provider-queue test, which now waits longer.
+  All 14 jobs of the five workflows then passed on one commit, including
+  the Linux workspace tests, the network namespace acceptance, the Swift
+  tests on Linux and the macOS workspace build and tests.
