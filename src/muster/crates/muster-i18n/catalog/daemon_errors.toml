@@ -1326,6 +1326,11 @@ en = "{app} desktop sessions on this Windows PC take prompts only; Muster does n
 zh-Hans = "这台 Windows 电脑上的 {app} 桌面会话只接受 prompt；Muster 在此不提供 {what}"
 note = "Sent as unavailable."
 
+[windows_takes_prompts_and_answers_only]
+en = "{app} desktop sessions on this Windows PC take prompts and answers to question cards only; Muster does not offer {what} here"
+zh-Hans = "这台 Windows 电脑上的 {app} 桌面会话只接受 prompt 和问题卡片的回答；Muster 在此不提供 {what}"
+note = "Sent as unavailable: a Windows host answers a Codex thread's question cards beside sending (ADR 0005)."
+
 [brightness_control_stopped]
 en = "display brightness control has stopped"
 zh-Hans = "显示器亮度控制已停止"

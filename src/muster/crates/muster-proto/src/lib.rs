@@ -50,6 +50,11 @@ pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
 /// a Windows one advertises it; a Windows host's Codex adapter only sends
 /// (ADR 0005).
 pub const APP_CONTROL: &str = "agent.app.control.v1";
+/// DeviceInfo capability: beside sending, the host's Accessibility adapter
+/// answers a Codex desktop thread's question cards (request_user_input).
+/// A Windows host advertises it in place of [`APP_CONTROL`]; a host that
+/// advertises [`APP_CONTROL`] answers them already (ADR 0005).
+pub const APP_QUESTIONS: &str = "agent.app.questions.v1";
 /// DeviceInfo capability: Orca's sessions are controlled through Orca's own
 /// runtime on this host. Advertised by every host with an agent service:
 /// Orca's control is always on (ADR 0011). It used to mean that the Mac's

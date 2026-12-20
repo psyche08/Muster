@@ -742,6 +742,8 @@ pub async fn set_chat_mode(
 
 pub(crate) enum NativePreparation {
     Send,
+    /// Answers to a question card (`AgentRespondRequest.answers`).
+    Answer,
     Inspect,
     Other,
 }
@@ -752,8 +754,10 @@ pub(crate) async fn prepare_native_request(
     session: &str,
     action: NativePreparation,
 ) -> Result<(), crate::Error> {
+    // A Windows host's Codex adapter sends and answers question cards
+    // through the thread's own window, and does nothing else (ADR 0005).
     #[cfg(windows)]
-    if matches!(action, NativePreparation::Send)
+    if matches!(action, NativePreparation::Send | NativePreparation::Answer)
         && drives_desktop(daemon.platform().as_ref())
         && agent
             .session(session)
@@ -762,10 +766,11 @@ pub(crate) async fn prepare_native_request(
     {
         if !agent.retains_native_controller(session) {
             let source = agent.send_receipt_source(session);
+            let questions = agent.question_source(session);
             let id = session.to_owned();
             let pending = agent.desktop_write_guard(session);
             let controller = muster_agent::control_guard::spawn_blocking(move || {
-                muster_platform::attach_code(id, source, pending)
+                muster_platform::attach_code(id, source, questions, pending)
             })
             .await
             .map_err(|_| {

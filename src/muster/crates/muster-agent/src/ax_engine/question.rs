@@ -142,6 +142,46 @@ impl<E> Tree<E> {
         Some(Self { nodes })
     }
 
+    /// The nodes of a whole window snapshot `ax` (a Windows UI Automation
+    /// read), each with its element from `elements`, by index. The
+    /// composer is what the profile's composer selector matches and the
+    /// nodes `composer` names, which the adapter found by its own rules. A
+    /// snapshot has no disclosure facts: nothing reads as collapsed.
+    ///
+    /// `None` when the snapshot is partial or an element is missing: a
+    /// form is chosen as the only match among everything that was to be
+    /// read, which a partial tree cannot show (ADR 0009).
+    pub fn of_snapshot(
+        ax: &crate::desktop_chat::AxTree,
+        controls: &Controls,
+        composer: &[usize],
+        elements: Vec<E>,
+    ) -> Option<Self> {
+        if !ax.complete || elements.len() != ax.nodes.len() {
+            return None;
+        }
+        let nodes = ax
+            .nodes
+            .iter()
+            .zip(elements)
+            .enumerate()
+            .map(|(index, (node, element))| Node {
+                element,
+                parent: node.parent,
+                role: node.role.clone(),
+                labels: [&node.title, &node.description, &node.value]
+                    .into_iter()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| normalized(s))
+                    .collect(),
+                enabled: node.enabled,
+                composer: composer.contains(&index) || controls.composer.matches(node),
+                collapsed: false,
+            })
+            .collect();
+        Some(Self { nodes })
+    }
+
     fn inside(&self, mut id: usize, root: usize) -> bool {
         loop {
             if id == root {
@@ -1782,6 +1822,57 @@ mod tests {
         // The same walk again, once the app answers, is whole.
         let capture = form_capture(&mut host, area, &CLAUDE);
         assert!(Tree::of(&capture, &CLAUDE, |_| Some(())).is_some());
+    }
+
+    /// A Windows snapshot is a tree as a capture is; the adapter's own
+    /// composer and the profile's both bound the form, and a partial read
+    /// or a missing element decides nothing.
+    #[test]
+    fn a_window_snapshot_is_a_tree_bounded_by_either_composer() {
+        let node = |parent: Option<usize>, role: &str, title: &str| AxNode {
+            role: role.into(),
+            title: title.into(),
+            value: if role == "AXStaticText" {
+                title.into()
+            } else {
+                String::new()
+            },
+            parent,
+            enabled: true,
+            ..Default::default()
+        };
+        let mut ax = crate::desktop_chat::AxTree {
+            nodes: vec![
+                node(None, "AXWebArea", ""),
+                node(Some(0), "AXGroup", ""),
+                node(Some(1), "AXStaticText", "First?"),
+                node(Some(1), "AXRadioButton", "Yes"),
+                node(Some(1), "AXButton", "Submit"),
+                node(Some(0), "AXTextArea", ""),
+                node(Some(0), "AXTextArea", "Ask anything"),
+            ],
+            complete: true,
+        };
+        let q = question("0", "First?");
+        let pending = PendingInteraction {
+            questions: vec![q.clone()],
+            ..Default::default()
+        };
+        let tree = Tree::of_snapshot(&ax, &CODEX, &[5], (0..7).collect()).unwrap();
+        let composers: Vec<_> = (0..7).filter(|&i| tree.nodes[i].composer).collect();
+        assert_eq!(composers, [5, 6]);
+        assert_eq!(tree.nodes[2].labels, ["First?", "First?"]);
+        let form = tree.ready_form(&pending, &q, codex(), true).unwrap();
+        assert_eq!((form.root, form.choices.as_slice()), (1, &[3][..]));
+        assert_eq!(tree.command(&form, codex().submit), Some(4));
+        // The card's controls are not reached from beside the composer.
+        ax.nodes[4].parent = Some(0);
+        let tree = Tree::of_snapshot(&ax, &CODEX, &[5], (0..7).collect()).unwrap();
+        let form = tree.form_for(&pending, &q, codex()).unwrap();
+        assert_eq!(tree.command(&form, codex().submit), None);
+        assert!(Tree::of_snapshot(&ax, &CODEX, &[5], (0..6).collect()).is_none());
+        ax.complete = false;
+        assert!(Tree::of_snapshot(&ax, &CODEX, &[5], (0..7).collect()).is_none());
     }
 
     #[test]

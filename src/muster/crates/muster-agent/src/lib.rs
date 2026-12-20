@@ -47,6 +47,7 @@ pub mod local_path;
 pub mod model;
 mod muster_archive;
 pub mod native_approval;
+pub mod native_code_answer;
 pub mod native_code_send;
 pub mod native_identity;
 pub mod native_key;

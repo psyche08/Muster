@@ -4083,6 +4083,7 @@ async fn native_operation(
     use crate::agent_bridge::NativePreparation;
     let action = match &request {
         Req::AgentSend(_) => NativePreparation::Send,
+        Req::AgentRespond(r) if !r.answers.is_empty() => NativePreparation::Answer,
         Req::AgentInspect(_) => NativePreparation::Inspect,
         _ => NativePreparation::Other,
     };
@@ -4416,21 +4417,23 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
 /// Whether this build's Accessibility adapter controls desktop agent
 /// sessions beyond a prompt, which its DeviceInfo advertises as
 /// `muster_proto::APP_CONTROL` (ADR 0005). A Windows build's Codex adapter
-/// only sends (ADR 0005). On a platform without a desktop adapter only a
-/// controller attached in-process drives a session, and its own checks
-/// decide, as before.
+/// sends and answers question cards, and does nothing else: it advertises
+/// `muster_proto::APP_QUESTIONS` instead (ADR 0005). On a platform without
+/// a desktop adapter only a controller attached in-process drives a
+/// session, and its own checks decide, as before.
 pub(crate) const APP_CONTROL: bool = !cfg!(windows);
 
 /// The services of this build's DeviceInfo that its own host limit reads.
-const HOST_SERVICES: &[&str] = if APP_CONTROL {
+pub(crate) const HOST_SERVICES: &[&str] = if APP_CONTROL {
     &[muster_proto::APP_CONTROL]
 } else {
-    &[]
+    &[muster_proto::APP_QUESTIONS]
 };
 
 /// Refuses, before any queue or ledger entry, what this host's own adapter
 /// does not implement for the session: on a Windows host, everything but a
-/// prompt to a desktop agent session. Clients hide the same controls
+/// prompt to a desktop agent session, and the answers to a Codex thread's
+/// question cards. Clients hide the same controls
 /// (`muster_agent::route::host_limit`).
 fn require_host_adapter(
     app: &muster_agent::profile::App,
@@ -4483,16 +4486,25 @@ fn host_offers_on(
     services: &[&str],
 ) -> Result<(), Error> {
     let domain = muster_agent::session_ref::Domain::of(session);
-    if muster_agent::route::host_limit(app.app.provider, domain, platform, services)
-        .offers(capability)
-    {
+    let limit = muster_agent::route::host_limit(app.app.provider, domain, platform, services);
+    if limit.offers(capability) {
         return Ok(());
     }
-    Err(Error::Unavailable(muster_agent::display!(
-        daemon_errors::WINDOWS_TAKES_PROMPTS_ONLY,
-        app = app.app.agent_label,
-        what = capability.what()
-    )))
+    Err(Error::Unavailable(
+        if limit.offers(muster_agent::route::Capability::Questions) {
+            muster_agent::display!(
+                daemon_errors::WINDOWS_TAKES_PROMPTS_AND_ANSWERS_ONLY,
+                app = app.app.agent_label,
+                what = capability.what()
+            )
+        } else {
+            muster_agent::display!(
+                daemon_errors::WINDOWS_TAKES_PROMPTS_ONLY,
+                app = app.app.agent_label,
+                what = capability.what()
+            )
+        },
+    ))
 }
 
 /// Rejects an operation the session's app does not declare in its profile
@@ -5536,8 +5548,9 @@ mod host_adapter_tests {
     use muster_agent::route::Capability;
 
     /// Only a Windows build refuses, before any queue, what its Codex
-    /// adapter does not implement; it advertises no control service, and
-    /// every other build advertises one and refuses nothing here (ADR 0005).
+    /// adapter does not implement; it advertises the question service in
+    /// place of the control service, and every other build advertises the
+    /// control service and refuses nothing here (ADR 0005).
     #[test]
     fn only_a_windows_build_limits_desktop_sessions_to_prompts() {
         let app = muster_agent::profile::app("codex").unwrap();
@@ -5545,7 +5558,11 @@ mod host_adapter_tests {
         for capability in Capability::ALL {
             assert_eq!(
                 host_offers(app, thread, capability).is_ok(),
-                !cfg!(windows) || matches!(capability, Capability::Send | Capability::Files),
+                !cfg!(windows)
+                    || matches!(
+                        capability,
+                        Capability::Send | Capability::Files | Capability::Questions
+                    ),
                 "{capability:?}"
             );
             // A Chat-mode conversation goes through Chat mode's adapter.
@@ -5560,14 +5577,23 @@ mod host_adapter_tests {
             !cfg!(windows)
         );
         assert_eq!(APP_CONTROL, !cfg!(windows));
-        assert_eq!(HOST_SERVICES.is_empty(), cfg!(windows));
+        assert_eq!(
+            HOST_SERVICES,
+            if cfg!(windows) {
+                &[muster_proto::APP_QUESTIONS][..]
+            } else {
+                &[muster_proto::APP_CONTROL][..]
+            }
+        );
     }
 
     /// The Windows refusal itself, run on every build platform: a Windows
     /// host that does not advertise the control service refuses everything
     /// but a prompt and files to a desktop agent session, naming the
     /// operation; a prompt, a Chat-mode conversation, a Windows host that
-    /// advertises the service, and any other platform pass (ADR 0005).
+    /// advertises the service, and any other platform pass. A Windows host
+    /// that advertises the question service also takes a Codex thread's
+    /// answers, and says so when it refuses the rest (ADR 0005).
     #[test]
     fn a_windows_host_refuses_all_but_a_prompt_and_says_what() {
         let app = muster_agent::profile::app("codex").unwrap();
@@ -5683,6 +5709,32 @@ mod host_adapter_tests {
         assert!(require_host_adapter_on(app, thread, &send, "windows", &[]).is_ok());
         for capability in [Capability::Send, Capability::Files] {
             assert!(host_offers_on(app, thread, capability, "windows", &[]).is_ok());
+        }
+        // A host that answers question cards takes a Codex thread's
+        // answers and still refuses the rest, saying what it does take.
+        let questions = &[muster_proto::APP_QUESTIONS][..];
+        let answers_too = |capability: Capability| {
+            format!(
+                "Codex desktop sessions on this Windows PC take prompts and answers to question cards only; Muster does not offer {} here",
+                capability.what()
+            )
+        };
+        for (request, capability) in &refused {
+            let result = require_host_adapter_on(app, thread, request, "windows", questions);
+            match (capability, result) {
+                (Capability::Questions, Ok(())) => {}
+                (_, Err(Error::Unavailable(text))) => {
+                    assert_eq!(text, answers_too(*capability), "{capability:?}")
+                }
+                (_, other) => panic!("{capability:?}: {other:?}"),
+            }
+        }
+        assert!(require_host_adapter_on(app, thread, &send, "windows", questions).is_ok());
+        // Claude's desktop threads do not answer through this host.
+        let claude = muster_agent::profile::app("claude").unwrap();
+        match host_offers_on(claude, thread, Capability::Questions, "windows", questions) {
+            Err(Error::Unavailable(text)) => assert!(text.contains("take prompts only"), "{text}"),
+            other => panic!("claude questions: {other:?}"),
         }
     }
 }

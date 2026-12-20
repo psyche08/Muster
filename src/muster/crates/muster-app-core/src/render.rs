@@ -2572,7 +2572,8 @@ mod host_capability_tests {
         assert!(!offers(&state, &read_only, Capability::Interrupt));
     }
 
-    /// A Windows host's Codex desktop thread offers a prompt and its files
+    /// A Windows host's Codex desktop thread offers a prompt and its files,
+    /// and its question cards where the host advertises it answers them,
     /// and nothing the host's adapter would refuse; its Chat-mode
     /// conversations and a Mac's threads keep their controls (ADR 0005).
     #[test]
@@ -2586,6 +2587,10 @@ mod host_capability_tests {
         state
             .manual_devices
             .insert("pc".into(), info("windows", &["agent", "agent.chat"]));
+        state.manual_devices.insert(
+            "new-pc".into(),
+            info("windows", &["agent", muster_proto::APP_QUESTIONS]),
+        );
         state.manual_devices.insert("mac".into(), {
             let mut mac = info("macos", &["agent"]);
             mac.services.push(muster_proto::APP_CONTROL.into());
@@ -2607,6 +2612,14 @@ mod host_capability_tests {
             assert_eq!(
                 offers(&state, &thread("pc"), capability),
                 matches!(capability, Capability::Send | Capability::Files),
+                "{capability:?}"
+            );
+            assert_eq!(
+                offers(&state, &thread("new-pc"), capability),
+                matches!(
+                    capability,
+                    Capability::Send | Capability::Files | Capability::Questions
+                ),
                 "{capability:?}"
             );
             for device in ["mac", "old-mac", "unknown"] {
