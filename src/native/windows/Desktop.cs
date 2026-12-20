@@ -1030,7 +1030,9 @@ internal sealed class Desktop : Form
             {
                 if (deviceAuthAvailable)
                     AddAction(L.T("presence_register_candidate"), () => ShowPresenceReport(() => Presence.Register(this, core.Socket)));
-                var desktopVersion = typeof(Desktop).Assembly.GetName().Version?.ToString(3);
+                var assemblyVersion = typeof(Desktop).Assembly.GetName().Version;
+                var desktopVersion = assemblyVersion is null ? null
+                    : $"{assemblyVersion.ToString(3)} ({assemblyVersion.Revision})";
                 Field(L.T("settings_desktop_version"), Reported(desktopVersion));
                 Field(L.T("settings_node_version"), Reported(v.Self?.Version));
                 Field(L.T("settings_node_commit"), Reported(v.Self?.Commit));

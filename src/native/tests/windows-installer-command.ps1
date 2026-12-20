@@ -1,6 +1,7 @@
 #requires -Version 5.1
 # Read compiled MSI tables without installing anything or starting services.
-param([Parameter(Mandatory)][string]$Msi, [Parameter(Mandatory)][ValidateSet('Debug','Release')][string]$Configuration)
+param([Parameter(Mandatory)][string]$Msi, [Parameter(Mandatory)][ValidateSet('Debug','Release')][string]$Configuration,
+      [int]$BuildNumber)
 $ErrorActionPreference = 'Stop'
 $file = (Resolve-Path "$PSScriptRoot\..\windows\installer\Install-MsiChannel.ps1").Path
 $errors = $null
@@ -39,6 +40,10 @@ foreach ($action in 'FindRelatedProducts','AppSearch','LaunchConditions','Instal
     $previous = $sequence
 }
 $version = Read-MsiValue Property Value Property ProductVersion
+if ($PSBoundParameters.ContainsKey('BuildNumber')) {
+    # The WiX File key is F plus the first 32 hex digits of SHA256("muster.exe").
+    Assert-MsiValue File Version File F7522e28978679ead9c581ff42ae27fff "$version.$BuildNumber"
+}
 Assert-MsiValue Upgrade VersionMax ActionProperty WIX_UPGRADE_DETECTED $version
 Assert-MsiValue Upgrade VersionMin ActionProperty WIX_DOWNGRADE_DETECTED $version
 Assert-MsiValue Upgrade Attributes ActionProperty MUSTERSAMEVERSION 770

@@ -68,6 +68,9 @@ replaces".
   and again before submitting. (was 0234, 0488)
 - The shell writes the same bounded application log as the Mac app
   ([ADR 0022](0022-diagnostics.md)). (was 0235)
+- Reserve 8 MiB of main-thread stack for the unoptimized MSVC CLI.
+  Keep the release linker defaults. Check the packaged CLI with
+  `--version` and `--help` without starting a node.
 - Install both Debug and Release with the machine MSI. The desktop
   delegates updates to Shared Rust and the service in
   [ADR 0021](0021-updates-and-distribution.md).
@@ -357,3 +360,6 @@ entry here: what changed, why, and how it was verified.
 - 2026-12-20. Use the same WiX machine installation for both profiles to
   exercise service registration during development. Both local packages
   compiled and passed MSI table checks. Live service installation remains open.
+- 2026-12-20. The unoptimized Windows CLI exhausted its default stack
+  before printing its version. Scope the linker setting to that binary
+  and profile to keep the normal command parser and runtime path.

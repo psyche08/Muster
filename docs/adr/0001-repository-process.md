@@ -30,7 +30,7 @@ numbers.
 
 - A decision about architecture, security, a protocol, a permission or
   authorization policy, or a cross-platform boundary needs a decision record
-  in `docs/adr/`, in the same pull request as the change. (new)
+  in `docs/adr/`, in the same change. (new)
 - A change that makes no such decision needs no record: a pure bug fix, a
   test, documentation, a refactor or a version bump. Each such commit carries
   the trailer `ADR: none — <reason>`, with a non-empty reason, in the trailer
@@ -67,7 +67,10 @@ numbers.
 
 - The primary checkout stays on `main`. Each session works in its own linked
   worktree, on a new branch started from `origin/main`. (was 0155)
-- Finished work lands in the same turn, by direct commands from the
+- The owner may land verified work directly on `main` from the session
+  worktree. Fetch first, check ancestry, run the ADR check and push a
+  fast-forward only. If the host requires a pull request, report the block.
+- Other contributors land in the same turn, by direct commands from the
   worktree: `scripts/check-adr.sh origin/main`; push; a pull request with an
   English title and description; `gh pr checks <number> --watch`;
   `gh pr merge <number> --merge`; delete the remote branch;
@@ -79,11 +82,8 @@ numbers.
   the reason `registered, but not a readable worktree`, and the sweep goes on
   to the others. A worktree whose directory is gone is left to
   `git worktree prune`. (was 0118)
-- `main` is protected by a hosted ruleset. Every update, the owner's
-  included, goes through a pull request. There are no bypass actors, no force
-  pushes and no deletion. No reviewer and no status check is required, since
-  hosted CI is off (§3). The rule lives in the hosting service, not in the
-  tree. (was 0059)
+- GitHub enforces hosted policy. Direct landing does not authorize
+  force pushes, deleting `main` or changing hosted policy. (was 0059)
 - Small changes follow the execution defaults in AGENTS.md: narrow reads, the
   smallest coherent fix, verification chosen in advance, and bounded waits.
   Scope grows only on evidence, and the reason is said first. The defaults
@@ -281,7 +281,7 @@ numbers.
 | [0022](archive/0022-sanitize-current-public-tree.md) | Sanitize the current source and documentation for publication | In force: §6 |
 | [0023](archive/0023-bootstrap-sanitized-repository.md) | Bootstrap a sanitized repository with one commit | In force: §6 |
 | [0025](archive/0025-ignore-the-scheduler-token-in-the-working-tree.md) | Ignore the scheduler token that sits in the working tree | In force: §1, §6 |
-| [0059](archive/0059-first-public-apple-release.md) | First public Apple release and pull-request-only main | In force: §2 (protected `main`); the 1.1.2 release is a release record |
+| [0059](archive/0059-first-public-apple-release.md) | First public Apple release and pull-request-only main | Amended in §2 for owner-directed updates; the 1.1.2 release is a release record |
 | [0071](archive/0071-small-change-execution.md) | Bound the execution cost of small changes | In force: §2 |
 | [0082](archive/0082-progressive-architecture-documentation.md) | Progressive disclosure for long reference documents | In force: §7; release records amended by this record |
 | [0114](archive/0114-restore-unlanded-1-0-21-field-fixes.md) | Restore two 1.0.21 field fixes that never landed | Fix record: no process decision; its behavior belongs to ADR 0002 and ADR 0006 |
@@ -311,5 +311,7 @@ The release records [0050](archive/0050-paired-release-1-0-94.md),
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-20. The owner requested direct updates for their own work.
+  Keep local checks and non-forced updates. Confirm the remote commit
+  after pushing. A host rejection leaves the local commit available
+  without opening a pull request.

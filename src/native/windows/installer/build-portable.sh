@@ -14,7 +14,8 @@ cd "$root"
 export MUSTER_WINDOWS_VERSION="$version"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 cargo build --manifest-path src/muster/Cargo.toml --release --locked --target x86_64-pc-windows-gnu -p muster-app-core -p musterd -p muster-cli -p muster-ffi -p muster-browser -p muster-vnet -p muster-secure-surface
-dotnet publish "$source_dir/Muster.csproj" -c Release -r win-x64 -p:Version="$version" -o "$stage/gui"
+build_number=$(python3 scripts/desktop-version.py --build-number)
+dotnet publish "$source_dir/Muster.csproj" -c Release -r win-x64 -p:Version="$version" -p:MusterBuildNumber="$build_number" -o "$stage/gui"
 # Only Muster.exe ships, so its Chinese strings must be inside the single-file bundle.
 if [[ -e "$stage/gui/zh-Hans/Muster.resources.dll" ]]; then
   echo "zh-Hans/Muster.resources.dll was left beside Muster.exe instead of bundled" >&2

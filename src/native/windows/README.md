@@ -8,7 +8,7 @@ Muster on the target machine. In elevated x64 PowerShell, run the script
 with the Windows account that will use Muster. For example, when elevating
 the enrolled account itself, run
 
-    .\Install-MsiChannel-2.0.0.ps1 -Msi .\Muster-2.0.0-x64.msi -Account (whoami)
+    .\Install-MsiChannel-1.9.4.ps1 -Msi .\Muster-1.9.4-x64.msi -Account (whoami)
 
 Use the enrolled user name or SID explicitly when elevating as another
 administrator. The script can reuse the existing account on migration from
@@ -157,8 +157,8 @@ Use WiX 3.14, with `WIX` pointing to the tool directory, and MSYS2 for
 the host. Set `WINTUN_ARCHIVE` to reuse the pinned Wintun archive.
 Build from the repository root into a fresh output directory.
 
-    ./src/native/windows/installer/build-msi.ps1 -Configuration Debug -Version 2.0.0 -OutputDirectory .\artifacts
-    ./src/native/windows/installer/build-msi.ps1 -Configuration Release -Version 2.0.1 -OutputDirectory .\artifacts
+    ./src/native/windows/installer/build-msi.ps1 -Configuration Debug -Version 1.9.4 -OutputDirectory .\artifacts
+    ./src/native/windows/installer/build-msi.ps1 -Configuration Release -Version 1.9.4 -OutputDirectory .\artifacts
 
 Both configurations build the Rust services, FFI and .NET app and invoke
 WiX candle and light. The default version comes from `desktop-version.py`.
@@ -170,7 +170,7 @@ For a local development install, first build as an ordinary user. Review
 the build and its SHA-256. In an elevated x64 shell supply that hash
 explicitly to the repository bootstrap.
 
-    ./src/native/windows/installer/Install-MsiChannel.ps1 -Msi .\artifacts\2.0.0-Debug\Muster-2.0.0-Debug-x64.msi -Account (whoami) -LocalBuildSha256 $approvedHash
+    ./src/native/windows/installer/Install-MsiChannel.ps1 -Msi .\artifacts\1.9.4-Debug\Muster-1.9.4-Debug-x64.msi -Account (whoami) -LocalBuildSha256 $approvedHash
 
 In a trusted elevated development shell `dev.ps1 -Mode Install -Account
 (whoami)` builds and installs Debug. Add `-Release` to install Release.

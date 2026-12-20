@@ -23,9 +23,10 @@ PRE_190 = "469f9332782070fd2d9f7288ea4d94019c337c5c"  # Parent of 1.9.0 (the 1.9
 PRE_191 = "e6b60aeffbcfccf7a64aaea88522e4a4c5abdf14"  # Parent of 1.9.1 (the 1.9.1 release record).
 PRE_192 = "3cb5792e8fdcc1904537f8c82fbc505397b67632"  # Parent of 1.9.2 (the 1.9.2 release record, moved for the HarmonyOS link fix).
 PRE_193 = "c60ed842f5fac1150d708851518756679e53eb98"  # Parent of 1.9.3 (the 1.9.3 release record).
+PRE_194 = "040310fc411eb2fdfa0594ad57cd35a302c06d2c"  # Parent of the 1.9.4 version stamp.
 # Product-version milestones, newest first: the first integration after each
 # commit on its first-parent line takes that number, later ones advance the patch.
-MILESTONES = ((PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
+MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 
 
@@ -39,6 +40,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--stamp-next", action="store_true", help="prepare metadata for the next commit")
+    mode.add_argument("--build-number", action="store_true", help="print the shared Apple and Windows build number")
     mode.add_argument("--check", action="store_true", help="verify metadata at HEAD")
     args = parser.parse_args()
     def git(*arguments):
@@ -65,7 +67,9 @@ def main():
     version = version_string(product_number)
     if args.stamp_next or args.check:
         fields = {
-            Path("src/native/windows/Muster.csproj"): [(r"(<Version>)[\d.]+(</Version>)", version, 1)],
+            Path("src/native/windows/Muster.csproj"): [
+                (r"(<Version>)[\d.]+(</Version>)", version, 1),
+                (r"(<MusterBuildNumber>)\d+(</MusterBuildNumber>)", build, 1)],
             APPLE / "project.yml": [(r'(MARKETING_VERSION: ")[\d.]+(")', version, 1),
                                     (r'(CURRENT_PROJECT_VERSION: ")\d+(")', build, 1)],
             APPLE / "Muster.xcodeproj/project.pbxproj": [
@@ -88,7 +92,7 @@ def main():
             parser.error("version metadata is stale in " + ", ".join(map(str, changes)))
         for path, data in changes.items():
             (ROOT / path).write_bytes(data)
-    print(version)
+    print(build if args.build_number else version)
 
 
 if __name__ == "__main__":

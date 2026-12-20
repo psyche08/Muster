@@ -16,7 +16,11 @@
          which PublishSingleFile bundles into Muster.exe (ADR 0018). -->
     <NeutralLanguage>en</NeutralLanguage>
     <DefineConstants Condition="'$(MusterIsolatedDevelopment)' == 'true'">$(DefineConstants);MUSTER_ISOLATED_DEVELOPMENT</DefineConstants>
-    <Version>1.9.3</Version>
+    <Version>1.9.4</Version>
+    <MusterBuildNumber>301</MusterBuildNumber>
+    <AssemblyVersion>$(Version).$(MusterBuildNumber)</AssemblyVersion>
+    <FileVersion>$(AssemblyVersion)</FileVersion>
+    <InformationalVersion>$(Version)+$(MusterBuildNumber)</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../apple/MusterApp/Apps/macOS/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" LogicalName="Muster.WorkspaceMark" />
