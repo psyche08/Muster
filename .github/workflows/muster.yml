@@ -165,8 +165,10 @@ jobs:
         with:
           swift-version: "6.1"
       - run: sudo apt-get install -y -qq protobuf-compiler
-      # The Rust core the Swift wrapper links.
-      - run: cargo build -p muster-ffi
+      # The Rust core the Swift wrapper links. The runner has no TPM, which
+      # a Linux core requires for its device key, so this test build keeps
+      # a software key instead (ADR 0003), as the Rust tests do.
+      - run: cargo build -p muster-ffi -p muster-platform --features muster-platform/linux-soft-key
         working-directory: src/muster
       # Generated protobuf code must match the schema: rebuild the generator
       # at the resolved SwiftProtobuf version and diff.
