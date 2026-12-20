@@ -326,6 +326,24 @@ the feed path and `--key` there. It checks the adjacent MSI against
 the feed before signing. Keep the MSI, sources, bootstrap and checksums
 together. Never publish local runtime reuse builds or Debug artifacts.
 
+For an explicitly authorized managed-client update without Authenticode,
+build Release with `build-msi.ps1`. A trusted `-MediaDirectory` may supply
+the media build with both corresponding source ZIPs. The terminal archives
+still pass the pinned checks. Use the resulting versioned Release directory
+for both commands below. Transfer it to the release Mac with only the MSI,
+its sources and the JSON. Do not distribute a bootstrap script in this mode.
+
+```sh
+python3 msi-feed.py "$dir" --version "$version" --managed-only
+python3 sign-feed.py "$dir/msi.win-x64.json" --key "$key" --managed-only
+```
+
+Keep the versioned MSI and its corresponding sources under `desktop/`.
+Verify the uploaded SHA-256 before replacing `msi.win-x64.json.sig` and
+then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
+source and compare them with the signed copies. A missing feed is a
+publication failure. This option never changes the service trust checks.
+
 The Windows assembly and executable use the Apple `CURRENT_PROJECT_VERSION`
 as their fourth version field. The desktop displays `version (build)`.
 `scripts/desktop-version.py --stamp-next` stamps both projects. Check

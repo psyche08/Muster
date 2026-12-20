@@ -36,7 +36,7 @@ internal sealed class TranscriptViewport
 {
     readonly List<BlockOffset> blocks;
     readonly int top, topY, selection, selectionEnd;
-    readonly bool atEnd;
+    readonly bool atEnd, caretAtEnd;
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     static extern nint Message(nint hwnd, uint message, nint wParam, nint lParam);
@@ -53,6 +53,7 @@ internal sealed class TranscriptViewport
         topY = reader.GetPositionFromCharIndex(top).Y;
         selection = reader.SelectionStart;
         selectionEnd = selection + reader.SelectionLength;
+        caretAtEnd = selection == selectionEnd && selection == reader.TextLength;
     }
 
     public static void End(TextBoxBase reader) =>
@@ -82,9 +83,11 @@ internal sealed class TranscriptViewport
 
         int start = Resolve(selection, out bool startSurvived);
         int end = Resolve(selectionEnd, out bool endSurvived);
-        reader.Select(start, startSurvived && endSurvived ? Math.Max(0, end - start) : 0);
         bool prepended = blocks.Count > 0 && next.FindIndex(b => b.Id == blocks[0].Id) > 0;
-        if (atEnd && latestPage && !prepended)
+        bool follow = atEnd && latestPage && !prepended;
+        if (follow && caretAtEnd) reader.Select(reader.TextLength, 0);
+        else reader.Select(start, startSurvived && endSurvived ? Math.Max(0, end - start) : 0);
+        if (follow)
         {
             End(reader);
             return;
@@ -92,6 +95,12 @@ internal sealed class TranscriptViewport
         int anchor = Resolve(top, out _);
         if (reader is RichTextBox)
         {
+            // A selection near the opposite end can put the anchor outside
+            // RichEdit's coordinate range. Bring its line into view first.
+            int first = (int)Message(reader.Handle, 0x00CE, 0, 0);
+            int desired = reader.GetLineFromCharIndex(anchor);
+            if (Math.Abs(desired - first) > reader.ClientSize.Height)
+                Message(reader.Handle, 0x00B6, 0, desired - first);
             var position = Point.Empty;
             ScrollPosition(reader.Handle, 0x04DD, 0, ref position); // EM_GETSCROLLPOS
             position.Y = Math.Max(0, position.Y + reader.GetPositionFromCharIndex(anchor).Y - topY);

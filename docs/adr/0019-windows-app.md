@@ -363,3 +363,10 @@ entry here: what changed, why, and how it was verified.
 - 2026-12-20. The unoptimized Windows CLI exhausted its default stack
   before printing its version. Scope the linker setting to that binary
   and profile to keep the normal command parser and runtime path.
+
+- 2026-12-20. A changing elapsed time caused a full RichEdit reload on
+  each tick. Replace only the changing digits of an unchanged work heading.
+  Keep a stable reading position across tail changes, including long histories,
+  while following the bottom only for a reader already there. Avoid freezing
+  the clock or suppressing history updates. Check native document writes,
+  scroll position and selection in Windows tests and separately on a paired node.

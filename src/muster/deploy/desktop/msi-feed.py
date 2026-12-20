@@ -28,7 +28,9 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def entry(directory, target):
+def entry(directory, target, *, managed_only=False):
+    if (directory / 'local-build.txt').exists():
+        raise ValueError('local runtime builds cannot enter the update feed')
     if not isinstance(target, str) or not re.fullmatch(VERSION, target, re.ASCII):
         raise ValueError('unexpected MSI feed version')
     version(target)
@@ -47,17 +49,18 @@ def entry(directory, target):
                 break
             carry = chunk[-len(SIGNATURE_STREAM):]
         else:
-            raise ValueError('sign the MSI before publishing it')
+            if not managed_only:
+                raise ValueError('sign the MSI before publishing it')
     return dict(upgrade_code=UPGRADE, version=target, file=path.name, size=size, sha256=sha256(path))
 
 
-def check(feed, directory):
-    if not isinstance(feed, dict) or feed != entry(directory, feed.get('version')):
+def check(feed, directory, *, managed_only=False):
+    if not isinstance(feed, dict) or feed != entry(directory, feed.get('version'), managed_only=managed_only):
         raise ValueError('MSI release metadata or checksum mismatch')
 
 
-def write(directory, target):
-    feed = entry(directory, target)
+def write(directory, target, *, managed_only=False):
+    feed = entry(directory, target, managed_only=managed_only)
     (directory / FEED).write_text(json.dumps(feed, indent=2) + '\n', encoding='utf-8')
     return feed
 
@@ -66,9 +69,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--version', required=True)
+    parser.add_argument('--managed-only', action='store_true',
+                        help='authorize a service update without Authenticode, never a bootstrap installer')
     args = parser.parse_args()
     try:
-        feed = write(args.directory, args.version)
+        feed = write(args.directory, args.version, managed_only=args.managed_only)
     except ValueError as error:
         parser.error(str(error))
     print(f'Wrote {FEED}: {feed["file"]}')

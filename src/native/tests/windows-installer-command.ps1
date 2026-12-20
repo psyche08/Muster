@@ -31,10 +31,15 @@ Assert-MsiValue ServiceInstall Name ServiceInstall SUpdate MusterUpdate
 Assert-MsiValue ServiceInstall StartType ServiceInstall SUpdate 3
 Assert-MsiValue ServiceInstall StartName ServiceInstall SUpdate ''
 Assert-MsiValue ServiceControl Event Name MusterUpdate 162
-Assert-MsiValue MsiLockPermissionsEx SDDLText LockObject SUpdate 'D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRP;;;[MUSTERNODESID])'
-Assert-MsiValue MsiLockPermissionsEx SDDLText LockObject UpdateCache 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;[MUSTERNODESID])'
+Assert-MsiValue MsiLockPermissionsEx SDDLText LockObject SUpdate 'D:P(A;;GA;;;SY)(A;;GA;;;BA)'
+Assert-MsiValue MsiLockPermissionsEx SDDLText LockObject UpdateCache 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+Assert-MsiValue MsiLockPermissionsEx SDDLText LockObject SNetwork 'D:P(A;;GA;;;SY)(A;;GA;;;BA)'
+foreach ($action in 'SetNetworkAcl','SetUpdateAcl','SetCacheAcl') {
+    Assert-MsiValue CustomAction Type Action $action 3106
+    Assert-MsiValue CustomAction Source Action $action System64Folder
+}
 $previous = 0
-foreach ($action in 'FindRelatedProducts','AppSearch','LaunchConditions','InstallInitialize','RemoveExistingProducts','StopServices','InstallServices','SetStreamSid','StartServices','InstallFinalize') {
+foreach ($action in 'FindRelatedProducts','AppSearch','LaunchConditions','InstallInitialize','RemoveExistingProducts','StopServices','InstallServices','SetStreamSid','SetNetworkAcl','SetUpdateAcl','SetCacheAcl','StartServices','InstallFinalize') {
     $sequence = [int](Read-MsiValue InstallExecuteSequence Sequence Action $action)
     if ($sequence -le $previous) { throw "Installer sequence out of order at $action" }
     $previous = $sequence

@@ -65,7 +65,7 @@ def services(component, name):
                       Arguments="--service [MUSTERNODESID]")
         # The enrolled account may query and start the helper; only
         # administrators configure it.
-        add(service, "PermissionEx", Sddl="D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRP;;;[MUSTERNODESID])")
+        add(service, "PermissionEx", Sddl="D:P(A;;GA;;;SY)(A;;GA;;;BA)")
         add(component, "ServiceControl", Id="CNetwork", Name=NETWORK_SERVICE, Stop="both", Remove="both",
             Wait="yes")
     elif name == "muster-stream-host.exe":
@@ -77,7 +77,7 @@ def services(component, name):
     elif name == "muster-update.exe":
         service = add(component, "ServiceInstall", Id="SUpdate", Name="MusterUpdate", DisplayName="Muster Update",
                       Type="ownProcess", Start="demand", ErrorControl="normal", Vital="yes")
-        add(service, "PermissionEx", Sddl="D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRP;;;[MUSTERNODESID])")
+        add(service, "PermissionEx", Sddl="D:P(A;;GA;;;SY)(A;;GA;;;BA)")
         add(component, "ServiceControl", Id="CUpdate", Name="MusterUpdate", Stop="both",
             Remove="uninstall", Wait="yes")
 
@@ -93,14 +93,22 @@ def package(stage, release, configuration="Release"):
     # Removing the old product after InstallInitialize makes it part of rollback.
     add(product, "MajorUpgrade", Schedule="afterInstallInitialize",
         DowngradeErrorMessage="A newer version of Muster is already installed.")
-    # Restore the stream service identity before StartServices, including
-    # unattended upgrades. Avoid MsiServiceConfig (WiX warning CNDL1150).
-    add(product, "CustomAction", Id="SetStreamSid", Directory="System64Folder",
-        ExeCommand='"[System64Folder]sc.exe" sidtype MusterStream unrestricted',
-        Execute="deferred", Impersonate="no", Return="check")
+    # FormattedSDDLText cannot expand MSI properties. Keep the static
+    # protected ACLs above and grant only the enrolled SID at execution.
     sequence = add(product, "InstallExecuteSequence")
-    add(sequence, "Custom", Action="SetStreamSid", After="InstallServices").text = (
-        "$C" + identifier("muster-stream-host.exe") + " = 3")
+    previous = "InstallServices"
+    service_acl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRP;;;[MUSTERNODESID])"
+    for action, component, command in (
+        ("SetStreamSid", "muster-stream-host.exe", '"[System64Folder]sc.exe" sidtype MusterStream unrestricted'),
+        ("SetNetworkAcl", "muster-tun.exe", f'"[System64Folder]sc.exe" sdset {NETWORK_SERVICE} "{service_acl}"'),
+        ("SetUpdateAcl", "muster-update.exe", f'"[System64Folder]sc.exe" sdset MusterUpdate "{service_acl}"'),
+        ("SetCacheAcl", "msi:update-cache",
+         '"[System64Folder]icacls.exe" "[UpdateCache]." /grant:r "*[MUSTERNODESID]:(OI)(CI)(RX)"'),
+    ):
+        add(product, "CustomAction", Id=action, Directory="System64Folder", ExeCommand=command,
+            Execute="deferred", Impersonate="no", Return="check")
+        add(sequence, "Custom", Action=action, After=previous).text = "$C" + identifier(component) + " = 3"
+        previous = action
     related = add(product, "Upgrade", Id=str(UPGRADE))
     add(related, "UpgradeVersion", Minimum=release["version"], Maximum=release["version"],
         IncludeMinimum="yes", IncludeMaximum="yes", OnlyDetect="yes", Property="MUSTERSAMEVERSION")
@@ -171,7 +179,7 @@ def package(stage, release, configuration="Release"):
     protected = keyed("msi:update-cache", cache,
                       dict(Root="HKLM", Key=STATE_KEY, Name="Cache", Type="string", Value="[UpdateCache]", KeyPath="yes"))
     folder = add(protected, "CreateFolder")
-    add(folder, "PermissionEx", Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;[MUSTERNODESID])")
+    add(folder, "PermissionEx", Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
     # With ALLUSERS=1 the shortcut lands in the all-users Start menu, but ICE43
     # and ICE57 count a non-advertised shortcut as per-user data: its component
     # holds nothing else and is keyed by an HKCU value (the usual WiX

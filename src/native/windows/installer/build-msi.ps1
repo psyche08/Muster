@@ -4,6 +4,7 @@ param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
     [string]$Wix = $env:WIX,
     [string]$RuntimeDirectory,
+    [string]$MediaDirectory,
     [switch]$Install,
     [switch]$NoRestore,
     [string]$Account,
@@ -33,7 +34,15 @@ $previousViewer = $env:MUSTER_WINDOWS_VIEWER
 Push-Location $root
 try {
     $env:MUSTER_WINDOWS_VERSION = $Version.ToString()
-    if (!$RuntimeDirectory) {
+    if ($MediaDirectory) {
+        if ($RuntimeDirectory) { throw 'Choose one source of media binaries' }
+        $env:MUSTER_WINDOWS_VIEWER = (Resolve-Path -LiteralPath $MediaDirectory).Path
+        foreach ($archive in 'Host-Sources.zip','Viewer-Sources.zip') {
+            if (!(Test-Path -LiteralPath "$env:MUSTER_WINDOWS_VIEWER\$archive" -PathType Leaf)) {
+                throw "Missing corresponding sources: $archive"
+            }
+        }
+    } elseif (!$RuntimeDirectory) {
         $vcpkg = $env:VCPKG_ROOT
         if (!$vcpkg) {
             $tool = Get-Command vcpkg -ErrorAction SilentlyContinue
