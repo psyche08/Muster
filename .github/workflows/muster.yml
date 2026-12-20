@@ -70,7 +70,16 @@ jobs:
       - name: vnet in network namespaces
         run: |
           sudo apt-get install -y -qq socat
-          sudo -E env PATH="$PATH" scripts/vnet-netns-test.sh
+          # sudo on ubuntu-latest (26.04) ignores -E, so what cargo needs as
+          # root is passed by name: the runner's toolchain and the job's
+          # build settings, so the build reuses the test step's artifacts.
+          sudo env PATH="$PATH" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+            CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTFLAGS="$RUSTFLAGS" \
+            CARGO_INCREMENTAL="$CARGO_INCREMENTAL" \
+            CARGO_PROFILE_DEV_DEBUG="$CARGO_PROFILE_DEV_DEBUG" \
+            CARGO_PROFILE_TEST_DEBUG="$CARGO_PROFILE_TEST_DEBUG" \
+            CARGO_TERM_COLOR="$CARGO_TERM_COLOR" \
+            scripts/vnet-netns-test.sh
 
   windows-vnet:
     name: Standalone vnet (Windows)
