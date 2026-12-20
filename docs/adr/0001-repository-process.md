@@ -353,12 +353,14 @@ entry here: what changed, why, and how it was verified.
   lints failed on macOS-only code in `muster-agent`, `musterd` and six
   MusterUI files, on `String(localized:)`, which Foundation lacks on Linux,
   and on a voice test of Apple-only code; and the Swift job's core needed
-  the test-only software key, since the runner has no TPM. Three timing
-  tests failed once each on the hosted runners and passed locally and on
-  the next run: two macOS network tests,
+  the test-only software key, since the runner has no TPM. Four timing
+  tests failed once each on the hosted runners and passed locally and on a
+  rerun: on macOS, the network tests
   `concurrent_service_streams_reuse_one_peer_connection` and
   `payload_identity_ignored`, which lost a stream when the peer connection
-  was replaced, and a Linux provider-queue test, which now waits longer.
-  All 14 jobs of the five workflows then passed on one commit, including
+  was replaced, and `an_unconfirmed_earlier_send_is_released_from_the_conversation`,
+  whose view took more than five seconds; on Linux, a provider-queue test,
+  which now waits longer; the macOS tests are unchanged. All 14 jobs of
+  the five workflows then passed on one commit, including
   the Linux workspace tests, the network namespace acceptance, the Swift
   tests on Linux and the macOS workspace build and tests.
