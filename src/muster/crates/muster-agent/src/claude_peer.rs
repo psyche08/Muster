@@ -47,6 +47,7 @@ pub(crate) fn prompt<'a>(r: &'a Value, session: &str, expected: Option<&str>) ->
 
 /// How much of a transcript's end [`awaits_person`] reads: the closing
 /// assistant message and the records after it.
+#[cfg(any(target_os = "macos", test))]
 const QUESTION_TAIL: u64 = 256 * 1024;
 
 /// Whether the conversation's last turn ended by asking the person
@@ -57,6 +58,9 @@ const QUESTION_TAIL: u64 = 256 * 1024;
 /// program's, not the person's own input, and an agent rightly refuses to
 /// take a decision or a consent from it, so the answer is typed into the
 /// conversation as the person instead (ADR 0006). Unreadable means no.
+/// Built for macOS and tests only: its readers, End process and the
+/// writer, are macOS-only.
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn awaits_person(transcript: &std::path::Path) -> bool {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let Ok(mut file) = std::fs::File::open(transcript) else {
@@ -108,6 +112,7 @@ pub(crate) fn awaits_person(transcript: &std::path::Path) -> bool {
 
 /// The text's last character, past closing quotes, brackets and Markdown
 /// emphasis, is a question mark.
+#[cfg(any(target_os = "macos", test))]
 fn asks(text: &str) -> bool {
     text.trim_end()
         .trim_end_matches(|c: char| {
