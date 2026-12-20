@@ -81,9 +81,10 @@ numbers.
   `git worktree prune`. (was 0118)
 - `main` is protected by a hosted ruleset. Every update, the owner's
   included, goes through a pull request. There are no bypass actors, no force
-  pushes and no deletion. No reviewer and no status check is required, since
-  hosted CI is off (§3). The rule lives in the hosting service, not in the
-  tree. (was 0059)
+  pushes and no deletion. No reviewer and no status check is required: no
+  reviewer is available, and path filters leave many pull requests without a
+  check (§3), so a required check would block them. The rule lives in the
+  hosting service, not in the tree. (was 0059; amended 2026-12-20)
 - Small changes follow the execution defaults in AGENTS.md: narrow reads, the
   smallest coherent fix, verification chosen in advance, and bounded waits.
   Scope grows only on evidence, and the reason is said first. The defaults
@@ -95,10 +96,14 @@ numbers.
   to run against any ref, whatever its path filters match. (was 0013)
 - "No checks reported" means CI did not answer. It is never reported as a
   pass. (was 0013, 0155)
-- Hosted GitHub Actions is disabled for the repository at the owner's
-  request, to stay within the hosted budget. Nothing re-enables it or
-  dispatches runs on its own. Reports say hosted CI is disabled. Local checks
-  proportional to the change stand in for it. (was 0016, 0023)
+- Hosted GitHub Actions is enabled. The repository is public, and standard
+  hosted runners are free for a public repository, so its runs do not draw on
+  the owner's included allowance. Workflows run on pull requests, on pushes to
+  `main` and on demand, not on pushes to session branches. A newer push to a
+  pull request cancels the run it replaces; each push to `main` and each
+  manual run keeps its own. Local checks proportional to the change still run
+  before a pull request opens, and reports say which local and hosted checks
+  ran. (was 0016, 0023; amended 2026-12-20)
 - The Linux job keeps the full test suite, strict lints and the network
   namespace acceptance. It sets `CARGO_PROFILE_DEV_DEBUG=0`,
   `CARGO_PROFILE_TEST_DEBUG=0` and `CARGO_INCREMENTAL=0` for the job only, so
@@ -227,8 +232,14 @@ numbers.
 - A landing wrapper script. Removed at the operator's request: it merged
   when CI did not answer, and one failing step stopped the whole landing.
   Direct commands show which step failed. (was 0155, 0013)
-- Re-enable hosted Actions to close the "no checks" gap. Rejected while the
-  budget decision holds. (was 0016)
+- Keep hosted Actions off to stay within the allowance. Reversed on
+  2026-12-20: the private archive spent the allowance, and runs in this public
+  repository do not draw on it. (was 0016)
+- Self-hosted runners on the owner's Macs. Not used while the repository is
+  public: a fork's pull request could run its code on a machine with access to
+  the owner's devices.
+- Keep running on pushes to session branches. Rejected: each pull request ran
+  twice, once for the push and once for the pull request.
 - A required reviewer on `main`. Rejected: no reviewer is available, so it
   would block every pull request. (was 0059)
 - Raise `RUST_MIN_STACK` for tests. Rejected: it hides the problem in tests
@@ -237,8 +248,13 @@ numbers.
 
 ## Consequences
 
-- With hosted CI off, a pull request shows no checks. Local verification is
-  the only gate, and reports must say which checks ran.
+- A pull request shows hosted checks only when it touches a workflow's paths.
+  One that touches none shows no checks, which is still not a pass. Local
+  verification stays the gate before a pull request opens, and reports say
+  which local and hosted checks ran.
+- Hosted runs are free only while the repository is public and its jobs use
+  standard runners. Making it private again, or moving a job to a larger
+  runner, draws on the owner's allowance again, mostly through the macOS jobs.
 - The trailer rule depends on discipline: a commit can claim "none" for a
   change that does make a decision. Review catches that, not the script.
 - Archived and live numbers overlap. A bare "ADR 0013" means the current
@@ -265,8 +281,8 @@ numbers.
   and the `MusterRemoteDebug` scheme.
 - `cargo test -p muster-proto` runs the wire regression tests;
   `verify-release.sh` checks every fingerprint line against a release daemon.
-- Open: the hosted ruleset on `main` and the disabled Actions setting are not
-  read back by any check. Linux and Windows clippy were not rerun after the
+- Open: the hosted ruleset on `main` and the Actions setting are not read
+  back by any check. Linux and Windows clippy were not rerun after the
   lint cleanup.
 
 ## Records it replaces
@@ -311,5 +327,18 @@ The release records [0050](archive/0050-paired-release-1-0-94.md),
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-20: hosted Actions is on again (§3). It was turned off on
+  2026-10-22 because the owner's included allowance was spent. The owner's
+  billing page shows where it went: nearly all of 2026's Actions usage was
+  the private archive's, and about four fifths of its cost was macOS minutes,
+  billed at about ten times the Linux rate. This repository is public, and
+  standard hosted runners are free for public repositories, so its runs do
+  not draw on that allowance. The workflows also stopped running on pushes to
+  session branches, which ran every pull request twice, and a newer push to a
+  pull request now cancels the run it replaces. The §2 ruleset still requires
+  no status check, now because path filters leave many pull requests without
+  one. Verified: all five workflows parse, and none still triggers on
+  `claude/**`. VERIFICATION-PENDING

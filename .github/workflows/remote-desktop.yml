@@ -11,6 +11,13 @@ on:
       - 'addons/remote-desktop/**'
       - '.github/workflows/remote-desktop.yml'
 
+# One run per pull request: a newer push cancels the run it replaces. A push to
+# main or a manual run keys on its commit, so each landed commit keeps a result
+# (ADR 0001).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

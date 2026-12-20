@@ -4,7 +4,7 @@ name: muster
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
     paths: ["src/muster/**", "src/native/apple/MusterApp/**", "src/native/windows/**", ".github/workflows/muster.yml"]
   pull_request:
     paths: ["src/muster/**", "src/native/apple/MusterApp/**", "src/native/windows/**", ".github/workflows/muster.yml"]
@@ -13,6 +13,13 @@ on:
   # whose Actions were switched off reports none at all; both read as "no CI"
   # to anything waiting on checks, so there has to be a way to ask directly.
   workflow_dispatch:
+
+# One run per pull request: a newer push cancels the run it replaces. A push to
+# main or a manual run keys on its commit, so each landed commit keeps a result
+# (ADR 0001).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
