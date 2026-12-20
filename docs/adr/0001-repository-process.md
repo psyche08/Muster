@@ -362,8 +362,11 @@ entry here: what changed, why, and how it was verified.
   was replaced, `an_unconfirmed_earlier_send_is_released_from_the_conversation`,
   whose view took more than five seconds, and
   `will_sleep_acknowledged_after_hooks_within_bound`; on Linux,
-  `pair_sync_forward_and_revoke` and a provider-queue test. Only the
-  provider-queue test was changed here: it now waits longer. All 14 jobs
-  of the five workflows then passed on one commit, including
+  `pair_sync_forward_and_revoke` and a provider-queue test. Three that
+  failed more than once or showed a plain test race were changed here: the
+  provider-queue test and the will-sleep one now wait longer, and
+  `pair_sync_forward_and_revoke` takes both ends' connections before
+  closing either. All 14 jobs of the five workflows then passed on one
+  commit, including
   the Linux workspace tests, the network namespace acceptance, the Swift
   tests on Linux and the macOS workspace build and tests.
