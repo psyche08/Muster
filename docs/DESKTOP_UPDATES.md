@@ -6,8 +6,7 @@ Decisions: [ADR 0021](adr/0021-updates-and-distribution.md).
 
 Muster's macOS client uses Velopack 1.2.158. Shared Rust owns update state,
 version/downgrade decisions, transport and validation. The Windows shell uses
-the same Shared Rust updater; Windows releases are installed from a ZIP with
-one UAC prompt (see [Packaging](#packaging)). iOS uses its registered-device
+the same Shared Rust updater. A machine service installs Windows MSI upgrades (see [Packaging](#packaging)). iOS uses its registered-device
 OTA page and separately published TestFlight builds; publishing one does not
 update the other. Android and HarmonyOS packages are attached to the GitHub
 release, and phones only remind (see
@@ -42,19 +41,20 @@ but stopped iTerm2 remains a distinct observation.
   fails after stopping the service waits for the next check.
 - Fixed source: `https://linsheng.dev:8443/muster/desktop/`.
 - Separate `osx-arm64`, `osx-x64`, `win-arm64`, `win-x64` channels.
-- Windows MSI installations use `msi.win-x64.json` and its `.sig`
-  instead (no installation has been adopted into this channel yet): same key and signature format, one cumulative patch
-  `Muster-<version>-from-<baseline>-x64.msp` per supported baseline, with its
-  size and SHA-256. Rust selects the entry for the baseline recorded under
-  `HKLM\SOFTWARE\Muster\Installer`, verifies the download, and starts a
-  waiter that runs `msiexec /p ... /qn /norestart` after the app exits, then
-  reopens it. Windows Installer elevates the patch for the standard user only
-  if its signer is the certificate the baseline registered in
-  MsiPatchCertificate. A refusal is recorded beside the patch with its log and
-  shown instead of retrying every hour, until a newer release or a Check from
-  Settings. A busy Windows Installer (1618) holds the patch back from
-  unattended checks for four hours. The waiter waits for the app however long
-  it takes to exit and reopens it even when a step fails.
+- Windows MSI installations use `msi.win-x64.json` and its `.sig`.
+  The signed JSON binds the upgrade family, strictly newer three-part
+  version, exact Release MSI name, length and SHA-256. The desktop and
+  demand-start LocalSystem service fetch and verify the feed independently.
+  The service accepts a digest for `stage` and a digest and receipt ID for
+  `apply`. It keeps the package and signed metadata in the protected
+  `UpdateCache` directory beside the installed app. Only the enrolled
+  account and administrators can request service operations.
+- After the desktop exits, its user-session waiter starts `MusterUpdate`.
+  A protected worker waits for the service to stop, verifies the staged
+  release again, runs `msiexec /i ... /qn /norestart` and records the
+  exit code. Only the waiter restarts the desktop. The install log is
+  `UpdateCache\install.log`. Failure suppresses automatic retries for that
+  release, except 1618 which backs off for four hours. Settings can retry.
 - `releases.CHANNEL.json` and `.json.sig`: P-256/SHA-256 signature over
   `UTF8(filename) + LF + exact JSON bytes`. Public key is compiled in
   `muster-app-core/src/desktop_update/release-public.pem`. The private release
@@ -63,7 +63,7 @@ but stopped iTerm2 remains a distinct observation.
   uploaded with artifacts. The package and feed travel to the key for
   signing; no script or agent copies the key. The owner made one copy on a
   second Mac for 1.9.0 ([ADR 0021](adr/0021-updates-and-distribution.md)
-  §2). Sign with
+  `2). Sign with
   `src/muster/deploy/desktop/sign-feed.py <velopack-out>/releases.osx-arm64.json
   --key ~/.config/muster-release/desktop-feed-key.pem`, which checks every
   listed package and verifies the result against the compiled public key. The
@@ -306,8 +306,7 @@ After publishing, append the new version and its stamped commit to
 `released-commits.txt`. A version number alone proves nothing about content:
 1.0.20 was built from a line that never received 1.0.16–1.0.18.
 
-`package-windows.ps1` requires the **new** `Muster.exe` plus `muster_ffi.dll`,
-a Windows signing template and feed key. The Windows shell calls
+The Windows shell calls
 `muster_desktop_update_startup()` before creating windows/runtime, renders
 `DesktopUpdateView` in Settings › Updates, sends `DesktopUpdateAction` (and
 `AUTO_ON`/`AUTO_OFF` from `HKCU\Software\Muster\Desktop\AutomaticUpdates`),
@@ -316,28 +315,22 @@ stops its own daemon on `PrepareDesktopUpdate`, and answers the effect. On
 These are OS lifecycle callbacks; verification and update decisions stay in
 Rust.
 
-A Windows release is a full x64 ZIP. `Apply-Update.cmd` in the extracted ZIP
-verifies it and, after one UAC prompt, installs it under the x64 Program Files
-folder in `Muster\versions\<version>`; the invoking user's shortcut and Chrome
-native host are switched afterwards. The steps are in the
-[Windows README](../src/native/windows/README.md). Each ZIP update needs UAC.
+Use `src/muster/deploy/desktop/package-windows-msi.ps1` on x64 Windows.
+Supply `-Version`, `-Wix` (WiX 3.14), fresh `-OutputDirectory` and
+`-PublishDirectory` paths and `-Certificate` (public DER certificate
+for the installed signing identity). The script builds Release from
+source, signs and verifies the MSI and versioned bootstrap script with
+SignTool, copies corresponding sources and writes `msi.win-x64.json`.
+Transfer the staged files to the release Mac. Run `sign-feed.py` with
+the feed path and `--key` there. It checks the adjacent MSI against
+the feed before signing. Keep the MSI, sources, bootstrap and checksums
+together. Never publish local runtime reuse builds or Debug artifacts.
 
-The Windows channel that would update without UAC is the MSI. It is
-implemented in source but needs an Authenticode signing certificate, which
-released Windows binaries do not have yet, so no machine uses it.
-`package-windows-msi.ps1` takes the extracted, verified portable release, the
-signer's public `.cer`, WiX 3.14 and the retained output of each supported
-baseline build. It builds the baseline MSI and one patch per baseline, signs
-each through `MUSTER_SIGN_TEMPLATE` (a SignTool command with `{{file}}` that
-uses the token-held certificate and an RFC 3161 timestamp), verifies the
-signatures, writes `msi.win-x64.json` with `msi-feed.py` and signs it with
-`sign-feed.py`. Keep every supported baseline's output directory and extracted
-payload. Publish the patches and the MSI before the feed and its signature.
-An administrator installs the MSI once with
-`src/native/windows/installer/Install-MsiChannel.ps1 -Msi <msi>` on each
-machine, which also adopts a machine set up from the ZIP. A newer baseline is
-installed with the same script: every baseline has the same product code, so
-it uninstalls the installed baseline and its patches first.
+An administrator runs the [bootstrap](../src/native/windows/README.md)
+once, including for a machine previously installed from ZIP. Each new
+build must advance the Windows Installer version. The MSI upgrades the
+prior product in one transaction, preserves the registered account and
+keeps the managed application path stable.
 
 Publish package files first, then signed feed and signature. A transient
 feed/signature mismatch fails closed and is retryable. Keep the private key
@@ -430,9 +423,9 @@ The unified download page is `https://linsheng.dev:8443/muster/`. Its source is
 `package-ota.py`'s generated `index.html`, which includes both the Apple-silicon
 Mac download and registered-device iOS installation. For coordinated stable
 releases, pass `--windows --android` to `package-ota.py` to include the
-manual Windows x64 ZIP and the release-signed Android APK. Mirror GitHub's
-`desktop/Muster-<version>-win-x64.zip` and `android/Muster-<version>-android.apk`
-on the site with a `SHA256SUMS` in each directory. Verify both downloads
+Windows x64 MSI and the release-signed Android APK. Mirror GitHub's
+`desktop/Muster-<version>-x64.msi`, `desktop/Install-MsiChannel-<version>.ps1` and `android/Muster-<version>-android.apk`
+on the site with a `SHA256SUMS` in each directory. Verify these downloads
 before switching the page. Omit a flag if that package is unavailable.
 The page shows the latest
 versions and links to the fixed `manifest.plist` and `Muster.ipa` aliases.
@@ -490,10 +483,8 @@ user explicitly requests otherwise. Report the two platforms separately.
 
 The macOS UI and shared updater are implemented. Installed acceptance of the
 hourly unattended update on a Mac in use is open. The Windows shell wiring and
-the MSI channel are implemented in source; a signed MSI, a standard-user patch
-update and the UAC ZIP update on a real Windows machine still need
-verification. A SYSTEM updater that would trust the release key instead of
-Authenticode was proposed and not adopted
+the MSI service are implemented in source. Machine adoption, a signed
+standard-user upgrade and rollback still need installed verification
 ([ADR 0021](adr/0021-updates-and-distribution.md)). The first signed HarmonyOS
 install manifest and device acceptance of the phone reminders are open.
 Cross-platform SDK support is not a Windows end-to-end acceptance result.

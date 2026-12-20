@@ -1,5 +1,5 @@
 //! Shared desktop updater. Velopack owns bundle replacement on macOS and
-//! Windows Installer applies signed patches to an MSI installation (ADR
+//! Windows Installer applies verified MSI major upgrades (ADR
 //! 0021); Muster owns network policy, signed-feed validation, downgrade
 //! policy and UI state.
 pub mod auto;
@@ -92,7 +92,7 @@ impl Drop for Lease {
 }
 
 /// An update found by [`check`]: a Velopack release, or a Windows Installer
-/// patch for an MSI installation. Both keep their source and checksums
+/// package for an MSI installation. Both keep their source and checksums
 /// inside Rust; the shell sees only the version.
 pub enum Candidate {
     Velopack {
@@ -151,7 +151,7 @@ impl Prepared {
 }
 /// `attended`: the person pressed Check, rather than the hourly schedule.
 pub fn check(attended: bool) -> Result<Option<Candidate>, String> {
-    // An MSI installation is serviced only through signed patches; the
+    // An MSI installation is serviced only through MusterUpdate; the
     // Velopack feed would replace files Windows Installer owns.
     if let Some(installed) = msi::installed()? {
         return msi::check(installed, attended).map(|found| found.map(Candidate::Msi));

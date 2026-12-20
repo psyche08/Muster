@@ -183,7 +183,7 @@
     <value>本机 Chrome</value>
   </data>
   <data name="browser_register_host" xml:space="preserve">
-    <value>请在解压后的 Muster 安装包中运行 Apply-Update.cmd，以注册本机宿主程序。</value>
+    <value>请安装或修复 Muster MSI，以注册本机宿主程序。</value>
   </data>
   <data name="browser_remote_chrome" xml:space="preserve">
     <value>Remote Chrome</value>

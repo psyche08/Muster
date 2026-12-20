@@ -10,8 +10,7 @@
 
 This record covers how a Muster release is numbered, built, published and
 installed, and how each installed app learns of a newer one. macOS updates
-itself through Velopack. Windows installs from a ZIP, with a Windows Installer
-patch channel in source. iOS is installed from a registered-device OTA page or
+itself through Velopack. Windows uses a per-machine WiX MSI and a demand-start update service. iOS is installed from a registered-device OTA page or
 TestFlight. Android and HarmonyOS packages are attached to the GitHub release.
 
 Several forces shape it:
@@ -52,7 +51,7 @@ bullets that come from them cite those numbers.
   that an installed or published build carries is spent, even if the build
   was never released. The updater offers only a strictly newer version:
   Velopack runs with downgrades off, and the MSI selector skips an equal or
-  older patch. (was 0050, 0057, 0081, 0085, 0138, 0152, 0166, 0403)
+  older MSI. (was 0050, 0057, 0081, 0085, 0138, 0152, 0166, 0403)
 - A targeted installation is not a release. Its build number is above every
   build already installed on the owner's Macs, so no installation is a
   downgrade. `src/muster/deploy/desktop/released-commits.txt` lists published
@@ -221,35 +220,27 @@ bullets that come from them cite those numbers.
 
 ### 5. Windows
 
-- A Windows release is a full x64 ZIP. `Apply-Update.cmd` installs it under
-  the x64 Program Files folder in `Muster\versions\<version>`, after one UAC
-  prompt. The invoking user reads the package and sends its bytes over a
-  one-way local pipe. The elevated side verifies the pinned manifest and
-  every file digest, publishes the directory by rename, and accepts no path
-  or destination from the client. The user's own shortcut and Chrome native
-  host are then switched. Development builds stay unprivileged. (was 0310)
-- Installing files never silently turns on agent control, replaces a running
-  network identity or changes SSH policy. (was 0233)
-- A per-machine MSI servicing channel exists in source. The baseline MSI
-  registers the release signer's certificate in `MsiPatchCertificate`, so
-  Windows Installer lets a standard user apply a patch signed by that
-  certificate without UAC. Product code and component identities stay fixed
-  within the servicing line. Each release builds one cumulative patch per
-  supported baseline, with `MinorUpdateTargetRTM`. (was 0360, 0418)
-- `msi.win-x64.json`, signed with the desktop feed key, lists each baseline's
-  patch with size and SHA-256. `desktop_update::msi` selects the entry for
-  the registered baseline, verifies the patch after download and before
-  applying, and applies it from a detached waiter after the app exits. A
-  refused patch is recorded and not retried hourly; a busy Windows Installer
-  (1618) holds it back for four hours; a check from Settings ignores both.
-  `Install-MsiChannel.ps1` is the one administrator step. (was 0418)
-- No machine has been adopted into the MSI channel. It needs an Authenticode
-  certificate, which released Windows binaries do not have yet. Until then
-  every Windows update goes through the ZIP and UAC. (was 0360, 0418, 0444)
-- The Windows shell calls `muster_desktop_update_startup()` before any
-  window, renders the shared update view, stores its on/off choice under
-  `HKCU\Software\Muster\Desktop\AutomaticUpdates`, and stops and restarts its
-  own daemon on `PrepareDesktopUpdate` and `FinishDesktopUpdate`. (was 0418)
+- Debug and Release use one x64 WiX MSI product family. Each version has
+  its own product code. A major upgrade removes the prior product inside
+  the new installation transaction. Keep the account, console task, data
+  and stable managed path. Installing never grants Agent access or changes
+  identity or SSH policy. Development fixtures remain uninstalled.
+- An administrator authorizes the initial machine install, migration from
+  ZIP, and any local build outside the release trust chain. A local build
+  needs explicit digest approval. Never let an account submit a file for
+  SYSTEM installation. Debug does not enter the production feed.
+- WiX registers MusterUpdate as demand-start LocalSystem. The enrolled
+  account may start and query it. The service independently verifies
+  the signed msi.win-x64.json feed with the compiled release key, requires
+  a newer version and stages the complete MSI in protected storage.
+  A requested digest only constrains selection. The service accepts no
+  URL, file path, install switches or package bytes.
+- Shared Rust retains the user preference, hourly check, idle lease, daemon
+  stop and refusal handling including the four-hour busy backoff. The user
+  waiter requests apply only after the GUI exits. A protected worker
+  rechecks the signed feed, installed version and package digest and runs
+  Windows Installer after the service exits, so MSI can replace the
+  service itself. Only the original user reopens the GUI.
 
 ### 6. Phone update reminders
 
@@ -290,16 +281,15 @@ bullets that come from them cite those numbers.
   desktop sessions live in musterd, which grants the lease anyway. (was 0417)
 - Diff the generated Xcode project before regenerating it. Rejected: it would
   compare against the previous build's output, not `project.yml`. (was 0121)
-- Windows as a machine-wide MSI only. Replaced by the ZIP: it coupled every
-  application update to administrator access. (was 0233, 0240)
+- Running every Windows setup interactively would require administrator
+  access for each update. Keep elevation at bootstrap and authorize later
+  releases through the service. (was 0233, 0240)
 - A per-user Windows install directory. Replaced by Program Files: code that
   LocalSystem services run must not be writable by the account. (was 0240,
   0310)
-- A SYSTEM updater service (`MusterUpdate`) trusting the release key instead
-  of Authenticode, which would retire the MSI path. Proposed because
-  code-signing certificates now last about a year and every renewal needs a
-  patch transition. Not adopted and not implemented. Adopting it means
-  amending §5. (was 0444)
+- Cumulative MSP patches bind elevation to a certificate and require every
+  baseline to be retained. A separate ZIP installer in SYSTEM would duplicate
+  Windows Installer rollback and service management. (was 0444)
 - Sign the phone version file. Rejected: a second release key on phones, for
   a file that can only open a fixed page. (was 0417)
 - Prune superseded files as soon as the new aliases verify. Rejected: a
@@ -318,11 +308,8 @@ bullets that come from them cite those numbers.
   progress, even while the owner is at the Mac. Only the listed work defers
   it.
 - Installations older than 1.1.10 need a manual portable install.
-- Each Windows update needs a UAC prompt until the MSI channel has a
-  certificate and an accepted installation.
-- The MSI channel ties updates to one signing certificate's lifetime. A
-  renewal needs a transition release while the old certificate is valid, and
-  `build-msi.py` does not author one yet. (was 0444)
+- Bootstrap requires an administrator. Unattended upgrades need a published
+  signed feed and real Windows service and rollback acceptance.
 - HarmonyOS installs through the designated-device installer work only on
   devices listed in the signing profile, with developer mode on, and last 90
   days. (was 0535)
@@ -354,8 +341,7 @@ bullets that come from them cite those numbers.
   `test_publish_phone_release.py`, `test_release_ancestry.py`.
 - `python3 scripts/desktop-version.py --check` at a release commit.
 - Open: installed acceptance of hourly unattended updates on a Mac in use;
-  the UAC ZIP update on a real Windows machine; a signed MSI and a
-  standard-user patch update; the first signed HarmonyOS manifest and device
+  a signed MSI and an enrolled standard-user service upgrade; the first signed HarmonyOS manifest and device
   install; device acceptance of the Android and HarmonyOS reminders; a
   readback of the Xcode Cloud post-action setting; whether the copy of the
   feed key made for 1.9.0 still exists.
@@ -370,18 +356,18 @@ bullets that come from them cite those numbers.
 | [0122](archive/0122-wait-for-the-app-to-exit-before-replacing-it.md) | Wait for Muster to exit before replacing its bundle | In force: §4 |
 | [0144](archive/0144-local-release-and-independent-installation.md) | Local Apple release and independent installation jobs | In force: §2, §4; "no program backup" amended by 0353 and 0355 |
 | [0233](archive/0233-windows-desktop-msi.md) | Windows desktop and MSI distribution | In force: §5 (install invariants); MSI-only distribution replaced by 0240 |
-| [0240](archive/0240-windows-portable-distribution.md) | Distribute Windows as a per-user portable package | Amended by 0310: ZIP kept, per-user directory replaced by Program Files |
-| [0310](archive/0310-windows-elevated-release-updates.md) | Install Windows release files with UAC | In force: §5 |
+| [0240](archive/0240-windows-portable-distribution.md) | Distribute Windows as a per-user portable package | Replaced by §5, keep the protected installation path from 0310 |
+| [0310](archive/0310-windows-elevated-release-updates.md) | Install Windows release files with UAC | Bootstrap only in §5 |
 | [0327](archive/0327-native-desktop-release.md) | Build the desktop release from a shared main commit | Release record: shared-commit rule in §2 |
 | [0353](archive/0353-supervised-macos-install.md) | Require peer confirmation for a remote-only macOS replacement | In force: §4 |
 | [0355](archive/0355-peer-confirmed-staged-install.md) | Confirm a staged macOS installation from its paired viewer | In force: §4 |
 | [0359](archive/0359-commit-derived-desktop-version.md) | Derive desktop release numbers from the integration history | In force: §1 |
-| [0360](archive/0360-windows-installer-signed-patches.md) | Service the Windows desktop with signed Windows Installer patches | In force: §5 (in source, not adopted) |
+| [0360](archive/0360-windows-installer-signed-patches.md) | Service the Windows desktop with signed Windows Installer patches | Replaced by full MSI upgrades in §5 |
 | [0372](archive/0372-main-release-line.md) | Continue the desktop release sequence on main | In force: §1 (main baseline); the 1.4.6 release is a release record |
 | [0417](archive/0417-hourly-desktop-updates-and-phone-update-reminder.md) | Hourly desktop updates that wait only for work in progress, and a daily phone update reminder | In force: §3, §6; phone source amended by 0419, cadence by 0535 |
-| [0418](archive/0418-windows-msi-patch-updates.md) | Update a Windows MSI installation with signed patches from the shared updater | In force: §5 (in source, not adopted) |
+| [0418](archive/0418-windows-msi-patch-updates.md) | Update a Windows MSI installation with signed patches from the shared updater | Replaced by full MSI upgrades in §5 |
 | [0419](archive/0419-android-and-harmonyos-packages-on-github-releases.md) | Publish Android and HarmonyOS packages on the GitHub release | In force: §2, §6; HarmonyOS Update button amended by 0535 |
-| [0444](archive/0444-windows-system-updater-trusted-by-the-release-key.md) | Update Windows installations from a SYSTEM updater that trusts the release key | Not adopted: proposal only, see Alternatives |
+| [0444](archive/0444-windows-system-updater-trusted-by-the-release-key.md) | Update Windows installations from a SYSTEM updater that trusts the release key | Service trust adopted in §5 with MSI instead of ZIP |
 | [0457](archive/0457-mac-releases-are-velopack-packages.md) | Mac packages on the download site and GitHub are Velopack portables | In force: §2 |
 | [0458](archive/0458-desktop-update-errors-in-app-log.md) | Desktop update errors are written to app.log | In force: §3 |
 | [0535](archive/0535-per-version-reminders-and-the-harmonyos-system-installer.md) | Remind once per version a day, and update HarmonyOS through the system's designated-device installer | In force: §2, §6 |
@@ -392,5 +378,9 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-20. Replace the ZIP install and certificate-bound MSP proposal
+  with WiX major upgrades through a release-key-authorized system service.
+  Rust update and Python packaging tests passed. WiX compiled both
+  profiles with reused local runtimes. Checked the service, permissions
+  and major upgrade tables and extracted service hashes. Signed machine
+  upgrade and rollback acceptance remain open.

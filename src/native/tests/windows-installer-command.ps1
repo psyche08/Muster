@@ -1,40 +1,45 @@
 #requires -Version 5.1
-# Run with x64 Windows PowerShell. Parse the installer without starting it.
+# Read compiled MSI tables without installing anything or starting services.
+param([Parameter(Mandatory)][string]$Msi, [Parameter(Mandatory)][ValidateSet('Debug','Release')][string]$Configuration)
 $ErrorActionPreference = 'Stop'
-$file = (Resolve-Path "$PSScriptRoot\..\windows\installer\Apply-Update.ps1").Path
+$file = (Resolve-Path "$PSScriptRoot\..\windows\installer\Install-MsiChannel.ps1").Path
 $errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$errors)
+[void][Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$errors)
 if ($errors) { throw $errors[0] }
-$functions = $ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] }
-$machine = $functions | Where-Object Name -eq 'Install-MachineRelease'
-$format = $functions | Where-Object Name -eq 'Get-MachineInstallArguments'
-if (!$machine -or !$format) { throw 'Missing installer functions' }
-. ([scriptblock]::Create($format.Extent.Text))
 
-$ps = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
-# Reparse the entire function and compare its text, including the literal
-# quotes, through the same Start-Process argument boundary. Never call it.
-$probe = $machine.Extent.Text + @'
-
-$sample = 'quoted "C:\sample\" and "two\\"'
-$text = (Get-Item Function:\Install-MachineRelease).ScriptBlock.ToString() + $sample
-$hash = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::Unicode.GetBytes($text))
-[Console]::WriteLine([BitConverter]::ToString($hash))
-'@
-$expected = $machine.Body.GetScriptBlock().ToString() + 'quoted "C:\sample\" and "two\\"'
-$digest = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::Unicode.GetBytes($expected))
-$arguments = Get-MachineInstallArguments $ps $probe
-$output = [IO.Path]::GetTempFileName()
-try {
-    $child = Start-Process -FilePath $ps -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $output -PassThru -Wait
-    if ($child.ExitCode -ne 0 -or [IO.File]::ReadAllText($output).Trim() -cne [BitConverter]::ToString($digest)) {
-        throw 'Windows PowerShell did not receive the machine installer intact.'
-    }
-} finally { Remove-Item -LiteralPath $output }
-try {
-    Get-MachineInstallArguments $ps ('x' * 32767) | Out-Null
-    throw 'Oversized command accepted'
-} catch {
-    if ($_.Exception.Message -notlike '*exceeds the Windows command line limit*') { throw }
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$db = $installer.OpenDatabase((Resolve-Path -LiteralPath $Msi).Path, 0)
+function Read-MsiValue([string]$table, [string]$column, [string]$key, [string]$id) {
+    $query = 'SELECT `{0}` FROM `{1}` WHERE `{2}`=''{3}''' -f $column,$table,$key,$id
+    $view = $db.OpenView($query)
+    [void]$view.Execute()
+    try {
+        $row = $view.Fetch()
+        if (!$row -or $view.Fetch()) { throw "Expected exactly one $id in $table" }
+        $row.StringData(1)
+    } finally { [void]$view.Close() }
 }
-Write-Output "Installer round trip passed ($($arguments.Length) characters). Oversized command rejected."
+function Assert-MsiValue($table, $column, $key, $id, $expected) {
+    $actual = Read-MsiValue $table $column $key $id
+    if ([string]$actual -cne [string]$expected) { throw "Unexpected $table.$column for $id ($actual)" }
+}
+Assert-MsiValue Property Value Property UpgradeCode '{4A7EEB7D-76C7-4F19-9E56-0304154596A2}'
+Assert-MsiValue Registry Value Name Configuration $Configuration
+Assert-MsiValue Registry Value Name NodeSid '[MUSTERNODESID]'
+Assert-MsiValue ServiceInstall Name ServiceInstall SUpdate MusterUpdate
+Assert-MsiValue ServiceInstall StartType ServiceInstall SUpdate 3
+Assert-MsiValue ServiceInstall StartName ServiceInstall SUpdate ''
+Assert-MsiValue ServiceControl Event Name MusterUpdate 162
+Assert-MsiValue MsiLockPermissionsEx SDDLText LockObject SUpdate 'D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRP;;;[MUSTERNODESID])'
+Assert-MsiValue MsiLockPermissionsEx SDDLText LockObject UpdateCache 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;[MUSTERNODESID])'
+$previous = 0
+foreach ($action in 'FindRelatedProducts','AppSearch','LaunchConditions','InstallInitialize','RemoveExistingProducts','StopServices','InstallServices','SetStreamSid','StartServices','InstallFinalize') {
+    $sequence = [int](Read-MsiValue InstallExecuteSequence Sequence Action $action)
+    if ($sequence -le $previous) { throw "Installer sequence out of order at $action" }
+    $previous = $sequence
+}
+$version = Read-MsiValue Property Value Property ProductVersion
+Assert-MsiValue Upgrade VersionMax ActionProperty WIX_UPGRADE_DETECTED $version
+Assert-MsiValue Upgrade VersionMin ActionProperty WIX_DOWNGRADE_DETECTED $version
+Assert-MsiValue Upgrade Attributes ActionProperty MUSTERSAMEVERSION 770
+Write-Output "$Configuration $version MSI table checks passed."
