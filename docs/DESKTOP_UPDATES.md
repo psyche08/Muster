@@ -326,6 +326,12 @@ the feed path and `--key` there. It checks the adjacent MSI against
 the feed before signing. Keep the MSI, sources, bootstrap and checksums
 together. Never publish local runtime reuse builds or Debug artifacts.
 
+The Windows assembly and executable use the Apple `CURRENT_PROJECT_VERSION`
+as their fourth version field. The desktop displays `version (build)`.
+`scripts/desktop-version.py --stamp-next` stamps both projects. Check
+them with `--check` after committing. The MSI ProductVersion, CLI and
+daemon use the three-part product version.
+
 An administrator runs the [bootstrap](../src/native/windows/README.md)
 once, including for a machine previously installed from ZIP. Each new
 build must advance the Windows Installer version. The MSI upgrades the

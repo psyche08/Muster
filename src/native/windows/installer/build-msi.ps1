@@ -14,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path "$PSScriptRoot\..\..\..\..").Path
 if (!$Version) { $Version = [version](python "$root\scripts\desktop-version.py") }
+$buildNumber = [int](python "$root\scripts\desktop-version.py" --build-number)
 $project = "$root\src\native\windows"
 $out = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
 if (!$Wix) { $Wix = Split-Path (Get-Command candle.exe -ErrorAction Stop).Source }
@@ -49,9 +50,12 @@ try {
         Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'musterd' -and $_.executable })
     if ($daemon.Count -ne 1) { throw 'Missing daemon build artifact' }
     $bin = Split-Path $daemon[0].executable
+    $cliVersion = & "$bin\muster.exe" --version
+    if ($cliVersion -ne "muster $Version") { throw "Unexpected CLI version: $cliVersion" }
+    & "$bin\muster.exe" --help | Out-Null
     $restore = @()
     if ($NoRestore) { $restore += '--no-restore' }
-    dotnet publish "$project\Muster.csproj" -c $Configuration -r win-x64 "-p:Version=$Version" -o "$work\gui" @restore
+    dotnet publish "$project\Muster.csproj" -c $Configuration -r win-x64 "-p:Version=$Version" "-p:MusterBuildNumber=$buildNumber" -o "$work\gui" @restore
     # Only Muster.exe ships, so its Chinese strings must be inside the single-file bundle.
     if (Test-Path -LiteralPath "$work\gui\zh-Hans\Muster.resources.dll") {
         throw 'zh-Hans\Muster.resources.dll was left beside Muster.exe instead of bundled'

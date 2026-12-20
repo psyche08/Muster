@@ -17,7 +17,7 @@ the MSI channel and the `MusterNetwork` service are in
 |---|---|
 | `Muster.exe` | Single-file WinForms shell (.NET 10). Loads `muster_ffi.dll`, renders view models, sends intents, answers effects. |
 | `musterd.exe` | The daemon. Started by `Muster.exe` as its child, or by `--resume-existing-device` for an enrolled node. |
-| `muster.exe` | Command line, in the release's `cli` folder. |
+| `muster.exe` | Command line with an 8 MiB stack reserve in MSVC Debug builds, in the release's `cli` folder. |
 | `muster-vnet.exe` | Network-only node for a computer without the desktop ([network](architecture/network.md)). |
 | `muster-update.exe` | Demand-start LocalSystem updater for signed, newer MSI releases. |
 | `muster-tun.exe` | Wintun helper; runs as the `MusterNetwork` service when installed. |

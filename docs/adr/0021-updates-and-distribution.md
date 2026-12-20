@@ -45,7 +45,7 @@ bullets that come from them cite those numbers.
   on the first-parent line of the commit being stamped; a branch whose
   first-parent line lacks it keeps its numbers. (was 0359, 0372, 0402, 0403,
   0407, 0453)
-- The Apple build number keeps the full integration distance, so it only
+- The shared Apple and Windows build number keeps the full integration distance, so it only
   increases, across milestones and platforms. (was 0402, 0403, 0407, 0453)
 - A version or build number is never reused for different source. A number
   that an installed or published build carries is spent, even if the build
@@ -384,3 +384,9 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
   profiles with reused local runtimes. Checked the service, permissions
   and major upgrade tables and extracted service hashes. Signed machine
   upgrade and rollback acceptance remain open.
+- 2026-12-20. The owner selected 1.9.4 after the unstamped history
+  reached 2.0.0. Use the existing product milestone mechanism and retain
+  the Apple build sequence. Stamp the Windows assembly and executable
+  revision with the same build. Keep MSI ProductVersion at three fields
+  for upgrade comparisons. Check stamped metadata against the integration
+  commit and both compiled MSI file tables. Publication is separate.
