@@ -384,6 +384,19 @@ pub extern "C" fn muster_desktop_update_startup() {
     muster_app_core::desktop_update::startup();
 }
 
+/// Claim a verified Windows update restart before the normal startup check.
+#[unsafe(no_mangle)]
+pub extern "C" fn muster_desktop_take_update_restart() -> u8 {
+    #[cfg(windows)]
+    {
+        u8::from(muster_app_core::desktop_update::msi::take_restart())
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
 /// The one desktop startup coordinator: the first look and the Start button
 /// share its admission, so neither runs while the other is in flight.
 static DESKTOP_STARTUP: std::sync::LazyLock<muster_app_core::desktop_startup::Coordinator> =

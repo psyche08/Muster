@@ -31,6 +31,8 @@ typedef struct MusterPlatform {
 } MusterPlatform;
 
 void muster_desktop_update_startup(void);
+/* Managed shell only. Pass this one-shot result as automatic to desktop_check. */
+uint8_t muster_desktop_take_update_restart(void);
 /* Desktop startup (ADR 0006). Both run synchronously on a worker
  * thread and are not callable from a Rust runtime; they share one admission.
  * socket is a NUL-terminated UTF-8 path. managed: 0 a daemon run by hand

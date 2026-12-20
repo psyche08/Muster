@@ -404,3 +404,11 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
   Publish corresponding sources and the versioned package before the signed
   feed. Check the served bytes, standard-user upgrade, restart and enrollment
   separately from packaging. This does not authorize unsigned bootstrap.
+
+- 2026-12-20. Machine acceptance of 1.9.4 to 1.9.5 showed that the
+  previous waiter reopened the GUI without restoring the user daemon.
+  Let the new client consume a fresh successful service receipt once,
+  matched to the signed feed and installed MSI version. Keep the daemon
+  in the user's session. A new waiter argument alone cannot fix upgrades
+  initiated by older clients. Decline stale, incomplete, invalid or
+  replayed receipts. Verify these cases separately from the paired upgrade.

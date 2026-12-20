@@ -370,3 +370,9 @@ entry here: what changed, why, and how it was verified.
   while following the bottom only for a reader already there. Avoid freezing
   the clock or suppressing history updates. Check native document writes,
   scroll position and selection in Windows tests and separately on a paired node.
+
+- 2026-12-20. A managed update stops the current user's daemon. Treat
+  the first verified post-update launch as recovery through the normal
+  preparation ABI. Other launches still ask before starting a stopped
+  daemon. Attach-only and isolated viewers cannot claim recovery. Test
+  both ordinary startup and a real service upgrade with a running node.
