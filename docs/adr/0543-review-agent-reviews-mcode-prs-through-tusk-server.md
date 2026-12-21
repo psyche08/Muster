@@ -75,7 +75,9 @@ agent's result.
   that reviewers see them. The AI's own comments and the owner's are left
   out.
 - A new finding category, `docs`, holds what the PR's ADRs or design
-  documents leave out.
+  documents leave out. On 2026-12-21 the owner dropped this requirement:
+  MCode rounds no longer ask for ADRs or design documents, and a missing
+  one is not a finding. The category stays for documentation bugs.
 
 **An `mcode` publisher posts through `tusk-mcode`.** It runs after the
 report is written, and only on a PR that is still open at the reviewed head.

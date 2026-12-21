@@ -397,9 +397,8 @@ The first event of a repository makes a project for it, `mc-<project>-<repo>`
 Before a round, `tusk-mcode view` supplies the PR's title, description,
 author, target branch and head; a PR that is no longer open, or whose head
 moved past the event's `head_sha`, is skipped. People's new comments (from
-`tusk-mcode list`) go into the round like PR comments. MCode projects ask for
-documentation findings too (category `docs`): what the repository's ADRs or
-design documents should explain.
+`tusk-mcode list`) go into the round like PR comments. MCode rounds do not
+ask for ADRs or design documents; a missing one is not a finding.
 
 After the round:
 

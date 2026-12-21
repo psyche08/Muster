@@ -45,18 +45,9 @@ APPROVE_TEXT = "通过"
 
 MCODE_NOTES = """\
 This PR is on MCode, the company's code host; its author and other
-reviewers read Chinese. Besides bugs, check every PR's documentation: the
-repository's ADRs or design documents (their location, numbering, template
-and language as the repository's AGENTS.md, CLAUDE.md or README say) should
-explain the context, the requirement or problem, the approach and its
-trade-offs, and what later work needs to know (new conventions, interfaces
-or configuration, how to verify, limits), so that a person or agent can carry
-on from the repository alone. Report what is missing as findings of category
-"docs", severity minor: on the document line where it belongs when the PR
-changes that document, or with no line when the PR has no ADR or design
-document at all (then name the path and title it should have). Purely
-mechanical changes (versions, typos, formatting, generated code, reverts)
-need no documentation finding. Do not report pure style."""
+reviewers read Chinese. Do not ask for ADRs or design documents: a PR
+without one, or one that leaves something out, is not a finding. Do not
+report pure style."""
 
 
 class McodeError(RuntimeError):
