@@ -166,9 +166,9 @@ pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
     }
 }
 
-/// What a desktop app's agent session reached through Accessibility offers
-/// on a host whose adapter only sends (ADR 0005): the prompt, and what
-/// never goes through the app.
+/// What a desktop app's agent session (`Domain::App`) reached through
+/// Accessibility offers on a host whose adapter for those sessions only
+/// sends (ADR 0005): the prompt, and what never goes through the app.
 pub const SEND_ONLY: CapabilitySet = APART_FROM_CONTROL.with(Capability::Send, true);
 
 /// What a Codex desktop thread offers on a host whose adapter sends and
@@ -177,12 +177,16 @@ pub const SEND_ONLY: CapabilitySet = APART_FROM_CONTROL.with(Capability::Send, t
 pub const SEND_AND_QUESTIONS: CapabilitySet = SEND_ONLY.with(Capability::Questions, true);
 
 /// Whether the Accessibility adapter of a host of `platform` that
-/// advertises `services` controls a desktop app's agent sessions beyond a
-/// prompt. A Windows host's Codex adapter sends and answers question cards
-/// and does nothing else (ADR 0005), so a Windows host does only when it
-/// advertises [`muster_proto::APP_CONTROL`], which no Windows build does
-/// yet. Every other host does, advertised or not: a Mac's adapter did
-/// before the service existed, and an older host predates it.
+/// advertises `services` controls a desktop app's agent sessions
+/// (`Domain::App`) beyond a prompt. On a Windows host the adapter for a
+/// Codex desktop thread sends and answers question cards and does nothing
+/// else (ADR 0005 §8), so a Windows host does only when it advertises
+/// [`muster_proto::APP_CONTROL`], which no Windows build does yet. This is
+/// about those threads alone: a ChatGPT Chat-mode conversation on Windows
+/// goes through Chat mode's own adapter, which also stops a turn, and
+/// [`host_limit`] does not limit it. Every other host does, advertised or
+/// not: a Mac's adapter did before the service existed, and an older host
+/// predates it.
 pub fn app_control<S: AsRef<str>>(platform: &str, services: &[S]) -> bool {
     platform != "windows"
         || services
