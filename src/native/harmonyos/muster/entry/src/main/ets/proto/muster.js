@@ -44925,6 +44925,8 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [apiKey] AxAgentRequest apiKey
              * @property {Array.<string>|null} [apps] AxAgentRequest apps
              * @property {string|null} [sessionToken] AxAgentRequest sessionToken
+             * @property {string|null} [gateway] AxAgentRequest gateway
+             * @property {boolean|null} [ifUnset] AxAgentRequest ifUnset
              */
 
             /**
@@ -44999,6 +45001,22 @@ export const muster = $root.muster = (() => {
              */
             AxAgentRequest.prototype.sessionToken = "";
 
+            /**
+             * AxAgentRequest gateway.
+             * @member {string} gateway
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.gateway = "";
+
+            /**
+             * AxAgentRequest ifUnset.
+             * @member {boolean} ifUnset
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.ifUnset = false;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
@@ -45063,6 +45081,10 @@ export const muster = $root.muster = (() => {
                         writer.uint32(/* id 6, wireType 2 =*/50).string(message.apps[i]);
                 if (message.sessionToken != null && Object.hasOwnProperty.call(message, "sessionToken"))
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message.sessionToken);
+                if (message.gateway != null && Object.hasOwnProperty.call(message, "gateway"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.gateway);
+                if (message.ifUnset != null && Object.hasOwnProperty.call(message, "ifUnset"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.ifUnset);
                 return writer;
             };
 
@@ -45130,6 +45152,14 @@ export const muster = $root.muster = (() => {
                             message.sessionToken = reader.string();
                             break;
                         }
+                    case 9: {
+                            message.gateway = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.ifUnset = reader.bool();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -45170,6 +45200,7 @@ export const muster = $root.muster = (() => {
              * @property {number} ALLOW=5 ALLOW value
              * @property {number} REMOVE=6 REMOVE value
              * @property {number} END_SESSION=7 END_SESSION value
+             * @property {number} USE_GATEWAY=8 USE_GATEWAY value
              */
             AxAgentRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -45181,10 +45212,175 @@ export const muster = $root.muster = (() => {
                 values[valuesById[5] = "ALLOW"] = 5;
                 values[valuesById[6] = "REMOVE"] = 6;
                 values[valuesById[7] = "END_SESSION"] = 7;
+                values[valuesById[8] = "USE_GATEWAY"] = 8;
                 return values;
             })();
 
             return AxAgentRequest;
+        })();
+
+        v1.AxAgentGateway = (function() {
+
+            /**
+             * Properties of an AxAgentGateway.
+             * @memberof muster.v1
+             * @interface IAxAgentGateway
+             * @property {string|null} [name] AxAgentGateway name
+             * @property {string|null} [label] AxAgentGateway label
+             * @property {string|null} [baseUrl] AxAgentGateway baseUrl
+             */
+
+            /**
+             * Constructs a new AxAgentGateway.
+             * @memberof muster.v1
+             * @classdesc Represents an AxAgentGateway.
+             * @implements IAxAgentGateway
+             * @constructor
+             * @param {muster.v1.IAxAgentGateway=} [properties] Properties to set
+             */
+            function AxAgentGateway(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxAgentGateway name.
+             * @member {string} name
+             * @memberof muster.v1.AxAgentGateway
+             * @instance
+             */
+            AxAgentGateway.prototype.name = "";
+
+            /**
+             * AxAgentGateway label.
+             * @member {string} label
+             * @memberof muster.v1.AxAgentGateway
+             * @instance
+             */
+            AxAgentGateway.prototype.label = "";
+
+            /**
+             * AxAgentGateway baseUrl.
+             * @member {string} baseUrl
+             * @memberof muster.v1.AxAgentGateway
+             * @instance
+             */
+            AxAgentGateway.prototype.baseUrl = "";
+
+            /**
+             * Creates a new AxAgentGateway instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxAgentGateway
+             * @static
+             * @param {muster.v1.IAxAgentGateway=} [properties] Properties to set
+             * @returns {muster.v1.AxAgentGateway} AxAgentGateway instance
+             */
+            AxAgentGateway.create = function create(properties) {
+                return new AxAgentGateway(properties);
+            };
+
+            /**
+             * Encodes the specified AxAgentGateway message. Does not implicitly {@link muster.v1.AxAgentGateway.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxAgentGateway
+             * @static
+             * @param {muster.v1.IAxAgentGateway} message AxAgentGateway message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxAgentGateway.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.name);
+                if (message.label != null && Object.hasOwnProperty.call(message, "label"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.label);
+                if (message.baseUrl != null && Object.hasOwnProperty.call(message, "baseUrl"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.baseUrl);
+                return writer;
+            };
+
+            /**
+             * Decodes an AxAgentGateway message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxAgentGateway
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxAgentGateway} AxAgentGateway
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxAgentGateway.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxAgentGateway();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.label = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.baseUrl = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxAgentGateway
+             * @function getTypeUrl
+             * @memberof muster.v1.AxAgentGateway
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxAgentGateway.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxAgentGateway";
+            };
+
+            return AxAgentGateway;
         })();
 
         v1.AxAgentSession = (function() {
@@ -45383,6 +45579,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [busy] AxAgentStatus busy
              * @property {muster.v1.IAxAgentSession|null} [session] AxAgentStatus session
              * @property {muster.v1.AxAgentStatus.Settings|null} [settings] AxAgentStatus settings
+             * @property {Array.<muster.v1.IAxAgentGateway>|null} [gateways] AxAgentStatus gateways
              */
 
             /**
@@ -45395,6 +45592,7 @@ export const muster = $root.muster = (() => {
              */
             function AxAgentStatus(properties) {
                 this.apps = [];
+                this.gateways = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -45490,6 +45688,14 @@ export const muster = $root.muster = (() => {
             AxAgentStatus.prototype.settings = 0;
 
             /**
+             * AxAgentStatus gateways.
+             * @member {Array.<muster.v1.IAxAgentGateway>} gateways
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.gateways = $util.emptyArray;
+
+            /**
              * Creates a new AxAgentStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.AxAgentStatus
@@ -45540,6 +45746,9 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.AxAgentSession.encode(message.session, writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
                 if (message.settings != null && Object.hasOwnProperty.call(message, "settings"))
                     writer.uint32(/* id 11, wireType 0 =*/88).int32(message.settings);
+                if (message.gateways != null && message.gateways.length)
+                    for (let i = 0; i < message.gateways.length; ++i)
+                        $root.muster.v1.AxAgentGateway.encode(message.gateways[i], writer.uint32(/* id 12, wireType 2 =*/98).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -45621,6 +45830,12 @@ export const muster = $root.muster = (() => {
                         }
                     case 11: {
                             message.settings = reader.int32();
+                            break;
+                        }
+                    case 12: {
+                            if (!(message.gateways && message.gateways.length))
+                                message.gateways = [];
+                            message.gateways.push($root.muster.v1.AxAgentGateway.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     default:

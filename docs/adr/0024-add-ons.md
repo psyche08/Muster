@@ -159,7 +159,7 @@ replaces". Each add-on's README is its fact document.
 ### 5. The AX agent's endpoint, key and gateway
 
 - `AxAgentRequest` (LocalOnly: `GET`, `SAVE`, `TEST`, `CLEAR_KEY`, `SESSION`,
-  `END_SESSION`, `ALLOW`, `REMOVE`) holds the base URL (HTTPS, or HTTP to
+  `END_SESSION`, `ALLOW`, `REMOVE`, `USE_GATEWAY`) holds the base URL (HTTPS, or HTTP to
   loopback; default `https://api.anthropic.com`), the model, the auth style
   (`x-api-key` or `bearer`) and the app list. Changes run under one settings
   lock and carry only the fields they name. (was 0534)
@@ -167,6 +167,20 @@ replaces". Each add-on's README is its fact document.
   itself. A final `/v1` path segment is taken off when the URL is saved, and
   when a URL stored with one is read, so `https://host/v1` and
   `https://host` are the same root. (amended 2026-12-19)
+- A local gateway is found by the file it writes while it serves:
+  `~/.config/catboss/gateway.json` for CatBoss, then
+  `~/.config/magpie/gateway.json` for Magpie. A file counts while its `pid`
+  is alive and its `addr` is reachable over loopback (a loopback address, or
+  every address, then reached on 127.0.0.1 or ::1). Readable settings list
+  the running gateways in `AxAgentStatus.gateways`. `USE_GATEWAY` saves its
+  root with `x-api-key` through `SAVE`'s own steps. It stores the
+  placeholder key `muster-ax-agent` when the root moves or no key is stored,
+  and keeps a key already saved for that root; the model and apps stay. The
+  app sends `USE_GATEWAY` with `if_unset` once per run, for the first gateway,
+  when the settings hold no key and the default root. musterd checks that
+  again under the lock and records the fill (`ax_agent.gateway_filled`), so
+  settings filled once are never filled in again; the page's **Use** button
+  sends it without `if_unset`. (amended 2026-12-21)
 - Settings that cannot be read are never taken for the defaults; every
   action that needs them is refused and says why. `CLEAR_KEY` resets an
   undecodable record once the key is gone. (was 0534)
@@ -312,7 +326,8 @@ replaces". Each add-on's README is its fact document.
   `musterd/src/web.rs` tests for the gate under lock and policy, and
   `src/browser/agenthalo-extension/adapter.test.cjs`.
 - AX agent: `muster-agent` `ax_agent` tests (admission, deny list,
-  references, outcomes), `musterd` `ax_agent` and `ax_gateway` tests, and
+  references, outcomes, gateway files), `musterd` `ax_agent` and
+  `ax_gateway` tests, the app core's `update::ax_agent` tests, and
   `pytest` in `addons/ax-agent` with a fake `muster` CLI.
 - Code review agent: `ruff` and `pytest` in `addons/code-review-agent`.
 - Open: the AX agent against installed Muster with a real model and
@@ -355,3 +370,19 @@ entry here: what changed, why, and how it was verified.
   read the root without it with the key still stored, `muster ax test`
   answered HTTP 200, and the gateway's `POST /v1/messages` went from 404 to
   200.
+- 2026-12-21: the AX agent fills its endpoint in from a CatBoss or Magpie
+  gateway running on the Mac (§5). Setting it up meant finding the gateway's
+  port and knowing that it takes any key while it holds no gateway keys.
+  Both gateways already write `~/.config/<name>/gateway.json` while they
+  serve. musterd now reads it, lists the running gateways in the status,
+  and takes `USE_GATEWAY`. The app fills in settings never set up once,
+  and the Integrations page offers a **Use** button per gateway. A gateway
+  that listens on a LAN address only is left out, because an owner endpoint
+  takes plain HTTP to loopback only. A file left behind by a gateway that
+  quit names a dead process and is left out too. The fill goes through
+  `SAVE`, so a key still never follows a moved root. It is recorded, so an
+  owner who moved away from the gateway is not moved back. Verified by
+  `muster-agent` tests `a_gateway_is_reached_over_loopback_while_its_process_lives`
+  and `catboss_is_preferred_and_odd_files_are_no_gateway`, `musterd` test
+  `a_running_gateway_fills_in_settings_never_set_up_once`, and app-core test
+  `a_found_gateway_fills_in_unset_settings_once`.

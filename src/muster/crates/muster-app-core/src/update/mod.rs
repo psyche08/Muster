@@ -1034,7 +1034,10 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         ),
         Msg::MulticaPage { generation, result } => multica::apply_page(state, generation, result),
         Msg::Multica(result) => multica::apply_result(state, result),
-        Msg::AxAgent(result, now) => ax_agent::apply_result(state, result, now),
+        Msg::AxAgent(result, now) => {
+            ax_agent::apply_result(state, result, now);
+            ax_agent::fill_from_gateway(state, ctx);
+        }
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
         Msg::VoiceInput(result) => voice::apply_result(state, result),
         Msg::Transcript {

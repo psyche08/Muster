@@ -532,6 +532,9 @@ pub struct State {
     /// The AX agent's settings as musterd last answered (archived ADR 0534 D5).
     /// Never holds a session token.
     pub ax_agent: v1::AxAgentStatus,
+    /// Whether this run already asked musterd to fill the AX agent in
+    /// from a local gateway (ADR 0024 §5): it asks at most once.
+    pub ax_agent_gateway_asked: bool,
     pub file_guard: crate::update::file_guard::FileGuard,
     pub voice_input: v1::VoiceInputStatus,
     /// Whether `voice_input` was loaded, and the recordings the shell's
@@ -698,6 +701,7 @@ impl State {
             multica_mutation_applied: false,
             multica_mutation_uncertain: false,
             ax_agent: v1::AxAgentStatus::default(),
+            ax_agent_gateway_asked: false,
             file_guard: Default::default(),
             voice_input: v1::VoiceInputStatus::default(),
             voice_runtime: Default::default(),

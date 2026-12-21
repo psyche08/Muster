@@ -156,6 +156,21 @@ struct AxAgentSettings: View {
                 }
                 .disabled(!readable)
             }
+            // Gateways musterd found running on this Mac (ADR 0024 §5),
+            // other than the one in use. Settings never set up are filled
+            // in from the first one by itself.
+            if readable {
+                ForEach(status.gateways.filter { $0.baseURL != status.baseURL }, id: \.name) { gateway in
+                    HStack {
+                        Text("\(gateway.label) is running on this Mac")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Use \(gateway.label)") { useGateway(gateway) }
+                            .disabled(status.busy)
+                            .accessibilityIdentifier("ax-agent-use-\(gateway.name)")
+                    }
+                }
+            }
             HStack {
                 Button("Save") { save() }.disabled(status.busy || !readable)
                     .accessibilityIdentifier("ax-agent-save")
@@ -245,6 +260,17 @@ struct AxAgentSettings: View {
         var request = Muster_V1_AxAgentRequest.with { $0.action = .save }
         draft.fill(&request, key: key)
         core.axAgent(request)
+    }
+
+    /// Points the endpoint at `gateway`. musterd keeps a key already saved
+    /// for it and stores one the gateway accepts otherwise; the model and
+    /// the app list stay.
+    private func useGateway(_ gateway: Muster_V1_AxAgentGateway) {
+        guard readable, !status.busy else { return }
+        core.axAgent(.with {
+            $0.action = .useGateway
+            $0.gateway = gateway.name
+        })
     }
 
     /// Adds one app. ALLOW and REMOVE carry only the app: the rest of the

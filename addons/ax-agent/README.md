@@ -59,6 +59,15 @@ section:
    default. You can also add an app from a shell:
    `muster ax allow <bundle-id>`.
 
+If CatBoss or Magpie runs on the Mac, Muster finds its local gateway and
+fills in steps 1 and 3 for you the first time the section loads with no key
+saved: the gateway's loopback root (`http://127.0.0.1:3425` by default),
+`x-api-key`, and a placeholder key, which these gateways accept while they
+hold no gateway keys of their own. If yours holds some, save one of them as
+the key. Each running gateway also gets a **Use CatBoss** or **Use Magpie**
+button that switches to it later; a key you saved for it stays. Choose
+**Test** to check, then add the apps.
+
 Some apps can never be added: Muster itself, the login window and security
 dialogs, System Settings, Keychain Access and Passwords, terminals, password
 managers, and the provider apps Muster drives itself ([ADR 0024](../../docs/adr/0024-add-ons.md) §4). An app

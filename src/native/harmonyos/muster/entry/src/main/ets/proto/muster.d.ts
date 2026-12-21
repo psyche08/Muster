@@ -17467,6 +17467,12 @@ export namespace muster {
 
             /** AxAgentRequest sessionToken */
             sessionToken?: (string|null);
+
+            /** AxAgentRequest gateway */
+            gateway?: (string|null);
+
+            /** AxAgentRequest ifUnset */
+            ifUnset?: (boolean|null);
         }
 
         /** Represents an AxAgentRequest. */
@@ -17498,6 +17504,12 @@ export namespace muster {
 
             /** AxAgentRequest sessionToken. */
             public sessionToken: string;
+
+            /** AxAgentRequest gateway. */
+            public gateway: string;
+
+            /** AxAgentRequest ifUnset. */
+            public ifUnset: boolean;
 
             /**
              * Creates a new AxAgentRequest instance using the specified properties.
@@ -17543,8 +17555,73 @@ export namespace muster {
                 SESSION = 4,
                 ALLOW = 5,
                 REMOVE = 6,
-                END_SESSION = 7
+                END_SESSION = 7,
+                USE_GATEWAY = 8
             }
+        }
+
+        /** Properties of an AxAgentGateway. */
+        interface IAxAgentGateway {
+
+            /** AxAgentGateway name */
+            name?: (string|null);
+
+            /** AxAgentGateway label */
+            label?: (string|null);
+
+            /** AxAgentGateway baseUrl */
+            baseUrl?: (string|null);
+        }
+
+        /** Represents an AxAgentGateway. */
+        class AxAgentGateway implements IAxAgentGateway {
+
+            /**
+             * Constructs a new AxAgentGateway.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IAxAgentGateway);
+
+            /** AxAgentGateway name. */
+            public name: string;
+
+            /** AxAgentGateway label. */
+            public label: string;
+
+            /** AxAgentGateway baseUrl. */
+            public baseUrl: string;
+
+            /**
+             * Creates a new AxAgentGateway instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns AxAgentGateway instance
+             */
+            public static create(properties?: muster.v1.IAxAgentGateway): muster.v1.AxAgentGateway;
+
+            /**
+             * Encodes the specified AxAgentGateway message. Does not implicitly {@link muster.v1.AxAgentGateway.verify|verify} messages.
+             * @param message AxAgentGateway message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IAxAgentGateway, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an AxAgentGateway message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns AxAgentGateway
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.AxAgentGateway;
+
+            /**
+             * Gets the default type url for AxAgentGateway
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
         /** Properties of an AxAgentSession. */
@@ -17652,6 +17729,9 @@ export namespace muster {
 
             /** AxAgentStatus settings */
             settings?: (muster.v1.AxAgentStatus.Settings|null);
+
+            /** AxAgentStatus gateways */
+            gateways?: (muster.v1.IAxAgentGateway[]|null);
         }
 
         /** Represents an AxAgentStatus. */
@@ -17695,6 +17775,9 @@ export namespace muster {
 
             /** AxAgentStatus settings. */
             public settings: muster.v1.AxAgentStatus.Settings;
+
+            /** AxAgentStatus gateways. */
+            public gateways: muster.v1.IAxAgentGateway[];
 
             /**
              * Creates a new AxAgentStatus instance using the specified properties.

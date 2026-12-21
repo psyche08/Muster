@@ -9935,7 +9935,8 @@ public nonisolated struct Muster_V1_AxReply: @unchecked Sendable {
 /// The API key is write-only: musterd keeps it in its own login-keychain
 /// item and never returns it. SESSION hands the addon a loopback endpoint
 /// and a token instead; musterd forwards to base_url with the real key.
-/// END_SESSION ends one such session.
+/// END_SESSION ends one such session. USE_GATEWAY points the endpoint at a
+/// gateway musterd found running on this Mac (AxAgentStatus.gateways).
 public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -9987,6 +9988,14 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   /// END_SESSION: the token SESSION returned.
   public var sessionToken: String = String()
 
+  /// USE_GATEWAY: a name from AxAgentStatus.gateways.
+  public var gateway: String = String()
+
+  /// USE_GATEWAY: change nothing unless the AX agent was never set up (no
+  /// key, the default endpoint) and no gateway filled it in before. The
+  /// app's own fill sends it; a button press does not.
+  public var ifUnset: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -10007,6 +10016,9 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
 
     /// end the session of session_token
     case endSession // = 7
+
+    /// the endpoint of `gateway`; the model and apps stay
+    case useGateway // = 8
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -10023,6 +10035,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case 5: self = .allow
       case 6: self = .remove
       case 7: self = .endSession
+      case 8: self = .useGateway
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -10037,6 +10050,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case .allow: return 5
       case .remove: return 6
       case .endSession: return 7
+      case .useGateway: return 8
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -10051,6 +10065,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       .allow,
       .remove,
       .endSession,
+      .useGateway,
     ]
 
   }
@@ -10060,6 +10075,27 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   fileprivate var _baseURL: String? = nil
   fileprivate var _model: String? = nil
   fileprivate var _auth: String? = nil
+}
+
+/// A local Anthropic-compatible gateway running on this Mac: CatBoss or
+/// Magpie, found through the gateway.json file it writes while it serves.
+public nonisolated struct Muster_V1_AxAgentGateway: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// catboss | magpie
+  public var name: String = String()
+
+  /// its product name, as shown
+  public var label: String = String()
+
+  /// http://127.0.0.1:<port>
+  public var baseURL: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct Muster_V1_AxAgentSession: Sendable {
@@ -10082,49 +10118,83 @@ public nonisolated struct Muster_V1_AxAgentSession: Sendable {
   public init() {}
 }
 
-public nonisolated struct Muster_V1_AxAgentStatus: Sendable {
+public nonisolated struct Muster_V1_AxAgentStatus: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var supported: Bool = false
+  public var supported: Bool {
+    get {_storage._supported}
+    set {_uniqueStorage()._supported = newValue}
+  }
 
-  public var baseURL: String = String()
+  public var baseURL: String {
+    get {_storage._baseURL}
+    set {_uniqueStorage()._baseURL = newValue}
+  }
 
-  public var model: String = String()
+  public var model: String {
+    get {_storage._model}
+    set {_uniqueStorage()._model = newValue}
+  }
 
-  public var auth: String = String()
+  public var auth: String {
+    get {_storage._auth}
+    set {_uniqueStorage()._auth = newValue}
+  }
 
-  public var keyStored: Bool = false
+  public var keyStored: Bool {
+    get {_storage._keyStored}
+    set {_uniqueStorage()._keyStored = newValue}
+  }
 
-  public var apps: [String] = []
+  public var apps: [String] {
+    get {_storage._apps}
+    set {_uniqueStorage()._apps = newValue}
+  }
 
   /// The result of the last SAVE or TEST, or why the feature is unavailable.
-  public var message: String = String()
+  public var message: String {
+    get {_storage._message}
+    set {_uniqueStorage()._message = newValue}
+  }
 
   public var messageText: Muster_V1_DisplayText {
-    get {_messageText ?? Muster_V1_DisplayText()}
-    set {_messageText = newValue}
+    get {_storage._messageText ?? Muster_V1_DisplayText()}
+    set {_uniqueStorage()._messageText = newValue}
   }
   /// Returns true if `messageText` has been explicitly set.
-  public var hasMessageText: Bool {self._messageText != nil}
+  public var hasMessageText: Bool {_storage._messageText != nil}
   /// Clears the value of `messageText`. Subsequent reads from it will return its default value.
-  public mutating func clearMessageText() {self._messageText = nil}
+  public mutating func clearMessageText() {_uniqueStorage()._messageText = nil}
 
   /// projected by the app while a request is outstanding
-  public var busy: Bool = false
+  public var busy: Bool {
+    get {_storage._busy}
+    set {_uniqueStorage()._busy = newValue}
+  }
 
   /// SESSION only.
   public var session: Muster_V1_AxAgentSession {
-    get {_session ?? Muster_V1_AxAgentSession()}
-    set {_session = newValue}
+    get {_storage._session ?? Muster_V1_AxAgentSession()}
+    set {_uniqueStorage()._session = newValue}
   }
   /// Returns true if `session` has been explicitly set.
-  public var hasSession: Bool {self._session != nil}
+  public var hasSession: Bool {_storage._session != nil}
   /// Clears the value of `session`. Subsequent reads from it will return its default value.
-  public mutating func clearSession() {self._session = nil}
+  public mutating func clearSession() {_uniqueStorage()._session = nil}
 
-  public var settings: Muster_V1_AxAgentStatus.Settings = .readable
+  public var settings: Muster_V1_AxAgentStatus.Settings {
+    get {_storage._settings}
+    set {_uniqueStorage()._settings = newValue}
+  }
+
+  /// Gateways running on this Mac, the preferred first. Only when the
+  /// settings are readable.
+  public var gateways: [Muster_V1_AxAgentGateway] {
+    get {_storage._gateways}
+    set {_uniqueStorage()._gateways = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -10177,8 +10247,7 @@ public nonisolated struct Muster_V1_AxAgentStatus: Sendable {
 
   public init() {}
 
-  fileprivate var _messageText: Muster_V1_DisplayText? = nil
-  fileprivate var _session: Muster_V1_AxAgentSession? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 /// Voice input (ADR 0010): the device's own speech recognizer or
@@ -25922,7 +25991,7 @@ nonisolated extension Muster_V1_AxReply: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{c}\u{7}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{1}gateway\0\u{3}if_unset\0\u{c}\u{7}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -25937,6 +26006,8 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
       case 5: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
       case 6: try { try decoder.decodeRepeatedStringField(value: &self.apps) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.sessionToken) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.gateway) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.ifUnset) }()
       default: break
       }
     }
@@ -25968,6 +26039,12 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     if !self.sessionToken.isEmpty {
       try visitor.visitSingularStringField(value: self.sessionToken, fieldNumber: 8)
     }
+    if !self.gateway.isEmpty {
+      try visitor.visitSingularStringField(value: self.gateway, fieldNumber: 9)
+    }
+    if self.ifUnset != false {
+      try visitor.visitSingularBoolField(value: self.ifUnset, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -25979,13 +26056,55 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     if lhs.apiKey != rhs.apiKey {return false}
     if lhs.apps != rhs.apps {return false}
     if lhs.sessionToken != rhs.sessionToken {return false}
+    if lhs.gateway != rhs.gateway {return false}
+    if lhs.ifUnset != rhs.ifUnset {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Muster_V1_AxAgentRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0\u{1}USE_GATEWAY\0")
+}
+
+nonisolated extension Muster_V1_AxAgentGateway: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AxAgentGateway"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}label\0\u{3}base_url\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 2)
+    }
+    if !self.baseURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_AxAgentGateway, rhs: Muster_V1_AxAgentGateway) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.baseURL != rhs.baseURL {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }
 
 nonisolated extension Muster_V1_AxAgentSession: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -26035,83 +26154,146 @@ nonisolated extension Muster_V1_AxAgentSession: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0\u{1}gateways\0")
+
+  fileprivate class _StorageClass {
+    var _supported: Bool = false
+    var _baseURL: String = String()
+    var _model: String = String()
+    var _auth: String = String()
+    var _keyStored: Bool = false
+    var _apps: [String] = []
+    var _message: String = String()
+    var _messageText: Muster_V1_DisplayText? = nil
+    var _busy: Bool = false
+    var _session: Muster_V1_AxAgentSession? = nil
+    var _settings: Muster_V1_AxAgentStatus.Settings = .readable
+    var _gateways: [Muster_V1_AxAgentGateway] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _supported = source._supported
+      _baseURL = source._baseURL
+      _model = source._model
+      _auth = source._auth
+      _keyStored = source._keyStored
+      _apps = source._apps
+      _message = source._message
+      _messageText = source._messageText
+      _busy = source._busy
+      _session = source._session
+      _settings = source._settings
+      _gateways = source._gateways
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBoolField(value: &self.supported) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.model) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.auth) }()
-      case 5: try { try decoder.decodeSingularBoolField(value: &self.keyStored) }()
-      case 6: try { try decoder.decodeRepeatedStringField(value: &self.apps) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.message) }()
-      case 8: try { try decoder.decodeSingularMessageField(value: &self._messageText) }()
-      case 9: try { try decoder.decodeSingularBoolField(value: &self.busy) }()
-      case 10: try { try decoder.decodeSingularMessageField(value: &self._session) }()
-      case 11: try { try decoder.decodeSingularEnumField(value: &self.settings) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularBoolField(value: &_storage._supported) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._baseURL) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._model) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._auth) }()
+        case 5: try { try decoder.decodeSingularBoolField(value: &_storage._keyStored) }()
+        case 6: try { try decoder.decodeRepeatedStringField(value: &_storage._apps) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._message) }()
+        case 8: try { try decoder.decodeSingularMessageField(value: &_storage._messageText) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._busy) }()
+        case 10: try { try decoder.decodeSingularMessageField(value: &_storage._session) }()
+        case 11: try { try decoder.decodeSingularEnumField(value: &_storage._settings) }()
+        case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._gateways) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if self.supported != false {
-      try visitor.visitSingularBoolField(value: self.supported, fieldNumber: 1)
-    }
-    if !self.baseURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 2)
-    }
-    if !self.model.isEmpty {
-      try visitor.visitSingularStringField(value: self.model, fieldNumber: 3)
-    }
-    if !self.auth.isEmpty {
-      try visitor.visitSingularStringField(value: self.auth, fieldNumber: 4)
-    }
-    if self.keyStored != false {
-      try visitor.visitSingularBoolField(value: self.keyStored, fieldNumber: 5)
-    }
-    if !self.apps.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.apps, fieldNumber: 6)
-    }
-    if !self.message.isEmpty {
-      try visitor.visitSingularStringField(value: self.message, fieldNumber: 7)
-    }
-    try { if let v = self._messageText {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
-    } }()
-    if self.busy != false {
-      try visitor.visitSingularBoolField(value: self.busy, fieldNumber: 9)
-    }
-    try { if let v = self._session {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
-    } }()
-    if self.settings != .readable {
-      try visitor.visitSingularEnumField(value: self.settings, fieldNumber: 11)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._supported != false {
+        try visitor.visitSingularBoolField(value: _storage._supported, fieldNumber: 1)
+      }
+      if !_storage._baseURL.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._baseURL, fieldNumber: 2)
+      }
+      if !_storage._model.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._model, fieldNumber: 3)
+      }
+      if !_storage._auth.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._auth, fieldNumber: 4)
+      }
+      if _storage._keyStored != false {
+        try visitor.visitSingularBoolField(value: _storage._keyStored, fieldNumber: 5)
+      }
+      if !_storage._apps.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._apps, fieldNumber: 6)
+      }
+      if !_storage._message.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._message, fieldNumber: 7)
+      }
+      try { if let v = _storage._messageText {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+      } }()
+      if _storage._busy != false {
+        try visitor.visitSingularBoolField(value: _storage._busy, fieldNumber: 9)
+      }
+      try { if let v = _storage._session {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      } }()
+      if _storage._settings != .readable {
+        try visitor.visitSingularEnumField(value: _storage._settings, fieldNumber: 11)
+      }
+      if !_storage._gateways.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._gateways, fieldNumber: 12)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_AxAgentStatus, rhs: Muster_V1_AxAgentStatus) -> Bool {
-    if lhs.supported != rhs.supported {return false}
-    if lhs.baseURL != rhs.baseURL {return false}
-    if lhs.model != rhs.model {return false}
-    if lhs.auth != rhs.auth {return false}
-    if lhs.keyStored != rhs.keyStored {return false}
-    if lhs.apps != rhs.apps {return false}
-    if lhs.message != rhs.message {return false}
-    if lhs._messageText != rhs._messageText {return false}
-    if lhs.busy != rhs.busy {return false}
-    if lhs._session != rhs._session {return false}
-    if lhs.settings != rhs.settings {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._supported != rhs_storage._supported {return false}
+        if _storage._baseURL != rhs_storage._baseURL {return false}
+        if _storage._model != rhs_storage._model {return false}
+        if _storage._auth != rhs_storage._auth {return false}
+        if _storage._keyStored != rhs_storage._keyStored {return false}
+        if _storage._apps != rhs_storage._apps {return false}
+        if _storage._message != rhs_storage._message {return false}
+        if _storage._messageText != rhs_storage._messageText {return false}
+        if _storage._busy != rhs_storage._busy {return false}
+        if _storage._session != rhs_storage._session {return false}
+        if _storage._settings != rhs_storage._settings {return false}
+        if _storage._gateways != rhs_storage._gateways {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
