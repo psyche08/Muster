@@ -698,6 +698,8 @@ message FileGuardIdentityView {
   // It counts anywhere in the process tree (an ancestor of the process
   // that touches the file), not only as that process.
   bool tree = 4;
+  // What it is, in the owner's words ("ChatGPT"); shown, never enforced.
+  string note = 5;
 }
 message FileGuardOperationView {
   string key = 1;

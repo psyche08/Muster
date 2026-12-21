@@ -72,6 +72,14 @@ file access policy profile is decided here.
 - A list entry is `team:`, `signing:` (with a team or `platform`), `path:` or
   `cdhash:`, with an optional `tree:` prefix. An identity may be in only one
   of a rule's two lists. (was 0378, 0525)
+- Each entry may carry a note of up to 100 characters saying what it is
+  (`notes`, keyed by the entry without `tree:`: `{"team:ABCDE12345":
+  "Example Corp (Editor)"}`). Notes are shown, never enforced. Validation
+  trims them, keys them in the entry's canonical spelling, and drops a note
+  that is empty or whose entry the lists no longer hold. A rule without
+  notes is stored exactly as before. Notes count toward a policy's
+  settings, so every path of a policy carries the same notes.
+  (amended 2026-12-21)
 - The block list matches what a process claims (team, signing ID, platform
   flag and cdhash as the kernel reports them). The allow list matches only
   what a signature proves: valid, signed, not debugged and, outside Apple's
@@ -227,6 +235,14 @@ file access policy profile is decided here.
   block list (highest priority), an allow list with *Anywhere in process
   tree* or *Direct accessor* per entry, and *Other processes*. A bare
   ten-character team ID is read as `team:`. (was 0522, 0525)
+- Every entry has a description field. When the editor opens, an entry
+  without one gets a suggestion from this Mac: a team or signing entry gets
+  its developer, as the leaf certificate of an app in `/Applications`,
+  `/Applications/Utilities` or `~/Applications` names it, with the
+  installed apps it signed (`Example Corp (Editor, Viewer)`). A path inside an
+  app gets that app's name. An app chosen with *Choose App or Executable…*
+  gets its name. Suggestions are kept only when the owner saves; MSanta
+  policies carry no descriptions to import. (amended 2026-12-21)
 - The page polls status every five seconds, at most 60 times, while it
   waits for the owner in System Settings. Only desktop macOS shows it; the
   embedded build and phones get no view. (was 0378)
@@ -343,7 +359,9 @@ file access policy profile is decided here.
   (was 0526)
 - Earlier builds refuse version 2 sets and rules with lists, and drop the
   rules of a profile that names a policy file; update the extension before
-  the profile. Rules a profile of an earlier build carries, or a policy file
+  the profile. An extension older than entry notes refuses an apply of a
+  rule that has notes, and keeps its rules; a downgraded one drops such a
+  stored rule as it drops any rule it cannot read. Rules a profile of an earlier build carries, or a policy file
   the extension does not write, change only outside the app.
   (was 0501, 0522, 0525)
 - The policy file is as safe as its directory: only root can write it, and
@@ -360,8 +378,9 @@ file access policy profile is decided here.
   operation mapping (`O_TRUNC`, setattrlist), name equivalence, rename and
   link escapes, mounts, roots, snapshots and nullfs, read guards, version 1
   conversion, list precedence by depth, `tree:` entries with known and
-  unknown ancestry, inert rules, the profiles and `extension_requirement`,
-  MSanta import.
+  unknown ancestry, inert rules, entry notes
+  (`list_entries_keep_a_note_of_their_own`), the profiles and
+  `extension_requirement`, MSanta import.
 - `cargo test -p muster-fileguard-ffi`: store round trip, atomic apply, the
   managing account and its records, eras, mounts and chroots through the C
   ABI, nullfs and process-root refusals at apply, a hung root scan, dropped
@@ -405,3 +424,14 @@ file access policy profile is decided here.
   key is still applied. Verified with the `muster-fileguard`,
   `muster-fileguard-ffi` and `muster-app-core` tests and `clang
   -fsyntax-only` on the extension; on a device, open.
+- 2026-12-21. List entries carry a description (§2, §8, Consequences).
+  The page listed bare team IDs and paths, so an owner could not tell what
+  `ABCDE12345` let through without looking it up. A rule now has `notes`,
+  one per entry, stored only when there is one, so sets without notes keep
+  their exact form. The editor suggests a description for each entry
+  without one from the apps installed on this Mac, and *Choose App or
+  Executable…* fills in the app's name. MSanta's consumer policy has no
+  per-entry text, so an import brings none. Verified with
+  `muster-fileguard` test `list_entries_keep_a_note_of_their_own`,
+  `muster-app-core` test `list_entries_keep_their_notes` and `swift test`
+  on macOS; the suggestions on a device, open.

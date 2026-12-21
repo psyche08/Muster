@@ -3982,6 +3982,9 @@ public nonisolated struct Muster_App_FileGuardIdentityView: Sendable {
   /// that touches the file), not only as that process.
   public var tree: Bool = false
 
+  /// What it is, in the owner's words ("ChatGPT"); shown, never enforced.
+  public var note: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -14251,7 +14254,7 @@ nonisolated extension Muster_App_FileGuardPathView: SwiftProtobuf.Message, Swift
 
 nonisolated extension Muster_App_FileGuardIdentityView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileGuardIdentityView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}team\0\u{1}value\0\u{1}tree\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}team\0\u{1}value\0\u{1}tree\0\u{1}note\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14263,6 +14266,7 @@ nonisolated extension Muster_App_FileGuardIdentityView: SwiftProtobuf.Message, S
       case 2: try { try decoder.decodeSingularStringField(value: &self.team) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.value) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.tree) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.note) }()
       default: break
       }
     }
@@ -14281,6 +14285,9 @@ nonisolated extension Muster_App_FileGuardIdentityView: SwiftProtobuf.Message, S
     if self.tree != false {
       try visitor.visitSingularBoolField(value: self.tree, fieldNumber: 4)
     }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14289,6 +14296,7 @@ nonisolated extension Muster_App_FileGuardIdentityView: SwiftProtobuf.Message, S
     if lhs.team != rhs.team {return false}
     if lhs.value != rhs.value {return false}
     if lhs.tree != rhs.tree {return false}
+    if lhs.note != rhs.note {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

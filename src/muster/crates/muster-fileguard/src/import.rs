@@ -244,6 +244,7 @@ fn from_msanta(document: Document) -> Result<Imported, String> {
                 refused: refused.clone(),
                 allowed: allowed.clone(),
                 allow_platform_binaries: allow_platform,
+                notes: Default::default(),
                 note: String::new(),
             });
         }
