@@ -5,6 +5,7 @@
 //! [`RuleSet::parse`], so a set the extension stores has passed the same
 //! checks twice. Messages are written for the settings page.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -26,6 +27,8 @@ pub const MAX_POLICY_NAME: usize = 64;
 /// Darwin's PATH_MAX. A longer path is reported truncated by the kernel.
 pub const MAX_PATH: usize = 1024;
 pub const MAX_NOTE: usize = 200;
+/// Characters in the note of one list entry.
+pub const MAX_ENTRY_NOTE: usize = 100;
 const MAX_ID: usize = 64;
 const MAX_SIGNING_ID: usize = 255;
 
@@ -315,6 +318,11 @@ pub struct Rule {
     pub allow_platform_binaries: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// What each list entry is, in the owner's words ("ChatGPT"), keyed by
+    /// the entry as [`Allowed`] writes it (`team:ABCDE12345`), whichever
+    /// list holds it and whatever its scope. Shown, never enforced.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub notes: BTreeMap<String, String>,
 }
 
 /// A rule as ADR 0023 stored it (format version 1): either an allow list
@@ -365,6 +373,7 @@ impl From<RuleV1> for Rule {
             allowed,
             allow_platform_binaries,
             note: old.note,
+            notes: BTreeMap::new(),
         }
     }
 }
@@ -672,7 +681,52 @@ impl Rule {
                 format!("备注最多 {MAX_NOTE} 个字符，且不能包含控制字符"),
             ));
         }
+        self.notes = self.entry_notes()?;
         Ok(self)
+    }
+
+    /// The notes of the entries the lists hold, trimmed and keyed as the
+    /// entry writes itself. An empty note, or one of an entry the lists no
+    /// longer hold, is left out.
+    fn entry_notes(&self) -> Result<BTreeMap<String, String>, RuleError> {
+        let field_of: BTreeMap<String, Field> = self
+            .refused
+            .iter()
+            .map(|l| (l.who.to_string(), Field::Refused))
+            .chain(
+                self.allowed
+                    .iter()
+                    .map(|l| (l.who.to_string(), Field::Allowed)),
+            )
+            .collect();
+        let mut notes = BTreeMap::new();
+        for (who, note) in &self.notes {
+            let note = note.trim();
+            let Some(who) = who.parse::<Allowed>().ok().map(|who| who.to_string()) else {
+                continue;
+            };
+            let Some(&field) = field_of.get(&who) else {
+                continue;
+            };
+            if note.is_empty() {
+                continue;
+            }
+            if note.chars().count() > MAX_ENTRY_NOTE || note.chars().any(char::is_control) {
+                return Err(RuleError::new(
+                    field,
+                    format!("{who} 的说明最多 {MAX_ENTRY_NOTE} 个字符，且不能包含控制字符"),
+                ));
+            }
+            notes.insert(who, note.to_string());
+        }
+        Ok(notes)
+    }
+
+    /// The note of a list entry, or "".
+    pub fn entry_note(&self, listed: &Listed) -> &str {
+        self.notes
+            .get(&listed.who.to_string())
+            .map_or("", String::as_str)
     }
 
     pub fn operation_bits(&self) -> u16 {
@@ -705,6 +759,7 @@ impl Rule {
             && self.allowed == other.allowed
             && self.allow_platform_binaries == other.allow_platform_binaries
             && self.note == other.note
+            && self.notes == other.notes
     }
 
     /// A rule of the default policy for `path`, already resolved: every
@@ -722,6 +777,7 @@ impl Rule {
             refused: Vec::new(),
             allowed: Vec::new(),
             allow_platform_binaries: false,
+            notes: Default::default(),
             note: String::new(),
         }
     }
@@ -1057,6 +1113,7 @@ mod tests {
             others: Others::Block,
             allowed: Vec::new(),
             allow_platform_binaries: false,
+            notes: Default::default(),
             refused: Vec::new(),
             note: String::new(),
         }
@@ -1518,6 +1575,86 @@ mod tests {
             Operation::from_bits(bits).collect::<Vec<_>>(),
             [Operation::Write, Operation::Owner]
         );
+    }
+
+    #[test]
+    fn list_entries_keep_a_note_of_their_own() {
+        let typed = Rule {
+            refused: vec!["tree:team:ZZZZZ99999".parse().unwrap()],
+            allowed: vec![
+                "tree:team:ABCDE12345".parse().unwrap(),
+                "path:/usr/libexec/sshd-session".parse().unwrap(),
+            ],
+            notes: [
+                // Keyed as typed: case and scope do not matter.
+                ("team:abcde12345", "  ChatGPT "),
+                ("team:ZZZZZ99999", "Helper"),
+                ("path:/usr/libexec/sshd-session", " "),
+                // No longer listed, or no entry at all.
+                ("team:QQQQQ11111", "Gone"),
+                ("not an entry", "Ignored"),
+            ]
+            .into_iter()
+            .map(|(who, note)| (who.to_string(), note.to_string()))
+            .collect(),
+            ..rule("r1", "/Users/example/.claude")
+        };
+        let rule = typed.clone().normalize().unwrap();
+        assert_eq!(
+            rule.notes
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("team:ABCDE12345", "ChatGPT"),
+                ("team:ZZZZZ99999", "Helper")
+            ]
+        );
+        assert_eq!(rule.entry_note(&rule.allowed[0]), "ChatGPT");
+        assert_eq!(rule.entry_note(&rule.allowed[1]), "");
+        assert_eq!(rule.entry_note(&rule.refused[0]), "Helper");
+
+        // Stored beside the lists, and only when there is one.
+        let json = serde_json::to_value(&rule).unwrap();
+        assert_eq!(json["notes"]["team:ABCDE12345"], "ChatGPT");
+        let plain = Rule {
+            notes: BTreeMap::new(),
+            ..rule.clone()
+        };
+        assert!(serde_json::to_value(&plain).unwrap().get("notes").is_none());
+        // A policy's paths share their notes.
+        assert!(!rule.same_policy(&Rule {
+            policy: "P".into(),
+            ..plain.clone()
+        }));
+        let named = Rule {
+            policy: "P".into(),
+            ..rule.clone()
+        };
+        assert!(named.same_policy(&Rule {
+            id: "r2".into(),
+            ..named.clone()
+        }));
+        assert!(!named.same_policy(&Rule {
+            policy: "P".into(),
+            ..plain
+        }));
+
+        // Too long for a note, or a line break: the list it is in says so.
+        for (who, field) in [
+            ("team:ABCDE12345", Field::Allowed),
+            ("team:ZZZZZ99999", Field::Refused),
+        ] {
+            let mut long = typed.clone();
+            long.notes
+                .insert(who.into(), "x".repeat(MAX_ENTRY_NOTE + 1));
+            assert_eq!(long.normalize().unwrap_err().field, field);
+        }
+        let mut broken = typed;
+        broken
+            .notes
+            .insert("team:ABCDE12345".into(), "Chat\nGPT".into());
+        assert_eq!(broken.normalize().unwrap_err().field, Field::Allowed);
     }
 
     #[test]

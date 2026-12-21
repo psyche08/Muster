@@ -25738,6 +25738,9 @@ export namespace muster {
 
             /** FileGuardIdentityView tree */
             tree?: (boolean|null);
+
+            /** FileGuardIdentityView note */
+            note?: (string|null);
         }
 
         /** Represents a FileGuardIdentityView. */
@@ -25760,6 +25763,9 @@ export namespace muster {
 
             /** FileGuardIdentityView tree. */
             public tree: boolean;
+
+            /** FileGuardIdentityView note. */
+            public note: string;
 
             /**
              * Creates a new FileGuardIdentityView instance using the specified properties.

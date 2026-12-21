@@ -17,6 +17,7 @@
 //! MDM server manages, the page also saves the profile that allows the
 //! extension and grants it Full Disk Access, for the server to deliver.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -1082,8 +1083,8 @@ fn policy_ids(rules: &[Rule], id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// How the editor shows an entry of a block or allow list.
-fn identity_view(listed: &Listed) -> app::FileGuardIdentityView {
+/// How the editor shows an entry of `rule`'s block or allow list.
+fn identity_view(rule: &Rule, listed: &Listed) -> app::FileGuardIdentityView {
     let (kind, team, value) = match &listed.who {
         Allowed::Team(team) => (KIND_TEAM, String::new(), team.clone()),
         Allowed::Signing { team, id } => (
@@ -1106,6 +1107,7 @@ fn identity_view(listed: &Listed) -> app::FileGuardIdentityView {
         team,
         value,
         tree: listed.tree,
+        note: rule.entry_note(listed).to_string(),
     }
 }
 
@@ -1165,8 +1167,16 @@ fn policy_view(group: &[&Rule]) -> app::FileGuardRuleView {
                 subtree: r.scope == Scope::Subtree,
             })
             .collect(),
-        block: rule.refused.iter().map(identity_view).collect(),
-        allow: rule.allowed.iter().map(identity_view).collect(),
+        block: rule
+            .refused
+            .iter()
+            .map(|l| identity_view(rule, l))
+            .collect(),
+        allow: rule
+            .allowed
+            .iter()
+            .map(|l| identity_view(rule, l))
+            .collect(),
         others_blocked: rule.others == Others::Block,
         title: if rule.policy.is_empty() {
             rule.path.clone()
@@ -1437,12 +1447,25 @@ fn template_rule(
             message: t!(file_guard::UNKNOWN_OPERATION, key = key),
         })?);
     }
-    let list = |entries: &[app::FileGuardIdentityView], field| -> Result<Vec<Listed>, RuleError> {
-        entries
-            .iter()
-            .filter_map(|entry| listed_entry(entry, field, resolve))
-            .collect()
-    };
+    // Each entry's note, keyed as muster-fileguard keys it.
+    let mut notes = BTreeMap::new();
+    let mut list =
+        |entries: &[app::FileGuardIdentityView], field| -> Result<Vec<Listed>, RuleError> {
+            let mut listed = Vec::new();
+            for entry in entries {
+                let Some(entry_listed) = listed_entry(entry, field, resolve) else {
+                    continue;
+                };
+                let entry_listed = entry_listed?;
+                if !entry.note.trim().is_empty() {
+                    notes.insert(entry_listed.who.to_string(), entry.note.trim().to_string());
+                }
+                listed.push(entry_listed);
+            }
+            Ok(listed)
+        };
+    let refused = list(&typed.block, Field::Refused)?;
+    let allowed = list(&typed.allow, Field::Allowed)?;
     Ok(Rule {
         id: String::new(),
         policy: name,
@@ -1460,10 +1483,11 @@ fn template_rule(
         } else {
             Others::Allow
         },
-        refused: list(&typed.block, Field::Refused)?,
-        allowed: list(&typed.allow, Field::Allowed)?,
+        refused,
+        allowed,
         allow_platform_binaries: typed.allow_platform_binaries,
         note: typed.note.trim().to_string(),
+        notes,
     })
 }
 
@@ -2003,6 +2027,7 @@ mod tests {
             others: Others::Block,
             allowed: vec!["team:ABCDE12345".parse().unwrap()],
             allow_platform_binaries: false,
+            notes: Default::default(),
             refused: Vec::new(),
             note: String::new(),
         }
@@ -2031,6 +2056,7 @@ mod tests {
             team: team.into(),
             value: value.into(),
             tree,
+            note: String::new(),
         }
     }
 
@@ -3101,6 +3127,7 @@ mod tests {
             others: Others::Block,
             allowed: vec!["team:ABCDE12345".parse().unwrap()],
             allow_platform_binaries: true,
+            notes: Default::default(),
             refused: vec!["tree:team:ZZZZZ99999".parse().unwrap()],
             note: "shared drafts".into(),
         };
@@ -3427,6 +3454,61 @@ mod tests {
         );
         assert_eq!(guard.draft.len(), 1);
         assert_eq!(guard.view(0).rules.len(), 1);
+    }
+
+    /// Each list entry keeps the note typed for it, on every path of its
+    /// policy; an entry taken off a list takes its note with it.
+    #[test]
+    fn list_entries_keep_their_notes() {
+        let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
+        edit(&mut guard, "", &home);
+        let mut typed = guard.view(0).editor.unwrap();
+        typed.paths = [at("~/Agents"), at("~/Notes")].concat();
+        typed.others_blocked = true;
+        let noted = |note: &str, entry| app::FileGuardIdentityView {
+            note: note.into(),
+            ..entry
+        };
+        typed.block = vec![noted(" Helper ", row("team", "", "ZZZZZ99999", true))];
+        typed.allow = vec![
+            noted("ChatGPT", row("team", "", "ABCDE12345", true)),
+            row("path", "", "/usr/libexec/sshd-session", true),
+        ];
+        save_rule(&mut guard, typed, &home);
+        let view = guard.view(0);
+        assert!(view.editor.is_none(), "{}", view.editor_error);
+        let notes = |list: &[app::FileGuardIdentityView]| {
+            list.iter()
+                .map(|e| (e.value.clone(), e.note.clone()))
+                .collect::<Vec<_>>()
+        };
+        let policy = &view.rules[1];
+        assert_eq!(
+            notes(&policy.block),
+            [("ZZZZZ99999".into(), "Helper".into())]
+        );
+        assert_eq!(
+            notes(&policy.allow),
+            [
+                ("ABCDE12345".to_string(), "ChatGPT".to_string()),
+                ("/usr/libexec/sshd-session".into(), String::new()),
+            ]
+        );
+        assert_eq!(guard.draft.len(), 3);
+        for rule in &guard.draft[1..] {
+            assert_eq!(rule.notes["team:ABCDE12345"], "ChatGPT");
+            assert_eq!(rule.notes["team:ZZZZZ99999"], "Helper");
+        }
+
+        edit(&mut guard, &policy.id, &home);
+        let mut typed = guard.view(0).editor.unwrap();
+        assert_eq!(typed.allow[0].note, "ChatGPT");
+        typed.allow.remove(0);
+        save_rule(&mut guard, typed, &home);
+        assert!(guard.view(0).editor.is_none());
+        for rule in &guard.draft[1..] {
+            assert_eq!(rule.notes.keys().collect::<Vec<_>>(), ["team:ZZZZZ99999"]);
+        }
     }
 
     /// An MSanta policy joins the draft as a policy, at this account's

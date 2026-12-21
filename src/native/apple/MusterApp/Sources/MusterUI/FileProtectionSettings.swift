@@ -358,6 +358,10 @@ private struct FileGuardPolicyEditor: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text("删除"))
                 }
+                // What the entry is, in the owner's words; never enforced.
+                TextField("说明", text: $row.note, prompt: Text("说明，例如应用名称"))
+                    .labelsHidden()
+                    .accessibilityIdentifier("fileguard-entry-note")
                 Picker("范围", selection: $row.tree) {
                     Text("进程树中任意位置").tag(true)
                     Text("直接访问者").tag(false)
@@ -423,7 +427,29 @@ private struct FileGuardPolicyEditor: View {
         platform = policy.allowPlatformBinaries
         operations = Set(policy.operations)
         note = policy.note
+        #if os(macOS)
+        describeEntries()
+        #endif
     }
+
+    #if os(macOS)
+    /// Gives an entry with no note yet one from this Mac: the developer and
+    /// the installed apps of a team, or the app an executable belongs to.
+    /// The owner sees it in the editor and keeps it by saving.
+    private func describeEntries() {
+        guard (block + allow).contains(where: { $0.note.isEmpty }) else { return }
+        Task {
+            let teams = await InstalledTeams.shared.descriptions()
+            let describe = { (rows: inout [IdentityRow]) in
+                for index in rows.indices where rows[index].note.isEmpty {
+                    rows[index].note = rows[index].suggestedNote(teams: teams)
+                }
+            }
+            describe(&block)
+            describe(&allow)
+        }
+    }
+    #endif
 
     private func save() {
         let policy = Muster_App_FileGuardRuleView.with {
@@ -457,6 +483,7 @@ private struct IdentityRow: Identifiable {
     var team = ""
     var value = ""
     var tree = true
+    var note = ""
 
     init() {}
 
@@ -465,16 +492,17 @@ private struct IdentityRow: Identifiable {
         team = view.team
         value = view.value
         tree = view.tree
+        note = view.note
     }
 
     var entry: Muster_App_FileGuardIdentityView {
-        .with { $0.kind = kind; $0.team = team; $0.value = value; $0.tree = tree }
+        .with { $0.kind = kind; $0.team = team; $0.value = value; $0.tree = tree; $0.note = note }
     }
 
     #if os(macOS)
     /// An app or executable the owner picks: its team when it is signed
     /// with one, otherwise its executable's path (an app's main
-    /// executable).
+    /// executable). Its name, as Finder shows it, is the entry's note.
     static func chosen() -> IdentityRow? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -484,6 +512,7 @@ private struct IdentityRow: Identifiable {
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         let executable = Bundle(url: url)?.executableURL ?? url
         var row = IdentityRow()
+        row.note = FileManager.default.displayName(atPath: url.path)
         if let team = teamIdentifier(of: url) {
             row.value = team
         } else {
@@ -494,13 +523,110 @@ private struct IdentityRow: Identifiable {
     }
 
     private static func teamIdentifier(of url: URL) -> String? {
+        InstalledTeams.signer(of: url)?.team
+    }
+
+    /// A note for this entry from what this Mac knows, or "".
+    func suggestedNote(teams: [String: String]) -> String {
+        let value = value.trimmingCharacters(in: .whitespaces)
+        switch kind {
+        case "team":
+            return teams[value.uppercased()] ?? ""
+        case "signing":
+            return teams[team.trimmingCharacters(in: .whitespaces).uppercased()] ?? ""
+        case "path":
+            // An app's own executable: the app's name.
+            guard let range = value.range(of: ".app/") else { return "" }
+            let app = String(value[..<range.lowerBound]) + ".app"
+            return FileManager.default.fileExists(atPath: app) ? FileManager.default.displayName(atPath: app) : ""
+        default:
+            return ""
+        }
+    }
+    #endif
+}
+
+#if os(macOS)
+/// The teams that signed the apps installed on this Mac, each described by
+/// its developer, as its certificate names it, and its apps' names:
+/// "Example Corp (Editor, Viewer)". Read once per run, off the main thread.
+actor InstalledTeams {
+    static let shared = InstalledTeams()
+    private var cached: [String: String]?
+
+    func descriptions() async -> [String: String] {
+        if let cached { return cached }
+        let found = await Task.detached(priority: .utility) { Self.scan() }.value
+        cached = found
+        return found
+    }
+
+    /// A code signature's team and the developer its leaf certificate
+    /// names ("Developer ID Application: Example Corp (ABCDE12345)"), if it
+    /// is the team's own.
+    nonisolated static func signer(of url: URL) -> (team: String, developer: String?)? {
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return nil }
         var info: CFDictionary?
         guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-              let info = info as? [String: Any] else { return nil }
-        return info[kSecCodeInfoTeamIdentifier as String] as? String
+              let info = info as? [String: Any],
+              let team = info[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty else { return nil }
+        var developer: String?
+        if let leaf = (info[kSecCodeInfoCertificates as String] as? [SecCertificate])?.first,
+           let summary = SecCertificateCopySubjectSummary(leaf) as String?,
+           summary.hasSuffix(" (\(team))") {
+            let name = summary.dropLast(team.count + 3)
+            developer = String(name.split(separator: ":", maxSplits: 1).last ?? name)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        return (team, developer)
     }
-    #endif
+
+    private nonisolated static func scan() -> [String: String] {
+        let manager = FileManager.default
+        let folders = [URL(fileURLWithPath: "/Applications"),
+                       URL(fileURLWithPath: "/Applications/Utilities"),
+                       manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+        var developers: [String: String] = [:]
+        var apps: [String: [String]] = [:]
+        for folder in folders {
+            let items = (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for app in items where app.pathExtension == "app" {
+                guard let signer = signer(of: app) else { continue }
+                if let developer = signer.developer { developers[signer.team] = developer }
+                apps[signer.team, default: []].append(manager.displayName(atPath: app.path))
+            }
+        }
+        return apps.mapValues { $0.sorted() }.reduce(into: [:]) { result, entry in
+            result[entry.key] = describe(developer: developers[entry.key], apps: entry.value)
+        }
+    }
+
+    /// At most 100 characters, the limit of a note: apps that do not fit
+    /// are left out with an ellipsis.
+    nonisolated static func describe(developer: String?, apps: [String]) -> String {
+        let limit = 100
+        guard let developer, !developer.isEmpty else {
+            return fitted(apps, within: limit)
+        }
+        let room = limit - developer.count - 3
+        guard room >= 2, !apps.isEmpty else { return String(developer.prefix(limit)) }
+        return "\(developer) (\(fitted(apps, within: room)))"
+    }
+
+    private nonisolated static func fitted(_ names: [String], within limit: Int) -> String {
+        var text = ""
+        for (index, name) in names.enumerated() {
+            let next = index == 0 ? name : text + ", " + name
+            let rest = index < names.count - 1
+            // Room for ", …" while names remain.
+            if next.count + (rest ? 3 : 0) > limit {
+                return text.isEmpty ? String(name.prefix(limit - 1)) + "…" : text + ", …"
+            }
+            text = next
+        }
+        return text
+    }
 }
+#endif
 #endif
