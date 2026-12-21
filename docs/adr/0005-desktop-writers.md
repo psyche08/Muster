@@ -177,10 +177,24 @@ operation ledger.
   existing draft (it needs a blank composer), and stops on a changed target
   or local input. Only ordinary text in a Code session takes this path (was
   0281, 0398).
-- Windows offers only a prompt for desktop app sessions (`SEND_ONLY`). It
-  does not advertise `agent.app.control.v1`, and the daemon refuses other
-  operations (`require_host_adapter`). Native thread creation on Windows is
-  unsupported (was 0384).
+- Windows offers a prompt for desktop app sessions, and for a Codex thread
+  also the answers to its question cards (`request_user_input`). It does not
+  advertise `agent.app.control.v1`; it advertises `agent.app.questions.v1`,
+  which gives Codex threads `SEND_AND_QUESTIONS` and every other desktop app
+  session `SEND_ONLY`. The daemon refuses other operations
+  (`require_host_adapter`), so approvals, stop and the queue stay in the
+  Codex app. Native thread creation on Windows is unsupported (was 0384).
+- A question card is answered in the thread's own window, as the user would
+  answer it: the window is the verified Codex process's, it shows the
+  question's thread (the same identity check as a send), and every press
+  needs the same window, process and input generation and the same pending
+  question as when the answer started. The question engine that answers
+  cards on a Mac decides which controls answer which question; the composer
+  bounds every card, and a window where no composer is found answers
+  nothing. An answer field that holds other text is left as it is. Only
+  Codex's own rollout record reports the question answered; when it does
+  not show within the receipt budget the outcome is unknown and nothing is
+  pressed again.
 - Each stage of a send is named in the log, and `muster debug ax-code`
   reports the adapter's view (was 0384, 0398).
 
@@ -257,7 +271,8 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 - Without the Accessibility permission the IPC writer is not consulted;
   the Claude peer and the app-server child still are (code reading of
   `native_operation`; unverified on a device).
-- Windows Codex sessions offer only prompts (was 0384).
+- Windows Codex sessions offer prompts and answers to question cards; other
+  operations stay in the Codex app (was 0384).
 
 ## Verification
 
@@ -266,7 +281,16 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
   `only_a_running_codex_app_takes_a_new_session`,
   `a_closed_apps_thread_that_nothing_holds_is_continued_by_muster`,
   `a_held_thread_is_refused_with_words_that_say_who_holds_it`,
-  `a_windows_host_offers_only_a_prompt_for_desktop_app_sessions`).
+  `a_windows_host_offers_only_a_prompt_for_desktop_app_sessions`);
+  `musterd/src/handler.rs` tests
+  (`only_a_windows_build_limits_desktop_sessions_to_prompts`,
+  `a_windows_host_refuses_all_but_a_prompt_and_says_what`).
+- Windows question cards: `muster-agent/src/native_code_answer.rs` tests
+  and `ax_engine/question.rs`
+  (`a_window_snapshot_is_a_tree_bounded_by_either_composer`); on a device,
+  `muster-platform/src/windows/code.rs`
+  (`the_open_thread_reads_as_a_question_tree_bounded_by_its_composer`) and
+  the question card counts of `muster debug ax-code`.
 - Writers: `codex_writer.rs` (`sends_once_on_original_connection_without_resume`,
   `no_owner_or_unverified_peer_never_gets_a_prompt`), `codex_resume.rs`
   (`a_lost_or_refused_turn_is_unknown_and_never_resent`),
@@ -278,8 +302,8 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
   and `admitted.rs`.
 - Open acceptance: an installed, signed build on a paired Mac with Codex and
   Claude Desktop (AX first, the fallback notice, a closed Codex app's
-  thread); the relay after a ChatGPT update; Windows Codex sends after each
-  Codex Store update.
+  thread); the relay after a ChatGPT update; Windows Codex sends and
+  question card answers after each Codex Store update.
 
 ## Records it replaces
 
@@ -319,5 +343,13 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-20: A Windows host answers a Codex desktop thread's question cards
+  (§8). Before, a Windows host offered only a prompt, so a paired client hid
+  the card's choices and the user had to answer it at the PC. The host now
+  advertises `agent.app.questions.v1` and answers through UI Automation with
+  the same question engine as a Mac; approvals, stop and the queue are still
+  refused. Verified by the unit tests listed under Verification; device
+  acceptance on a Windows PC is listed under Open acceptance.

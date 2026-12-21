@@ -171,13 +171,18 @@ pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
 /// never goes through the app.
 pub const SEND_ONLY: CapabilitySet = APART_FROM_CONTROL.with(Capability::Send, true);
 
+/// What a Codex desktop thread offers on a host whose adapter sends and
+/// answers question cards, and does nothing else (ADR 0005): a Windows host
+/// that advertises [`muster_proto::APP_QUESTIONS`].
+pub const SEND_AND_QUESTIONS: CapabilitySet = SEND_ONLY.with(Capability::Questions, true);
+
 /// Whether the Accessibility adapter of a host of `platform` that
 /// advertises `services` controls a desktop app's agent sessions beyond a
-/// prompt. A Windows host's Codex adapter sends and does nothing else (ADR
-/// 0005), so a Windows host does only when it advertises
-/// [`muster_proto::APP_CONTROL`], which no Windows build does yet. Every
-/// other host does, advertised or not: a Mac's adapter did before the
-/// service existed, and an older host predates it.
+/// prompt. A Windows host's Codex adapter sends and answers question cards
+/// and does nothing else (ADR 0005), so a Windows host does only when it
+/// advertises [`muster_proto::APP_CONTROL`], which no Windows build does
+/// yet. Every other host does, advertised or not: a Mac's adapter did
+/// before the service existed, and an older host predates it.
 pub fn app_control<S: AsRef<str>>(platform: &str, services: &[S]) -> bool {
     platform != "windows"
         || services
@@ -188,7 +193,9 @@ pub fn app_control<S: AsRef<str>>(platform: &str, services: &[S]) -> bool {
 /// The most a session of `provider` in `domain` offers on a host of
 /// `platform` that advertises `services`, apart from what its profile
 /// declares: [`SEND_ONLY`] for a desktop app's agent session (`Domain::App`)
-/// reached through Accessibility on a host without [`app_control`], and
+/// reached through Accessibility on a host without [`app_control`] (a
+/// Codex thread also takes answers to its question cards where the host
+/// advertises [`muster_proto::APP_QUESTIONS`]: [`SEND_AND_QUESTIONS`]), and
 /// everything otherwise. A chat, side chat, CLI or cloud session, and an
 /// app served by its own runtime, are not limited here.
 pub fn host_limit<S: AsRef<str>>(
@@ -197,13 +204,19 @@ pub fn host_limit<S: AsRef<str>>(
     platform: &str,
     services: &[S],
 ) -> CapabilitySet {
-    if domain == Domain::App
-        && Route::of_app(provider) == Route::Accessibility
-        && !app_control(platform, services)
+    if domain != Domain::App
+        || Route::of_app(provider) != Route::Accessibility
+        || app_control(platform, services)
     {
-        SEND_ONLY
-    } else {
         CapabilitySet::ALL
+    } else if provider == "codex"
+        && services
+            .iter()
+            .any(|service| service.as_ref() == muster_proto::APP_QUESTIONS)
+    {
+        SEND_AND_QUESTIONS
+    } else {
+        SEND_ONLY
     }
 }
 
@@ -698,6 +711,25 @@ mod tests {
         }
         assert_eq!(
             host_limit("claude", Domain::App, "windows", &["agent"]),
+            SEND_ONLY
+        );
+        // A Windows host that answers question cards offers them for a
+        // Codex thread, and only for one.
+        let questions = ["agent", muster_proto::APP_QUESTIONS];
+        let limit = host_limit("codex", Domain::App, "windows", &questions);
+        assert_eq!(limit, SEND_AND_QUESTIONS);
+        for capability in Capability::ALL {
+            assert_eq!(
+                limit.offers(capability),
+                matches!(
+                    capability,
+                    Capability::Send | Capability::Files | Capability::Questions
+                ),
+                "{capability:?}"
+            );
+        }
+        assert_eq!(
+            host_limit("claude", Domain::App, "windows", &questions),
             SEND_ONLY
         );
         for platform in ["macos", "linux", ""] {

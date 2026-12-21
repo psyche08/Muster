@@ -448,6 +448,36 @@ en = "Codex queue unavailable"
 zh-Hans = "Codex 队列不可用"
 note = "Sent as unavailable."
 
+[codex_question_answer_field_holds_text]
+en = "The question card's answer field already holds other text; Muster left it as it is and submitted nothing"
+zh-Hans = "问题卡片的回答框里已有其他文字；Muster 没有改动它，也没有提交"
+note = "Sent as conflict: a Windows host answering a Codex question card (ADR 0005)."
+
+[codex_question_answer_field_missing]
+en = "Codex does not show an answer field for this question; nothing was submitted"
+zh-Hans = "Codex 没有为这个问题显示回答框；未提交任何内容"
+note = "Sent as unavailable: a Windows host answering a Codex question card (ADR 0005)."
+
+[codex_question_answer_not_recorded]
+en = "Codex has not recorded the answer to this question yet; check the thread in the Codex app"
+zh-Hans = "Codex 尚未记录这个问题的回答；请在 Codex 应用中查看这个 thread"
+note = "Sent as unknown outcome: the card was answered and Codex's rollout does not show it yet."
+
+[codex_question_card_not_shown]
+en = "Codex does not show this question's card with the controls it needs; nothing more was pressed"
+zh-Hans = "Codex 没有显示这个问题的卡片及所需的控件；未再按下任何控件"
+note = "Sent as unavailable: a Windows host answering a Codex question card (ADR 0005)."
+
+[codex_question_changed]
+en = "The Codex question changed while Muster was answering it; nothing more was pressed"
+zh-Hans = "Muster 回答期间 Codex 的问题发生了变化；未再按下任何控件"
+note = "Sent as conflict: a Windows host answering a Codex question card (ADR 0005)."
+
+[codex_question_no_longer_pending]
+en = "This Codex question is no longer waiting for an answer"
+zh-Hans = "这个 Codex 问题已不再等待回答"
+note = "Sent as not found."
+
 [codex_resumed_different_thread]
 en = "Codex resumed a different thread"
 zh-Hans = "Codex 恢复了另一个 thread"

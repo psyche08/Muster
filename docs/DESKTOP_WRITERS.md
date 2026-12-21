@@ -12,7 +12,7 @@ builds.
 
 | Part | Path |
 |---|---|
-| Route decisions | `src/muster/crates/muster-agent/src/route.rs` (`send_takes_accessibility_first`, `accessibility_send_falls_back`, `closed_app_route`, `creation_needs_running_app`, `SEND_ONLY`) |
+| Route decisions | `src/muster/crates/muster-agent/src/route.rs` (`send_takes_accessibility_first`, `accessibility_send_falls_back`, `closed_app_route`, `creation_needs_running_app`, `SEND_ONLY`, `SEND_AND_QUESTIONS`) |
 | Route selection and fallback | `src/muster/crates/musterd/src/handler.rs` (`native_operation`, `send_without_accessibility`, `claude_ax_fallback`) |
 | Codex app-server writer | `muster-agent/src/codex_writer.rs` (`desktop_writer`, `DesktopWriter::send`) |
 | Codex approvals over IPC | `muster-agent/src/codex_approvals.rs` |
@@ -20,6 +20,7 @@ builds.
 | Claude peer | `muster-agent/src/claude_peer.rs`, `claude_peer/writer.rs` |
 | AX send (macOS) | `muster-agent/src/native_send.rs`, `native_code_send.rs`; [AGENT_CONTROL_DESIGN.md](AGENT_CONTROL_DESIGN.md) |
 | UI Automation send (Windows) | `muster-platform/src/windows/` (`link_clipboard.rs`, `code` diagnostics) |
+| Question cards (Windows) | `muster-agent/src/native_code_answer.rs`; `muster-platform/src/windows/code.rs` (`Cards for Surface`) |
 | Receipts and the unconfirmed latch | `muster-agent/src/receipt.rs`, `unconfirmed.rs`, `control_guard.rs` |
 | Ledger RPCs | `handler.rs` (`AgentSendStatus`, `AgentConfirmDelivered`); `muster-store` ledger |
 | Viewer state | `muster-app-core/src/update/send_recovery.rs`, `admitted.rs` |
@@ -249,11 +250,24 @@ for the selected thread to open, never overwrites an existing draft, and
 stops on a changed target or local input. Only ordinary text takes this
 path.
 
-Windows offers only a prompt for desktop app sessions (`SEND_ONLY`). It does
-not advertise the `agent.app.control.v1` service, and the daemon refuses
-other operations. Native thread creation on Windows is unsupported. Each
-stage of a send is named in the host log; `muster debug ax-code` reports
-what the adapter sees.
+Windows offers a prompt for desktop app sessions, and for a Codex thread
+also the answers to its question cards. It does not advertise the
+`agent.app.control.v1` service; it advertises `agent.app.questions.v1`, which
+gives Codex threads `SEND_AND_QUESTIONS` and other desktop app sessions
+`SEND_ONLY`. The daemon refuses other operations, so approvals, stop and the
+queue stay in the Codex app. Native thread creation on Windows is
+unsupported. Each stage of a send is named in the host log; `muster debug
+ax-code` reports what the adapter sees, including the question card
+controls it counts.
+
+A question card is answered in the thread's window as the user would answer
+it. The adapter opens the thread and checks its identity as for a send, then
+the question engine that answers cards on a Mac picks the controls: the
+choices, Other and its answer field, Next and Submit. Every press needs the
+same window, process and input generation and the same pending question.
+The composer bounds every card. An answer field that already holds other
+text is left as it is. The answer counts only once Codex's rollout records
+it; otherwise the outcome is unknown and nothing is pressed again.
 
 ## Claude Desktop on macOS
 

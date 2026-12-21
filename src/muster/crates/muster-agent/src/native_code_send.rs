@@ -94,7 +94,7 @@ const OPEN_POLL: Duration = Duration::from_millis(150);
 /// Wait until the window shows `session` after it was asked to open it.
 /// Only another thread's link is waited out; any other stop the adapter
 /// reports, and a failed [`Window::check`], end the wait at once.
-fn opened(window: &impl Window, session: &str) -> Result<(), Error> {
+pub(crate) fn opened(window: &impl Window, session: &str) -> Result<(), Error> {
     let deadline = Instant::now() + OPEN_WAIT;
     loop {
         window.check()?;

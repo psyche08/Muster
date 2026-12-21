@@ -7,12 +7,15 @@ use super::{
     link_clipboard, provider,
 };
 use muster_agent::{
-    Error, control_guard,
+    Error,
+    ax_engine::question,
+    control_guard,
     controller::{Controller, ProcessIdentity, ProcessState},
     desktop_chat::{AxNode, AxTree},
     model::{ControllerKind, PendingInteraction, SessionState},
+    native_code_answer::{self, Cards},
     native_code_send::{self, EditorFacts, Stage, Stop, Window},
-    native_send, native_sidebar, receipt,
+    native_send, native_sidebar, questions, receipt,
     unconfirmed::WriteGuard,
 };
 use std::{
@@ -116,6 +119,12 @@ struct Surface {
 struct Tree {
     ax: AxTree,
     elements: Vec<Element>,
+}
+/// One node of a question card: its element, and whether it read as
+/// selected when the snapshot was taken.
+struct Choice {
+    element: Element,
+    selected: bool,
 }
 /// One ProseMirror editor: its node, what the composer choice needs and,
 /// for one on screen, its value.
@@ -259,6 +268,41 @@ impl Tree {
             editors.push((i, facts, Some(value)));
         }
         Ok(editors)
+    }
+    /// The composer's node when the adapter's rules find exactly one, for
+    /// a caller that only bounds a question card by it: nothing is logged.
+    fn composer_node(&self) -> Option<usize> {
+        let editors = self.editors().ok()?;
+        let facts: Vec<EditorFacts> = editors.iter().map(|(_, facts, _)| *facts).collect();
+        let (one, _) = native_code_send::choose_composer(&facts).ok()?;
+        Some(editors[one].0)
+    }
+    /// The snapshot as the question engine reads it, each node with its
+    /// element and what it read as selected. The composer bounds every
+    /// card: the profile's selector names it, and the adapter's own rules
+    /// where they find one (ADR 0005).
+    fn questions(self) -> Result<question::Tree<Choice>, Error> {
+        let composer: Vec<usize> = self.composer_node().into_iter().collect();
+        let elements = self
+            .elements
+            .into_iter()
+            .zip(&self.ax.nodes)
+            .map(|(element, node)| Choice {
+                element,
+                selected: node.selected,
+            })
+            .collect();
+        let tree = question::Tree::of_snapshot(
+            &self.ax,
+            &muster_agent::profile::CODEX,
+            &composer,
+            elements,
+        )
+        .ok_or_else(|| Stage::Snapshot.fail("a partial snapshot"))?;
+        if !tree.nodes.iter().any(|n| n.composer) {
+            return Err(Stage::Composer.fail("no composer bounds the question card"));
+        }
+        Ok(tree)
     }
     fn composer(&self) -> Result<(usize, usize, IUIAutomationValuePattern), Error> {
         let editors = self.editors()?;
@@ -714,6 +758,43 @@ impl Window for Surface {
     }
 }
 
+impl Surface {
+    fn value(control: &Element) -> Result<IUIAutomationValuePattern, Error> {
+        unsafe {
+            control
+                .control()
+                .map_err(uia)?
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+        }
+        .map_err(uia)
+    }
+}
+/// A Codex thread's question card, answered as the user would on it (ADR
+/// 0005): `native_code_answer` decides which controls answer the question.
+impl Cards for Surface {
+    type Control = Choice;
+    fn question_tree(&self) -> Result<question::Tree<Choice>, Error> {
+        self.tree()?.questions()
+    }
+    fn selected(&self, control: &Choice) -> Option<bool> {
+        Some(control.selected)
+    }
+    fn press_control(&self, control: &Choice) -> Result<(), Error> {
+        self.check()?;
+        control.element.press().map_err(uia)
+    }
+    fn field_value(&self, control: &Choice) -> Result<String, Error> {
+        Ok(unsafe { Self::value(&control.element)?.CurrentValue() }
+            .map_err(uia)?
+            .to_string())
+    }
+    fn write_field(&self, control: &Choice, text: &str) -> Result<(), Error> {
+        let value = Self::value(&control.element)?;
+        self.check()?;
+        unsafe { value.SetValue(&BSTR::from(text)) }.map_err(uia)
+    }
+}
+
 /// A read-only report of what this adapter sees in the running Codex app,
 /// for calibrating it against a new app build (`muster debug ax-code`; ADR
 /// 0005). Counts and flags only: no titles, addresses or text. Nothing is
@@ -804,6 +885,11 @@ pub(crate) fn diagnostic() -> Result<String, String> {
         "thread menu candidates: {}\n",
         tree.headers().len()
     ));
+    out.push_str(&format!(
+        "composer nodes bounding a question card: {} by the profile's labels, {} by the adapter's rules\n",
+        count(&|n| muster_agent::profile::CODEX.composer.matches(n)),
+        usize::from(tree.composer_node().is_some())
+    ));
     // Matched by title, as the adapter matches them; a button named only
     // in its help text is counted apart, since the adapter would miss it.
     out.push_str(&format!(
@@ -821,6 +907,24 @@ pub(crate) fn diagnostic() -> Result<String, String> {
         buttons(&["AXButton"], &SEND),
         buttons(&BUTTONS, &BUSY)
     ));
+    // What a question card is answered with (ADR 0005), counted by the
+    // profile's labels; never the question or its options.
+    if let Some(cards) = muster_agent::profile::CODEX.questions.as_ref() {
+        out.push_str(&format!(
+            "question cards: {} Answer question buttons; {} enabled Submit, {} Next, {} Other controls; {} radio buttons ({} selected), {} checkboxes; {} answer fields showing a reply placeholder\n",
+            buttons(&["AXButton"], cards.open),
+            buttons(&["AXButton", "AXRadioButton", "AXCheckBox"], cards.submit),
+            buttons(&["AXButton"], cards.next),
+            buttons(&["AXButton", "AXRadioButton", "AXCheckBox"], cards.other),
+            count(&|n| n.role == "AXRadioButton"),
+            count(&|n| n.role == "AXRadioButton" && n.selected),
+            count(&|n| n.role == "AXCheckBox"),
+            count(&|n| matches!(n.role.as_str(), "AXTextArea" | "AXTextField")
+                && [&n.title, &n.description, &n.value, &n.placeholder]
+                    .iter()
+                    .any(|s| cards.editor_placeholders.contains(&s.trim()))),
+        ));
+    }
     // Formats only, never the clipboard's data (ADR 0005).
     out.push_str(&match link_clipboard::borrowable() {
         Ok((formats, true)) => {
@@ -836,22 +940,36 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     Ok(out)
 }
 
-/// What Muster does with a Codex desktop thread on Windows: it sends.
-const SENDS_ONLY: &str =
-    "Muster only sends prompts to Codex desktop on Windows; answer and stop turns in the Codex app";
+/// What Muster does with a Codex desktop thread on Windows: it sends, and
+/// answers question cards (ADR 0005).
+const SENDS_ONLY: &str = "Muster only sends prompts and answers question cards in Codex desktop on Windows; approve and stop turns in the Codex app";
 
 #[derive(Clone)]
 struct Code {
     process: ProcessIdentity,
     session: String,
     source: receipt::Source,
+    questions: questions::Source,
     pending: Arc<WriteGuard>,
+}
+impl Code {
+    /// The verified window of this controller's process, with the input
+    /// generation every press is checked against.
+    fn surface(&self) -> Result<Surface, Error> {
+        let pid = self.process.pid;
+        Ok(Surface {
+            identity: self.process,
+            input: chat::target_input_generation(pid),
+            root: chat::chat_window(pid)?,
+        })
+    }
 }
 // Only one operation may drive the app, even when requests name different threads.
 static WINDOW: Mutex<()> = Mutex::new(());
 pub fn attach_code(
     session: String,
     source: receipt::Source,
+    questions: questions::Source,
     pending: Arc<WriteGuard>,
 ) -> Result<Arc<dyn Controller>, Error> {
     let windows = provider::code_windows();
@@ -867,6 +985,7 @@ pub fn attach_code(
         process: ProcessIdentity { pid, start },
         session,
         source,
+        questions,
         pending,
     }))
 }
@@ -919,16 +1038,36 @@ impl Controller for Code {
             let _lock = WINDOW
                 .try_lock()
                 .map_err(|_| Error::Conflict("Another Codex desktop send is in progress".into()))?;
-            let pid = this.process.pid;
-            let surface = Surface {
-                identity: this.process,
-                input: chat::target_input_generation(pid),
-                root: chat::chat_window(pid)?,
-            };
+            let surface = this.surface()?;
             native_code_send::send(&surface, &this.session, &text, &this.source, &this.pending)
         })
         .await
         .map_err(|_| Error::Unavailable("The Codex desktop send worker stopped".into()))?
+    }
+    async fn answer_questions(
+        &self,
+        interaction: &str,
+        answers: &[muster_proto::v1::QuestionAnswer],
+    ) -> Result<(), Error> {
+        let this = self.clone();
+        let interaction = interaction.to_owned();
+        let answers = answers.to_vec();
+        control_guard::spawn_blocking(move || {
+            let _lock = WINDOW.try_lock().map_err(|_| {
+                Error::Conflict("Another Codex desktop operation is in progress".into())
+            })?;
+            let surface = this.surface()?;
+            native_code_answer::answer(
+                &surface,
+                &this.session,
+                &interaction,
+                &answers,
+                &this.questions,
+                &this.pending,
+            )
+        })
+        .await
+        .map_err(|_| Error::Unavailable("The Codex desktop answer worker stopped".into()))?
     }
     async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), Error> {
         Err(Error::Unavailable(SENDS_ONLY.into()))
@@ -970,5 +1109,26 @@ mod device {
         surface.clear(&editor, TEXT).unwrap();
         let (_, left) = surface.editor().unwrap();
         assert!(native_code_send::blank(&left), "the prompt stayed");
+    }
+
+    /// Run on the console of a PC where the Codex desktop app shows a
+    /// thread. Reads the window as the question engine does, pressing
+    /// nothing: a composer must bound every card, or no card is answered
+    /// (ADR 0005).
+    #[test]
+    #[ignore = "reads the Codex desktop app on a device"]
+    fn the_open_thread_reads_as_a_question_tree_bounded_by_its_composer() {
+        let [(pid, start)] = provider::code_windows()[..] else {
+            panic!("open the Codex desktop app in one window");
+        };
+        let surface = Surface {
+            identity: ProcessIdentity { pid, start },
+            input: chat::target_input_generation(pid),
+            root: chat::chat_window(pid).unwrap(),
+        };
+        let tree = surface.question_tree().unwrap();
+        let composers = tree.nodes.iter().filter(|n| n.composer).count();
+        eprintln!("nodes: {}, composer nodes: {composers}", tree.nodes.len());
+        assert!(composers >= 1);
     }
 }

@@ -385,11 +385,14 @@ impl Daemon {
                 #[cfg(windows)]
                 services.push("agent.chat.interactive.v1".to_string());
             }
-            if crate::handler::APP_CONTROL {
-                // Desktop agent sessions take more than a prompt here (ADR
-                // 0005); a Windows host's Codex adapter only sends.
-                services.push(muster_proto::APP_CONTROL.to_string());
-            }
+            // What desktop agent sessions take beyond a prompt here (ADR
+            // 0005): everything, or on a Windows host the answers to a
+            // Codex thread's question cards.
+            services.extend(
+                crate::handler::HOST_SERVICES
+                    .iter()
+                    .map(|service| service.to_string()),
+            );
             if cfg!(target_os = "macos") {
                 services.push("agent.options.v1".to_string());
                 services.push("agent.completion.v1".to_string());
