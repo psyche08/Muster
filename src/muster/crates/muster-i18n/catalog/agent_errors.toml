@@ -1912,3 +1912,23 @@ note = "Sent as unknown outcome after one SIGTERM to a Claude desktop worker."
 en = "The CLI process had not exited 8 seconds after it was stopped"
 zh-Hans = "CLI 进程停止 8 秒后仍未退出"
 note = "Sent as unknown outcome: End process stopped a Muster CLI child and closed its input, and it was not reaped within 8 seconds."
+
+[codex_app_not_running_directory_gone]
+en = "The Codex app is not running, and this thread's working directory is no longer on this Mac, so Muster cannot continue it. Nothing was sent."
+zh-Hans = "Codex 应用未在运行，且这个 thread 的工作目录已不在这台 Mac 上，Muster 无法继续它。未发送任何内容。"
+note = "Sent as unavailable."
+
+[codex_app_not_running_no_cli]
+en = "The Codex app is not running, and no Codex CLI is installed on this Mac for Muster to continue the thread with. Nothing was sent."
+zh-Hans = "Codex 应用未在运行，这台 Mac 上也没有安装可供 Muster 继续这个 thread 的 Codex CLI。未发送任何内容。"
+note = "Sent as unavailable."
+
+[codex_home_not_utf8]
+en = "The Codex home is not UTF-8"
+zh-Hans = "Codex 主目录不是 UTF-8 编码"
+note = "Sent as unavailable."
+
+[thread_directory_not_utf8]
+en = "The thread's directory is not UTF-8"
+zh-Hans = "thread 的目录不是 UTF-8 编码"
+note = "Sent as unavailable."

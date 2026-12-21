@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
 
@@ -180,3 +181,4 @@ struct VoiceSetupSheet: View {
         #endif
     }
 }
+#endif

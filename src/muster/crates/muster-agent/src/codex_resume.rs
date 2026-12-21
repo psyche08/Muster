@@ -67,18 +67,14 @@ impl Thread {
             return Err(Error::Conflict(crate::route::RESUMED_TURN_RUNNING.into()));
         }
         if !self.cwd.is_dir() {
-            return Err(Error::Unavailable(
-                "The Codex app is not running, and this thread's working directory is no longer on this Mac, so Muster cannot continue it. Nothing was sent."
-                    .into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CODEX_APP_NOT_RUNNING_DIRECTORY_GONE
+            )));
         }
         let program = match program {
             Some(path) => path.to_owned(),
             None => crate::cli::runtime::program::resolve("codex").ok_or_else(|| {
-                Error::Unavailable(
-                    "The Codex app is not running, and no Codex CLI is installed on this Mac for Muster to continue the thread with. Nothing was sent."
-                        .into(),
-                )
+                Error::Unavailable(crate::display!(agent_errors::CODEX_APP_NOT_RUNNING_NO_CLI))
             })?,
         };
         let guard = agent.desktop_write_guard(&self.id);
@@ -93,14 +89,12 @@ impl Thread {
             ended: tokio::sync::watch::channel(HashSet::new()).0,
         });
         let path = crate::cli::runtime::child_path().await;
-        let home = self
-            .home
-            .to_str()
-            .ok_or_else(|| Error::Unavailable("The Codex home is not UTF-8".into()))?;
-        let cwd = self
-            .cwd
-            .to_str()
-            .ok_or_else(|| Error::Unavailable("The thread's directory is not UTF-8".into()))?;
+        let home = self.home.to_str().ok_or_else(|| {
+            Error::Unavailable(crate::display!(agent_errors::CODEX_HOME_NOT_UTF8))
+        })?;
+        let cwd = self.cwd.to_str().ok_or_else(|| {
+            Error::Unavailable(crate::display!(agent_errors::THREAD_DIRECTORY_NOT_UTF8))
+        })?;
         let owner: Weak<dyn Owner> = Arc::downgrade(&turn) as Weak<dyn Owner>;
         let process = Process::spawn(
             &program,

@@ -4,7 +4,7 @@ name: muster
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
     paths: ["src/muster/**", "src/native/apple/MusterApp/**", "src/native/windows/**", ".github/workflows/muster.yml"]
   pull_request:
     paths: ["src/muster/**", "src/native/apple/MusterApp/**", "src/native/windows/**", ".github/workflows/muster.yml"]
@@ -13,6 +13,13 @@ on:
   # whose Actions were switched off reports none at all; both read as "no CI"
   # to anything waiting on checks, so there has to be a way to ask directly.
   workflow_dispatch:
+
+# One run per pull request: a newer push cancels the run it replaces. A push to
+# main or a manual run keys on its commit, so each landed commit keeps a result
+# (ADR 0001).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -63,7 +70,16 @@ jobs:
       - name: vnet in network namespaces
         run: |
           sudo apt-get install -y -qq socat
-          sudo -E env PATH="$PATH" scripts/vnet-netns-test.sh
+          # sudo on ubuntu-latest (26.04) ignores -E, so what cargo needs as
+          # root is passed by name: the runner's toolchain and the job's
+          # build settings, so the build reuses the test step's artifacts.
+          sudo env PATH="$PATH" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+            CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTFLAGS="$RUSTFLAGS" \
+            CARGO_INCREMENTAL="$CARGO_INCREMENTAL" \
+            CARGO_PROFILE_DEV_DEBUG="$CARGO_PROFILE_DEV_DEBUG" \
+            CARGO_PROFILE_TEST_DEBUG="$CARGO_PROFILE_TEST_DEBUG" \
+            CARGO_TERM_COLOR="$CARGO_TERM_COLOR" \
+            scripts/vnet-netns-test.sh
 
   windows-vnet:
     name: Standalone vnet (Windows)
@@ -115,7 +131,9 @@ jobs:
 
   macos:
     name: build and test (macOS)
-    runs-on: macos-14
+    # macos-latest, not a pinned image: macos-14 was retired on 2026-11-02 and its
+    # jobs were cancelled without a failure (ADR 0001).
+    runs-on: macos-latest
     defaults:
       run:
         working-directory: src/muster
@@ -133,7 +151,9 @@ jobs:
 
   swift:
     name: Apple shell core on Linux (Swift)
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which setup-swift@v2 refuses
+    # ("Version 26.04 of Ubuntu is not supported").
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -145,8 +165,10 @@ jobs:
         with:
           swift-version: "6.1"
       - run: sudo apt-get install -y -qq protobuf-compiler
-      # The Rust core the Swift wrapper links.
-      - run: cargo build -p muster-ffi
+      # The Rust core the Swift wrapper links. The runner has no TPM, which
+      # a Linux core requires for its device key, so this test build keeps
+      # a software key instead (ADR 0003), as the Rust tests do.
+      - run: cargo build -p muster-ffi -p muster-platform --features muster-platform/linux-soft-key
         working-directory: src/muster
       # Generated protobuf code must match the schema: rebuild the generator
       # at the resolved SwiftProtobuf version and diff.

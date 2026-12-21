@@ -418,9 +418,9 @@ pub(crate) fn client_label(s: &AgentSession) -> &str {
         ("claude-cli", _) | ("claude", "cli" | "exec") => "Claude CLI", // i18n: product name
         ("codex", "sdk") => "Codex SDK",                            // i18n: product name
         ("claude", "sdk") => "Claude SDK",                          // i18n: product name
-        ("deepseek", "orca-dsh") => "Orca DSH",
+        ("deepseek", "orca-dsh") => "Orca DSH",                     // i18n: product name
         ("deepseek", _) => "DSH",
-        ("orca-ide", "orca-agent") => "Orca Agent",
+        ("orca-ide", "orca-agent") => "Orca Agent", // i18n: product name
         ("orca-ide", "orca-codex") => "Orca codex", // i18n: product name
         ("orca-ide", "orca-claude") => "Orca claude", // i18n: product name
         ("orca-ide", "orca-dsh") => "Orca DSH",     // i18n: product name

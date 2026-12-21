@@ -11,12 +11,21 @@ on:
       - 'addons/remote-desktop/**'
       - '.github/workflows/remote-desktop.yml'
 
+# One run per pull request: a newer push cancels the run it replaces. A push to
+# main or a manual run keys on its commit, so each landed commit keeps a result
+# (ADR 0001).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   moonlight-core:
-    runs-on: macos-14
+    # macos-latest, not a pinned image: macos-14 was retired on 2026-11-02 and its
+    # jobs were cancelled without a failure (ADR 0001).
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S addons/remote-desktop -B "$RUNNER_TEMP/remote-desktop" -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
