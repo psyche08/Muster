@@ -110,3 +110,17 @@ def test_a_fix_turn_writes_only_inside_its_checkout(tmp_path):
     assert _decide(fix, "Edit", {"file_path": "../fix/../x.py"}, root) == "deny"
     assert _decide(fix, "Write", {"file_path": str(root / "proj" / ".git" / "config")}, root) == "deny"
     assert _decide(fix, "Bash", {"command": "ls"}, root) == "deny"
+
+
+def test_a_resumed_session_is_charged_for_its_new_turn_only(tmp_path):
+    import pytest
+
+    from review_agent.runner import SessionCosts
+
+    costs = SessionCosts(tmp_path)
+    assert costs.charge(None, "s1", 1.5) == 1.5
+    assert costs.charge("s1", "s1", 1.62) == pytest.approx(0.12)
+    assert costs.charge("s1", "s1", 2.0) == pytest.approx(0.38)
+    assert costs.charge("unknown", "s2", 0.4) == 0.4
+    # A total below what was known: the session was not restored; all of it is new.
+    assert costs.charge("s1", "s1", 0.3) == 0.3

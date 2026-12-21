@@ -286,7 +286,8 @@ class ClaudeAgentRunner:
             structured=structured,
             text=result.result or last_text,
             session_id=result.session_id,
-            cost_usd=float(result.total_cost_usd or 0.0),
+            cost_usd=SessionCosts(Path(claude_home(self.cfg))).charge(
+                req.resume, result.session_id, float(result.total_cost_usd or 0.0)),
             usage=result.usage,
             model_usage=_jsonable(result.model_usage),
             num_turns=result.num_turns,
@@ -316,6 +317,36 @@ def make_runner(cfg: Config) -> AgentRunner:
     from .auth import prepare_auth
 
     return ClaudeAgentRunner(cfg, prepare_auth(cfg.auth, os.environ))
+
+
+class SessionCosts:
+    """What each Claude session had cost when it last ended.
+
+    Claude Code restores a session's cost when it is resumed, so a turn's
+    total_cost_usd includes every earlier turn of the session. The ledger
+    wants what this turn cost: the total less what the resumed session had
+    cost before."""
+
+    def __init__(self, home: Path) -> None:
+        self.path = home / "review-agent-session-costs.json"
+
+    def _read(self) -> dict[str, float]:
+        try:
+            data = json.loads(self.path.read_text())
+            return {str(k): float(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def charge(self, resumed: str | None, session_id: str | None, total: float) -> float:
+        known = self._read()
+        before = known.get(resumed, 0.0) if resumed else 0.0
+        cost = total - before if total >= before else total
+        if session_id:
+            known[session_id] = total
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(known))
+            os.replace(tmp, self.path)
+        return round(cost, 6)
 
 
 def claude_home(cfg: Config) -> str:

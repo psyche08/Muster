@@ -73,6 +73,11 @@ organization linked to the plan**. To use them:
 3. Keep `auth.mode = "api_key"` and set `budget.monthly_usd` a little below
    your plan's credit and `cycle_anchor_day` to its renewal day.
 
+The ledger charges each Claude turn for what that turn cost. Claude Code
+restores a session's cost when it is resumed, so the agent keeps each
+session's last total (`review-agent-session-costs.json` in the Claude home)
+and charges a resumed turn only the difference.
+
 The credits are spent before purchased credits; when they run out, further
 use is billed to purchased credits if you have any. Pro and Enterprise plans
 have no monthly API credits. Amounts and eligibility are set by Anthropic and

@@ -225,4 +225,15 @@ report is written, and only on a PR that is still open at the reviewed head.
   PR then skipping the same issue at that head, leaving the branch alone
   when tests fail, and skipping someone else's PR. A kit test keeps Edit and
   Write inside the fix checkout and out of `.git`.
-- Not verified yet: pr-reply on a live thread, and pr-fix on a live PR.
+- On 2026-12-21 the ledger showed $99.76 for the month and deferred every
+  event, while Anthropic's own usage was about $21. Each resumed Claude
+  turn had been charged with the whole session's cost so far: Claude Code
+  restores that total on resume. A thread check on a long PR session was
+  charged about $2.30 for a turn of a few cents. The runner now charges
+  only the difference from the session's last total. The month's rows
+  were recomputed the same way, after a backup of the database, to $16.35.
+- Live pr-reply, 2026-12-21: four threads on one PR were checked before
+  the ledger stopped them. Two that held were plain comments, not issues,
+  so they could not be resolved and nothing was posted, as designed.
+- Not verified yet: a reply or resolve on a live thread, and pr-fix on a
+  live PR.
