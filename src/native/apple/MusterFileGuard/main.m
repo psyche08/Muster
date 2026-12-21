@@ -35,9 +35,12 @@
 // Root-owned (0700) and protected by a built-in rule of the engine.
 static const char *const kStateDir = "/Library/Application Support/dev.linsheng.muster.fileguard";
 static NSString *const kAppIdentifier = @"dev.linsheng.muster";
-// The managed preference a configuration profile forces the rules with
-// (ADR 0023; muster_fileguard::POLICY_DOMAIN, POLICY_KEY).
+// The managed preferences a configuration profile forces the rules with
+// (ADR 0023; muster_fileguard::POLICY_DOMAIN, POLICY_FILE_KEY, POLICY_KEY):
+// the policy file's path, or, from a profile of an earlier build, the rule
+// set itself.
 static NSString *const kPolicyDomain = @"dev.linsheng.muster.fileguard";
+static NSString *const kPolicyFileKey = @"FileAccessPolicyPlist";
 static NSString *const kPolicyKey = @"FileAccessPolicy";
 static const gid_t kAdminGroup = 80;
 
@@ -535,36 +538,49 @@ static void CheckRoots(void) {
 
 static NSString *gPolicyError = @"";
 
-// The rule set a configuration profile forces, read again every time: a
+// The rules a configuration profile forces, read again every time: a
 // profile installed or removed in System Settings changes the managed
-// preferences without telling this process. Only a forced value counts;
-// one written to the domain any other way changes nothing.
+// preferences without telling this process, and the policy file it names
+// changes without telling it either. Only a forced value counts; one
+// written to the domain any other way changes nothing.
 static void CheckManagedPolicy(void) {
     CFStringRef domain = (__bridge CFStringRef)kPolicyDomain;
+    CFStringRef fileKey = (__bridge CFStringRef)kPolicyFileKey;
     CFStringRef key = (__bridge CFStringRef)kPolicyKey;
     CFPreferencesAppSynchronize(domain);
-    bool present = false;
-    NSData *policy = nil;
-    if (CFPreferencesAppValueIsForced(key, domain)) {
-        id value = CFBridgingRelease(CFPreferencesCopyAppValue(key, domain));
-        present = value != nil;
-        if ([value isKindOfClass:NSString.class]) {
-            policy = [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding];
-        } else if ([value isKindOfClass:NSData.class]) {
-            policy = value;
-        } else if (value && [NSJSONSerialization isValidJSONObject:value]) {
-            policy = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
-        }
-    }
     MfgBuffer error = {NULL, 0};
-    int32_t result = muster_fileguard_apply_managed(gEngine, policy.bytes, policy.length, present, &error);
+    int32_t result;
+    const char *source;
+    if (CFPreferencesAppValueIsForced(fileKey, domain)) {
+        id value = CFBridgingRelease(CFPreferencesCopyAppValue(fileKey, domain));
+        // Not a string: an empty path, which the engine refuses and reports.
+        NSString *path = [value isKindOfClass:NSString.class] ? value : @"";
+        result = muster_fileguard_apply_policy_file(gEngine, path.UTF8String, &error);
+        source = "read from the policy file a profile names";
+    } else {
+        bool present = false;
+        NSData *policy = nil;
+        if (CFPreferencesAppValueIsForced(key, domain)) {
+            id value = CFBridgingRelease(CFPreferencesCopyAppValue(key, domain));
+            present = value != nil;
+            if ([value isKindOfClass:NSString.class]) {
+                policy = [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding];
+            } else if ([value isKindOfClass:NSData.class]) {
+                policy = value;
+            } else if (value && [NSJSONSerialization isValidJSONObject:value]) {
+                policy = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
+            }
+        }
+        result = muster_fileguard_apply_managed(gEngine, policy.bytes, policy.length, present, &error);
+        source = present ? "forced by a profile" : "released";
+    }
     NSString *message = [[NSString alloc] initWithData:Take(error) encoding:NSUTF8StringEncoding] ?: @"";
     if (result < 0 && ![message isEqualToString:gPolicyError]) {
         Log(OS_LOG_TYPE_ERROR, "the profile's file access policy was not applied: %{public}@", message);
     }
     gPolicyError = result < 0 ? message : @"";
     if (result == 1) {
-        Log(OS_LOG_TYPE_DEFAULT, "file access policy %{public}s", present ? "forced by a profile" : "released");
+        Log(OS_LOG_TYPE_DEFAULT, "file access policy %{public}s", source);
         // The engine already decides by the new rules.
         SyncWatchList();
         ForgetCachedAnswers();

@@ -153,15 +153,27 @@ MfgVerdict muster_fileguard_evaluate(const MusterFileGuard *engine, uint32_t eve
 bool muster_fileguard_apply(const MusterFileGuard *engine, MfgCaller caller, const uint8_t *rules,
                             size_t len, MfgBuffer *error);
 
-/* Applies the policy a configuration profile forces (ADR 0023): its rule
- * set (JSON) while present, none otherwise; a forced policy replaces the
- * rules whoever manages them and leaves with its profile. Returns 1 when
- * the rules in force changed, 0 when they did not, -1 when the policy was
+/* Applies the policy a configuration profile of an earlier build forces
+ * (ADR 0023): its rule set (JSON) while present, none otherwise (no
+ * profile forces a policy at all); a forced policy replaces the rules
+ * whoever manages them and leaves with its profile. Returns 1 when the
+ * rules in force changed, 0 when they did not, -1 when the policy was
  * refused and changed nothing (error, when non-NULL, says why). May wait
  * like muster_fileguard_apply: never call it on the Endpoint Security
  * handler. */
 int32_t muster_fileguard_apply_managed(const MusterFileGuard *engine, const uint8_t *policy, size_t len,
                                        bool present, MfgBuffer *error);
+
+/* Follows the policy file a configuration profile names (ADR 0023): path,
+ * read again on every call. Its rule set replaces the rules like a forced
+ * policy; the extension's own file is written by muster_fileguard_apply,
+ * and created from the rules in force while missing. Returns 1 when the
+ * rules in force changed, 0 when they did not, -1 when the file was
+ * refused and changed nothing (error, when non-NULL, says why). May wait
+ * like muster_fileguard_apply: never call it on the Endpoint Security
+ * handler. */
+int32_t muster_fileguard_apply_policy_file(const MusterFileGuard *engine, const char *path,
+                                           MfgBuffer *error);
 
 /* The status for the app (JSON, opaque to Swift) as caller may see it:
  * the records and notices only for the account that manages the rules.

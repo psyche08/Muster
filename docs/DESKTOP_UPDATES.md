@@ -346,7 +346,7 @@ publication failure. This option never changes the service trust checks.
 
 The product label stays at 1.9.4 until the next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
-with first-parent integrations and skips withdrawn build 307. The Windows
+with first-parent integrations. Build 307 is already spent. The Windows
 assembly uses the Apple `CURRENT_PROJECT_VERSION` as its fourth field.
 The desktop displays `version (build)`.
 `scripts/desktop-version.py --stamp-next` stamps both projects. Check

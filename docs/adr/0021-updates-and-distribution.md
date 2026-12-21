@@ -53,6 +53,10 @@ bullets that come from them cite those numbers.
   The updater offers only a strictly newer package version:
   Velopack runs with downgrades off, and the MSI selector skips an equal or
   older MSI. (was 0050, 0057, 0081, 0085, 0138, 0152, 0166, 0403)
+- The owner kept 1.9.4 after targeted installations and Windows updates
+  had carried 1.9.4 to 1.9.6 (builds 301 to 303). `PRE_194_RESTAMP`
+  starts the correction with build 307. Apple clients on higher versions
+  require manual installation. Windows compares the MSI version (`5).
 - A targeted installation is not a release. Its build number is above every
   build already installed on the owner's Macs, so no installation is a
   downgrade. `src/muster/deploy/desktop/released-commits.txt` lists published
@@ -226,7 +230,7 @@ bullets that come from them cite those numbers.
   follow the same sequence with a trailing zero. Windows Installer costs
   the component before removing the previous product and can skip a lower
   file version. The app assembly, daemon and CLI keep the product label.
-  Reserve withdrawn build 307 even when its commit is a secondary parent.
+  The first-parent history already accounts for withdrawn build 307.
   Never overwrite an earlier MSI or weaken the service comparison.
 - Debug and Release use one x64 WiX MSI product family. Each version has
   its own product code. A major upgrade removes the prior product inside
@@ -425,6 +429,13 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
   Publish corresponding sources and the versioned package before the signed
   feed. Check the served bytes, standard-user upgrade, restart and enrollment
   separately from packaging. This does not authorize unsigned bootstrap.
+
+- 2026-12-21. The owner kept 1.9.4 for the release in preparation, which
+  no feed has published. Add a product milestone at the integration's
+  parent and keep the shared build sequence, so the build number still only
+  increases. The spent product numbers 1.9.4 to 1.9.6 are reused as the
+  §1 exception. Checked `desktop-version.py --stamp-next` and the three
+  stamped files.
 
 - 2026-12-20. Machine acceptance of 1.9.4 to 1.9.5 showed that the
   previous waiter reopened the GUI without restoring the user daemon.

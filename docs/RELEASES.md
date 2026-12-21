@@ -33,7 +33,7 @@ the archived record that each section names.
 - **Built.** Source `05aa4e49`, x64 Release MSI 1.9.308, assembly
   1.9.4.308 and FileVersion 1.9.308.0. The CLI reports 1.9.4. Apple
   project metadata is synchronized. No Apple build was published.
-- **Verified.** Version and public content checks, 16 packaging tests,
+- **Verified.** Version and public content checks, packaging regression tests,
   compiled MSI tables and extracted file versions passed. Hosted CI and
   installed-device verification are reported separately in the pull request.
 - **Published.** Managed Windows update only. The signed manifest and

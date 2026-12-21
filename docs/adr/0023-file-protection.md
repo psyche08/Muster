@@ -136,8 +136,9 @@ file access policy profile is decided here.
 
 - The rules live in `/Library/Application Support/dev.linsheng.muster.fileguard`
   (root, 0700), written atomically, with `owner.json` and, while a profile
-  forces them, a `managed` marker. A built-in block rule protects that
-  directory. (was 0378, 0501)
+  forces them, a `managed` marker that names the policy file, if any. The
+  policy file `faa-policy.plist` lives in the same directory. A built-in
+  block rule protects that directory. (was 0378, 0501)
 - A stored rule this build refuses is left out, kept in the status with its
   settings (`dropped_rules`), and dropped by the next apply. Only an
   unreadable set, or one of another format, loads as empty and is reported
@@ -168,23 +169,45 @@ file access policy profile is decided here.
 
 ### 7. Policy profile and install order
 
-- Shared Rust renders the rule set as a `.mobileconfig`
+- Shared Rust renders a `.mobileconfig` that names the policy file
   (`muster_fileguard::policy_profile`): one
   `com.apple.ManagedClient.preferences` payload that forces domain
-  `dev.linsheng.muster.fileguard`, key `FileAccessPolicy`. Identifiers are
-  fixed, so a newer profile replaces the older one. (was 0501)
-- The extension reads the forced value as root before it starts its ES
+  `dev.linsheng.muster.fileguard`, key `FileAccessPolicyPlist`, to
+  `/Library/Application Support/dev.linsheng.muster.fileguard/faa-policy.plist`
+  (`POLICY_FILE`). It carries no rules, so a rule change needs no new
+  profile. Identifiers are fixed, so it replaces a profile of an earlier
+  build. (was 0501)
+- The policy file holds a Muster rule set (version 2), the JSON mapped one
+  to one onto a property list and written as XML. Santa's
+  `FileAccessPolicy` format is not read.
+- The extension reads the forced values as root before it starts its ES
   client, every 15 seconds and before each status answer. Only a forced
-  value counts. `apply_managed` validates it and runs the same checks as an
-  apply. (was 0501, 0522)
-- A forced policy replaces the rules in force, whoever manages them, and
-  survives a restart. While it is forced, applies from the app are refused
-  and the page offers *Update profile*. Removing the profile removes its
-  rules. A refused policy changes nothing and is reported (`policy_error`).
-  (was 0501)
+  value counts; `FileAccessPolicyPlist` wins over `FileAccessPolicy`.
+  `apply_policy_file` reads the file and runs the same checks as an apply.
+- Its own policy file is where the app's applies go: the managing account
+  (§4) still applies, the extension writes the file and then the rule set,
+  and the page shows the file's path. A missing file is written from the
+  rules in force; an unreadable one is reported and replaced by the next
+  apply.
+- A profile may name another path, for an administrator who writes the
+  file. The extension only reads it: it must be a regular file owned by
+  root, not writable by group or others, and at most 4 MiB. It replaces the
+  rules in force, whoever manages them, and applies from the app are
+  refused, naming the file.
+- A profile of an earlier build forces the rule set itself
+  (`FileAccessPolicy`). The extension still applies it, refuses applies, and
+  the page offers *Update profile*, which installs the profile that names
+  the policy file. (was 0501)
+- Removing the profile removes its rules and keeps the policy file, so a
+  profile installed again restores them. A refused policy changes nothing
+  and is reported (`policy_error`). (was 0501)
 - The page offers *Install profile* before *Install extension*, so the
-  policy is in place when the extension first runs. *Apply* needs a running
-  extension. (was 0522)
+  profile is in place when the extension first runs; once the extension
+  reports the policy file, the page applies the draft the profile was
+  installed for. *Install profile* is shown only while no profile names a
+  policy file and only with this build's extension enabled, because an
+  extension of an earlier build drops the rules of a profile it cannot
+  read. *Apply* needs a running extension. (was 0522)
 - For an MDM-managed Mac, `access_profile(team)` renders a second profile:
   a system extension policy that allows only `dev.linsheng.muster.fileguard`
   for the app's team, and a privacy payload that grants it
@@ -260,6 +283,11 @@ file access policy profile is decided here.
   model. (was 0378)
 - A profile installed by hand that grants Full Disk Access or approves the
   extension: macOS ignores those payloads outside MDM. (was 0501, 0522)
+- A profile that carries the rules: every change means installing a
+  profile again in System Settings. Replaced by the policy file.
+- Santa's `FileAccessPolicy` plist format: it lacks `tree:` entries,
+  policies with several paths and Muster's operations, and would need a
+  second validator.
 - Keeping forced rules after the profile is removed, or treating an
   unforced value in the domain as policy: the first outlives anything the
   owner can see, the second lets any process of the user change the rules.
@@ -313,9 +341,13 @@ file access policy profile is decided here.
 - Under a flood, the records can miss the newest decisions; the counters
   stay exact. System log lines may follow their decision by a moment.
   (was 0526)
-- Earlier builds refuse version 2 sets and rules with lists; install this
-  build before such a profile. Rules forced by a profile change only through
-  a newer profile. (was 0501, 0522, 0525)
+- Earlier builds refuse version 2 sets and rules with lists, and drop the
+  rules of a profile that names a policy file; update the extension before
+  the profile. Rules a profile of an earlier build carries, or a policy file
+  the extension does not write, change only outside the app.
+  (was 0501, 0522, 0525)
+- The policy file is as safe as its directory: only root can write it, and
+  the extension's built-in rule refuses other processes there.
 - Manual prerequisites: Apple's Endpoint Security entitlement and the
   Developer ID profiles for `dev.linsheng.muster.fileguard` and
   `dev.linsheng.muster`; the app in `/Applications`; approval in System
@@ -333,10 +365,14 @@ file access policy profile is decided here.
 - `cargo test -p muster-fileguard-ffi`: store round trip, atomic apply, the
   managing account and its records, eras, mounts and chroots through the C
   ABI, nullfs and process-root refusals at apply, a hung root scan, dropped
-  rules, forced policies, the process tree's fork, exec, exit and backfill,
-  and `deciding_never_waits_for_the_records`.
+  rules, forced policies, the policy file (seeding, applies written to it,
+  an unreadable file, another path's checks, the C ABI) and its property
+  list round trip, the process tree's fork, exec, exit and backfill, and
+  `deciding_never_waits_for_the_records`.
 - `cargo test -p muster-app-core --lib file_guard`: install states, editor
-  validation, profile before extension, the default policy from MSanta,
+  validation, profile before extension, the draft applied to the policy
+  file, the profile offered only with this build's extension, the default
+  policy from MSanta,
   import, the MDM profile, polling and the Time Machine warnings.
 - `clang -fsyntax-only` on `MusterFileGuard/main.m`;
   `xcodebuild -target MusterFileGuard CODE_SIGNING_ALLOWED=NO`;
@@ -362,5 +398,10 @@ file access policy profile is decided here.
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-21. The policy profile names a policy file instead of carrying
+  the rules, so changing the rules no longer means installing a profile
+  again (§5, §7, Alternatives, Consequences). The extension writes its own
+  file on apply and only reads another path a profile names. The legacy
+  key is still applied. Verified with the `muster-fileguard`,
+  `muster-fileguard-ffi` and `muster-app-core` tests and `clang
+  -fsyntax-only` on the extension; on a device, open.
