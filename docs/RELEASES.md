@@ -25,6 +25,58 @@ pass; where a record says why, hosted Actions were disabled or the release PR
 reported no checks. Artifact digests and notarization submission IDs stay in
 the archived record that each section names.
 
+## 1.9.5 (2026-12-21)
+
+- **Ships.** A smaller Mac package, with nothing else changed from 1.9.4. The
+  corresponding source of the remote-desktop host (Sunshine and Moonlight,
+  GPLv3) is published beside the app instead of inside it, without AMD
+  AMF's prebuilt Windows FFmpeg binaries, and
+  `Contents/Resources/ThirdParty/Host-Sources.txt` names the archive, its
+  SHA-256 and where to get it ([ADR 0016], [ADR 0021]). Release executables
+  are stripped of local symbols with their dSYMs kept, and Rust builds use
+  thin LTO with one codegen unit ([ADR 0018]). The full package fell from
+  762 MB to 62 MB and the installed app from 892 MB to 139 MB.
+- **Built.** `119e409f`, tag `v1.9.5`, Apple build 321, on M4mini. One Mac
+  build per destination from that commit ([ADR 0021], [ADR 0023]): the
+  GitHub build carries no default file protection policy, and the update
+  site's build carries the same owner's policy as 1.9.4. The Developer ID
+  Presence and file protection profiles were borrowed from the installed
+  1.9.4 app by UUID and removed afterwards. The build-deps codec submodules
+  were seeded from the local cache of the same pins after GitHub clones
+  failed. The dSYMs are kept with the release files and not published.
+- **Published.** macOS on GitHub (the policy-less build, with the host
+  sources archive and `SHA256SUMS`) and the update site (the policy build:
+  notarized Velopack portable, full package, signed feed, and the host
+  sources archive). Registered-device iOS OTA build 321. Windows stays on
+  1.9.4 (308), Android and HarmonyOS on 1.9.4, Linux on 1.8.1.
+- **Verified.**
+  - Source: `scripts/desktop-version.py --check` reports 1.9.5;
+    `check-fileguard.py` passed for both builds; `package-macos.sh` checked
+    the host sources archive against `Host-Sources.txt` and every shipped
+    executable's dSYM UUID, and accepted the GitHub build without a policy
+    and the site build with the given policy. Both builds produced the same
+    host sources archive, SHA-256
+    `8851b35ff82216571b353a48f7868800fb6cca527cfbbdb039fcfe122e670a49`.
+  - Signing: both builds were notarized and accepted (GitHub `03dc7623`,
+    site `3a20aa18`). The stapled GitHub app and the site's portable app
+    passed Gatekeeper ("Notarized Developer ID").
+  - Publication: 14 staged files were checked by SHA-256 on the server and
+    promoted in release order, and all 19 public paths were read back with
+    `no-store`. The GitHub release was created as a draft, its digests
+    checked, then published as latest. GitHub zip SHA-256
+    `b2032efb317c4aabbbf0443fb2e52ab974ee9f711cfc40534bcc37b2423399f2`;
+    site full package SHA-256
+    `93df457dec73a7529cc44c75703880021e89ac910dae9edc0dc4b114055f2fe7`.
+  - iOS: the first archive signed with the stale four-device profile
+    `40d28e33` and was briefly live on the site. It was re-archived with the
+    five-device profile `fd23ed6a` of the 1.9.4 IPA, whose device list it
+    matches, and republished; IPA SHA-256
+    `b0f3d4369ca6aa048ad68dee19ca0bd0d89668710dd84d44e37b12fd5856e039`.
+- **Open.** No Mac or phone was updated from the published files yet. The
+  1.9.4 full package stays on the update site until it is pruned with the
+  owner's approval. Hosted CI is reported in the source pull requests
+  (#538, #541), not for the release.
+
 ## 1.9.4 (2026-12-21)
 
 - **Ships.** Prompts to a running Codex or Claude desktop app take
