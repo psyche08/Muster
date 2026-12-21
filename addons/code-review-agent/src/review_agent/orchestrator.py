@@ -1023,8 +1023,15 @@ class Orchestrator:
             reset()
             return f"the PR moved on ({view.get('state')}, head {str(now['head_sha'])[:8]}); nothing committed", None
         message = str(out.get("commit_message") or "").strip() or "Fix the AI review's issues"
+        who = re.fullmatch(r"\s*(.+?)\s*<([^<>\s]+)>\s*", self.cfg.mcode.git_author or "")
+        identity = ["-c", f"user.name={who.group(1)}", "-c", f"user.email={who.group(2)}"] if who else []
+        if not who and not git("config", "user.email", cwd=worktree, check=False).strip():
+            diff = git("diff", cwd=worktree)[:4000]
+            reset()
+            return ("not committed: no commit identity (set mcode.git_author or git's user.email); "
+                    f"the change was:\n{diff}"), None
         git("add", "-A", cwd=worktree)
-        git("commit", "--quiet", "--no-verify", "-m", message, cwd=worktree)
+        git(*identity, "commit", "--quiet", "--no-verify", "-m", message, cwd=worktree)
         commit = git("rev-parse", "HEAD", cwd=worktree).strip()
         if "mcode" not in self.cfg.review.publish:
             return f"committed {commit[:10]}, not pushed: MCode publishing is off", commit

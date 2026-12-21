@@ -468,7 +468,9 @@ PR (`AI 审查在您的Pull request上提了 N 个待解决问题`, with each is
 - The engine, not the model, commits and pushes. It commits only when the
   tests passed or could not run, and the PR is still open at the head that
   was fixed. It pushes to the PR's source branch (`mcode.git_url` with the
-  source repository), never with force. Failed tests leave the branch alone;
+  source repository), never with force. Commits are by `mcode.git_author`
+  ("Name <email>"), or git's own `user.name` and `user.email`; with
+  neither, nothing is committed. Failed tests leave the branch alone;
   the diff goes into the result.
 - Nothing is posted on the PR. The push starts a new round, which resolves
   the issues it finds fixed.

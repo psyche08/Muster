@@ -263,6 +263,10 @@ class McodeConfig:
     # computer as you with the local backend, to test its change. The code is
     # your own PR's; set false to fix without running anything.
     fix_exec: bool = True
+    # The author and committer of pr.fix commits, as "Name <email>". Empty:
+    # git's own configuration (user.name, user.email) is used; without one,
+    # the fix is not committed.
+    git_author: str = ""
     timeout_s: int = 300
 
 

@@ -7,6 +7,7 @@ call; git runs against a local repository with MCode's PR ref layout."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 import stat
 import subprocess
 import sys
@@ -98,7 +99,7 @@ def mc(tmp_path, repos, clock):
     fake = FakeMcode(tmp_path, head)
     cfg = make_config(tmp_path, repos, review={"resume_sessions": True, "publish": ["file", "mcode"]},
                       mcode={"repos": ["sec/*"], "git_url": str(tmp_path / "mcode") + "/{repo}",
-                             "tool": str(fake.tool)})
+                             "tool": str(fake.tool), "git_author": "Me X <me-x@example.invalid>"})
     store = Store(cfg.state_dir / "review-agent.db", clock=clock)
     runner = FakeRunner()
     yield cfg, store, runner, Orchestrator(cfg, store, runner), fake, upstream, head
@@ -427,6 +428,9 @@ async def test_an_issue_on_my_pr_is_fixed_and_pushed(mc):
     pushed = subprocess.run(["git", "log", "-1", "--format=%s", "feat"], cwd=upstream.path, capture_output=True,
                             text=True, check=True).stdout.strip()
     assert pushed == "Read req.id again (41)"
+    author = subprocess.run(["git", "log", "-1", "--format=%an <%ae>", "feat"], cwd=upstream.path,
+                            capture_output=True, text=True, check=True).stdout.strip()
+    assert author == "Me X <me-x@example.invalid>"
     shown = subprocess.run(["git", "show", "feat:server.py"], cwd=upstream.path, capture_output=True, text=True,
                            check=True).stdout
     assert "req.id}" in shown
@@ -452,3 +456,17 @@ async def test_issues_on_someone_elses_pr_are_not_fixed(mc):
     cfg, store, runner, orch, fake, upstream, head = mc
     out = await emit(orch, *mcode.parse_notice(FIX_NOTICE))
     assert out.status == "skipped" and "not my PR" in out.message and not runner.requests
+
+
+async def test_no_commit_without_an_identity(mc, monkeypatch, tmp_path):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "no-gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    orch.cfg = replace(cfg, mcode=replace(cfg.mcode, git_author=""))
+    my_pr(fake, upstream)
+    runner.script.append(fix_turn())
+    out = await emit(orch, *mcode.parse_notice(FIX_NOTICE))
+    assert out.status == "done" and "no commit identity" in out.message
+    tip = subprocess.run(["git", "rev-parse", "feat"], cwd=upstream.path, capture_output=True, text=True,
+                         check=True).stdout.strip()
+    assert tip == head
