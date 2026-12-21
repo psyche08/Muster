@@ -91,9 +91,17 @@ pub struct ExtensionStatus {
     #[serde(default)]
     pub editable: bool,
     /// A configuration profile forces the rules in force
-    /// ([`crate::POLICY_DOMAIN`]); nobody can replace them from the app.
+    /// ([`crate::POLICY_DOMAIN`]) and nobody can replace them from the app:
+    /// it carries them itself (a profile of an earlier build), or names a
+    /// policy file other than the extension's own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub managed: bool,
+    /// The policy file a configuration profile names
+    /// ([`crate::POLICY_FILE_KEY`]), which the rules in force come from.
+    /// While it is the extension's own ([`crate::POLICY_FILE`]) and
+    /// `managed` is false, the app's applies are written to it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub policy_file: String,
     /// Why the policy a profile forces is not in force; the rules shown
     /// are the ones that stayed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -133,6 +141,7 @@ impl ExtensionStatus {
             events: Vec::new(),
             editable: false,
             managed: false,
+            policy_file: String::new(),
             policy_error: String::new(),
             owner: None,
             cache_pending: false,

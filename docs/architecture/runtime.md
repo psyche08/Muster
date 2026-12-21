@@ -94,12 +94,13 @@ state machine and validates every rule. Block rules are refused on volumes
 other than the startup disk and over folder trees that contain another
 volume's mount point, because such a volume can be unmounted and mounted
 elsewhere; rules there can only audit. It fails open on deadlines and
-errors. A configuration profile can force the rules instead: the extension
-reads the managed preference `dev.linsheng.muster.fileguard` /
-`FileAccessPolicy` as root, applies it whoever manages the rules, refuses
-changes from the app while it is forced, and drops its rules when the
-profile is removed; Rust renders the profile from the settings draft. The
-page installs that profile before the extension. It edits policies as
+errors. A configuration profile can put the rules in a policy file: the
+extension reads the managed preference `dev.linsheng.muster.fileguard` /
+`FileAccessPolicyPlist` as root and follows the file it names. Its own
+file, `faa-policy.plist` in its state directory, is where an apply from the
+app writes the rules, so a change needs no new profile; another path it
+only reads, refusing changes from the app. Removing the profile drops its
+rules. The page installs that profile before the extension. It edits policies as
 MSanta's Policy Center does: several protected paths, a block list that
 wins over an allow list, entries that count for the process touching the
 file or anywhere in its process tree, and a choice for every other

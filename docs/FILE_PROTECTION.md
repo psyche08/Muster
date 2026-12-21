@@ -27,12 +27,17 @@ and event views).
 
 - **Rules in force**: `/Library/Application Support/dev.linsheng.muster.fileguard`
   (root, 0700). The rule set (`muster.fileguard.rules`, version 2),
-  `owner.json` (the managing account's uid and GeneratedUID) and `managed`
-  (present while a profile forces the rules). A built-in block rule protects
-  the directory while the extension runs.
+  `owner.json` (the managing account's uid and GeneratedUID), `managed`
+  (present while a profile forces the rules; it holds the policy file's
+  path, if any) and `faa-policy.plist`, the policy file. A built-in block
+  rule protects the directory while the extension runs.
 - **Forced policy**: the managed preference domain
-  `dev.linsheng.muster.fileguard`, key `FileAccessPolicy`, set by the policy
-  profile (`dev.linsheng.muster.fileguard.policy`).
+  `dev.linsheng.muster.fileguard`, set by the policy profile
+  (`dev.linsheng.muster.fileguard.policy`). Key `FileAccessPolicyPlist`
+  names the policy file, the extension's own `faa-policy.plist`, which an
+  apply writes, or another root-owned file it only reads. Key
+  `FileAccessPolicy`, from a profile of an earlier build, carries the rule
+  set itself.
 - **Records and counters**: in the extension's memory. The last 64 deny or
   audit records, the `denied` and `audited` counters, the client state, a
   pending cache clear, the last process-roots notice and the dropped rules.

@@ -201,16 +201,16 @@ zh-Hans = "Muster 文件访问策略"
 note = "The profile's name in System Settings › General › Device Management."
 
 [profile_description]
-en = "File protection rules for Muster's Endpoint Security extension. Removing this profile removes the rules."
-zh-Hans = "Muster 端点安全扩展的文件保护规则。移除这个描述文件，规则也随之移除。"
+en = "Points Muster's Endpoint Security extension to its file protection policy file. Changing the rules in Muster doesn't need a new profile. Removing this profile removes the rules."
+zh-Hans = "让 Muster 端点安全扩展按它的文件保护策略文件工作。在 Muster 中修改规则无需重新安装描述文件。移除这个描述文件，规则也随之移除。"
 
 [profile_opened]
-en = "The profile with these rules was downloaded. Open System Settings › General › Device Management, double-click “Muster File Access Policy” and install it; the extension applies it within a few seconds."
-zh-Hans = "包含这些规则的描述文件已下载。打开 系统设置 › 通用 › 设备管理，双击“Muster 文件访问策略”并安装，扩展几秒内就会应用。"
+en = "The profile was downloaded. Open System Settings › General › Device Management, double-click “Muster File Access Policy” and install it. Within a few seconds Muster writes these rules to the policy file it names; after that, “Apply” changes them without a new profile."
+zh-Hans = "描述文件已下载。打开 系统设置 › 通用 › 设备管理，双击“Muster 文件访问策略”并安装。几秒内 Muster 就会把这些规则写入它指定的策略文件；之后点“应用”即可修改规则，无需重新安装描述文件。"
 
 [profile_opened_first]
-en = "The profile with these rules was downloaded. Open System Settings › General › Device Management, double-click “Muster File Access Policy” and install it, then install the extension: it follows these rules from its first event."
-zh-Hans = "包含这些规则的描述文件已下载。打开 系统设置 › 通用 › 设备管理，双击“Muster 文件访问策略”并安装，然后再安装扩展：扩展从第一个事件起就按这些规则工作。"
+en = "The profile was downloaded. Open System Settings › General › Device Management, double-click “Muster File Access Policy” and install it, then install the extension: as soon as it starts, Muster writes these rules to the policy file the profile names."
+zh-Hans = "描述文件已下载。打开 系统设置 › 通用 › 设备管理，双击“Muster 文件访问策略”并安装，然后再安装扩展：扩展一启动，Muster 就把这些规则写入描述文件指定的策略文件。"
 
 [access_profile_name]
 en = "Muster File Protection Access"
@@ -234,8 +234,16 @@ en = "Could not write the profile: {error}"
 zh-Hans = "无法写出描述文件：{error}"
 
 [managed]
-en = "A configuration profile sets these rules. To change them, edit here and choose “Update profile”; removing the profile in System Settings › General › Device Management removes its rules."
-zh-Hans = "这些规则由描述文件设定。要修改，在这里编辑后点“更新描述文件”；在 系统设置 › 通用 › 设备管理 中移除描述文件会一并移除它的规则。"
+en = "A configuration profile from an earlier version of Muster sets these rules itself. Choose “Update profile” to replace it with one that names a policy file; after that, “Apply” changes the rules without a new profile. Removing the profile in System Settings › General › Device Management removes its rules."
+zh-Hans = "这些规则由旧版 Muster 的描述文件直接设定。点“更新描述文件”换成指向策略文件的描述文件；之后点“应用”即可修改规则，无需重新安装描述文件。在 系统设置 › 通用 › 设备管理 中移除描述文件会一并移除它的规则。"
+
+[policy_file]
+en = "A configuration profile keeps these rules in the policy file {path}. “Apply” writes them there; there's no profile to reinstall. Removing the profile in System Settings › General › Device Management removes its rules."
+zh-Hans = "描述文件让这些规则保存在策略文件 {path} 中。点“应用”即写入该文件，无需重新安装描述文件。在 系统设置 › 通用 › 设备管理 中移除描述文件会一并移除它的规则。"
+
+[policy_file_managed]
+en = "A configuration profile sets these rules from the policy file {path}. To change them, change that file; removing the profile in System Settings › General › Device Management removes its rules."
+zh-Hans = "这些规则来自描述文件指定的策略文件 {path}。要修改，请修改该文件；在 系统设置 › 通用 › 设备管理 中移除描述文件会一并移除它的规则。"
 
 [policy_refused]
 en = "The installed profile's rules are not in force: {error}"
