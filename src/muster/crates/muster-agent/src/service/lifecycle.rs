@@ -55,7 +55,7 @@ impl AgentService {
             resumed_turns: Default::default(),
             #[cfg(target_os = "macos")]
             ending: Default::default(),
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(target_os = "macos")]
             desktop_approvals: Default::default(),
             open_locks: Mutex::new(HashMap::new()),
             chatgpt_catalog: Mutex::new(chat_catalog::LocalCatalog::default()),

@@ -133,11 +133,14 @@ operation ledger.
 
 ### 6. Approvals
 
-- Codex command and file-change approvals are answered over the desktop's
-  own app-server. One watcher connection subscribes to no thread; on
+- On macOS, Codex command and file-change approvals are answered over the
+  desktop's own app-server. One watcher connection subscribes to no thread; on
   `waitingOnApproval` it joins with `thread/resume` (`threadId`,
   `excludeTurns: true`), shows the card, and leaves with
-  `thread/unsubscribe` once nothing is pending (was 0517).
+  `thread/unsubscribe` once nothing is pending (was 0517). A Windows host
+  runs no watcher and answers no approval: it takes prompts and answers to
+  question cards only (§8), so it never shows an approval card nobody can
+  answer.
 - It answers accept, decline or cancel, once, and reports the answer only
   after `serverRequest/resolved` (or the thread leaving
   `waitingOnApproval`). The first answer wins, from the desktop or Muster
@@ -353,3 +356,11 @@ entry here: what changed, why, and how it was verified.
   the same question engine as a Mac; approvals, stop and the queue are still
   refused. Verified by the unit tests listed under Verification; device
   acceptance on a Windows PC is listed under Open acceptance.
+- 2026-12-21: Codex approvals over IPC are macOS only (§6). A Windows host
+  started the approval watcher and compiled the IPC answer path, but
+  `require_host_adapter` refuses every approval there before the queue
+  (§8), so the path could not be reached and the watcher could publish
+  cards no one could answer. The daemon now starts the watcher, and the
+  agent routes and withdraws IPC approval cards, on macOS only. Verified
+  with the `codex_approvals` and `host_adapter` tests on macOS, and a
+  check-only build for Windows and Linux.

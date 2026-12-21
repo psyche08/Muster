@@ -224,10 +224,10 @@ impl AgentService {
                 ControllerEvent::Interaction(interaction) => {
                     // The window's copy of an approval answered over IPC
                     // stays out of sight (ADR 0005).
-                    #[cfg(any(windows, target_os = "macos"))]
+                    #[cfg(target_os = "macos")]
                     let withdrawn =
                         interaction.kind == "approval" && self.desktop_approvals_own(&session);
-                    #[cfg(not(any(windows, target_os = "macos")))]
+                    #[cfg(not(target_os = "macos"))]
                     let withdrawn = false;
                     self.inner
                         .lock()

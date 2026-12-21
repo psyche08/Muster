@@ -797,8 +797,11 @@ impl Daemon {
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));
             daemon.tasks.lock().unwrap().push(compact);
         }
-        // Codex desktop approvals over the app-server IPC (ADR 0005).
-        #[cfg(any(windows, target_os = "macos"))]
+        // Codex desktop approvals over the app-server IPC (ADR 0005). Only a
+        // Mac answers approvals: a Windows host takes prompts and
+        // question-card answers only, and a watcher there would show
+        // approval cards nobody could answer.
+        #[cfg(target_os = "macos")]
         if let Some(agent) = &daemon.agent
             && daemon.platform.accessibility().is_some()
         {
