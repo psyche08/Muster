@@ -199,7 +199,7 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
         else:
             parsed = mcode.parse_notice(sys.stdin.read())
             if parsed is None:
-                message = "Not an MCode PR created or updated notice; skipped."
+                message = "Not an MCode PR notice (created, updated or comment); skipped."
                 print(message if im else json.dumps({"status": "skipped", "message": message}))
                 return 0
             type_, payload = parsed

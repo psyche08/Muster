@@ -429,8 +429,29 @@ review-agent -c review-agent.toml --format im mcode-notice --delivery-id tusk-ru
 `mcode-notice` finds the PR link (`…/repo-detail/<project>/<repo>/pr/<N>`)
 and the notice kind: a created PR is `pr.opened`, and an updated source
 branch, with the `[新commit]` it names, is `pr.synchronize`, Tusk Server's
-re-sent notices (`Tusk补发：…`) included. Any other message prints that it was
-skipped and exits 0. Otherwise it works like `emit`, with the same exit codes.
+re-sent notices (`Tusk补发：…`) included. A notice about a comment (a reply
+to a comment, a comment on a PR, an issue (待解决问题) created or updated) is
+`pr.thread`, with the comment from the link's `commentId`. Any other message
+prints that it was skipped and exits 0. Otherwise it works like `emit`, with
+the same exit codes.
+
+A `pr.thread` event reads the comment's whole thread (`tusk-mcode list
+--comment`):
+
+- It is skipped when the comment is the agent's own, or when nothing in the
+  thread has changed since it was last handled. A deleted comment ends it.
+- Otherwise the PR's Claude session checks what the others say against the
+  code at the PR's head, and decides whether it holds.
+- **In a thread the operator started** (its first comment is theirs, as the
+  AI review comments are):
+  - If the others are right, an open issue is resolved, and the finding it
+    came from is marked resolved.
+  - If they are wrong, or right only in part, the agent replies in the
+    thread with the lines that settle it.
+- **In any other thread** nothing is posted.
+- Either way, the assessment goes to the operator, for example through Tusk
+  Server's `deliver: self`.
+- The agent never changes code or pushes for a comment.
 
 ## Two reviewers
 

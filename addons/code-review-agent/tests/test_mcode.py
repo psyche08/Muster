@@ -18,6 +18,7 @@ from conftest import FakeRunner, Repo, finding, make_config, output
 from review_agent import mcode
 from review_agent.config import ConfigError
 from review_agent.notify import render_outcome
+from review_agent.prompts import THREAD_SCHEMA
 from review_agent.orchestrator import EventError, Orchestrator
 from review_agent.store import Store
 
@@ -35,8 +36,17 @@ open(log_path, "a").write(json.dumps(entry, ensure_ascii=False) + "\n")
 if cmd == "view":
     print(json.dumps(state["view"]))
 elif cmd == "list":
+    comments = state.get("comments", [])
+    if "--comment" in opts:
+        if int(opts["--comment"]) in state.get("deleted", []):
+            sys.exit(3)
+        comments = state.get("threads", {{}}).get(opts["--comment"], comments)
     print(json.dumps({{"me": state["me"], "state": state["view"]["state"],
-                      "head": state["view"]["fromRef"]["commitId"], "comments": state.get("comments", [])}}))
+                      "head": state["view"]["fromRef"]["commitId"], "comments": comments}}))
+elif cmd == "reply":
+    print(json.dumps({{"id": 777}}))
+elif cmd == "resolve":
+    print(json.dumps({{"resolved": True}}))
 elif cmd == "post":
     off = state.get("off_diff", [])
     posted = [{{"path": i["path"], "line": i["line"], "side": "new", "id": 500 + n}}
@@ -289,3 +299,82 @@ tool = "{fake.tool}"
                      "--delivery-id", "tusk-run-1"]) == 0
     out = capsys.readouterr().out
     assert "mc-sec-api#7" in out, out
+
+
+THREAD_NOTICE = ("📨 dev-b回复了您的评论\n[评论内容]  It is fixed now\n"
+                 "https://dev.example.com/code/repo-detail/sec/api/pr/7/diff?commentId={id}")
+
+
+def thread_state(fake, *, root_state="open", root_author="me-x", replies=("It is fixed now",)):
+    root = {"id": 41, "author": root_author, "ai": root_author == "me-x", "path": "server.py", "line": 2,
+            "state": root_state, "text": "【AI 审查·阻塞】Attribute ident does not exist"}
+    rest = [{"id": 50 + n, "author": "dev-b", "reply_to": 41, "text": t} for n, t in enumerate(replies)]
+    state = fake.read()
+    state["threads"] = {str(c["id"]): [root, *rest] for c in [root, *rest]}
+    fake.write(**state)
+
+
+def test_thread_notices():
+    for first in ("dev-b回复了您的评论", "dev-b评论了您的Pull request", "dev-b为您的Pull request创建了待解决问题",
+                  "dev-b更新了待解决问题", "dev-b回复了Pull request上的评论", "dev-b评论了Pull request"):
+        parsed = mcode.parse_notice(f"📨 {first}\n[标   题]  x\n"
+                                    "https://dev.example.com/code/repo-detail/sec/api/pr/7/diff?commentId=52")
+        assert parsed == ("pr.thread", {"project": "mcode", "repo": "sec/api", "pr": 7, "notice": first,
+                                        "comment": 52}), first
+
+
+async def test_my_thread_is_resolved_when_they_are_right(mc):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    thread_state(fake)
+
+    def check(req):
+        assert req.output_schema is THREAD_SCHEMA and "resolve:" in req.prompt and "It is fixed now" in req.prompt
+        assert "<- this notice" in req.prompt
+        return {"holds": "yes", "action": "resolve", "reply": "", "assessment": "server.py:2 now reads req.id."}
+
+    runner.script.append(check)
+    kind, payload = mcode.parse_notice(THREAD_NOTICE.format(id=50))
+    out = await emit(orch, kind, payload)
+    assert out.status == "done", out.message
+    assert "holds; thread #41 resolved" in out.message
+    resolves = [c for c in fake.calls() if c["cmd"] == "resolve"]
+    assert [c["opts"]["--comment"] for c in resolves] == ["41"]
+    again = await emit(orch, kind, {**payload, "comment": 50})
+    assert again.status == "skipped" and "nothing new" in again.message
+
+
+async def test_my_thread_gets_a_reply_when_they_are_wrong(mc):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    thread_state(fake, replies=("ident is right",))
+    runner.script.append(lambda req: {"holds": "no", "action": "reply", "reply": "server.py:2 still reads req.ident.",
+                                      "assessment": "Still broken."})
+    out = await emit(orch, *mcode.parse_notice(THREAD_NOTICE.format(id=50)))
+    assert out.status == "done" and "replied in thread #41" in out.message
+    [reply] = [c for c in fake.calls() if c["cmd"] == "reply"]
+    assert reply["opts"]["--comment"] == "50" and reply["opts"]["--text"] == "server.py:2 still reads req.ident."
+
+
+async def test_a_thread_i_did_not_start_is_only_reported(mc):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    thread_state(fake, root_author="dev-c", root_state="open")
+
+    def check(req):
+        assert "I did not start this thread" in req.prompt and "resolve:" not in req.prompt
+        return {"holds": "partly", "action": "resolve", "reply": "x", "assessment": "Half right."}
+
+    runner.script.append(check)
+    out = await emit(orch, *mcode.parse_notice(THREAD_NOTICE.format(id=50)))
+    assert out.status == "done" and "(not mine): holds in part; nothing posted" in out.message
+    assert not [c for c in fake.calls() if c["cmd"] in ("reply", "resolve", "comment")]
+
+
+async def test_my_own_or_a_deleted_comment_needs_no_turn(mc):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    thread_state(fake)
+    state = fake.read()
+    state["deleted"] = [60]
+    fake.write(**state)
+    own = await emit(orch, *mcode.parse_notice(THREAD_NOTICE.format(id=41)))
+    assert own.status == "skipped" and "my own comment" in own.message
+    gone = await emit(orch, *mcode.parse_notice(THREAD_NOTICE.format(id=60)))
+    assert gone.status == "done" and "was deleted" in gone.message

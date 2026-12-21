@@ -112,7 +112,25 @@ report is written, and only on a PR that is still open at the reviewed head.
   its head. Tusk Server's re-sent notices count too. Any other notice is
   skipped with exit 0. Tusk Server passes `--delivery-id tusk-run-<run>`, so
   a run started twice queues one event. Tusk Server's side is its own
-  ADR 0024 (`runner: review-agent`).
+  ADR 0029 (`runner: review-agent`).
+- **Comment threads (pr-reply).** On 2026-12-21 the owner chose to give the
+  agent pr-reply's work instead of keeping the old rule on another model.
+  - A notice about a comment becomes a `pr.thread` event, with the comment
+    from the link's `commentId`. The notice can be a reply, a comment on a
+    PR, or an issue created or updated.
+  - The agent reads the whole thread with `tusk-mcode list --comment`. It
+    skips its own comments, threads with nothing new since it last handled
+    them, and deleted comments.
+  - The PR's Claude session checks the others' words against the code at
+    the PR's head.
+  - In a thread the owner started, the agent may act. When the others are
+    right, it resolves an open issue (`tusk-mcode resolve`) and marks the
+    finding resolved. Otherwise it replies in the thread (`tusk-mcode
+    reply`) with the lines that settle it.
+  - In other threads it posts nothing.
+  - The assessment goes to the owner either way.
+  - Changing code and pushing for a comment, which the old rule did on the
+    owner's PRs, is left out. That is pr-fix's work.
 
 ## Alternatives
 
@@ -142,9 +160,9 @@ report is written, and only on a PR that is still open at the reviewed head.
 - MCode reviews spend from the same monthly credit budget as other reviews.
   The old rules ran on almost every notice. If the budget runs out, events
   are deferred to the next cycle.
-- Replies to comment threads (pr-reply) and fixes on the owner's PRs
-  (pr-fix) are not part of this step. Their rules stay paused until later
-  steps add them.
+- Fixes on the owner's PRs (pr-fix) are not part of this step. Its rule
+  stays paused. Until it is added, a comment that holds on the owner's PR
+  is only reported.
 
 ## Verification
 
@@ -167,5 +185,19 @@ report is written, and only on a PR that is still open at the reviewed head.
 - The engine suite passes, except
   `test_shell_mode_reports_ready_and_ends_with_its_app`. That test reads
   `/proc` and fails on macOS without this change too.
-- Not verified yet: a round on a live MCode PR through Tusk Server's
-  runner.
+- Thread tests cover:
+  - reading every kind of comment notice;
+  - resolving the owner's thread when the others are right, then skipping
+    the same notice;
+  - replying when they are wrong;
+  - only reporting on a thread the owner did not start;
+  - skipping the agent's own comment and a deleted one.
+- Live, 2026-12-21, through Tusk Server's runner:
+  - Four new PRs were reviewed. The first rounds failed on a Codex answer
+    off the schema (see ADR 0542). After the fix, the rounds were rerun:
+    one requested changes, two were approved with minor findings, and one
+    PR had been declined meanwhile.
+  - On one PR, two findings whose lines were outside the diff were skipped
+    by `tusk-mcode post`. They were posted by hand as one general comment.
+    Such findings now go into that comment.
+- Not verified yet: pr-reply on a live thread.

@@ -65,19 +65,36 @@ class McodeError(RuntimeError):
 
 PR_LINK = re.compile(r"/repo-detail/([A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*)/pr/(\d+)")
 NEW_COMMIT = re.compile(r"\[新commit\]\s*([0-9a-f]{7,40})")
+COMMENT_ID = re.compile(r"[?&]commentId=(\d+)")
+# First lines of the notices about comments: a reply to a comment, a comment
+# on a PR, an issue (待解决问题) opened or its state changed.
+THREAD_NOTICES = ("回复了您的评论", "评论了您的pull request", "评论了您的draft pull request", "创建了待解决问题",
+                  "更新了待解决问题", "评论了pull request", "评论了draft pull request", "pull request上的评论")
+THREAD_PREFIX = "mcode.thread."  # mcode.thread.<root comment id> = what was last handled
 
 
 def parse_notice(text: str) -> tuple[str, dict[str, Any]] | None:
     """The event for a notice of the Code代码仓库 account, as Tusk Server passes
     it on: a PR created (pr.opened) or its source branch updated
-    (pr.synchronize), with the PR from its link and the head from 新commit.
-    None for any other notice."""
+    (pr.synchronize), with the PR from its link and the head from 新commit;
+    or a comment, reply or issue on a PR (pr.thread), with the comment from
+    the link's commentId. None for any other notice."""
     lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
     if not lines:
         return None
     first = lines[0].lstrip("📨").strip()
     first = first.removeprefix("Tusk补发：").removeprefix("Tusk补发:").strip()
     lowered = first.lower()
+    if any(kind in lowered for kind in THREAD_NOTICES):
+        link = PR_LINK.search(text)
+        if not link:
+            return None
+        payload = {"project": MCODE_PROJECT, "repo": link.group(1), "pr": int(link.group(2)),
+                   "notice": first[:200]}
+        comment = COMMENT_ID.search(text)
+        if comment:
+            payload["comment"] = int(comment.group(1))
+        return "pr.thread", payload
     if "源分支已更新" in first:
         type_ = "pr.synchronize"
     elif "pull request" in lowered and ("创建了" in first or "已创建" in first):
@@ -185,6 +202,15 @@ class Client:
         if not reply.ok:
             raise McodeError(f"tusk-mcode list {repo}#{pr} failed ({reply.code}): {reply.error or reply.data}")
         return reply.data
+
+    def thread(self, repo: str, pr: int, comment: int | None) -> Reply:
+        """The thread of a comment, oldest first (code 3: the comment is gone);
+        every comment of the PR without one."""
+        extra = ["--comment", str(comment)] if comment else []
+        return self.call("list", *self._pr(repo, pr), *extra)
+
+    def reply(self, repo: str, pr: int, comment: int, text: str) -> Reply:
+        return self.call("reply", *self._pr(repo, pr), "--comment", str(comment), "--text", text)
 
     def post(self, repo: str, pr: int, head: str, items: list[dict[str, Any]], *, max_items: int) -> Reply:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:

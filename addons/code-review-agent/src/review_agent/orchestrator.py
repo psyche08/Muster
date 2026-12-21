@@ -38,7 +38,14 @@ from .config import REQUIREMENT_ID, Config
 from .context import CommentView, FindingView, ProjectScope, RoundContext
 from .memory import MemoryStore
 from .panel import ReviewPanel
-from .prompts import ANSWER_SCHEMA, build_answer_prompt, build_round_prompt, system_prompt
+from .prompts import (
+    ANSWER_SCHEMA,
+    THREAD_SCHEMA,
+    build_answer_prompt,
+    build_round_prompt,
+    build_thread_prompt,
+    system_prompt,
+)
 from .report import Publisher, render_markdown
 from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
@@ -49,7 +56,7 @@ from .workspace import GitError, Workspaces, slug
 log = logging.getLogger(__name__)
 
 PR_EVENTS = ("pr.opened", "pr.synchronize", "pr.reopened")
-EVENT_TYPES = (*PR_EVENTS, "pr.comment", "pr.closed", "review.run", "review.feedback",
+EVENT_TYPES = (*PR_EVENTS, "pr.comment", "pr.thread", "pr.closed", "review.run", "review.feedback",
                "requirement.link", "requirement.review", "session.message")
 FEEDBACK_VERDICTS = ("false_positive", "wont_fix", "acknowledged", "resolved", "open")
 MESSAGE_MODES = ("ask", "review")
@@ -189,7 +196,7 @@ class Orchestrator:
         if "reply_to" in p and (not isinstance(p["reply_to"], str) or len(p["reply_to"]) > 512):
             raise EventError("reply_to must be a string of at most 512 characters")
 
-        pr_scoped = (*PR_EVENTS, "pr.comment", "pr.closed", "session.message")
+        pr_scoped = (*PR_EVENTS, "pr.comment", "pr.thread", "pr.closed", "session.message")
         if type_ in pr_scoped or (type_ == "review.run" and "project" in p):
             need("project", "pr")
             self._known_project(p["project"])
@@ -243,6 +250,8 @@ class Orchestrator:
                 return await self.run_round(review_key(p["project"], p["pr"]), event_id=event_id,
                                             trigger="review requested in a comment", trigger_comment=comment)
             return Outcome(event_id, "done", "comment stored for the next round")
+        if type_ == "pr.thread":
+            return await self._thread(event_id, p)
         if type_ == "review.run" and "project" in p:
             p, skip = self._mcode_sync(event_id, p)
             if skip:
@@ -733,6 +742,137 @@ class Orchestrator:
         return Outcome(event_id, "done", reply, review_key=key, cost_usd=result.cost_usd,
                        details={"reply": reply, "memories": tools.proposed_memories})
 
+    async def _thread(self, event_id: int, p: dict[str, Any]) -> Outcome:
+        """A comment thread on an MCode PR: check what others said against the
+        code. In a thread I started, resolve it when they are right, else
+        reply; in any other thread, only report to me."""
+        repo = self.cfg.projects[p["project"]].mcode
+        if not repo:
+            raise EventError(f"pr.thread is for MCode PRs; {p['project']} is not one")
+        number = p["pr"]
+        client = mcode.Client(self.cfg.mcode.tool, timeout_s=self.cfg.mcode.timeout_s)
+        comment = p.get("comment")
+        listing = client.thread(repo, number, comment)
+        if listing.code == 3:
+            return Outcome(event_id, "done", f"{repo}#{number}: comment {comment} was deleted")
+        if not listing.ok:
+            raise EventError(f"tusk-mcode list {repo}#{number} failed ({listing.code}): {listing.error}")
+        me = str(listing.data.get("me") or "")
+        comments = listing.data.get("comments") or []
+        by_id = {c.get("id"): c for c in comments}
+        trigger = by_id.get(comment) if comment else next(
+            (c for c in sorted(comments, key=lambda c: -int(c.get("id") or 0)) if c.get("author") != me), None)
+        if trigger is None:
+            return Outcome(event_id, "skipped", f"{repo}#{number}: comment {comment or '(newest)'} not found")
+        if not comment:
+            # No commentId in the notice: find the thread by walking up its replies.
+            root = trigger
+            while root.get("reply_to") in by_id:
+                root = by_id[root["reply_to"]]
+            listing = client.thread(repo, number, root.get("id"))
+            if not listing.ok:
+                raise EventError(f"tusk-mcode list {repo}#{number} failed ({listing.code}): {listing.error}")
+            comments = listing.data.get("comments") or [trigger]
+        thread = sorted(comments, key=lambda c: int(c.get("id") or 0))
+        root = thread[0]
+        updated = "更新了" in str(p.get("notice", ""))
+        if trigger.get("author") == me and not updated:
+            return Outcome(event_id, "skipped", f"{repo}#{number}: my own comment")
+        seen_key = mcode.THREAD_PREFIX + str(root.get("id"))
+        signature = f"{max(int(c.get('id') or 0) for c in thread)}:{root.get('state') or ''}"
+        if self.store.get_meta(seen_key) == signature:
+            return Outcome(event_id, "skipped", f"{repo}#{number}: thread #{root.get('id')} has nothing new")
+
+        synced, skip = self._mcode_sync(event_id, _pr_only(p))
+        if skip:
+            return skip
+        pr_row = self._record_pr(synced)
+        key = review_key(p["project"], number)
+        mine = root.get("author") == me
+        can_resolve = mine and root.get("state") == "open"
+        finding = next((r for r in self.store.findings(key)
+                        if self.store.get_meta(mcode.COMMENT_PREFIX + r["id"]) == str(root.get("id"))), None)
+
+        allowance = self.ledger.round_allowance()
+        if allowance is None:
+            when = iso(self.ledger.next_cycle_start())
+            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {when}",
+                           review_key=key, not_before=when, details={"reason": "budget"})
+        if not self.store.acquire_lease(key, self.worker_id, LEASE_TTL):
+            return Outcome(event_id, "deferred", f"another worker is reviewing {key}", review_key=key,
+                           not_before=iso(self.store.clock() + timedelta(minutes=2)), details={"reason": "busy"})
+        try:
+            head = pr_row["head_sha"] or ""
+            scopes, _, _ = self._workspace(key, pr_row, {f"{p['project']}#{number}": head})
+            log_dir = self.workspaces.review_dir(key) / ".review-logs" / f"thread-{event_id}"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            activity = Activity(log_dir / "activity.jsonl")
+            activity("claude", "stage", f"checking thread #{root.get('id')}")
+            tools = self._tools(key, scopes, [], log_dir, pr_row["requirement"], f"review-{slug(key).lower()}-thr")
+            review = self.store.get_review(key)
+            language = self._language(p["project"])
+            try:
+                result = await self.runner.run(AgentRequest(
+                    prompt=build_thread_prompt(review_key=key, thread=thread, me=me, mine=mine,
+                                               can_resolve=can_resolve, trigger=trigger.get("id"), head=head,
+                                               finding=_view(finding) if finding is not None else None,
+                                               language=language),
+                    system_prompt=system_prompt("claude", language=language, primary=p["project"]),
+                    cwd=self.workspaces.review_dir(key), tools=tools,
+                    max_budget_usd=allowance,
+                    resume=review["session_id"] if review and self.cfg.review.resume_sessions else None,
+                    transcript_path=log_dir / "transcript.jsonl", stage="thread", output_schema=THREAD_SCHEMA,
+                    activity=activity, primary_project=p["project"],
+                ))
+            finally:
+                await tools.close()
+        finally:
+            self.store.release_lease(key, self.worker_id)
+        self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode, cost_usd=result.cost_usd,
+                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id)
+        if result.session_id:
+            self.store.set_review(key, session_id=result.session_id)
+        if not result.ok or not result.structured:
+            error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
+            activity("claude", "error", error)
+            return Outcome(event_id, "failed", f"thread not checked: {error}", review_key=key,
+                           cost_usd=result.cost_usd)
+
+        out = result.structured
+        action = out.get("action") if mine else "none"
+        text = str(out.get("reply") or "").strip()
+        done = "nothing posted"
+        if action == "resolve" and not can_resolve:
+            action = "reply" if text else "none"
+        if action in ("resolve", "reply") and "mcode" not in self.cfg.review.publish:
+            done = f"would {action}; MCode publishing is off"
+        elif action == "resolve":
+            answer = client.resolve(repo, number, str(root.get("id")))
+            if not answer.ok:
+                return Outcome(event_id, "failed", f"resolve failed ({answer.code}): {answer.error}",
+                               review_key=key, cost_usd=result.cost_usd)
+            done = f"thread #{root.get('id')} resolved"
+            if finding is not None:
+                self.store.update_finding(finding["id"], status="resolved",
+                                          resolution_note=f"MCode thread resolved: {clip_line(out['assessment'])}")
+        elif action == "reply" and text:
+            answer = client.reply(repo, number, int(trigger.get("id")), text)
+            if not answer.ok:
+                return Outcome(event_id, "failed", f"reply failed ({answer.code}): {answer.error}",
+                               review_key=key, cost_usd=result.cost_usd)
+            done = f"replied in thread #{root.get('id')}"
+        self.store.set_meta(seen_key, signature)
+        activity("claude", "stage", done)
+        holds = {"yes": "holds", "no": "does not hold", "partly": "holds in part", "unclear": "unclear"}.get(
+            str(out.get("holds")), str(out.get("holds")))
+        message = (f"{repo}#{number} thread #{root.get('id')} ({'mine' if mine else 'not mine'}): {holds}; {done}"
+                   f"\n{str(out.get('assessment', '')).strip()}")
+        if text and action == "reply":
+            message += f"\n\nReply: {text}"
+        return Outcome(event_id, "done", message, review_key=key, cost_usd=result.cost_usd,
+                       details={"thread": root.get("id"), "action": action, "holds": out.get("holds"),
+                                "reply": text if action == "reply" else ""})
+
     def _reconcile(self, key: str, round_no: int, primary: ProjectScope, out: dict[str, Any],
                    tools: ReviewTools) -> dict[str, Any]:
         summary: dict[str, Any] = {"new": 0, "updated": 0, "suppressed": [], "still_open": 0, "resolved": 0,
@@ -825,3 +965,8 @@ def _view(row: Any) -> FindingView:
         category=row["category"], title=row["title"], detail=row["detail"], status=row["status"],
         resolution_note=row["resolution_note"], first_round=row["first_round"],
     )
+
+
+def clip_line(text: str, limit: int = 300) -> str:
+    one = " ".join(str(text).split())
+    return one if len(one) <= limit else one[:limit - 1] + "…"
