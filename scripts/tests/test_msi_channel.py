@@ -25,6 +25,7 @@ def load(name, path):
     return module
 
 
+desktop = load('desktop_version', 'scripts/desktop-version.py')
 build = load('build_msi', 'src/native/windows/installer/build-msi.py')
 feed = load('msi_feed', 'src/muster/deploy/desktop/msi-feed.py')
 
@@ -66,6 +67,22 @@ class MsiAuthoringTests(unittest.TestCase):
     def find(self, root, tag, **attributes):
         return [e for e in root.iter(tag)
                 if all(e.get(k) == v for k, v in attributes.items())]
+
+    def test_shared_build_advances_msi_without_changing_product_label(self):
+        history = [desktop.PRE_194_CORRECTION, 'old', desktop.PRE_194]
+        self.assertEqual(desktop.product_number(history, 167, 0), 195)
+        self.assertEqual(desktop.product_number(history, 167, 1), 194)
+        history.insert(0, 'release')
+        for step in (0, 1):
+            product = desktop.version_string(desktop.product_number(history, 168, step))
+            self.assertEqual(product, '1.9.4')
+            package = build.installer_version(product, 307 + step)
+            self.assertEqual(package, f'1.9.{307 + step}')
+            self.assertGreater(feed.version(package), feed.version('1.9.6'))
+            self.assertEqual(self.product(package)[1].get('Version'), package)
+        for invalid in (0, 65536):
+            with self.assertRaises(ValueError):
+                build.installer_version('1.9.4', invalid)
 
     def test_the_updater_and_the_package_name_the_same_product_and_app_component(self):
         root, product = self.product()

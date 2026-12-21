@@ -344,11 +344,16 @@ then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
 source and compare them with the signed copies. A missing feed is a
 publication failure. This option never changes the service trust checks.
 
-The Windows assembly and executable use the Apple `CURRENT_PROJECT_VERSION`
-as their fourth version field. The desktop displays `version (build)`.
+The product label stays at 1.9.4 until the next explicit release milestone
+in `scripts/desktop-version.py`. The shared build number continues to advance
+with first-parent integrations. The Windows assembly and executable use the
+Apple `CURRENT_PROJECT_VERSION` as their fourth version field. The desktop displays `version (build)`.
 `scripts/desktop-version.py --stamp-next` stamps both projects. Check
-them with `--check` after committing. The MSI ProductVersion, CLI and
-daemon use the three-part product version.
+them with `--check` after committing. The CLI and daemon report the same
+product version. The MSI ProductVersion, filename and signed manifest use
+`major.minor.build` with that same Apple and Windows build number.
+For example, desktop 1.9.4 (307) uses package 1.9.307
+so clients on 1.9.6 can upgrade. Use the package version for `msi-feed.py`.
 
 An administrator runs the [bootstrap](../src/native/windows/README.md)
 once, including for a machine previously installed from ZIP. Each new

@@ -44,4 +44,4 @@ dest="$out/Muster-$version-msi-stage"
 mkdir "$dest"
 mkdir "$dest/payload"
 cp -R ./*.exe ./*.dll ./*.txt cli AgentHaloBrowser dev.linsheng.muster.browser.json "$dest/payload/"
-python3 "$source_dir/installer/build-msi.py" --stage "$dest" --prepare "$version" --configuration Release --stage-only
+python3 "$source_dir/installer/build-msi.py" --stage "$dest" --prepare "$version" --build-number "$build_number" --configuration Release --stage-only
