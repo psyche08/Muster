@@ -853,9 +853,10 @@ async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
 /// filled in before, are left as they are.
 async fn use_gateway(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
     let name = r.gateway.trim();
-    // i18n: diagnostic detail for a malformed local request
-    let label =
-        rules::gateway_label(name).ok_or_else(|| Error::Invalid("unknown gateway".into()))?;
+    let label = rules::gateway_label(name).ok_or_else(|| {
+        // i18n: diagnostic detail for a malformed local request
+        Error::Invalid("unknown gateway".into())
+    })?;
     let Some(gateway) = gateways().into_iter().find(|gateway| gateway.name == name) else {
         return Err(Error::Unavailable(display!(
             ax::GATEWAY_NOT_RUNNING,
