@@ -331,8 +331,10 @@ impl SessionRoute {
     }
 }
 
-/// The apps a client may ask a Mac to start a session in, in the order
-/// they are offered.
+/// The apps a client offers for a new session on a Mac, in the order they
+/// are offered. A Mac also creates a DeepSeek Harness session on a direct
+/// request and from the Multica workbench (ADR 0012 §4), which no client
+/// offers here.
 pub fn creatable() -> Vec<&'static str> {
     let mut offered: Vec<_> = Provider::all()
         .filter_map(|p| Some((p.driver().creation_rank()?, p.as_str())))
@@ -344,7 +346,7 @@ pub fn creatable() -> Vec<&'static str> {
 /// Why an operation on a session of the desktop app `provider` stopped
 /// before anything was typed: the app that carries it has no running
 /// process on this Mac (ADR 0007). `None` when `provider` names no desktop
-/// app.
+/// app. Only a Mac's daemon asks, so its words name a Mac.
 ///
 /// `launch` is the session's launch origin ([`crate::launch`]). It shapes
 /// the words only and routes nothing (ADR 0004). The person may be
@@ -369,7 +371,8 @@ pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
 /// Why a new desktop session of `provider` was not started: its app is not
 /// running on this Mac, and Muster does not open the Codex (ChatGPT) app
 /// for anyone (ADR 0005). `None` for an app Muster may still open to
-/// create a session.
+/// create a session. Only a Mac creates desktop sessions, so its words name
+/// a Mac.
 pub fn creation_needs_running_app(provider: &str) -> Option<String> {
     if provider != crate::codex::PROVIDER.as_str() {
         return None;

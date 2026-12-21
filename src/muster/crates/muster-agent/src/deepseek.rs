@@ -1,4 +1,4 @@
-//! DeepSeek Harness sessions are read through the desktop plugin (ADR 0011).
+//! DeepSeek Harness sessions are read through the desktop plugin (ADR 0012).
 //! The event grammar and hooks also support offline format fixtures.
 
 use std::collections::HashSet;
