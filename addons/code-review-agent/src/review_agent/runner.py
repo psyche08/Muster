@@ -7,7 +7,9 @@ The agent is locked down for reviewing untrusted code:
 * permission_mode="dontAsk" with an explicit allow list: Read, Grep, Glob,
   the Agent tool for the three review subagents, this review's own MCP
   tools, and the Skill tool limited to the review kit's skills (loaded as a
-  local plugin). Bash, file writes and web access are removed outright;
+  local plugin). Bash, file writes and web access are removed outright,
+  except that a fix turn (pr.fix) may Edit and Write inside its own fix
+  checkout;
 * a PreToolUse hook keeps Read, Grep and Glob inside the review workspace
   (and the read-only review kit) and denies any tool on the deny list, for
   subagents too;
@@ -47,6 +49,7 @@ DENIED_TOOLS = [
     "Agent(fork)",
 ]
 _PATH_TOOLS = {"Read": ("file_path",), "Grep": ("path",), "Glob": ("path",)}
+WRITE_TOOLS = ("Write", "Edit", "MultiEdit")
 
 
 @dataclass
@@ -65,6 +68,8 @@ class AgentRequest:
     activity: Activity | None = None
     # The PR's own project: a finding that names none belongs to it.
     primary_project: str | None = None
+    # Fixing (pr.fix): Edit and Write are allowed, inside cwd only.
+    writable: bool = False
 
     def log(self, engine: str, kind: str, text: str) -> None:
         if self.activity is not None:
@@ -90,20 +95,32 @@ class AgentRunner(Protocol):
     async def run(self, request: AgentRequest) -> AgentResult: ...
 
 
-def path_guard(allowed_root: Path, read_only_roots: tuple[Path, ...] = (KIT_DIR,)):
+def denied_tools(writable: bool) -> list[str]:
+    return [t for t in DENIED_TOOLS if not (writable and t in WRITE_TOOLS)]
+
+
+def path_guard(allowed_root: Path, read_only_roots: tuple[Path, ...] = (KIT_DIR,), *, writable: bool = False):
     """PreToolUse hook: deny listed tools and file access outside the workspace.
 
     The review kit is readable too, so skills can point at their references.
+    When writable, Write and Edit may change files inside the workspace only.
     """
     root = allowed_root.resolve()
     roots = (root, *(r.resolve() for r in read_only_roots))
+    denied = denied_tools(writable)
 
     async def hook(input_data: dict[str, Any], tool_use_id: str | None, context: Any) -> dict[str, Any]:
         name = input_data.get("tool_name", "")
         tool_input = input_data.get("tool_input") or {}
         reason = None
-        if name in DENIED_TOOLS or name.split("(")[0] in DENIED_TOOLS:
+        if name in denied or name.split("(")[0] in denied:
             reason = f"{name} is not available to the review agent"
+        elif writable and name in WRITE_TOOLS:
+            value = tool_input.get("file_path") or ""
+            target = Path(value)
+            target = (target if target.is_absolute() else Path(input_data.get("cwd") or root) / target).resolve()
+            if not value or root not in target.parents or ".git" in target.relative_to(root).parts:
+                reason = f"{name} may only change files inside the fix workspace {root} (not .git)"
         elif name in _PATH_TOOLS:
             pattern = str(tool_input.get("pattern") or "") if name == "Glob" else ""
             if pattern.startswith(("/", "~")) or ".." in Path(pattern).parts:
@@ -179,7 +196,7 @@ class ClaudeAgentRunner:
                 with stderr_log.open("a") as fh:
                     fh.write(line.rstrip("\n") + "\n")
 
-        allowed = ["Read", "Grep", "Glob", "Agent", *req.tools.tool_names()]
+        allowed = ["Read", "Grep", "Glob", "Agent", *req.tools.tool_names(), *(WRITE_TOOLS if req.writable else ())]
         return ClaudeAgentOptions(
             system_prompt=req.system_prompt,
             model=self.cfg.model.name,
@@ -189,12 +206,12 @@ class ClaudeAgentRunner:
             setting_sources=[],
             permission_mode="dontAsk",
             allowed_tools=allowed,
-            disallowed_tools=list(DENIED_TOOLS),
+            disallowed_tools=denied_tools(req.writable),
             mcp_servers={SERVER_NAME: req.tools.build_server()},
             agents=subagents(self.cfg, req.tools),
             plugins=[{"type": "local", "path": str(KIT_DIR)}],
             skills=[claude_skill(s) for s in REVIEW_SKILLS],
-            hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[path_guard(req.cwd)])]},
+            hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[path_guard(req.cwd, writable=req.writable)])]},
             max_turns=self.cfg.model.max_turns,
             max_budget_usd=req.max_budget_usd,
             output_format={"type": "json_schema", "schema": req.output_schema},

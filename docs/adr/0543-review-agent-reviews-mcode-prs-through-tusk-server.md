@@ -133,6 +133,22 @@ report is written, and only on a PR that is still open at the reviewed head.
   - The assessment goes to the owner either way.
   - Changing code and pushing for a comment, which the old rule did on the
     owner's PRs, is left out. That is pr-fix's work.
+- **Fixing the AI review's issues (pr-fix).** Also on 2026-12-21 the owner
+  moved pr-fix to the agent. They chose a checkout of its own for the fix,
+  with the engine pushing.
+  - Tusk Server's summary notice of the issues on the owner's PR becomes a
+    `pr.fix` event, with the issues' `commentId`s.
+  - Only the owner's own open PR is fixed. Issues that are deleted, no
+    longer open, or already handled at the same head are skipped.
+  - The review turns stay read-only. A fix turn gets Edit and Write, kept by
+    the path guard inside a separate fix checkout and out of `.git`. It may
+    also run commands there to test (`mcode.fix_exec`). This is the only
+    place the agent writes code.
+  - The engine commits when the tests passed or could not run, after
+    checking that the PR is still open at the same head. It then pushes to
+    the source branch without force. The model never commits or pushes.
+  - Nothing is posted on the PR. The push starts the next round, which
+    resolves what it finds fixed.
 
 ## Alternatives
 
@@ -162,9 +178,12 @@ report is written, and only on a PR that is still open at the reviewed head.
 - MCode reviews spend from the same monthly credit budget as other reviews.
   The old rules ran on almost every notice. If the budget runs out, events
   are deferred to the next cycle.
-- Fixes on the owner's PRs (pr-fix) are not part of this step. Its rule
-  stays paused. Until it is added, a comment that holds on the owner's PR
-  is only reported.
+- A fix pushes to the owner's branch as the owner, with the commands of
+  its tests run on this computer as the owner. The rule only acts on the
+  owner's own PRs, whose code is theirs, and the push is never forced. A
+  wrong fix is undone like any commit, and the next round reviews it.
+- A comment by a person that holds on the owner's PR is still only
+  reported: pr-fix acts on the AI review's issues only.
 
 ## Verification
 
@@ -202,4 +221,8 @@ report is written, and only on a PR that is still open at the reviewed head.
   - On one PR, two findings whose lines were outside the diff were skipped
     by `tusk-mcode post`. They were posted by hand as one general comment.
     Such findings now go into that comment.
-- Not verified yet: pr-reply on a live thread.
+- Fix tests cover reading the notice, fixing and pushing on the owner's
+  PR then skipping the same issue at that head, leaving the branch alone
+  when tests fail, and skipping someone else's PR. A kit test keeps Edit and
+  Write inside the fix checkout and out of `.git`.
+- Not verified yet: pr-reply on a live thread, and pr-fix on a live PR.

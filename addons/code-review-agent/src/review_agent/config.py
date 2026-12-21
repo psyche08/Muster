@@ -258,6 +258,11 @@ class McodeConfig:
     approve: bool = True
     # Added to every MCode project's review notes.
     review_notes: str = ""
+    # pr.fix (the AI review's issues on your own PR): the fix turn may run
+    # commands of its choosing in the fix checkout (sandbox_exec), on this
+    # computer as you with the local backend, to test its change. The code is
+    # your own PR's; set false to fix without running anything.
+    fix_exec: bool = True
     timeout_s: int = 300
 
 

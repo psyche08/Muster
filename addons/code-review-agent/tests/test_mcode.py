@@ -18,7 +18,7 @@ from conftest import FakeRunner, Repo, finding, make_config, output
 from review_agent import mcode
 from review_agent.config import ConfigError
 from review_agent.notify import render_outcome
-from review_agent.prompts import THREAD_SCHEMA
+from review_agent.prompts import FIX_SCHEMA, THREAD_SCHEMA
 from review_agent.orchestrator import EventError, Orchestrator
 from review_agent.store import Store
 
@@ -378,3 +378,77 @@ async def test_my_own_or_a_deleted_comment_needs_no_turn(mc):
     assert own.status == "skipped" and "my own comment" in own.message
     gone = await emit(orch, *mcode.parse_notice(THREAD_NOTICE.format(id=60)))
     assert gone.status == "done" and "was deleted" in gone.message
+
+
+FIX_NOTICE = ("📨 Tusk补发：AI 审查在您的Pull request上提了 2 个待解决问题\n[标   题]  Rename id\n"
+              "[来源仓库]  sec/api\n[来源分支]  feat\n"
+              "[链   接]  https://dev.example.com/code/repo-detail/sec/api/pr/7\n"
+              "[问题 1] commentId=41 server.py:2 【AI 审查·阻塞】\n[问题 2] commentId=60\n")
+
+
+def my_pr(fake, upstream):
+    """The PR is mine, with one open AI issue (41) and one deleted (60)."""
+    state = fake.read()
+    state["view"]["author"] = {"mis": "me-x", "name": "Me"}
+    state["deleted"] = [60]
+    state["threads"] = {"41": [{"id": 41, "author": "me-x", "ai": True, "path": "server.py", "line": 2,
+                                "state": "open", "text": "【AI 审查·阻塞】Attribute ident does not exist"}]}
+    fake.write(**state)
+    # The fake MCode remote is a working repository: let it take a push to feat.
+    subprocess.run(["git", "checkout", "-q", "--detach"], cwd=upstream.path, check=True)
+
+
+def fix_turn(verdict="holds", tests="passed", edit=True):
+    def turn(req):
+        assert req.output_schema is FIX_SCHEMA and req.writable and req.stage == "fix"
+        assert "Attribute ident does not exist" in req.prompt and "#60" not in req.prompt
+        target = req.cwd / "mc-sec-api" / "server.py"
+        if edit:
+            target.write_text(target.read_text().replace("req.ident", "req.id"))
+        return {"items": [{"comment": 41, "verdict": verdict, "changed": edit, "reason": "server.py:2 reads ident."}],
+                "tests": tests, "test_notes": "pytest -q", "commit_message": "Read req.id again (41)",
+                "summary": "Fixed."}
+    return turn
+
+
+def test_fix_notice():
+    kind, payload = mcode.parse_notice(FIX_NOTICE)
+    assert kind == "pr.fix" and payload["repo"] == "sec/api" and payload["pr"] == 7
+    assert payload["comments"] == [41, 60]
+
+
+async def test_an_issue_on_my_pr_is_fixed_and_pushed(mc):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    my_pr(fake, upstream)
+    runner.script.append(fix_turn())
+    out = await emit(orch, *mcode.parse_notice(FIX_NOTICE))
+    assert out.status == "done", out.message
+    assert "pushed" in out.message and "#41: holds (changed)" in out.message and "#60 deleted" in out.message
+    pushed = subprocess.run(["git", "log", "-1", "--format=%s", "feat"], cwd=upstream.path, capture_output=True,
+                            text=True, check=True).stdout.strip()
+    assert pushed == "Read req.id again (41)"
+    shown = subprocess.run(["git", "show", "feat:server.py"], cwd=upstream.path, capture_output=True, text=True,
+                           check=True).stdout
+    assert "req.id}" in shown
+    again = await emit(orch, "pr.fix", {"project": "mcode", "repo": "sec/api", "pr": 7, "comments": [41]})
+    assert again.status == "skipped" and "handled at this head" in again.message
+
+
+async def test_failed_tests_leave_the_branch_alone(mc):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    my_pr(fake, upstream)
+    runner.script.append(fix_turn(tests="failed"))
+    out = await emit(orch, *mcode.parse_notice(FIX_NOTICE))
+    assert out.status == "done" and "tests failed, nothing committed" in out.message and "req.id" in out.message
+    tip = subprocess.run(["git", "rev-parse", "feat"], cwd=upstream.path, capture_output=True, text=True,
+                         check=True).stdout.strip()
+    assert tip == head
+    checkout = orch.workspaces.review_dir("pr:mc-sec-api#7 fix") / "mc-sec-api"
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=checkout, capture_output=True, text=True,
+                          check=True).stdout == ""
+
+
+async def test_issues_on_someone_elses_pr_are_not_fixed(mc):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    out = await emit(orch, *mcode.parse_notice(FIX_NOTICE))
+    assert out.status == "skipped" and "not my PR" in out.message and not runner.requests

@@ -452,6 +452,27 @@ A `pr.thread` event reads the comment's whole thread (`tusk-mcode list
   Server's `deliver: self`.
 - The agent never changes code or pushes for a comment.
 
+Tusk Server's own notice that the AI review left issues on the operator's
+PR (`AI 审查在您的Pull request上提了 N 个待解决问题`, with each issue's
+`commentId`) is `pr.fix`:
+
+- It is skipped on a PR that is not the operator's or is no longer open, and
+  for issues that are deleted, no longer open, or already handled at the
+  same head with no new reply.
+- A fix turn of Claude checks each issue against the code and fixes those
+  that hold, in a checkout of its own (`<state>/workspaces/<key>-fix`). In
+  that turn only, Edit and Write are allowed, inside that checkout and
+  outside `.git`. With `mcode.fix_exec` (default on) it may also run
+  commands there (`sandbox_exec`) to test the change: on the local backend
+  they run on this computer as you, against your own PR's code.
+- The engine, not the model, commits and pushes. It commits only when the
+  tests passed or could not run, and the PR is still open at the head that
+  was fixed. It pushes to the PR's source branch (`mcode.git_url` with the
+  source repository), never with force. Failed tests leave the branch alone;
+  the diff goes into the result.
+- Nothing is posted on the PR. The push starts a new round, which resolves
+  the issues it finds fixed.
+
 ## Two reviewers
 
 With `review.engines = ["claude", "codex"]` a round has three steps:

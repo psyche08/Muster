@@ -40,8 +40,10 @@ from .memory import MemoryStore
 from .panel import ReviewPanel
 from .prompts import (
     ANSWER_SCHEMA,
+    FIX_SCHEMA,
     THREAD_SCHEMA,
     build_answer_prompt,
+    build_fix_prompt,
     build_round_prompt,
     build_thread_prompt,
     system_prompt,
@@ -51,12 +53,12 @@ from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
 from .store import DISMISSED_STATUSES, Store, iso
 from .tools import ReviewTools
-from .workspace import GitError, Workspaces, slug
+from .workspace import GitError, Workspaces, git, slug
 
 log = logging.getLogger(__name__)
 
 PR_EVENTS = ("pr.opened", "pr.synchronize", "pr.reopened")
-EVENT_TYPES = (*PR_EVENTS, "pr.comment", "pr.thread", "pr.closed", "review.run", "review.feedback",
+EVENT_TYPES = (*PR_EVENTS, "pr.comment", "pr.thread", "pr.fix", "pr.closed", "review.run", "review.feedback",
                "requirement.link", "requirement.review", "session.message")
 FEEDBACK_VERDICTS = ("false_positive", "wont_fix", "acknowledged", "resolved", "open")
 MESSAGE_MODES = ("ask", "review")
@@ -196,7 +198,7 @@ class Orchestrator:
         if "reply_to" in p and (not isinstance(p["reply_to"], str) or len(p["reply_to"]) > 512):
             raise EventError("reply_to must be a string of at most 512 characters")
 
-        pr_scoped = (*PR_EVENTS, "pr.comment", "pr.thread", "pr.closed", "session.message")
+        pr_scoped = (*PR_EVENTS, "pr.comment", "pr.thread", "pr.fix", "pr.closed", "session.message")
         if type_ in pr_scoped or (type_ == "review.run" and "project" in p):
             need("project", "pr")
             self._known_project(p["project"])
@@ -252,6 +254,8 @@ class Orchestrator:
             return Outcome(event_id, "done", "comment stored for the next round")
         if type_ == "pr.thread":
             return await self._thread(event_id, p)
+        if type_ == "pr.fix":
+            return await self._fix(event_id, p)
         if type_ == "review.run" and "project" in p:
             p, skip = self._mcode_sync(event_id, p)
             if skip:
@@ -872,6 +876,164 @@ class Orchestrator:
         return Outcome(event_id, "done", message, review_key=key, cost_usd=result.cost_usd,
                        details={"thread": root.get("id"), "action": action, "holds": out.get("holds"),
                                 "reply": text if action == "reply" else ""})
+
+    async def _fix(self, event_id: int, p: dict[str, Any]) -> Outcome:
+        """The AI review's open issues on the owner's own MCode PR: check each,
+        fix those that hold in a checkout of their own, and commit and push
+        to the PR's source branch when the tests passed or could not run."""
+        repo = self.cfg.projects[p["project"]].mcode
+        if not repo:
+            raise EventError(f"pr.fix is for MCode PRs; {p['project']} is not one")
+        number, project = p["pr"], p["project"]
+        client = mcode.Client(self.cfg.mcode.tool, timeout_s=self.cfg.mcode.timeout_s)
+        try:
+            view = client.view(repo, number)
+        except mcode.McodeError as exc:
+            raise EventError(str(exc)) from None
+        listing = client.thread(repo, number, None)
+        if not listing.ok:
+            raise EventError(f"tusk-mcode list {repo}#{number} failed ({listing.code}): {listing.error}")
+        me = str(listing.data.get("me") or "")
+        fields = mcode.pr_fields(view)
+        head, branch, source = fields["head_sha"] or "", fields["head_ref"] or "", mcode.source_repo(view)
+        if view.get("state") != "OPEN":
+            return Outcome(event_id, "skipped", f"{repo}#{number} is {view.get('state')}")
+        if fields["author"] != me:
+            return Outcome(event_id, "skipped", f"{repo}#{number} is not my PR; its issues are not mine to fix")
+        if not (head and branch and source):
+            raise EventError(f"{repo}#{number}: MCode gave no source branch, repository or head")
+
+        issues, skipped = [], []
+        for cid in dict.fromkeys(p.get("comments") or []):
+            reply = client.thread(repo, number, cid)
+            if reply.code == 3:
+                skipped.append(f"#{cid} deleted")
+                continue
+            if not reply.ok:
+                raise EventError(f"tusk-mcode list {repo}#{number} --comment {cid} failed ({reply.code}): "
+                                 f"{reply.error}")
+            thread = sorted(reply.data.get("comments") or [], key=lambda c: int(c.get("id") or 0))
+            if not thread:
+                skipped.append(f"#{cid} not found")
+                continue
+            root = thread[0]
+            if root.get("state") and root.get("state") != "open":
+                skipped.append(f"#{root.get('id')} {root.get('state')}")
+                continue
+            signature = f"{head}:{max(int(c.get('id') or 0) for c in thread)}"
+            if self.store.get_meta(mcode.FIX_PREFIX + str(root.get("id"))) == signature:
+                skipped.append(f"#{root.get('id')} handled at this head")
+                continue
+            issues.append({"id": root.get("id"), "thread": thread, "signature": signature})
+        if not issues:
+            return Outcome(event_id, "skipped", f"{repo}#{number}: no open issue to fix"
+                           + (f" ({'; '.join(skipped)})" if skipped else ""))
+
+        key = review_key(project, number)
+        pr_row = self._record_pr({**_pr_only(p), **{k: v for k, v in fields.items() if v}})
+        allowance = self.ledger.round_allowance()
+        if allowance is None:
+            when = iso(self.ledger.next_cycle_start())
+            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {when}",
+                           review_key=key, not_before=when, details={"reason": "budget"})
+        if not self.store.acquire_lease(key, self.worker_id, LEASE_TTL):
+            return Outcome(event_id, "deferred", f"another worker is reviewing {key}", review_key=key,
+                           not_before=iso(self.store.clock() + timedelta(minutes=2)), details={"reason": "busy"})
+        try:
+            head = self.workspaces.ensure_head(project, pr=number, head_sha=head, head_ref=branch)
+            fix_key = f"{key} fix"
+            worktree = self.workspaces.checkout(fix_key, project, head)
+            root_dir = self.workspaces.review_dir(fix_key)
+            pcfg = self.cfg.projects[project]
+            scopes = {project: ProjectScope(
+                project=project, role="primary", worktree=worktree, steps=tuple(pcfg.steps),
+                has_setup=bool(pcfg.setup), review_notes=pcfg.review_notes, pr=number, title=pr_row["title"],
+                body=pr_row["body"], author=pr_row["author"], base_ref=pr_row["base_ref"], head_sha=head)}
+            log_dir = self.workspaces.review_dir(key) / ".review-logs" / f"fix-{event_id}"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            activity = Activity(log_dir / "activity.jsonl")
+            activity("claude", "stage", f"fixing {len(issues)} issue(s)")
+            can_exec = self.cfg.mcode.fix_exec
+            tools = ReviewTools(
+                memory=self.memory, memory_policy=self.cfg.memory.agent_writes, sandbox=self.sandbox,
+                workspaces=self.workspaces, scopes=scopes, integrations={}, log_dir=log_dir,
+                requirement=pr_row["requirement"], compose_project=f"review-{slug(key).lower()}-fix",
+                allow_exec=can_exec)
+            language = self._language(project)
+            try:
+                result = await self.runner.run(AgentRequest(
+                    prompt=build_fix_prompt(review_key=key, project=project, head=head, issues=issues, me=me,
+                                            can_exec=can_exec, language=language),
+                    system_prompt=system_prompt("claude", language=language, primary=project),
+                    cwd=root_dir, tools=tools, max_budget_usd=allowance,
+                    transcript_path=log_dir / "transcript.jsonl", stage="fix", output_schema=FIX_SCHEMA,
+                    activity=activity, primary_project=project, writable=True,
+                ))
+            finally:
+                await tools.close()
+            self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode,
+                               cost_usd=result.cost_usd, usage=result.usage, model_usage=result.model_usage,
+                               session_id=result.session_id)
+            if not result.ok or not result.structured:
+                self.workspaces.checkout(fix_key, project, head)
+                error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
+                activity("claude", "error", error)
+                return Outcome(event_id, "failed", f"issues not fixed: {error}", review_key=key,
+                               cost_usd=result.cost_usd)
+            out = result.structured
+            changed = git("status", "--porcelain", cwd=worktree).strip()
+            done, commit = self._fix_land(fix_key, project, worktree, head=head, changed=bool(changed), out=out,
+                                          client=client, repo=repo, number=number, source=source, branch=branch)
+        finally:
+            self.store.release_lease(key, self.worker_id)
+
+        for issue in issues:
+            self.store.set_meta(mcode.FIX_PREFIX + str(issue["id"]), issue["signature"])
+        activity("claude", "stage", done)
+        marks = {"holds": "holds", "partly": "holds in part", "does_not_hold": "does not hold",
+                 "unclear": "unclear", "already_fixed": "already fixed"}
+        lines = [f"{repo}#{number} AI review issues: {len(issues)}; {done}"]
+        for item in out.get("items") or []:
+            lines.append(f"- #{item.get('comment')}: {marks.get(item.get('verdict'), item.get('verdict'))}"
+                         f"{' (changed)' if item.get('changed') else ''}: {clip_line(item.get('reason', ''), 200)}")
+        if out.get("test_notes"):
+            lines.append(f"Tests ({out.get('tests')}): {clip_line(out['test_notes'], 300)}")
+        lines += [f"Skipped: {'; '.join(skipped)}"] if skipped else []
+        lines.append(str(out.get("summary") or "").strip())
+        return Outcome(event_id, "done", "\n".join(lines), review_key=key, cost_usd=result.cost_usd,
+                       details={"fix": {"commit": commit, "result": done, "tests": out.get("tests"),
+                                        "items": out.get("items") or []}})
+
+    def _fix_land(self, fix_key: str, project: str, worktree: Path, *, head: str, changed: bool,
+                  out: dict[str, Any], client: mcode.Client, repo: str, number: int, source: str,
+                  branch: str) -> tuple[str, str | None]:
+        """Commit and push the fix turn's edits; what happened and the commit."""
+        def reset() -> None:
+            self.workspaces.checkout(fix_key, project, head)
+
+        if not changed:
+            return "no code changed", None
+        if out.get("tests") == "failed":
+            diff = git("diff", cwd=worktree)[:4000]
+            reset()
+            return f"tests failed, nothing committed; the change was:\n{diff}", None
+        view = client.view(repo, number)
+        now = mcode.pr_fields(view)
+        if view.get("state") != "OPEN" or now["head_sha"] != head:
+            reset()
+            return f"the PR moved on ({view.get('state')}, head {str(now['head_sha'])[:8]}); nothing committed", None
+        message = str(out.get("commit_message") or "").strip() or "Fix the AI review's issues"
+        git("add", "-A", cwd=worktree)
+        git("commit", "--quiet", "--no-verify", "-m", message, cwd=worktree)
+        commit = git("rev-parse", "HEAD", cwd=worktree).strip()
+        if "mcode" not in self.cfg.review.publish:
+            return f"committed {commit[:10]}, not pushed: MCode publishing is off", commit
+        url = self.cfg.mcode.git_url.format(repo=source)
+        try:
+            git("push", "--quiet", url, f"HEAD:refs/heads/{branch}", cwd=worktree, timeout=300)
+        except GitError as exc:
+            return f"committed {commit} but the push to {branch} failed: {clip_line(str(exc), 300)}", commit
+        return f"pushed {commit[:10]} to {branch}", commit
 
     def _reconcile(self, key: str, round_no: int, primary: ProjectScope, out: dict[str, Any],
                    tools: ReviewTools) -> dict[str, Any]:

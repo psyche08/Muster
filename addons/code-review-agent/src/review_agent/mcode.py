@@ -62,6 +62,10 @@ COMMENT_ID = re.compile(r"[?&]commentId=(\d+)")
 THREAD_NOTICES = ("回复了您的评论", "评论了您的pull request", "评论了您的draft pull request", "创建了待解决问题",
                   "更新了待解决问题", "评论了pull request", "评论了draft pull request", "pull request上的评论")
 THREAD_PREFIX = "mcode.thread."  # mcode.thread.<root comment id> = what was last handled
+# Tusk Server's own notice: the AI review left issues on the owner's PR.
+OWN_ISSUES = "AI 审查在您的Pull request上提了"
+ISSUE_LINE = re.compile(r"^\[问题 \d+\]\s*commentId=(\d+)", re.M)
+FIX_PREFIX = "mcode.fix."  # mcode.fix.<root comment id> = head and newest reply last handled
 
 
 def parse_notice(text: str) -> tuple[str, dict[str, Any]] | None:
@@ -69,13 +73,21 @@ def parse_notice(text: str) -> tuple[str, dict[str, Any]] | None:
     it on: a PR created (pr.opened) or its source branch updated
     (pr.synchronize), with the PR from its link and the head from 新commit;
     or a comment, reply or issue on a PR (pr.thread), with the comment from
-    the link's commentId. None for any other notice."""
+    the link's commentId; or Tusk Server's summary of the AI review's issues
+    on the owner's PR (pr.fix), with their commentIds. None for any other
+    notice."""
     lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
     if not lines:
         return None
     first = lines[0].lstrip("📨").strip()
     first = first.removeprefix("Tusk补发：").removeprefix("Tusk补发:").strip()
     lowered = first.lower()
+    if OWN_ISSUES.lower() in lowered:
+        link = PR_LINK.search(text)
+        if not link:
+            return None
+        return "pr.fix", {"project": MCODE_PROJECT, "repo": link.group(1), "pr": int(link.group(2)),
+                          "comments": [int(c) for c in ISSUE_LINE.findall(text)], "notice": first[:200]}
     if any(kind in lowered for kind in THREAD_NOTICES):
         link = PR_LINK.search(text)
         if not link:
@@ -233,6 +245,11 @@ def pr_fields(view: dict[str, Any]) -> dict[str, Any]:
         "head_ref": (view.get("fromRef") or {}).get("branch") or None,
         "head_sha": (view.get("fromRef") or {}).get("commitId") or None,
     }
+
+
+def source_repo(view: dict[str, Any]) -> str:
+    """The repository the PR's source branch is in (a fork or the target)."""
+    return str((view.get("fromRef") or {}).get("repo") or "")
 
 
 # Findings in one general comment: docs findings with no line, and findings

@@ -93,3 +93,20 @@ def _tools(cfg, tmp_path):
                        sandbox=Sandbox(cfg.sandbox, cfg.projects), workspaces=Workspaces(cfg.state_dir, cfg.projects),
                        scopes={}, integrations={}, log_dir=tmp_path, requirement=None, compose_project="p",
                        allow_exec=False)
+
+
+def test_a_fix_turn_writes_only_inside_its_checkout(tmp_path):
+    from test_sandbox_runner import _decide
+
+    root = tmp_path / "fix"
+    (root / "proj" / ".git").mkdir(parents=True)
+    review = path_guard(root)
+    fix = path_guard(root, writable=True)
+    inside = str(root / "proj" / "app.py")
+    assert _decide(review, "Edit", {"file_path": inside}, root) == "deny"
+    assert _decide(fix, "Edit", {"file_path": inside}, root) == "pass"
+    assert _decide(fix, "Write", {"file_path": "proj/new.py"}, root) == "pass"
+    assert _decide(fix, "Write", {"file_path": str(tmp_path / "elsewhere.py")}, root) == "deny"
+    assert _decide(fix, "Edit", {"file_path": "../fix/../x.py"}, root) == "deny"
+    assert _decide(fix, "Write", {"file_path": str(root / "proj" / ".git" / "config")}, root) == "deny"
+    assert _decide(fix, "Bash", {"command": "ls"}, root) == "deny"
