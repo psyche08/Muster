@@ -35,6 +35,7 @@ from typing import Any
 from .auth import gateway_key
 from .config import Config
 from .kit import REVIEW_SKILLS, skill_file
+from . import meter
 from .runner import AgentRequest, AgentResult
 
 CONFIG_OVERRIDES = (
@@ -103,10 +104,17 @@ class CodexRunner:
         elif problems:
             errors.append("the final answer does not match the output schema: " + "; ".join(problems[:10]))
             structured = None
+        tokens = usage or {}
+        cached = int(tokens.get("cached_input_tokens") or 0)
+        use = meter.priced(self.cfg, engine=self.name, model=self.model or self.cfg.codex.model or "codex",
+                           input_tokens=max(int(tokens.get("input_tokens") or 0) - cached, 0),
+                           cached_input_tokens=cached,
+                           cache_write_tokens=int(tokens.get("cache_write_input_tokens") or 0),
+                           output_tokens=int(tokens.get("output_tokens") or 0), usd=self._cost(usage))
         return AgentResult(
             ok=error is None and structured is not None, subtype="success" if error is None else "error",
-            structured=structured, text=final or "", session_id=thread.id, cost_usd=self._cost(usage),
-            usage=usage, errors=errors,
+            structured=structured, text=final or "", session_id=thread.id, cost_usd=meter.budgeted([use]),
+            usage=usage, errors=errors, uses=[use.as_dict()],
         )
 
     def _check(self, final: str | None, req: AgentRequest) -> tuple[dict[str, Any] | None, list[str]]:
@@ -127,11 +135,18 @@ class CodexRunner:
 
         final: str | None = None
         usage: dict[str, Any] | None = None
+        before: dict[str, Any] | None = None
         error: str | None = None
         async for event in turn.stream():
             payload = event.payload
             if isinstance(payload, ThreadTokenUsageUpdatedNotification):
-                usage = payload.token_usage.total.model_dump()
+                # total is the thread's, earlier turns included (a resumed
+                # thread too): keep what this turn added.
+                total = payload.token_usage.total.model_dump()
+                if before is None:
+                    last = payload.token_usage.last.model_dump()
+                    before = {k: v - last.get(k, 0) for k, v in total.items() if isinstance(v, (int, float))}
+                usage = {k: (v - before.get(k, 0)) if isinstance(v, (int, float)) else v for k, v in total.items()}
             elif isinstance(payload, TurnCompletedNotification):
                 if payload.turn.status == TurnStatus.failed:
                     error = (payload.turn.error.message if payload.turn.error else "") or "Codex turn failed"

@@ -25,6 +25,7 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(round.design?.alternatives.map(\.option),
                        ["Serve both id and user_id for one release", "Version the endpoint"])
         XCTAssertEqual(round.dropped.map(\.refutedBy), ["codex", "verification"])
+        XCTAssertEqual(Format.uses(round.usage ?? []), "claude $0.61 · kimi $0.12 ≈ 204 额度")
         XCTAssertEqual(review.messages.map(\.role), ["operator", "agent"])
         XCTAssertEqual(review.liveLog, "message-3")
 

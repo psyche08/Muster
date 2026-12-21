@@ -248,3 +248,16 @@ def test_notifier_filters_and_render_limits(tmp_path):
     text = render_outcome(failed, store, max_chars=300)
     assert len(text) <= 300 and text.startswith("⚠️ Failed · pr:api#1 event 6") and text.endswith("…")
     store.close()
+
+
+def test_a_task_shows_each_agents_use_in_its_unit():
+    from review_agent.notify import render_outcome
+    from review_agent.orchestrator import Outcome
+
+    uses = [{"engine": "claude", "model": "m", "usd": 0.5},
+            {"engine": "kimi", "model": "catpaw-cli/kimi-k3", "usd": 0.2, "unit": "额度", "units": 340.0,
+             "show": "units", "budget": False}]
+    text = render_outcome(Outcome(7, "done", "replied on thread 12", details={"usage": uses}), store=None)
+    assert text.splitlines() == ["✔ replied on thread 12", "Use: claude $0.50 · kimi 340 额度 (budget $0.50)"]
+    alone = render_outcome(Outcome(7, "done", "x", details={"usage": uses[:1]}), store=None)
+    assert alone == "✔ x"

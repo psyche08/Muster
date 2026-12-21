@@ -76,6 +76,12 @@ struct RoundCard: View {
                         .padding(.top, 4)
                     }
                 }
+                if let usage = round.usage, !usage.isEmpty {
+                    Label(Format.uses(usage), systemImage: "gauge.with.dots.needle.33percent")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
                 if let error = round.error {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)

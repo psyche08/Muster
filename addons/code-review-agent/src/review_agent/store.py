@@ -192,6 +192,7 @@ MIGRATIONS = (
     ("reviews", "codex_thread_id", "TEXT"),
     ("findings", "verification", "TEXT NOT NULL DEFAULT ''"),
     ("memories", "proposal", "TEXT NOT NULL DEFAULT ''"),
+    ("spend", "uses", "TEXT"),
 )
 
 FTS_SCHEMA = """
@@ -592,14 +593,24 @@ class Store:
     # ---- spend ----------------------------------------------------------------
 
     def record_spend(self, *, review_key: str | None, round_no: int | None, auth_mode: str, cost_usd: float,
-                     usage: Any = None, model_usage: Any = None, session_id: str | None = None) -> None:
+                     usage: Any = None, model_usage: Any = None, session_id: str | None = None,
+                     uses: list[dict[str, Any]] | None = None) -> None:
         self.db.execute(
-            "INSERT INTO spend(at, review_key, round, auth_mode, cost_usd, usage, model_usage, session_id) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO spend(at, review_key, round, auth_mode, cost_usd, usage, model_usage, session_id, uses) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
             (self.now(), review_key, round_no, auth_mode, float(cost_usd or 0.0),
              json.dumps(usage) if usage is not None else None,
-             json.dumps(model_usage) if model_usage is not None else None, session_id),
+             json.dumps(model_usage) if model_usage is not None else None, session_id,
+             json.dumps(uses, ensure_ascii=False) if uses else None),
         )
+
+    def round_uses(self, review_key: str) -> dict[int, list[dict[str, Any]]]:
+        """What each round of a review used, per spend row's uses."""
+        out: dict[int, list[dict[str, Any]]] = {}
+        for row in self.db.execute("SELECT round, uses FROM spend WHERE review_key=? AND round IS NOT NULL "
+                                   "AND uses IS NOT NULL ORDER BY id", (review_key,)):
+            out.setdefault(int(row["round"]), []).extend(json.loads(row["uses"]))
+        return out
 
     def spent_between(self, start: str, end: str) -> float:
         row = self.db.execute(

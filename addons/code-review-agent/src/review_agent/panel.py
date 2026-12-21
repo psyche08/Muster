@@ -101,9 +101,10 @@ class ReviewPanel:
                                        *(_guarded(self.others[n], other_reqs[n]) for n in self.others))
         lead, others = results[0], dict(zip(self.others, results[1:], strict=True))
         costs = [r.cost_usd for r in results]
+        uses = [u for r in results for u in r.uses]
         threads = {n: others[n].session_id or old_threads.get(n) for n in self.others}
         if not (lead.ok and lead.structured is not None):
-            return PanelResult(_total(lead, costs), encode_threads(threads))
+            return PanelResult(_total(lead, costs, uses), encode_threads(threads))
 
         notes: list[str] = []
         for name, r in others.items():
@@ -114,15 +115,16 @@ class ReviewPanel:
         if not done:
             notes.append("Claude only.")
             _set_provenance(lead, LEAD)
-            return PanelResult(_total(lead, costs), encode_threads(threads), notes=notes)
+            return PanelResult(_total(lead, costs, uses), encode_threads(threads), notes=notes)
 
         reports = {LEAD: lead.structured, **{n: r.structured for n, r in done.items()}}
         candidates = {n: self._number(rep, n) for n, rep in reports.items()}
         req.log("panel", "stage", "challenging: " + ", ".join(f"{len(c)} {n}" for n, c in candidates.items())
                 + " findings")
         sessions = {LEAD: lead.session_id, **{n: r.session_id for n, r in done.items()}}
-        verdicts, sessions, challenge_costs = await self._challenge(req, lead_req, other_reqs, sessions, candidates)
-        costs += challenge_costs
+        verdicts, sessions, challenged = await self._challenge(req, lead_req, other_reqs, sessions, candidates)
+        costs += [r.cost_usd for r in challenged]
+        uses += [u for r in challenged for u in r.uses]
         threads.update({n: sessions[n] for n in done if sessions.get(n)})
 
         everything = [c for cs in candidates.values() for c in cs]
@@ -137,6 +139,7 @@ class ReviewPanel:
                                           language=self.language))
         synth = await self.lead.run(synth_req)
         costs.append(synth.cost_usd)
+        uses += synth.uses
         if synth.ok and synth.structured is not None:
             final = synth
             for f in final.structured.get("findings", []):
@@ -151,7 +154,7 @@ class ReviewPanel:
             structured["findings"] = [_strip(c) | {"provenance": _provenance([c["_id"]], everything, verdicts)}
                                       for c in candidates[LEAD] if c["_id"] not in refuted]
             final = replace(lead, structured=structured)
-        final = replace(_total(final, costs), session_id=final.session_id or sessions[LEAD])
+        final = replace(_total(final, costs, uses), session_id=final.session_id or sessions[LEAD])
         return PanelResult(final, encode_threads(threads), notes=notes, dropped=[
             _strip(c) | {"refuted_by": ", ".join(v["by"] for v in verdicts[c["_id"]] if v["verdict"] == "refuted"),
                          "evidence": "\n".join(v.get("evidence", "") for v in verdicts[c["_id"]]
@@ -191,7 +194,7 @@ class ReviewPanel:
                     verdicts.setdefault(v["id"], []).append({**v, "by": name})
             if result.session_id:
                 sessions[name] = result.session_id
-        return verdicts, sessions, [r.cost_usd for r in results.values()]
+        return verdicts, sessions, list(results.values())
 
     def _number(self, report: dict[str, Any], engine: str) -> list[dict[str, Any]]:
         return [{**f, "_id": f"{self.prefix[engine]}{i}", "_engine": engine}
@@ -257,5 +260,5 @@ def _set_provenance(result: AgentResult, value: str) -> None:
             f.setdefault("provenance", value)
 
 
-def _total(result: AgentResult, costs: list[float]) -> AgentResult:
-    return replace(result, cost_usd=sum(costs))
+def _total(result: AgentResult, costs: list[float], uses: list[dict[str, Any]]) -> AgentResult:
+    return replace(result, cost_usd=sum(costs), uses=uses)

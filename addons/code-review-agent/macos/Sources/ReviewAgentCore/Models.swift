@@ -92,8 +92,25 @@ public struct Round: Decodable, Equatable, Identifiable, Sendable {
     public var design: Design?
     /// Findings a reviewer raised that the other one or a check refuted.
     public var dropped: [DroppedFinding]
+    /// What each agent of the round used; empty before the engine metered rounds.
+    public var usage: [ModelUse]?
 
     public var id: Int { number }
+}
+
+/// One agent's use in a round, priced by the engine's [meters] rules.
+public struct ModelUse: Decodable, Equatable, Sendable {
+    public var engine: String
+    public var model: String
+    public var inputTokens: Int?
+    public var cachedInputTokens: Int?
+    public var outputTokens: Int?
+    public var usd: Double?
+    /// The rule's own unit, such as a gateway quota; empty for USD only.
+    public var unit: String?
+    public var units: Double?
+    /// cost, units or both.
+    public var show: String?
 }
 
 /// The design assessment of a round. The engine sends `{}` when the round

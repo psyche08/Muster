@@ -102,9 +102,30 @@ The owner set three requirements for the review agent on the M4mini:
     confirmed, disputed or refuted it.
   - A reviewer that fails drops out of the round, and the others go on.
     Only Claude's failure fails the round.
+- **What each task used.** Added 2026-12-21.
+  - A gateway may charge some models from a quota of its own, in its own
+    unit, rather than in USD. The operator describes that in `[meters]`
+    rules, one per model glob: token prices, an optional unit with its
+    rate per USD, what to show (cost, units or both), and whether the
+    amount counts against `budget.monthly_usd`.
+  - Each agent turn reports its tokens per model. The first matching rule
+    prices them; with no prices in the rule, Claude keeps its own reported
+    cost and Codex the `[codex]` prices.
+  - For Codex, a turn counts only the tokens it added to the thread, so a
+    resumed reviewer thread is not charged again for earlier turns.
+  - Uses are stored with each ledger row and per event. The round report,
+    the app's round view and chat results show them.
+  - The engine does not read the gateway's own figures. The operator sets
+    the rate, for example from the gateway's quota page; the shown units
+    are an estimate.
 
 ## Alternatives
 
+- **Read each task's use from the gateway's own usage API.** It would give
+  the gateway's own prices, but the API is the gateway's own, unversioned
+  and not part of the OpenAI or Anthropic protocols, and its sessions do
+  not all map to one task. Operator-set rules work with any gateway. Not
+  chosen.
 - **Connect the reviewers with `catboss claude` and `catboss codex`.** These
   commands rewrite the agents' own settings files, so they would change the
   owner's own agents. Reviews also do not load settings
@@ -137,7 +158,8 @@ The owner set three requirements for the review agent on the M4mini:
   only a gateway you trust.
 - Through a gateway, the ledger records the SDKs' cost estimates at list
   prices, not what the gateway charges. Codex's cost is 0 unless `[codex]`
-  sets prices.
+  or a `[meters]` rule sets prices. A rule's units are only as accurate as
+  its rate.
 - A model behind the gateway may not hold to the output schema that the
   Codex SDK passes on. On 2026-12-21, `catpaw-cli/gemini-4-neon` returned
   findings with no `project` and with `description` for `detail`. The panel

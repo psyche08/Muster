@@ -208,7 +208,7 @@ class App:
             output = json.loads(row["output"] or "{}")
             rounds.append({k: row[k] for k in ("number", "status", "trigger", "verdict", "summary", "cost_usd",
                                                "started_at", "finished_at", "error")}
-                          | {"design": output.get("design"),
+                          | {"design": output.get("design"), "usage": output.get("_usage") or [],
                              "dropped": (output.get("_panel") or {}).get("dropped", [])})
         ctx = knowledge.get_pr(store, project, number)
         changed = ctx.files if ctx else []

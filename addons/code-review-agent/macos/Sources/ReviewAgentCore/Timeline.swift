@@ -50,6 +50,19 @@ public enum Format {
         String(format: "$%.2f", usd ?? 0)
     }
 
+    /// One agent's use as the engine's [meters] rule says to show it.
+    public static func use(_ use: ModelUse) -> String {
+        let cost = money(use.usd)
+        guard let unit = use.unit, !unit.isEmpty, use.show != "cost" else { return cost }
+        let units = "\((use.units ?? 0).formatted(.number.precision(.fractionLength(0)))) \(unit)"
+        return use.show == "units" ? units : "\(cost) ≈ \(units)"
+    }
+
+    /// A round's use, one agent after another.
+    public static func uses(_ uses: [ModelUse]) -> String {
+        uses.map { "\($0.engine) \(use($0))" }.joined(separator: " · ")
+    }
+
     public static func date(_ iso: String?) -> Date? {
         guard let iso else { return nil }
         return ISO8601DateFormatter().date(from: iso)

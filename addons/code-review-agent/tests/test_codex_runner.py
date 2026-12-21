@@ -68,9 +68,11 @@ def event(method, payload):
     return SimpleNamespace(method=method, payload=payload)
 
 
-def usage(**tokens):
+def usage(last=None, **tokens):
+    """A usage update: the thread's total, and the last request's (default: all of it)."""
     return ThreadTokenUsageUpdatedNotification(token_usage=SimpleNamespace(
-        total=SimpleNamespace(model_dump=lambda: tokens)))
+        total=SimpleNamespace(model_dump=lambda: tokens),
+        last=SimpleNamespace(model_dump=lambda: last if last is not None else tokens)))
 
 
 def completed(status="completed", error=None):
@@ -190,6 +192,26 @@ async def test_review_turn_is_read_only_with_the_kit(tmp_path, repos, codex):
     assert all(i.path.endswith(f"{i.name}/SKILL.md") for i in inputs[1:])
     assert turn["effort"] == "medium" and turn["output_schema"]["required"]
     assert ("codex", "tool", "$ git diff main") in logged and ("codex", "text", "Reading server.py") in logged
+
+
+async def test_a_resumed_thread_is_metered_for_its_new_turn_only(tmp_path, repos, codex):
+    cfg = make_config(tmp_path, repos, codex={"model": "catpaw-cli/kimi-k3"},
+                      meters={"catpaw-cli/*": {"input_usd_per_mtok": 1.0, "output_usd_per_mtok": 4.0,
+                                               "unit": "额度", "per_usd": 1000, "budget": False}})
+    # The thread had used 900k in / 90k out before; this turn's two requests
+    # add 100k + 50k in and 10k + 5k out.
+    codex([message('{"verdicts": []}'),
+           event("thread/tokenUsage/updated", usage(input_tokens=1_000_000, output_tokens=100_000,
+                                                    last={"input_tokens": 100_000, "output_tokens": 10_000})),
+           event("thread/tokenUsage/updated", usage(input_tokens=1_050_000, output_tokens=105_000,
+                                                    last={"input_tokens": 50_000, "output_tokens": 5_000})),
+           completed()])
+    result = await CodexRunner(cfg).run(request(tmp_path, resume="thread-9", stage="challenge",
+                                                output_schema=CHALLENGE_SCHEMA))
+    [use] = result.uses
+    assert (use["model"], use["input_tokens"], use["output_tokens"]) == ("catpaw-cli/kimi-k3", 150_000, 15_000)
+    assert use["usd"] == pytest.approx(0.15 + 0.06) and use["units"] == pytest.approx(210)
+    assert result.cost_usd == 0.0  # paid from the gateway's quota, not the budget
 
 
 async def test_challenge_resumes_the_thread_without_skills(tmp_path, repos, codex):

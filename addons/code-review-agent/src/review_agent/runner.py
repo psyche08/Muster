@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from . import meter
 from .activity import Activity
 from .config import Config
 from .kit import KIT_DIR, REVIEW_SKILLS, claude_skill
@@ -89,6 +90,8 @@ class AgentResult:
     num_turns: int = 0
     duration_ms: int = 0
     errors: list[str] = field(default_factory=list)
+    # What this turn used, per agent and model (meter.Use as dicts).
+    uses: list[dict[str, Any]] = field(default_factory=list)
 
 
 class AgentRunner(Protocol):
@@ -280,14 +283,22 @@ class ClaudeAgentRunner:
         if failure is not None:
             errors.append(str(failure))
         ok = (not result.is_error) and structured is not None
+        usd = SessionCosts(Path(claude_home(self.cfg))).charge(
+            req.resume, result.session_id, float(result.total_cost_usd or 0.0))
+        tokens = result.usage or {}
+        use = meter.priced(self.cfg, engine="claude", model=self.cfg.model.name,
+                           input_tokens=int(tokens.get("input_tokens") or 0),
+                           cached_input_tokens=int(tokens.get("cache_read_input_tokens") or 0),
+                           cache_write_tokens=int(tokens.get("cache_creation_input_tokens") or 0),
+                           output_tokens=int(tokens.get("output_tokens") or 0), usd=usd)
         return AgentResult(
             ok=ok,
             subtype=result.subtype,
             structured=structured,
             text=result.result or last_text,
             session_id=result.session_id,
-            cost_usd=SessionCosts(Path(claude_home(self.cfg))).charge(
-                req.resume, result.session_id, float(result.total_cost_usd or 0.0)),
+            cost_usd=meter.budgeted([use]),
+            uses=[use.as_dict()],
             usage=result.usage,
             model_usage=_jsonable(result.model_usage),
             num_turns=result.num_turns,

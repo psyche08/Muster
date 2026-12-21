@@ -18,6 +18,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from . import meter
 from .budget import BudgetStatus
 from .config import Config
 from .context import ProjectScope
@@ -128,6 +129,10 @@ def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings
             w(f"  - sandbox {r.label}: {state} in {r.duration_s:.0f}s")
         w("")
 
+    used = meter.line(output.get("_usage") or [])
+    if used:
+        w(f"<sub>{used}</sub>")
+        w("")
     w(f"<sub>Round cost ≈ ${cost_usd:.2f} (SDK estimate). Cycle {budget.cycle_start:%Y-%m-%d}: "
       f"${budget.spent_usd:.2f} of ${budget.limit_usd:.2f} used. "
       f"Reply `/review` to request another round; dismiss a finding with "

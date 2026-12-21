@@ -284,6 +284,28 @@ class IntegrationConfig:
 
 
 @dataclass(frozen=True)
+class MeterConfig:
+    # [meters."<model glob>"], such as [meters."catpaw-cli/*"]: how a task's
+    # use of the matching models is priced and shown. The first rule whose
+    # glob matches the model applies (see meter.py).
+    # USD per million tokens. All 0: Claude keeps its own reported cost.
+    input_usd_per_mtok: float = 0.0
+    cached_input_usd_per_mtok: float = 0.0
+    # 0: priced like input.
+    cache_write_usd_per_mtok: float = 0.0
+    output_usd_per_mtok: float = 0.0
+    # Also show the amount in this unit, such as a gateway's quota ("额度"),
+    # at per_usd units for each USD. Empty: USD only.
+    unit: str = ""
+    per_usd: float = 0.0
+    # What results show: cost (USD), units, or both.
+    show: str = "both"
+    # Count this model's USD against budget.monthly_usd. Turn it off for a
+    # model paid from another quota.
+    budget: bool = True
+
+
+@dataclass(frozen=True)
 class Config:
     path: Path | None
     state_dir: Path
@@ -300,6 +322,7 @@ class Config:
     knowledge: KnowledgeConfig = field(default_factory=KnowledgeConfig)
     verify: VerifyConfig = field(default_factory=VerifyConfig)
     mcode: McodeConfig = field(default_factory=McodeConfig)
+    meters: dict[str, MeterConfig] = field(default_factory=dict)
 
     def project(self, name: str) -> ProjectConfig:
         try:
@@ -448,6 +471,20 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if "mcode" in review.publish and not mcode.repos:
         raise ConfigError("review.publish names mcode but [mcode] repos is empty")
 
+    meters: dict[str, MeterConfig] = {}
+    for pattern, body in section("meters").items():
+        if not isinstance(body, dict):
+            raise ConfigError(f"[meters.\"{pattern}\"] must be a table")
+        meter = _build(MeterConfig, dict(body), f'meters."{pattern}"')
+        if meter.show not in ("cost", "units", "both"):
+            raise ConfigError(f'[meters."{pattern}"] show must be cost, units or both')
+        if meter.unit and meter.per_usd <= 0:
+            raise ConfigError(f'[meters."{pattern}"] unit needs per_usd above 0')
+        if min(meter.input_usd_per_mtok, meter.cached_input_usd_per_mtok, meter.cache_write_usd_per_mtok,
+               meter.output_usd_per_mtok) < 0:
+            raise ConfigError(f'[meters."{pattern}"] prices cannot be negative')
+        meters[pattern] = meter
+
     state_dir = _resolve_path(raw.get("state_dir", DEFAULT_STATE_DIR), base_dir)
     model = replace(model, home=str(_resolve_path(model.home, base_dir) if model.home else state_dir / "claude"))
     codex = replace(codex, home=str(_resolve_path(codex.home, base_dir) if codex.home else state_dir / "codex"))
@@ -467,6 +504,7 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         knowledge=knowledge,
         verify=verify,
         mcode=mcode,
+        meters=meters,
     )
 
 

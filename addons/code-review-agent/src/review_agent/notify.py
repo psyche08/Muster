@@ -20,6 +20,7 @@ import os
 import subprocess
 from typing import Any, Iterable
 
+from . import meter
 from .auth import secret_env_names
 from .budget import BudgetStatus
 from .config import AuthConfig, NotifyConfig
@@ -106,6 +107,15 @@ def render_outcome(outcome: Outcome, store: Store, *, max_findings: int = 5, max
         lines.append(outcome.message)
     else:
         lines.append(f"✔ {outcome.message}")
+    uses = meter.total(outcome.details.get("usage") or [])
+    # One agent paid in USD adds nothing to the round's "$x"; show the line
+    # when there are several agents or a rule shows its own unit.
+    used = meter.line(uses) if len(uses) > 1 or any(u.get("unit") and u.get("show") != "cost" for u in uses) \
+        else ""
+    if used:
+        # Before the report path, which stays last when there is one.
+        at = len(lines) - 1 if lines and lines[-1].startswith("Report: ") else len(lines)
+        lines.insert(at, used)
     return clip("\n".join(lines), max_chars)
 
 

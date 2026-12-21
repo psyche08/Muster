@@ -31,7 +31,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import knowledge, knowledge_repo, mcode, verify
+from . import knowledge, knowledge_repo, mcode, meter, verify
 from .activity import Activity
 from .budget import CreditLedger
 from .config import REQUIREMENT_ID, Config
@@ -147,7 +147,14 @@ class Orchestrator:
         if self.knowledge_repo and self.knowledge_repo.due():
             await self._knowledge("sync")
         try:
-            outcome = await self._dispatch(row["id"], row["type"], payload, row["subject"])
+            uses: list[dict[str, Any]] = []
+            token = meter.current.set(uses)
+            try:
+                outcome = await self._dispatch(row["id"], row["type"], payload, row["subject"])
+            finally:
+                meter.current.reset(token)
+            if uses:
+                outcome.details["usage"] = meter.total(uses)
         except EventError as exc:
             outcome = Outcome(row["id"], "failed", f"invalid event: {exc}")
         except GitError as exc:
@@ -595,7 +602,7 @@ class Orchestrator:
 
             self.ledger.record(review_key=key, round_no=round_no, auth_mode=self.cfg.auth.mode,
                                cost_usd=result.cost_usd, usage=result.usage, model_usage=result.model_usage,
-                               session_id=result.session_id)
+                               session_id=result.session_id, uses=result.uses)
             self.store.set_review(key, **{k: v for k, v in (("session_id", result.session_id),
                                                              ("codex_thread_id", outcome.codex_thread_id)) if v})
 
@@ -603,7 +610,7 @@ class Orchestrator:
                 error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
                 activity("panel", "error", error)
                 self.store.finish_round(round_row["id"], status="failed", error=error, cost_usd=result.cost_usd,
-                                        session_id=result.session_id)
+                                        session_id=result.session_id, uses=result.uses)
                 return Outcome(event_id, "failed", f"round {round_no} did not finish: {error}", review_key=key,
                                round=round_no, cost_usd=result.cost_usd)
 
@@ -613,7 +620,8 @@ class Orchestrator:
             await tools.close()
         for r in checked.results:
             self.ledger.record(review_key=key, round_no=round_no, auth_mode=self.cfg.auth.mode,
-                               cost_usd=r.cost_usd, usage=r.usage, model_usage=r.model_usage, session_id=r.session_id)
+                               cost_usd=r.cost_usd, usage=r.usage, model_usage=r.model_usage, session_id=r.session_id,
+                               uses=r.uses)
         cost = result.cost_usd + checked.cost_usd
         structured = {**result.structured, "findings": checked.findings}
 
@@ -624,6 +632,7 @@ class Orchestrator:
         output["_last_message_id"] = max_message
         output["_sandbox_runs"] = [r.as_dict() for r in tools.runs]
         output["_reconcile"] = summary
+        output["_usage"] = meter.total(result.uses + [u for r in checked.results for u in r.uses])
         output["_panel"] = {"engines": list(self.cfg.review.engines), "dropped": outcome.dropped + checked.dropped,
                             "notes": outcome.notes, "verified": checked.checked}
         report_md = render_markdown(
@@ -733,9 +742,9 @@ class Orchestrator:
         finally:
             self.store.release_lease(key, self.worker_id)
         self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode, cost_usd=result.cost_usd,
-                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id)
+                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id, uses=result.uses)
         if result.session_id:
-            self.store.set_review(key, session_id=result.session_id)
+            self.store.set_review(key, session_id=result.session_id, uses=result.uses)
         if not result.ok or not result.structured:
             error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
             activity("claude", "error", error)
@@ -833,9 +842,9 @@ class Orchestrator:
         finally:
             self.store.release_lease(key, self.worker_id)
         self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode, cost_usd=result.cost_usd,
-                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id)
+                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id, uses=result.uses)
         if result.session_id:
-            self.store.set_review(key, session_id=result.session_id)
+            self.store.set_review(key, session_id=result.session_id, uses=result.uses)
         if not result.ok or not result.structured:
             error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
             activity("claude", "error", error)
@@ -973,7 +982,7 @@ class Orchestrator:
                 await tools.close()
             self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode,
                                cost_usd=result.cost_usd, usage=result.usage, model_usage=result.model_usage,
-                               session_id=result.session_id)
+                               session_id=result.session_id, uses=result.uses)
             if not result.ok or not result.structured:
                 self.workspaces.checkout(fix_key, project, head)
                 error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"

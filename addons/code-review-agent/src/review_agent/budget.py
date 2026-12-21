@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from . import meter
 from .config import BudgetConfig
 from .store import Store, iso
 
@@ -82,8 +83,9 @@ class CreditLedger:
         return self.status().cycle_end
 
     def record(self, *, review_key: str | None, round_no: int | None, auth_mode: str, cost_usd: float | None,
-               usage=None, model_usage=None, session_id: str | None = None) -> None:
+               usage=None, model_usage=None, session_id: str | None = None, uses=None) -> None:
         self.store.record_spend(
             review_key=review_key, round_no=round_no, auth_mode=auth_mode, cost_usd=cost_usd or 0.0,
-            usage=usage, model_usage=model_usage, session_id=session_id,
+            usage=usage, model_usage=model_usage, session_id=session_id, uses=uses,
         )
+        meter.note(uses)

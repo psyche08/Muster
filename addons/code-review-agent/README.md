@@ -539,6 +539,42 @@ reach reviews): `review-agent codex-login` for a ChatGPT plan, or
 `auth.mode = "gateway"` it needs no sign-in; set `codex.model` to the
 gateway's model id.
 
+## What each task used
+
+Every task (a round, a thread check, a fix) records what each agent used:
+its tokens per model, priced in USD, and, when you say so, an amount in a
+unit of your own, such as the quota a gateway counts. Tell the engine how
+with `[meters]` rules, one per model glob; the first that matches applies:
+
+```toml
+# Codex reviewers on the gateway's catpaw-cli models: their own quota,
+# about 1,700 units per priced USD, kept out of the monthly budget.
+[meters."catpaw-cli/*"]
+input_usd_per_mtok = 1.0
+cached_input_usd_per_mtok = 0.1
+output_usd_per_mtok = 4.0
+unit = "额度"
+per_usd = 1700
+show = "both"      # cost, units or both
+budget = false     # not counted against budget.monthly_usd
+```
+
+A rule with no prices keeps the agent's own figure (Claude reports its
+cost; Codex is priced with the `[codex]` prices). Without any rule, nothing
+changes but the record.
+
+The round's report ends with a "Use:" line, each round in the app shows it,
+and a chat result shows it when a task ran several agents or a rule shows
+its own unit:
+
+```text
+Use: claude $0.61 · gemini $0.30 ≈ 510 额度 · kimi $0.12 ≈ 204 额度 (budget $0.61)
+```
+
+For Codex the engine counts only the tokens the turn added, so a resumed
+reviewer thread is not charged again for its earlier turns. Uses are
+stored with each ledger row (`spend.uses`).
+
 ## Checking findings
 
 A reviewer reports its findings from one pass over the whole change, and a
