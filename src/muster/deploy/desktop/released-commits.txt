@@ -103,3 +103,5 @@
 1.9.1 7211b0f1f3f4b349159f3bb042a62b46a6d501cb Notarized Apple silicon portable and signed desktop update; iOS stays on 1.8.3 (253) (archived ADR 0518).
 1.9.2 0e91bf6d4a906fe548c7eaf81b8ca76933c71af6 Notarized Apple silicon portable, signed desktop update, iOS build 277 for registered-device OTA and public TestFlight, and internal-testing HarmonyOS HAP 57 (archived ADR 0523).
 1.9.3 9611b65813d984f8dee30243d1888b0d57ade3d9 Notarized Apple silicon portable, signed desktop update and registered-device iOS OTA build 292 (archived ADR 0541).
+1.9.4+307 f43e8b6fc31212b00978479a8206e77ca3eab1c2 Windows MSI 1.9.307, withdrawn after a file version conflict.
+1.9.4+308 05aa4e4997fbcde395a3a14bd4b63e89d1e2c72b Windows MSI 1.9.308, signed managed update with the shared Apple build number.

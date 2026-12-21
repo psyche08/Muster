@@ -25,6 +25,32 @@ pass; where a record says why, hosted Actions were disabled or the release PR
 reported no checks. Artifact digests and notarization submission IDs stay in
 the archived record that each section names.
 
+## Windows 1.9.4 (308) (2026-12-21)
+
+- **Ships.** Restore the 1.9.4 desktop label. Windows Installer and the
+  executable FileVersion use the shared Apple build number for ordering
+  ([ADR 0021](adr/0021-updates-and-distribution.md)).
+- **Built.** Source `05aa4e49`, x64 Release MSI 1.9.308, assembly
+  1.9.4.308 and FileVersion 1.9.308.0. The CLI reports 1.9.4. Apple
+  project metadata is synchronized. No Apple build was published.
+- **Verified.** Version and public content checks, 16 packaging tests,
+  compiled MSI tables and extracted file versions passed. Hosted CI and
+  installed-device verification are reported separately in the pull request.
+- **Published.** Managed Windows update only. The signed manifest and
+  package were verified over HTTPS. The MSI has no Authenticode signature.
+  SHA-256 `229c822dfad223052dc7adeaaf5ee269c873c287aec8fe835ca5ed24ef44cfa6`.
+
+## Windows 1.9.4 (307), withdrawn (2026-12-21)
+
+- **Built and published.** Source `f43e8b6f` used MSI 1.9.307 and a
+  release-key signed manifest. No Apple release accompanied this Windows
+  correction.
+- **Withdrawn.** Windows Installer returned success when upgrading from
+  1.9.6 but skipped the lower-versioned GUI component before removing the
+  previous product. The prior signed feed was restored. An affected
+  machine with a missing GUI requires Windows Installer repair or a
+  machine installation of the replacement package. Preserve the enrollment.
+
 ## 1.9.3 (2026-12-18)
 
 - **Ships.** File access policies as block and allow lists, and file
