@@ -184,3 +184,19 @@ def test_times_for_people_are_local(monkeypatch):
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_no_cap_per_round_leaves_the_month_as_the_cap(tmp_path):
+    from review_agent.budget import CreditLedger
+    from review_agent.store import Store
+
+    cfg = parse_config({"state_dir": str(tmp_path / "s"), "auth": {"mode": "api_key", "api_key_env": "K"},
+                        "budget": {"monthly_usd": 100.0, "per_round_usd": 0}}, base_dir=tmp_path)
+    store = Store(tmp_path / "db.sqlite")
+    ledger = CreditLedger(store, cfg.budget)
+    assert ledger.round_allowance() == 100.0
+    ledger.record(review_key="k", round_no=1, auth_mode="api_key", cost_usd=99.8)
+    assert ledger.round_allowance() is None  # under min_round_usd: wait for the next month
+    with pytest.raises(ConfigError, match="not negative"):
+        parse_config({"state_dir": str(tmp_path / "s"), "auth": {"mode": "api_key", "api_key_env": "K"},
+                      "budget": {"per_round_usd": -1}}, base_dir=tmp_path)

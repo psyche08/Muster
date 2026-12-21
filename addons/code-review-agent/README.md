@@ -57,6 +57,8 @@ own app: no Muster package contains it.
   cross-project contracts are kept per project and fed into later reviews.
 - **Monthly credit budget**: spending is tracked per billing cycle and capped
   per round, so the agent fits inside a plan's monthly API credits.
+  `budget.per_round_usd = 0` removes the cap per round: a round may then
+  use what is left of the month.
 
 ## Using a Claude plan's monthly credits
 

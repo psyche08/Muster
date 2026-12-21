@@ -77,6 +77,8 @@ class CreditLedger:
         remaining = self.status().remaining_usd
         if remaining < self.cfg.min_round_usd:
             return None
+        if not self.cfg.per_round_usd:  # no cap per round: what is left of the month
+            return round(remaining, 4)
         return round(min(self.cfg.per_round_usd, remaining), 4)
 
     def next_cycle_start(self) -> datetime:

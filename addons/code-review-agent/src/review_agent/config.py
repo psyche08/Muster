@@ -87,6 +87,7 @@ class ModelConfig:
 class BudgetConfig:
     monthly_usd: float = 100.0
     cycle_anchor_day: int = 1
+    # 0: no cap per round; a round may use what is left of the month.
     per_round_usd: float = 5.0
     reserve_usd: float = 0.0
     min_round_usd: float = 0.5
@@ -370,8 +371,9 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     budget = _build(BudgetConfig, section("budget"), "budget")
     if not 1 <= budget.cycle_anchor_day <= 28:
         raise ConfigError("budget.cycle_anchor_day must be between 1 and 28")
-    if budget.monthly_usd <= 0 or budget.per_round_usd <= 0:
-        raise ConfigError("budget.monthly_usd and budget.per_round_usd must be positive")
+    if budget.monthly_usd <= 0 or budget.per_round_usd < 0:
+        raise ConfigError("budget.monthly_usd must be positive and budget.per_round_usd not negative "
+                          "(0 for no cap per round)")
 
     memory = _build(MemoryConfig, section("memory"), "memory")
     if memory.agent_writes not in AGENT_WRITES:

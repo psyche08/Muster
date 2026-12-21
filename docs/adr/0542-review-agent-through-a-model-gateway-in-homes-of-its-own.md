@@ -115,6 +115,9 @@ The owner set three requirements for the review agent on the M4mini:
     resumed reviewer thread is not charged again for earlier turns.
   - Uses are stored with each ledger row and per event. The round report,
     the app's round view and chat results show them.
+  - `budget.per_round_usd = 0` removes the cap per round; the month's
+    budget still bounds every round. A round that reaches a step's cap
+    names the step, its cap and how the round's budget was split.
   - The engine does not read the gateway's own figures. The operator sets
     the rate, for example from the gateway's quota page; the shown units
     are an estimate.

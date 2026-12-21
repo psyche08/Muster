@@ -609,12 +609,15 @@ class Orchestrator:
             if not result.ok or result.structured is None:
                 error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
                 if result.subtype == "error_max_budget_usd":
-                    error = (f"{'; '.join(result.errors)}. This round had ${allowance:.2f} "
-                             f"(budget.per_round_usd ${self.cfg.budget.per_round_usd:.2f}"
+                    per_round = self.cfg.budget.per_round_usd
+                    source = (f"budget.per_round_usd ${per_round:.2f}" if per_round and per_round <= allowance + 1e-9
+                              else "what is left of the month's budget")
+                    error = (f"{'; '.join(result.errors)}. This round had ${allowance:.2f} ({source}"
                              + (f", less {verify_cfg.share:.0%} kept for checking findings"
                                 if panel_budget < allowance else "")
                              + "); Claude's steps get " + " / ".join(f"{k} {v:.0%}" for k, v in LEAD_SHARE.items())
-                             + " of the rest. Raise budget.per_round_usd for longer reviews, then retry.")
+                             + " of the rest. Raise budget.per_round_usd, or set it to 0 for no cap per round, "
+                               "then retry.")
                 activity("panel", "error", error)
                 self.store.finish_round(round_row["id"], status="failed", error=error, cost_usd=result.cost_usd,
                                         session_id=result.session_id)
