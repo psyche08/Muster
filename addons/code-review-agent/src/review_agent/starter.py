@@ -16,7 +16,8 @@ state_dir = "~/.code-review-agent"  # with claude/ and codex/, the reviewers' ow
 #          printed by api_key_command (for example from the Keychain).
 # gateway: both reviewers through a model gateway of yours, for example
 #          gateway_url = "http://127.0.0.1:3425", with [model] name and
-#          [codex] model set to the gateway's model ids.
+#          [codex] model set to the gateway's model ids (or [codex] models
+#          for several reviewers through Codex).
 mode = "subscription"
 
 [budget]

@@ -402,8 +402,8 @@ def candidate_block(candidates: list[dict[str, Any]]) -> str:
 
 def build_challenge_prompt(candidates: list[dict[str, Any]], *, author: str, language: str) -> str:
     return (
-        f"# Challenge the other reviewer's findings\n"
-        f"Another reviewer ({author}) reviewed the same change independently and reported the findings below. "
+        f"# Challenge the other reviewers' findings\n"
+        f"Other reviewers ({author}) reviewed the same change independently and reported the findings below. "
         "For each one, check it against the code at the head revision and decide:\n"
         "- confirmed: the problem is real and the severity is about right;\n"
         "- refuted: the code does not have this problem (quote the lines that show it), or it is out of scope "
@@ -422,27 +422,32 @@ def build_synthesis_prompt(*, reports: dict[str, dict[str, Any]], candidates: li
         return {k: v for k, v in report.items() if k != "findings"}
 
     lines = [
-        "# Merge the two reviews into the final result",
-        "Two reviewers reviewed this round independently and then challenged each other's findings. "
-        "Produce the final structured output:",
+        "# Merge the reviews into the final result",
+        f"{len(reports)} reviewers ({', '.join(reports)}) reviewed this round independently and then "
+        "challenged each other's findings. Produce the final structured output:",
         "- findings: merge candidates that describe the same problem into one (keep the clearest title, the "
         "most precise location and the higher justified severity) and list every merged candidate id in "
         "merged_from. Keep confirmed and agreed findings. For an uncertain one, keep it only if you can "
-        "confirm it in the code yourself; otherwise leave it out. Do not add findings neither reviewer "
-        "reported.",
+        "confirm it in the code yourself; otherwise leave it out. Do not add findings no reviewer "
+        "reported. A finding several reviewers found on their own is stronger evidence than one.",
         "- previous_findings: when the reviewers disagree on an earlier finding, check the code; if still "
         "unsure, mark it still_open.",
         "- design: one assessment; if the reviewers disagree, say so in rationale.",
         "- checks: the sandbox steps that were run. cross_project and memory_suggestions: merged, deduplicated.",
         f"- summary and all prose in {language}, written for the developer who owns the PR.",
-        "\n## Candidate findings with the other reviewer's verdict",
+        "\n## Candidate findings with the other reviewers' verdicts",
     ]
     for c in candidates:
-        v = verdicts.get(c["_id"])
-        verdict = f"{v['verdict']}: {v['evidence']}" if v else "not challenged"
-        lines.append(candidate_block([c]) + f"\n  Challenge: {verdict}")
+        said = verdicts.get(c["_id"])
+        if isinstance(said, dict):
+            said = [said]
+        if said:
+            verdict = "".join(f"\n    {v.get('by', 'other')}: {v['verdict']}: {v.get('evidence', '')}" for v in said)
+        else:
+            verdict = " not challenged"
+        lines.append(candidate_block([c]) + f"\n  Challenge:{verdict}")
     if dropped:
-        lines.append("\n## Refuted by the other reviewer and dropped (for your information)")
+        lines.append("\n## Refuted by more reviewers than confirmed them, and dropped (for your information)")
         lines.append(candidate_block(dropped))
     for engine, report in reports.items():
         lines.append(f"\n## Rest of the {engine} report")

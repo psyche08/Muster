@@ -65,7 +65,7 @@ async def test_two_engines_challenge_each_other_then_merge(tmp_path):
                              {"id": "C1", "verdict": "uncertain", "evidence": "depends on caller"}]}
 
     def synthesis(req):
-        candidates, dropped = req.prompt.split("## Refuted by the other reviewer")
+        candidates, dropped = req.prompt.split("## Refuted by more reviewers")
         assert "Retry loop duplicates" not in candidates and "Retry loop duplicates" in dropped
         return output(verdict="request_changes", findings=[
             {**finding("api", "Id may be None"), "merged_from": ["C1", "X1"]},
@@ -108,7 +108,7 @@ async def test_codex_failure_leaves_a_claude_review(tmp_path):
     lead = StageRunner("claude", {"review": lambda req: output(findings=[finding("api", "Null id")])})
     result = await ReviewPanel(lead, Missing()).run(request(tmp_path), codex_resume="codex-old")
     assert result.result.ok and result.result.structured["findings"][0]["provenance"] == "claude"
-    assert "Codex did not finish" in result.notes[0] and "codex not installed" in result.notes[0]
+    assert "codex did not finish" in result.notes[0] and "codex not installed" in result.notes[0]
     assert result.codex_thread_id == "codex-old"  # the old thread is kept for the next round
     assert len(lead.requests) == 1
 
@@ -127,7 +127,7 @@ async def test_failed_synthesis_falls_back_to_the_lead_without_refuted(tmp_path)
     result = await ReviewPanel(lead, codex).run(request(tmp_path))
     final = result.result.structured["findings"]
     assert [(f["title"], f["provenance"]) for f in final] == [("Null id", "claude; confirmed by codex")]
-    assert "Merging the two reviews failed" in result.notes[0]
+    assert "Merging the reviews failed" in result.notes[0]
 
 
 async def test_failed_lead_review_fails_the_round(tmp_path):
@@ -174,5 +174,78 @@ async def test_orchestrator_round_with_both_engines(tmp_path, repos, clock):
     assert "claude+codex" in md and "Dropped after checking" in md and "Speculative cache" in md
     events = (cfg.state_dir / "workspaces").rglob("activity.jsonl")
     log = "".join(p.read_text() for p in events)
-    assert "reviewing: claude and codex in parallel" in log and "synthesizing" in log
+    assert "reviewing: claude, codex in parallel" in log and "synthesizing" in log
     store.close()
+
+
+async def test_four_reviewers_challenge_each_other_and_the_lead_merges(tmp_path):
+    import json
+
+    def challenge(verdicts):
+        return lambda req: {"verdicts": verdicts}
+
+    def synthesis(req):
+        candidates, dropped = req.prompt.split("## Refuted by more reviewers")
+        assert "4 reviewers (claude, gemini, glm, kimi)" in candidates
+        assert "Shared bug" in candidates and "Wrong claim" in dropped and "Contested" in candidates
+        return output(verdict="request_changes", findings=[
+            {**finding("api", "Shared bug"), "merged_from": ["C1", "G1"]},
+            {**finding("api", "Contested"), "merged_from": ["K1"]},
+        ])
+
+    lead = StageRunner("claude", {"review": lambda req: output(findings=[finding("api", "Shared bug")]),
+                                  "challenge": challenge([{"id": "G2", "verdict": "refuted", "evidence": "no"},
+                                                          {"id": "K1", "verdict": "confirmed", "evidence": "yes"}]),
+                                  "synthesis": synthesis})
+    gemini = StageRunner("gemini", {"review": lambda req: output(findings=[finding("api", "Shared bug"),
+                                                                           finding("api", "Wrong claim")]),
+                                    "challenge": challenge([{"id": "K1", "verdict": "refuted", "evidence": "x"}])})
+    glm = StageRunner("glm", {"review": lambda req: output(findings=[]),
+                              "challenge": challenge([{"id": "G2", "verdict": "refuted", "evidence": "nope"},
+                                                      {"id": "K1", "verdict": "uncertain", "evidence": "?"}])})
+    kimi = StageRunner("kimi", {"review": lambda req: output(findings=[finding("api", "Contested")]),
+                                "challenge": challenge([{"id": "G2", "verdict": "confirmed", "evidence": "y"},
+                                                        {"id": "K1", "verdict": "confirmed", "evidence": "own"}])})
+    result = await ReviewPanel(lead, {"gemini": gemini, "glm": glm, "kimi": kimi}).run(
+        request(tmp_path), codex_resume=json.dumps({"glm": "glm-old"}))
+
+    final = by_title(result.result.structured["findings"])
+    assert final["Shared bug"]["provenance"] == "claude+gemini"
+    # One confirmation and one refutation do not drop it; kimi's word on its own finding does not count.
+    assert final["Contested"]["provenance"] == "kimi; confirmed by claude; disputed by glm; refuted by gemini"
+    # Refuted by claude and glm, confirmed by kimi: dropped.
+    assert [(d["title"], d["refuted_by"]) for d in result.dropped] == [("Wrong claim", "claude, glm")]
+    # Each reviewer checks everyone else's findings, in its own thread.
+    assert "K1" in glm.requests[1].prompt and "C1" in glm.requests[1].prompt and "G1" in glm.requests[1].prompt
+    assert glm.requests[0].resume == "glm-old" and gemini.requests[0].resume is None
+    assert json.loads(result.codex_thread_id) == {"gemini": "gemini-2", "glm": "glm-2", "kimi": "kimi-2"}
+
+
+async def test_a_failed_reviewer_leaves_the_round_to_the_others(tmp_path):
+    lead = StageRunner("claude", {"review": lambda req: output(findings=[finding("api", "Null id")]),
+                                  "challenge": lambda req: {"verdicts": []},
+                                  "synthesis": lambda req: output(findings=[
+                                      {**finding("api", "Null id"), "merged_from": ["C1"]}])})
+    broken = StageRunner("gemini", {"review": lambda req: None})
+    kimi = StageRunner("kimi", {"review": lambda req: output(findings=[]),
+                                "challenge": lambda req: {"verdicts": [{"id": "C1", "verdict": "confirmed",
+                                                                        "evidence": "yes"}]}})
+    result = await ReviewPanel(lead, {"gemini": broken, "kimi": kimi}).run(request(tmp_path))
+    assert result.result.ok and "gemini did not finish its review" in result.notes[0]
+    assert result.result.structured["findings"][0]["provenance"] == "claude; confirmed by kimi"
+    assert len(broken.requests) == 1
+
+
+def test_reviewer_names_and_threads():
+    from review_agent.config import CodexConfig, reviewer_names
+    from review_agent.panel import _prefixes, decode_threads, encode_threads
+    names = reviewer_names(CodexConfig(models=("catpaw-cli/gemini-4-neon", "catpaw-cli/glm-5.4",
+                                               "catpaw-cli/kimi-k3")))
+    assert names == {"gemini": "catpaw-cli/gemini-4-neon", "glm": "catpaw-cli/glm-5.4",
+                     "kimi": "catpaw-cli/kimi-k3"}
+    assert reviewer_names(CodexConfig(model="m")) == {"codex": "m"}
+    assert list(reviewer_names(CodexConfig(models=("a/gpt-5", "b/gpt-6")))) == ["gpt-5", "gpt-6"]
+    assert _prefixes(["claude", "gemini", "glm", "kimi"]) == {"claude": "C", "gemini": "G", "glm": "GLM",
+                                                              "kimi": "K"}
+    assert encode_threads({"codex": "t1"}) == "t1" and decode_threads("t1") == {"codex": "t1"}
+    assert decode_threads(encode_threads({"glm": "a", "kimi": None})) == {"glm": "a"}

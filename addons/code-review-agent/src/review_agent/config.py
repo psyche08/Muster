@@ -115,6 +115,11 @@ class CodexConfig:
     # Empty: Codex's default model for the signed-in account. Through a
     # gateway, the gateway's model id, such as "openai/gpt-6.3-astra".
     model: str = ""
+    # Several models, each a reviewer of its own through Codex, such as
+    # ["vendor/model-a", "vendor/model-b"] through a gateway. Each gets its own
+    # thread per PR and is named after its model (reviewer_names). Empty: one
+    # reviewer, "codex", with `model`.
+    models: tuple[str, ...] = ()
     effort: str = "high"
     # Empty: the runtime installed with the openai-codex package.
     codex_bin: str = ""
@@ -347,7 +352,9 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if "claude" not in review.engines or not set(review.engines) <= set(ENGINES):
         raise ConfigError(f"review.engines must include claude and only name {ENGINES}")
 
-    codex = _build(CodexConfig, section("codex"), "codex")
+    codex = _build(CodexConfig, _tuples(section("codex"), "models"), "codex")
+    if len(set(codex.models)) != len(codex.models) or any(not m.strip() for m in codex.models):
+        raise ConfigError("codex.models must name each model once")
     if codex.effort not in EFFORTS:
         raise ConfigError(f"codex.effort must be one of {EFFORTS}")
     if codex.codex_bin:
@@ -494,3 +501,21 @@ def _resolve_repo(value: str, base_dir: Path) -> str:
     if "://" in value or re.match(r"^[\w.-]+@[\w.-]+:", value):
         return value
     return str(_resolve_path(value, base_dir))
+
+
+def reviewer_names(codex: CodexConfig) -> dict[str, str]:
+    """The Codex-route reviewers by name: {"codex": model} for one, else a
+    short name per model, its last path segment up to the first "-"
+    ("vendor/gemini-4-neon" is "gemini"), or the whole segment when two
+    would share a name."""
+    if not codex.models:
+        return {"codex": codex.model}
+    segments = [m.rsplit("/", 1)[-1].lower() for m in codex.models]
+    shorts = [seg.split("-", 1)[0] or seg for seg in segments]
+    names: dict[str, str] = {}
+    for model, seg, short in zip(codex.models, segments, shorts, strict=True):
+        name = short if shorts.count(short) == 1 and short not in ("claude", "codex") else seg
+        while name in names or name == "claude":
+            name += "_"
+        names[name] = model
+    return names

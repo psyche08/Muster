@@ -49,8 +49,11 @@ GATEWAY_PROVIDER = "review_gateway"
 class CodexRunner:
     engine = "codex"
 
-    def __init__(self, cfg: Config) -> None:
+    def __init__(self, cfg: Config, *, model: str | None = None, name: str = "codex") -> None:
         self.cfg = cfg
+        self.name = name  # how its activity is labeled
+        # One of codex.models when several review; else codex.model.
+        self.model = cfg.codex.model if model is None else model
 
     async def run(self, req: AgentRequest) -> AgentResult:
         try:
@@ -67,7 +70,7 @@ class CodexRunner:
         sdk_config = SdkConfig(codex_bin=self.cfg.codex.codex_bin or None,
                                config_overrides=CONFIG_OVERRIDES + gateway,
                                env={"CODEX_HOME": codex_home(self.cfg), **gateway_env})
-        model = self.cfg.codex.model or None
+        model = self.model or None
         async with AsyncCodex(sdk_config) as codex:
             thread_options = {"cwd": str(req.cwd), "sandbox": Sandbox.read_only,
                               "approval_mode": ApprovalMode.deny_all, "model": model,
@@ -88,7 +91,7 @@ class CodexRunner:
                 # without "project", "description" for "detail"). Ask once more
                 # in the same thread; a second miss fails this engine only.
                 why = "; ".join(problems[:10]) or "the answer is not a JSON object"
-                req.log("codex", "error", f"answer does not match the output schema ({why}); asking again")
+                req.log(self.name, "error", f"answer does not match the output schema ({why}); asking again")
                 turn = await thread.turn([TextInput(repair_prompt(why))], output_schema=req.output_schema,
                                          effort=self.cfg.codex.effort)
                 final, more, error = await self._follow(turn, req)
@@ -115,7 +118,7 @@ class CodexRunner:
         fixes: list[str] = []
         structured = normalize(structured, req.output_schema, project=req.primary_project, fixes=fixes)
         if fixes:
-            req.log("codex", "text", "patched the answer to the output schema: " + "; ".join(fixes[:10]))
+            req.log(self.name, "text", "patched the answer to the output schema: " + "; ".join(fixes[:10]))
         return structured, schema_problems(structured, req.output_schema)
 
     async def _follow(self, turn: Any, req: AgentRequest) -> tuple[str | None, dict[str, Any] | None, str | None]:
@@ -136,13 +139,13 @@ class CodexRunner:
                 item = getattr(payload.item, "root", payload.item)
                 kind = type(item).__name__
                 if kind == "CommandExecutionThreadItem":
-                    req.log("codex", "tool", f"$ {item.command}")
+                    req.log(self.name, "tool", f"$ {item.command}")
                 elif kind == "AgentMessageThreadItem":
                     phase = getattr(item.phase, "value", item.phase)
                     if phase in (None, "final_answer"):
                         final = item.text
                     if phase != "final_answer":
-                        req.log("codex", "text", item.text)
+                        req.log(self.name, "text", item.text)
         return final, usage, error
 
     def _cost(self, usage: dict[str, Any] | None) -> float:

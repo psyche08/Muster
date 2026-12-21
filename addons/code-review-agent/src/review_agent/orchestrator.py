@@ -97,13 +97,16 @@ def parse_review_key(key: str) -> tuple[str, int]:
 
 
 class Orchestrator:
-    def __init__(self, cfg: Config, store: Store, runner: AgentRunner, *, second_runner: AgentRunner | None = None,
+    def __init__(self, cfg: Config, store: Store, runner: AgentRunner, *,
+                 second_runner: AgentRunner | dict[str, AgentRunner] | None = None,
                  workspaces: Workspaces | None = None, sandbox: Sandbox | None = None,
                  publisher: Publisher | None = None) -> None:
         self.cfg = cfg
         self.store = store
         self.runner = runner                  # Claude, the lead
-        self.second_runner = second_runner    # Codex, when review.engines includes it
+        # Codex, or one Codex-route reviewer per codex.models entry, when
+        # review.engines includes codex.
+        self.second_runner = second_runner
         self.memory = MemoryStore(store)
         self.ledger = CreditLedger(store, cfg.budget)
         self.workspaces = workspaces or Workspaces(cfg.state_dir, cfg.projects)

@@ -86,6 +86,23 @@ The owner set three requirements for the review agent on the M4mini:
   - The owner chose to start this store empty. The old `~/.review-agent`
     is left untouched.
 
+- **Several models through Codex.** On 2026-12-21 the owner asked for four
+  reviewers: Claude, plus three models through CatBoss
+  (`catpaw-cli/gemini-4-neon`, `catpaw-cli/glm-5.4`, `catpaw-cli/kimi-k3`).
+  Claude's main session merges their reviews.
+  - `[codex] models` lists the models. Each one is a Codex reviewer of its
+    own, with its own thread per PR. It is named after the model, for
+    example `gemini`, `glm` and `kimi`.
+  - Several threads are stored as JSON in the review's `codex_thread_id`.
+    A lone `codex` reviewer still stores a plain thread id.
+  - In the challenge step, each reviewer checks every other reviewer's
+    findings. A finding is dropped when more reviewers refute it than
+    confirm it. With two reviewers this is the old rule.
+  - Provenance names every reviewer who found the finding, then who
+    confirmed, disputed or refuted it.
+  - A reviewer that fails drops out of the round, and the others go on.
+    Only Claude's failure fails the round.
+
 ## Alternatives
 
 - **Connect the reviewers with `catboss claude` and `catboss codex`.** These
@@ -157,6 +174,13 @@ The owner set three requirements for the review agent on the M4mini:
     for again, a second miss fails that engine, and the checker reports
     missing, extra and mistyped fields; small slips are patched without
     another turn. `pytest`: 98 passed, the same 1 failed.
+  - Tests for several reviewers:
+    - four reviewers challenge each other;
+    - the majority rule drops a finding;
+    - provenance and stored threads are correct;
+    - a failed reviewer leaves the round to the others;
+    - reviewers are named after their models.
+    `pytest`: 101 passed, the same 1 failed.
   - `swift test`: 23 tests, 1 skipped (live engine).
   - `macos/scripts/check-strings.py`: 172 keys, 0 problems.
 - **Gateway.** On the M4mini, CatBoss answered `/v1/models` with and without

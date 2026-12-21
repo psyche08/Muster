@@ -448,6 +448,34 @@ With `review.engines = ["claude", "codex"]` a round has three steps:
    `claude+codex` (both found it), `codex; confirmed by claude`,
    `claude; disputed by codex`, and so on.
 
+### Several models through Codex
+
+Through a gateway, Codex can carry several models, each a reviewer of its
+own:
+
+```toml
+[codex]
+models = ["vendor/model-a", "vendor/glm-5", "vendor/kimi-k3"]
+```
+
+Each model gets its own Codex thread per PR and is named after the model's
+last path segment up to the first `-` (`model`, `glm`, `kimi`; the whole
+segment when two would share a name). The three steps work the same:
+
+- **Review**: Claude and all the models review in parallel.
+- **Challenge**: each reviewer checks everyone else's findings. A finding
+  is dropped when more reviewers refute it than confirm it. Its author's
+  word does not count.
+- **Synthesis**: Claude merges the candidates. Provenance names every
+  reviewer that found a finding, then who confirmed, disputed or refuted
+  it, for example `kimi; confirmed by claude; disputed by glm`.
+
+Every reviewer's answer is checked against the output schema. Plain slips,
+such as a renamed or missing optional field, are patched. Otherwise the
+reviewer is asked once more. A reviewer that still fails, or fails in any
+other way, drops out of that round; the report names it, and the round
+goes on with the rest.
+
 If Codex fails or is not signed in, the round goes on with Claude alone and
 the report says so. Claude's per-round budget is split 60/15/25 over the
 three steps. Codex has no per-turn cost cap; `codex.timeout_s` bounds a turn,

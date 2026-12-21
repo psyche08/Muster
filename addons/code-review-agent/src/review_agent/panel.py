@@ -1,24 +1,28 @@
-"""One review round with one or two independent reviewers.
+"""One review round with Claude and any number of further reviewers.
 
-With Claude alone, the lead's review is the result. With Codex as well:
+With Claude alone, the lead's review is the result. With others (Codex, or
+several models through Codex, one reviewer each):
 
-1. review: both review the same change in parallel, each in its own session
+1. review: all review the same change in parallel, each in its own session
    for this PR;
-2. challenge: each checks the other's findings against the code, resuming
-   its own session so it keeps what it has read. A finding the other
-   reviewer refutes with evidence is dropped (and listed in the report);
+2. challenge: each checks the other reviewers' findings against the code,
+   resuming its own session so it keeps what it has read. A finding that
+   more reviewers refute with evidence than confirm is dropped (and listed
+   in the report);
 3. synthesis: the lead merges the rest into the final result and names, for
-   each final finding, the candidates it merged. Provenance (found by both,
-   confirmed by the other, or disputed) is computed from those ids here, not
-   taken from the model's word.
+   each final finding, the candidates it merged. Provenance (who found it,
+   who confirmed, disputed or refuted it) is computed from those ids here,
+   not taken from the model's word.
 
-Cross-model checking is the point of the second engine: the two models miss
-different things and are wrong in different ways.
+Cross-model checking is the point of the other reviewers: models miss
+different things and are wrong in different ways. A reviewer that fails
+leaves the round to the others; only the lead's failure fails the round.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -30,121 +34,172 @@ from .prompts import (
 )
 from .runner import AgentRequest, AgentResult, AgentRunner
 
-# Share of the round's Claude budget per turn when two engines review.
+# Share of the round's Claude budget per turn when others review too.
 LEAD_SHARE = {"review": 0.6, "challenge": 0.15, "synthesis": 0.25}
+LEAD = "claude"
 ID_PREFIX = {"claude": "C", "codex": "X"}
 
 
 @dataclass
 class PanelResult:
     result: AgentResult              # the final review; findings carry "provenance"
+    # The other reviewers' threads: a plain id for a lone "codex" reviewer,
+    # else JSON {name: id} (see encode_threads).
     codex_thread_id: str | None = None
     dropped: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
 
+def encode_threads(threads: dict[str, str | None]) -> str | None:
+    kept = {k: v for k, v in threads.items() if v}
+    if not kept:
+        return None
+    if list(kept) == ["codex"]:
+        return kept["codex"]
+    return json.dumps(kept, sort_keys=True)
+
+
+def decode_threads(value: str | dict[str, str] | None) -> dict[str, str]:
+    if not value:
+        return {}
+    if isinstance(value, dict):
+        return dict(value)
+    if value.startswith("{"):
+        try:
+            return {str(k): str(v) for k, v in json.loads(value).items()}
+        except (ValueError, AttributeError):
+            return {}
+    return {"codex": value}
+
+
 class ReviewPanel:
-    def __init__(self, lead: AgentRunner, second: AgentRunner | None = None, *, language: str = "English") -> None:
+    def __init__(self, lead: AgentRunner, others: AgentRunner | dict[str, AgentRunner] | None = None, *,
+                 language: str = "English") -> None:
         self.lead = lead
-        self.second = second
+        if others is None:
+            others = {}
+        elif not isinstance(others, dict):
+            others = {"codex": others}
+        self.others: dict[str, AgentRunner] = dict(others)
+        self.prefix = _prefixes([LEAD, *self.others])
         self.language = language
 
     async def run(self, req: AgentRequest, *, codex_system_prompt: str = "",
-                  codex_resume: str | None = None) -> PanelResult:
-        if self.second is None:
-            req.log("claude", "stage", "reviewing")
+                  codex_resume: str | dict[str, str] | None = None) -> PanelResult:
+        if not self.others:
+            req.log(LEAD, "stage", "reviewing")
             result = await self.lead.run(req)
-            _set_provenance(result, "claude")
+            _set_provenance(result, LEAD)
             return PanelResult(result)
 
+        old_threads = decode_threads(codex_resume)
         lead_req = replace(req, max_budget_usd=req.max_budget_usd * LEAD_SHARE["review"])
-        codex_req = replace(req, system_prompt=codex_system_prompt, resume=codex_resume, transcript_path=None)
-        req.log("panel", "stage", "reviewing: claude and codex in parallel")
-        lead, codex = await asyncio.gather(self.lead.run(lead_req), _guarded(self.second, codex_req))
-        costs = [lead.cost_usd, codex.cost_usd]
+        other_reqs = {name: replace(req, system_prompt=codex_system_prompt, resume=old_threads.get(name),
+                                    transcript_path=None) for name in self.others}
+        req.log("panel", "stage", f"reviewing: {', '.join([LEAD, *self.others])} in parallel")
+        results = await asyncio.gather(self.lead.run(lead_req),
+                                       *(_guarded(self.others[n], other_reqs[n]) for n in self.others))
+        lead, others = results[0], dict(zip(self.others, results[1:], strict=True))
+        costs = [r.cost_usd for r in results]
+        threads = {n: others[n].session_id or old_threads.get(n) for n in self.others}
         if not (lead.ok and lead.structured is not None):
-            return PanelResult(_total(lead, costs), codex.session_id)
-        if not (codex.ok and codex.structured is not None):
-            note = f"Codex did not finish its review ({'; '.join(codex.errors) or codex.subtype}); Claude only."
-            req.log("panel", "error", note)
-            _set_provenance(lead, "claude")
-            return PanelResult(_total(lead, costs), codex.session_id, notes=[note])
+            return PanelResult(_total(lead, costs), encode_threads(threads))
 
-        candidates = {"claude": _number(lead.structured, "claude"), "codex": _number(codex.structured, "codex")}
-        req.log("panel", "stage", f"challenging: {len(candidates['claude'])} claude and "
-                                  f"{len(candidates['codex'])} codex findings")
-        verdicts, lead_session, codex_session, challenge_costs = await self._challenge(
-            req, lead_req, codex_req, lead.session_id, codex.session_id, candidates)
+        notes: list[str] = []
+        for name, r in others.items():
+            if not (r.ok and r.structured is not None):
+                notes.append(f"{name} did not finish its review ({'; '.join(r.errors) or r.subtype}).")
+                req.log("panel", "error", notes[-1])
+        done = {n: r for n, r in others.items() if r.ok and r.structured is not None}
+        if not done:
+            notes.append("Claude only.")
+            _set_provenance(lead, LEAD)
+            return PanelResult(_total(lead, costs), encode_threads(threads), notes=notes)
+
+        reports = {LEAD: lead.structured, **{n: r.structured for n, r in done.items()}}
+        candidates = {n: self._number(rep, n) for n, rep in reports.items()}
+        req.log("panel", "stage", "challenging: " + ", ".join(f"{len(c)} {n}" for n, c in candidates.items())
+                + " findings")
+        sessions = {LEAD: lead.session_id, **{n: r.session_id for n, r in done.items()}}
+        verdicts, sessions, challenge_costs = await self._challenge(req, lead_req, other_reqs, sessions, candidates)
         costs += challenge_costs
+        threads.update({n: sessions[n] for n in done if sessions.get(n)})
 
-        everything = candidates["claude"] + candidates["codex"]
-        dropped = [c for c in everything if verdicts.get(c["_id"], {}).get("verdict") == "refuted"]
+        everything = [c for cs in candidates.values() for c in cs]
+        dropped = [c for c in everything if _refuted(verdicts.get(c["_id"], []))]
         kept = [c for c in everything if c not in dropped]
 
         req.log("panel", "stage", f"synthesizing: {len(kept)} findings kept, {len(dropped)} refuted")
         synth_req = replace(
-            req, stage="synthesis", output_schema=SYNTHESIS_SCHEMA, resume=lead_session,
+            req, stage="synthesis", output_schema=SYNTHESIS_SCHEMA, resume=sessions[LEAD],
             max_budget_usd=req.max_budget_usd * LEAD_SHARE["synthesis"],
-            prompt=build_synthesis_prompt(reports={"claude": lead.structured, "codex": codex.structured},
-                                          candidates=kept, verdicts=verdicts, dropped=dropped,
+            prompt=build_synthesis_prompt(reports=reports, candidates=kept, verdicts=verdicts, dropped=dropped,
                                           language=self.language))
         synth = await self.lead.run(synth_req)
         costs.append(synth.cost_usd)
-        notes: list[str] = []
         if synth.ok and synth.structured is not None:
             final = synth
             for f in final.structured.get("findings", []):
                 f["provenance"] = _provenance(f.pop("merged_from", []), everything, verdicts)
         else:
-            # Fall back to the lead's own review, without what Codex refuted.
-            notes.append(f"Merging the two reviews failed ({'; '.join(synth.errors) or synth.subtype}); "
-                         "this is Claude's review without the findings Codex refuted.")
+            # Fall back to the lead's own review, without what the others refuted.
+            notes.append(f"Merging the reviews failed ({'; '.join(synth.errors) or synth.subtype}); "
+                         "this is Claude's review without the findings the others refuted.")
             req.log("panel", "error", notes[-1])
             refuted = {c["_id"] for c in dropped}
             structured = dict(lead.structured)
-            structured["findings"] = []
-            for c in candidates["claude"]:
-                if c["_id"] not in refuted:
-                    structured["findings"].append(_strip(c) | {"provenance": _provenance([c["_id"]], everything,
-                                                                                         verdicts)})
+            structured["findings"] = [_strip(c) | {"provenance": _provenance([c["_id"]], everything, verdicts)}
+                                      for c in candidates[LEAD] if c["_id"] not in refuted]
             final = replace(lead, structured=structured)
-        final = replace(_total(final, costs), session_id=final.session_id or lead_session)
-        return PanelResult(final, codex_session, dropped=[_strip(c) | {"refuted_by": _other(c["_engine"]),
-                                                                      "evidence": verdicts[c["_id"]]["evidence"]}
-                                                          for c in dropped], notes=notes)
+        final = replace(_total(final, costs), session_id=final.session_id or sessions[LEAD])
+        return PanelResult(final, encode_threads(threads), notes=notes, dropped=[
+            _strip(c) | {"refuted_by": ", ".join(v["by"] for v in verdicts[c["_id"]] if v["verdict"] == "refuted"),
+                         "evidence": "\n".join(v.get("evidence", "") for v in verdicts[c["_id"]]
+                                               if v["verdict"] == "refuted")}
+            for c in dropped])
 
-    async def _challenge(self, req: AgentRequest, lead_req: AgentRequest, codex_req: AgentRequest,
-                         lead_session: str | None, codex_session: str | None,
-                         candidates: dict[str, list[dict[str, Any]]]):
-        """Each engine checks the other's findings; returns verdicts by candidate id."""
+    async def _challenge(self, req: AgentRequest, lead_req: AgentRequest, other_reqs: dict[str, AgentRequest],
+                         sessions: dict[str, str | None], candidates: dict[str, list[dict[str, Any]]]):
+        """Each reviewer checks the others' findings; returns verdicts by candidate id."""
         jobs: dict[str, Any] = {}
-        if candidates["codex"]:
-            jobs["claude"] = self.lead.run(replace(
-                lead_req, stage="challenge", output_schema=CHALLENGE_SCHEMA, resume=lead_session,
-                max_budget_usd=req.max_budget_usd * LEAD_SHARE["challenge"],
-                prompt=build_challenge_prompt(candidates["codex"], author="codex", language=self.language)))
-        if candidates["claude"]:
-            jobs["codex"] = _guarded(self.second, replace(
-                codex_req, stage="challenge", output_schema=CHALLENGE_SCHEMA, resume=codex_session,
-                prompt=build_challenge_prompt(candidates["claude"], author="claude", language=self.language)))
-        results = dict(zip(jobs, await asyncio.gather(*jobs.values()), strict=True))
-        verdicts: dict[str, dict[str, Any]] = {}
-        for engine, result in results.items():
-            if not (result.ok and result.structured):
-                req.log(engine, "error", f"challenge failed: {'; '.join(result.errors) or result.subtype}")
+        for name in candidates:
+            theirs = [c for n, cs in candidates.items() if n != name for c in cs]
+            if not theirs:
                 continue
-            # Only verdicts on the other engine's candidates count.
-            theirs = {c["_id"] for c in candidates[_other(engine)]}
+            authors = ", ".join(n for n, cs in candidates.items() if n != name and cs)
+            prompt = build_challenge_prompt(theirs, author=authors, language=self.language)
+            if name == LEAD:
+                jobs[name] = self.lead.run(replace(
+                    lead_req, stage="challenge", output_schema=CHALLENGE_SCHEMA, resume=sessions[LEAD],
+                    max_budget_usd=req.max_budget_usd * LEAD_SHARE["challenge"], prompt=prompt))
+            else:
+                jobs[name] = _guarded(self.others[name], replace(
+                    other_reqs[name], stage="challenge", output_schema=CHALLENGE_SCHEMA, resume=sessions[name],
+                    prompt=prompt))
+        results = dict(zip(jobs, await asyncio.gather(*jobs.values()), strict=True))
+        verdicts: dict[str, list[dict[str, Any]]] = {}
+        for name, result in results.items():
+            if not (result.ok and result.structured):
+                req.log(name, "error", f"challenge failed: {'; '.join(result.errors) or result.subtype}")
+                continue
+            # Only verdicts on the other reviewers' candidates count, one per reviewer.
+            theirs = {c["_id"] for n, cs in candidates.items() if n != name for c in cs}
+            seen: set[str] = set()
             for v in result.structured.get("verdicts", []):
-                if v.get("id") in theirs:
-                    verdicts[v["id"]] = v
-        lead_session = results["claude"].session_id if "claude" in results else lead_session
-        codex_session = results["codex"].session_id if "codex" in results else codex_session
-        return verdicts, lead_session, codex_session, [r.cost_usd for r in results.values()]
+                if v.get("id") in theirs and v["id"] not in seen:
+                    seen.add(v["id"])
+                    verdicts.setdefault(v["id"], []).append({**v, "by": name})
+            if result.session_id:
+                sessions[name] = result.session_id
+        return verdicts, sessions, [r.cost_usd for r in results.values()]
+
+    def _number(self, report: dict[str, Any], engine: str) -> list[dict[str, Any]]:
+        return [{**f, "_id": f"{self.prefix[engine]}{i}", "_engine": engine}
+                for i, f in enumerate(report.get("findings", []), start=1)]
 
 
 async def _guarded(runner: AgentRunner, req: AgentRequest) -> AgentResult:
-    """Run the second engine; its failure must not fail the round."""
+    """Run another reviewer; its failure must not fail the round."""
     try:
         return await runner.run(req)
     except Exception as exc:  # noqa: BLE001 - e.g. Codex not installed or not signed in
@@ -152,35 +207,48 @@ async def _guarded(runner: AgentRunner, req: AgentRequest) -> AgentResult:
                            cost_usd=0.0, errors=[f"{type(exc).__name__}: {exc}"])
 
 
-def _number(report: dict[str, Any], engine: str) -> list[dict[str, Any]]:
-    return [{**f, "_id": f"{ID_PREFIX[engine]}{i}", "_engine": engine}
-            for i, f in enumerate(report.get("findings", []), start=1)]
+def _prefixes(names: list[str]) -> dict[str, str]:
+    """Candidate id prefixes: C for Claude, X for a lone Codex, else the first
+    letter, or the whole name when that letter is taken."""
+    out: dict[str, str] = {}
+    for name in names:
+        prefix = ID_PREFIX.get(name) or name[:1].upper()
+        if prefix in out.values() or not prefix.isalpha():
+            prefix = "".join(ch for ch in name.upper() if ch.isalnum()) or f"R{len(out)}"
+        out[name] = prefix
+    return out
+
+
+def _refuted(said: list[dict[str, Any]]) -> bool:
+    refuted = sum(v.get("verdict") == "refuted" for v in said)
+    confirmed = sum(v.get("verdict") == "confirmed" for v in said)
+    return refuted > confirmed
 
 
 def _strip(candidate: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in candidate.items() if not k.startswith("_")}
 
 
-def _other(engine: str) -> str:
-    return "codex" if engine == "claude" else "claude"
-
-
-def _provenance(ids: list[str], candidates: list[dict[str, Any]], verdicts: dict[str, dict[str, Any]]) -> str:
-    """Who found a finding and what the other reviewer said about it."""
+def _provenance(ids: list[str], candidates: list[dict[str, Any]],
+                verdicts: dict[str, list[dict[str, Any]]]) -> str:
+    """Who found a finding and what the other reviewers said about it."""
     by_id = {c["_id"]: c for c in candidates}
     found = [by_id[i] for i in ids if i in by_id]
-    engines = sorted({c["_engine"] for c in found})
-    if len(engines) == 2:
-        return "claude+codex"
+    engines = sorted({c["_engine"] for c in found}, key=lambda e: (e != LEAD, e))
     if not engines:
         return "synthesis"
-    engine = engines[0]
-    said = {verdicts[c["_id"]]["verdict"] for c in found if c["_id"] in verdicts}
-    if "confirmed" in said:
-        return f"{engine}; confirmed by {_other(engine)}"
-    if "uncertain" in said:
-        return f"{engine}; disputed by {_other(engine)}"
-    return f"{engine}; not challenged"
+    head = "+".join(engines)
+    said: dict[str, set[str]] = {}
+    for c in found:
+        for v in verdicts.get(c["_id"], []):
+            if v["by"] not in engines:
+                said.setdefault(v["verdict"], set()).add(v["by"])
+    parts = [f"{word} by {', '.join(sorted(said[key], key=lambda e: (e != LEAD, e)))}"
+             for key, word in (("confirmed", "confirmed"), ("uncertain", "disputed"), ("refuted", "refuted"))
+             if said.get(key)]
+    if len(engines) > 1:
+        return "; ".join([head, *parts])
+    return "; ".join([head, *(parts or ["not challenged"])])
 
 
 def _set_provenance(result: AgentResult, value: str) -> None:

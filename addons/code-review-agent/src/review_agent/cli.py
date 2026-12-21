@@ -36,7 +36,7 @@ from typing import Any, Callable
 
 from . import mcode
 from .budget import CreditLedger
-from .config import Config, ConfigError, load_config
+from .config import Config, ConfigError, load_config, reviewer_names
 from .memory import KINDS, MemoryStore
 from .notify import (Notifier, render_budget, render_findings, render_outcome, render_queued, render_review,
                      render_reviews)
@@ -56,12 +56,12 @@ def _default_runner(cfg: Config) -> AgentRunner:
 
 
 def _orchestrator(cfg: Config, store: Store, runner_factory: RunnerFactory) -> Orchestrator:
-    second = None
+    others = None
     if "codex" in cfg.review.engines:
         from .codex_runner import CodexRunner
 
-        second = CodexRunner(cfg)
-    return Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory), second_runner=second)
+        others = {name: CodexRunner(cfg, model=model, name=name) for name, model in reviewer_names(cfg.codex).items()}
+    return Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory), second_runner=others)
 
 
 def build_parser() -> argparse.ArgumentParser:
