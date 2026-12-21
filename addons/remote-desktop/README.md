@@ -110,7 +110,11 @@ and pkg-config. The first build downloads pinned dependencies. Set
 trees stay in the Cargo build cache. The native
 engine uses static codec, Opus and OpenSSL libraries and the macOS SDK's curl.
 The build checks every runtime library reference and signs the bundled host.
-Its matching source archive lives in `Contents/Resources/ThirdParty`.
+Its matching source archive is written beside the bundle (`HostSources/` in
+Xcode's products directory) and published with the packages; the app carries
+`Contents/Resources/ThirdParty/Host-Sources.txt`, which names the archive,
+its SHA-256 and where to download it. Source archives leave out the AMF
+SDK's prebuilt `Thirdparty/` binaries (ADR 0016).
 The private capture executable sits beside musterd in Contents/MacOS. The foreground
 Muster app requests the OS permissions; the capture tool only preflights them. Source builds and private handshakes can be tested on a locked Mac.
 Test ScreenCaptureKit on the signed-in physical console. Record the unlocked desktop and the locked login surface separately. See [ADR 0016](../../docs/adr/0016-remote-desktop.md).

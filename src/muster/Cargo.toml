@@ -81,5 +81,11 @@ all = "warn"
 [profile.dev]
 debug = "line-tables-only"
 
+# Release executables are linked whole: cross-crate thin LTO over a single
+# codegen unit per crate trims duplicated monomorphized code (ADR 0018).
+# Symbols are stripped when a platform packages them, not here: on Windows
+# `strip` would also drop the PDBs.
 [profile.release]
 debug = 1
+lto = "thin"
+codegen-units = 1

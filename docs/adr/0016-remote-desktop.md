@@ -41,6 +41,16 @@ replaces". Building the engines is described in
   separate executables. The combined binary and source distribution is
   reviewed before an app that embeds an engine is released. (was 0242, 0280,
   0301)
+- The engines' corresponding source is published beside the packages that
+  carry them, never inside an installed app. On macOS `build-host.py`
+  writes `Muster-Host-Sources-macos-<arch>-<sha256 prefix>.tar.gz` outside
+  the bundle, and the app carries `Resources/ThirdParty/Host-Sources.txt`
+  naming that file, its SHA-256 and size, the GitHub releases and the
+  site's `desktop/` URL (GPLv3 §6(d)). Windows already ships its
+  `-sources.zip` beside the MSI. A source archive leaves out the AMD AMF
+  SDK's `Thirdparty/` tree: prebuilt Windows FFmpeg DLLs, import libraries
+  and PDBs that are not source and that no Muster build uses. (amended
+  2026-12-21)
 - The Sunshine build binds only IPv4 loopback and starts no web UI, UPnP,
   mDNS or tray. It removes PIN pairing and configured application launches
   and captures only the desktop. It reads one session certificate and the
@@ -382,5 +392,14 @@ replaces". Building the engines is described in
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-21. The 1.9.4 Mac ZIP was 760 MB, 680 MB of it
+  `Resources/ThirdParty/Host-Sources.tar.gz` inside the app; 1.24 GB of that
+  archive's 1.65 GB were the AMF SDK's prebuilt Windows FFmpeg binaries. Every
+  automatic update downloaded it again, since the feed carries full packages
+  only. The owner chose a URL notice over bundled source. Publish the
+  archive beside the packages, put a notice with its name, digest and
+  download locations in the app, and leave `AMF/Thirdparty` out of both
+  platforms' source archives. Excluding that tree alone took the macOS
+  archive from 683 MB to 244 MB when 1.9.4's was repacked. Unit tests cover
+  the filter and the notice; a signed release build, its packaging and the
+  published archive are verified with the next Mac release.
