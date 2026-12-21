@@ -185,7 +185,7 @@ struct FileProtectionSettings: View {
 
 /// A program's records: a line with its icon, name, counts and newest time
 /// that opens to the program's identity and every record, newest first.
-private struct FileGuardEventGroup: View {
+struct FileGuardEventGroup: View {
     let group: Muster_App_FileGuardEventGroupView
     @Binding var open: Bool
 

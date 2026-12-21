@@ -25946,6 +25946,106 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a FileGuardEventGroupView. */
+        interface IFileGuardEventGroupView {
+
+            /** FileGuardEventGroupView key */
+            key?: (string|null);
+
+            /** FileGuardEventGroupView title */
+            title?: (string|null);
+
+            /** FileGuardEventGroupView process */
+            process?: (string|null);
+
+            /** FileGuardEventGroupView signingId */
+            signingId?: (string|null);
+
+            /** FileGuardEventGroupView app */
+            app?: (string|null);
+
+            /** FileGuardEventGroupView summary */
+            summary?: (string|null);
+
+            /** FileGuardEventGroupView denied */
+            denied?: (boolean|null);
+
+            /** FileGuardEventGroupView time */
+            time?: (string|null);
+
+            /** FileGuardEventGroupView events */
+            events?: (muster.app.IFileGuardEventView[]|null);
+        }
+
+        /** Represents a FileGuardEventGroupView. */
+        class FileGuardEventGroupView implements IFileGuardEventGroupView {
+
+            /**
+             * Constructs a new FileGuardEventGroupView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IFileGuardEventGroupView);
+
+            /** FileGuardEventGroupView key. */
+            public key: string;
+
+            /** FileGuardEventGroupView title. */
+            public title: string;
+
+            /** FileGuardEventGroupView process. */
+            public process: string;
+
+            /** FileGuardEventGroupView signingId. */
+            public signingId: string;
+
+            /** FileGuardEventGroupView app. */
+            public app: string;
+
+            /** FileGuardEventGroupView summary. */
+            public summary: string;
+
+            /** FileGuardEventGroupView denied. */
+            public denied: boolean;
+
+            /** FileGuardEventGroupView time. */
+            public time: string;
+
+            /** FileGuardEventGroupView events. */
+            public events: muster.app.IFileGuardEventView[];
+
+            /**
+             * Creates a new FileGuardEventGroupView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns FileGuardEventGroupView instance
+             */
+            public static create(properties?: muster.app.IFileGuardEventGroupView): muster.app.FileGuardEventGroupView;
+
+            /**
+             * Encodes the specified FileGuardEventGroupView message. Does not implicitly {@link muster.app.FileGuardEventGroupView.verify|verify} messages.
+             * @param message FileGuardEventGroupView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IFileGuardEventGroupView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a FileGuardEventGroupView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns FileGuardEventGroupView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardEventGroupView;
+
+            /**
+             * Gets the default type url for FileGuardEventGroupView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of a FileGuardView. */
         interface IFileGuardView {
 
@@ -25991,9 +26091,6 @@ export namespace muster {
             /** FileGuardView message */
             message?: (string|null);
 
-            /** FileGuardView events */
-            events?: (muster.app.IFileGuardEventView[]|null);
-
             /** FileGuardView operations */
             operations?: (muster.app.IFileGuardOperationView[]|null);
 
@@ -26029,6 +26126,9 @@ export namespace muster {
 
             /** FileGuardView othersHint */
             othersHint?: (string|null);
+
+            /** FileGuardView eventGroups */
+            eventGroups?: (muster.app.IFileGuardEventGroupView[]|null);
         }
 
         /** Represents a FileGuardView. */
@@ -26082,9 +26182,6 @@ export namespace muster {
             /** FileGuardView message. */
             public message: string;
 
-            /** FileGuardView events. */
-            public events: muster.app.IFileGuardEventView[];
-
             /** FileGuardView operations. */
             public operations: muster.app.IFileGuardOperationView[];
 
@@ -26120,6 +26217,9 @@ export namespace muster {
 
             /** FileGuardView othersHint. */
             public othersHint: string;
+
+            /** FileGuardView eventGroups. */
+            public eventGroups: muster.app.IFileGuardEventGroupView[];
 
             /**
              * Creates a new FileGuardView instance using the specified properties.
