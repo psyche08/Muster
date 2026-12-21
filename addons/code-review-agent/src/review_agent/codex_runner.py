@@ -81,10 +81,27 @@ class CodexRunner:
                 inputs += [SkillInput(name, str(skill_file(name))) for name in REVIEW_SKILLS]
             turn = await thread.turn(inputs, output_schema=req.output_schema, effort=self.cfg.codex.effort)
             final, usage, error = await self._follow(turn, req)
-        structured = _parse_json(final)
+            structured = _parse_json(final)
+            problems = schema_problems(structured, req.output_schema) if structured is not None else []
+            if error is None and final and (structured is None or problems):
+                # A model behind a gateway may not hold to the output schema
+                # (seen with catpaw-cli/gemini-4-neon on 2026-12-21: findings
+                # without "project", "description" for "detail"). Ask once more
+                # in the same thread; a second miss fails this engine only.
+                why = "; ".join(problems[:10]) or "the answer is not a JSON object"
+                req.log("codex", "error", f"answer does not match the output schema ({why}); asking again")
+                turn = await thread.turn([TextInput(repair_prompt(why))], output_schema=req.output_schema,
+                                         effort=self.cfg.codex.effort)
+                final, more, error = await self._follow(turn, req)
+                usage = _add_usage(usage, more)
+                structured = _parse_json(final)
+                problems = schema_problems(structured, req.output_schema) if structured is not None else []
         errors = [error] if error else []
         if final and structured is None:
             errors.append("the final answer is not JSON matching the output schema")
+        elif problems:
+            errors.append("the final answer does not match the output schema: " + "; ".join(problems[:10]))
+            structured = None
         return AgentResult(
             ok=error is None and structured is not None, subtype="success" if error is None else "error",
             structured=structured, text=final or "", session_id=thread.id, cost_usd=self._cost(usage),
@@ -170,3 +187,52 @@ def _parse_json(text: str | None) -> dict[str, Any] | None:
     except json.JSONDecodeError:
         return None
     return value if isinstance(value, dict) else None
+
+
+def repair_prompt(problems: str) -> str:
+    return ("Your final answer does not match the required JSON output schema: "
+            f"{problems}. Reply again with only the corrected JSON object: the same review, "
+            "every required field present under its exact name, and nothing else.")
+
+
+def schema_problems(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
+    """Where value breaks the subset of JSON Schema the output schemas use:
+    type, enum, required, properties, additionalProperties false, items."""
+    problems: list[str] = []
+    types = schema.get("type")
+    if types is not None:
+        allowed = types if isinstance(types, list) else [types]
+        if not any(_is_type(value, t) for t in allowed):
+            return [f"{path} should be {' or '.join(allowed)}"]
+    if "enum" in schema and value not in schema["enum"]:
+        problems.append(f"{path} should be one of {schema['enum']}")
+    if isinstance(value, dict):
+        props = schema.get("properties", {})
+        for key in schema.get("required", []):
+            if key not in value:
+                problems.append(f"{path}.{key} is missing")
+        if schema.get("additionalProperties") is False:
+            problems += [f"{path}.{key} is not allowed" for key in value if key not in props]
+        for key, sub in props.items():
+            if key in value:
+                problems += schema_problems(value[key], sub, f"{path}.{key}")
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        for i, item in enumerate(value):
+            problems += schema_problems(item, schema["items"], f"{path}[{i}]")
+    return problems
+
+
+def _is_type(value: Any, name: str) -> bool:
+    if name == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if name == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, {"string": str, "boolean": bool, "null": type(None), "array": list,
+                              "object": dict}[name])
+
+
+def _add_usage(a: dict[str, Any] | None, b: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not a or not b:
+        return a or b
+    return {k: (a.get(k, 0) + b.get(k, 0)) if isinstance(a.get(k, 0), (int, float)) else b.get(k)
+            for k in {*a, *b}}

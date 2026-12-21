@@ -121,6 +121,14 @@ The owner set three requirements for the review agent on the M4mini:
 - Through a gateway, the ledger records the SDKs' cost estimates at list
   prices, not what the gateway charges. Codex's cost is 0 unless `[codex]`
   sets prices.
+- A model behind the gateway may not hold to the output schema that the
+  Codex SDK passes on. On 2026-12-21, `catpaw-cli/gemini-4-neon` returned
+  findings with no `project` and with `description` for `detail`. The panel
+  then raised `KeyError: 'project'`, and four MCode rounds failed with
+  Claude's review lost. The Codex runner now checks each answer against the
+  schema itself. It asks once more in the same thread, naming what is wrong.
+  A second miss fails Codex only, and the round goes on with Claude's
+  review.
 - A Developer ID build needs that identity in the keychain. Notarization is
   still needed before the app is given to other people.
 
@@ -138,6 +146,10 @@ The owner set three requirements for the review agent on the M4mini:
     - `claude-login` and `codex-login` in gateway mode;
     - `claude-login` in Claude's home without credentials;
     - `CLAUDE_CONFIG_DIR` in the runner's options.
+  - Later, tests for the schema check: an answer off the schema is asked
+    for again, a second miss fails that engine, and the checker reports
+    missing, extra and mistyped fields. `pytest`: 96 passed, the same 1
+    failed.
   - `swift test`: 23 tests, 1 skipped (live engine).
   - `macos/scripts/check-strings.py`: 172 keys, 0 problems.
 - **Gateway.** On the M4mini, CatBoss answered `/v1/models` with and without

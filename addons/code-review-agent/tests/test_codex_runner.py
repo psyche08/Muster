@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import enum
+import json
 import sys
 import types
 from dataclasses import dataclass
@@ -85,10 +86,11 @@ def message(text, phase="final_answer"):
 class FakeSdk:
     """Records how the runner drives Codex; plays back scripted events."""
 
-    def __init__(self, events, delay=0.0):
+    def __init__(self, events, delay=0.0, more=None):
         self.events = events
         self.delay = delay
         self.calls = []
+        self.more = list(more or [])  # events for later turns, one list each
 
     def module(self):
         sdk = self
@@ -130,19 +132,34 @@ class FakeSdk:
 
     async def stream(self):
         await asyncio.sleep(self.delay)
-        for e in self.events:
+        events = self.events
+        if self.more and sum(c[0] == "turn" for c in self.calls) > 1:
+            events = self.more.pop(0)
+        for e in events:
             yield e
 
 
 @pytest.fixture
 def codex(monkeypatch):
-    def install(events, delay=0.0):
-        sdk = FakeSdk(events, delay)
+    def install(events, delay=0.0, more=None):
+        sdk = FakeSdk(events, delay, more)
         mod, sub = sdk.module()
         monkeypatch.setitem(sys.modules, "openai_codex", mod)
         monkeypatch.setitem(sys.modules, "openai_codex.types", sub)
         return sdk
     return install
+
+
+GOOD_FINDING = {"project": "api", "file": "a.py", "line": 3, "severity": "minor", "category": "docs",
+                "title": "t", "detail": "d", "suggestion": "s", "existing_id": None}
+
+
+def review(findings):
+    return json.dumps({"verdict": "comment", "summary": "s",
+                       "design": {"applies": False, "approach": "", "alternatives": [], "verdict": "sound",
+                                  "rationale": ""},
+                       "findings": findings, "previous_findings": [], "checks": [], "cross_project": [],
+                       "memory_suggestions": []})
 
 
 def request(tmp_path, **kw):
@@ -154,7 +171,7 @@ async def test_review_turn_is_read_only_with_the_kit(tmp_path, repos, codex):
     cfg = make_config(tmp_path, repos, codex={"model": "gpt-test", "effort": "medium", "input_usd_per_mtok": 2.0,
                                               "cached_input_usd_per_mtok": 0.5, "output_usd_per_mtok": 8.0})
     command = event("item/completed", SimpleNamespace(item=CommandExecutionThreadItem(command="git diff main")))
-    sdk = codex([command, message("Reading server.py", "commentary"), message('{"verdict": "approve"}'),
+    sdk = codex([command, message("Reading server.py", "commentary"), message(review([])),
                  event("thread/tokenUsage/updated", usage(input_tokens=1_000_000, cached_input_tokens=400_000,
                                                           output_tokens=100_000)), completed()])
     logged = []
@@ -162,7 +179,7 @@ async def test_review_turn_is_read_only_with_the_kit(tmp_path, repos, codex):
     req.log = lambda *a: logged.append(a)
     result = await CodexRunner(cfg).run(req)
 
-    assert result.ok and result.structured == {"verdict": "approve"} and result.session_id == "thread-9"
+    assert result.ok and result.structured == json.loads(review([])) and result.session_id == "thread-9"
     assert result.cost_usd == pytest.approx((600_000 * 2.0 + 400_000 * 0.5 + 100_000 * 8.0) / 1e6)
     (_, config), (_, start), (_, inputs, turn) = sdk.calls
     assert config["config_overrides"] == CONFIG_OVERRIDES and 'web_search="disabled"' in CONFIG_OVERRIDES
@@ -195,6 +212,38 @@ async def test_failed_turn_and_bad_answer_are_errors(tmp_path, repos, codex):
     assert not bad.ok and "not JSON" in bad.errors[0] and bad.text == "not json"
 
 
+async def test_an_answer_off_the_schema_is_asked_for_again(tmp_path, repos, codex):
+    # catpaw-cli/gemini-4-neon on 2026-12-21: no "project", "description" for "detail".
+    off = {k: v for k, v in GOOD_FINDING.items() if k not in ("project", "detail")} | {"description": "d"}
+    sdk = codex([message(review([off])), event("thread/tokenUsage/updated", usage(input_tokens=10, output_tokens=2)), completed()],
+                more=[[message(review([GOOD_FINDING])), event("thread/tokenUsage/updated", usage(input_tokens=5, output_tokens=1)), completed()]])
+    result = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path))
+    assert result.ok and result.structured["findings"] == [GOOD_FINDING]
+    turns = [c for c in sdk.calls if c[0] == "turn"]
+    assert len(turns) == 2
+    again = turns[1][1][0].text
+    assert "$.findings[0].project is missing" in again and "$.findings[0].description is not allowed" in again
+    assert result.usage == {"input_tokens": 15, "output_tokens": 3}
+
+
+async def test_an_answer_still_off_the_schema_fails_this_engine(tmp_path, repos, codex):
+    off = {k: v for k, v in GOOD_FINDING.items() if k != "project"}
+    codex([message(review([off])), completed()], more=[[message(review([off])), completed()]])
+    result = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path))
+    assert not result.ok and result.structured is None
+    assert "does not match the output schema: $.findings[0].project is missing" in result.errors[0]
+
+
+def test_schema_problems():
+    from review_agent.codex_runner import schema_problems
+    from review_agent.prompts import REVIEW_OUTPUT_SCHEMA
+    assert schema_problems(json.loads(review([GOOD_FINDING])), REVIEW_OUTPUT_SCHEMA) == []
+    bad = json.loads(review([GOOD_FINDING | {"line": "3", "severity": "huge"}]))
+    assert schema_problems(bad, REVIEW_OUTPUT_SCHEMA) == [
+        "$.findings[0].line should be integer or null", "$.findings[0].severity should be one of "
+        + str(REVIEW_OUTPUT_SCHEMA["properties"]["findings"]["items"]["properties"]["severity"]["enum"])]
+
+
 async def test_timeout(tmp_path, repos, codex):
     codex([completed()], delay=5)
     cfg = make_config(tmp_path, repos, codex={"timeout_s": 0.05})
@@ -221,7 +270,7 @@ def test_codex_login_uses_the_review_home(tmp_path, repos, capfd):
 
 
 async def test_runner_passes_the_review_home(tmp_path, repos, codex):
-    sdk = codex([message("{}"), completed()])
+    sdk = codex([message(review([])), completed()])
     cfg = make_config(tmp_path, repos, codex={"home": str(tmp_path / "ch")})
     await CodexRunner(cfg).run(request(tmp_path))
     assert sdk.calls[0][1]["env"] == {"CODEX_HOME": str(tmp_path / "ch")}
@@ -230,7 +279,7 @@ async def test_runner_passes_the_review_home(tmp_path, repos, codex):
 async def test_gateway_gets_its_own_model_provider(tmp_path, repos, codex, monkeypatch):
     monkeypatch.delenv("GW_KEY", raising=False)
     gateway = {"mode": "gateway", "gateway_url": "http://127.0.0.1:3425", "gateway_key_env": "GW_KEY"}
-    sdk = codex([message("{}"), completed()])
+    sdk = codex([message(review([])), completed()])
     cfg = make_config(tmp_path, repos, auth=gateway, codex={"model": "openai/gpt-test"})
     await CodexRunner(cfg).run(request(tmp_path))
     (_, config), (_, start), _ = sdk.calls
@@ -241,7 +290,7 @@ async def test_gateway_gets_its_own_model_provider(tmp_path, repos, codex, monke
     assert config["env"] == {"CODEX_HOME": str(cfg.state_dir / "codex")} and start["model"] == "openai/gpt-test"
 
     monkeypatch.setenv("GW_KEY", "gw-test")
-    sdk = codex([message("{}"), completed()])
+    sdk = codex([message(review([])), completed()])
     await CodexRunner(cfg).run(request(tmp_path))
     config = sdk.calls[0][1]
     assert config["config_overrides"][-1] == 'model_providers.review_gateway.env_key="GW_KEY"'
