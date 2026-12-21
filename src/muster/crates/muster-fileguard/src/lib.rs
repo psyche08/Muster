@@ -39,8 +39,9 @@ pub use import::{Imported, import_policy};
 pub use lineage::{Identity, Lineage, MAX_DEPTH, Pid};
 pub use names::{same_name, within};
 pub use profile::{
-    ACCESS_PROFILE_IDENTIFIER, EXTENSION_IDENTIFIER, POLICY_DOMAIN, POLICY_KEY, PROFILE_IDENTIFIER,
-    access_profile, extension_requirement, policy_profile,
+    ACCESS_PROFILE_IDENTIFIER, EXTENSION_IDENTIFIER, POLICY_DOMAIN, POLICY_FILE, POLICY_FILE_KEY,
+    POLICY_FILE_NAME, POLICY_KEY, PROFILE_IDENTIFIER, STATE_DIR, access_profile,
+    extension_requirement, policy_profile,
 };
 pub use rules::{
     Allowed, DEFAULT_PATHS, DroppedRule, FORMAT, FORMAT_V1, FORMAT_VERSION, Field, Listed,

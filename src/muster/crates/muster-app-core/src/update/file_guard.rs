@@ -249,7 +249,6 @@ impl FileGuard {
                         self.profile = Some(set.rules.clone());
                         self.polls_left = POLLS;
                         Some(Request::Profile(policy_profile(
-                            &set,
                             muster_i18n::text(k::file_guard::PROFILE_NAME),
                             muster_i18n::text(k::file_guard::PROFILE_DESCRIPTION),
                         )))
@@ -354,8 +353,9 @@ impl FileGuard {
                 self.observe(facts);
                 if !result.ok && !error.is_empty() {
                     self.message = error;
+                    return None;
                 }
-                None
+                self.apply_profile_draft()
             }
             Step::Activate | Step::Deactivate => {
                 let outcome = if result.ok {
@@ -398,9 +398,10 @@ impl FileGuard {
         if facts.reachable {
             match ExtensionStatus::parse(&facts.status) {
                 Ok(status) => {
-                    // The profile handed to System Settings is in force:
-                    // the draft it carried is no longer a change.
-                    if status.managed && self.profile.as_ref() == Some(&status.rules.rules) {
+                    // The profile handed to System Settings is in force with
+                    // the draft it was installed for: no longer a change.
+                    let forced = status.managed || !status.policy_file.is_empty();
+                    if forced && self.profile.as_ref() == Some(&status.rules.rules) {
                         self.profile = None;
                         if self.dirty && self.draft == status.rules.rules {
                             self.dirty = false;
@@ -427,6 +428,30 @@ impl FileGuard {
             self.outcome = None;
         }
         self.facts = Some(facts);
+    }
+
+    /// The profile handed to System Settings is in place and names the
+    /// policy file the extension writes (ADR 0023): the draft it was
+    /// installed for is applied, which writes it there. A draft changed
+    /// since stays a change for the user to apply.
+    fn apply_profile_draft(&mut self) -> Option<Request> {
+        let status = self.status.as_ref()?;
+        if status.managed || status.policy_file.is_empty() || !status.editable {
+            return None;
+        }
+        if self.busy.is_some() || self.editor.is_some() {
+            return None;
+        }
+        let rules = self.profile.take()?;
+        if self.draft != rules {
+            return None;
+        }
+        let set = RuleSet::new(self.base_revision + 1, rules)
+            .normalize()
+            .ok()?;
+        self.dirty = true;
+        self.message.clear();
+        self.request(Step::Apply, set.to_json())
     }
 
     /// Ask again while the user is expected to act in System Settings.
@@ -511,7 +536,8 @@ impl FileGuard {
                     && self.status.as_ref().is_some_and(|s| s.editable)))
     }
 
-    /// A profile forces the rules: only a newer profile replaces them.
+    /// A profile that carries the rules, or names a policy file the
+    /// extension does not write, leaves nothing to apply from here.
     fn can_apply(&self) -> bool {
         self.can_edit() && !self.local() && self.dirty && self.editor.is_none() && !self.managed()
     }
@@ -520,10 +546,23 @@ impl FileGuard {
         self.status.as_ref().is_some_and(|s| s.managed)
     }
 
-    /// The draft as a profile: whoever may manage the rules, once there is
-    /// a rule that stops something.
+    /// The profile that names the policy file (ADR 0023), installed with
+    /// the draft: whoever may manage the rules, once there is a rule that
+    /// stops something, until a profile names one. Only for this build's
+    /// extension: one of an earlier build does not read a policy file, and
+    /// drops the rules of a profile it cannot read.
     fn can_install_profile(&self) -> bool {
-        self.can_edit() && self.editor.is_none() && self.draft.iter().any(|r| !r.inert())
+        self.can_edit()
+            && self.editor.is_none()
+            && self.draft.iter().any(|r| !r.inert())
+            && self
+                .status
+                .as_ref()
+                .is_none_or(|s| s.policy_file.is_empty())
+            && self.facts.as_ref().is_none_or(|facts| {
+                self.enabled_version()
+                    .is_none_or(|version| version == facts.bundle_version)
+            })
     }
 
     /// A signed build can describe its own extension for an MDM server.
@@ -623,8 +662,15 @@ impl FileGuard {
                 if !status.load_error.is_empty() {
                     notes.push(t!(file_guard::RULES_UNREADABLE, error = status.load_error));
                 }
-                if status.managed {
+                if status.managed && status.policy_file.is_empty() {
                     notes.push(t!(file_guard::MANAGED));
+                } else if status.managed {
+                    notes.push(t!(
+                        file_guard::POLICY_FILE_MANAGED,
+                        path = status.policy_file
+                    ));
+                } else if !status.policy_file.is_empty() {
+                    notes.push(t!(file_guard::POLICY_FILE, path = status.policy_file));
                 }
                 if !status.policy_error.is_empty() {
                     notes.push(t!(file_guard::POLICY_REFUSED, error = status.policy_error));
@@ -1881,6 +1927,7 @@ pub(crate) fn view(state: &State) -> Option<app::FileGuardView> {
 mod tests {
     use super::*;
     use app::file_guard_facts::Installed;
+    use muster_fileguard::{POLICY_FILE, POLICY_FILE_KEY};
     use muster_i18n::Key;
 
     fn act(action: Action) -> app::FileGuardAction {
@@ -2089,23 +2136,46 @@ mod tests {
         else {
             panic!("no profile");
         };
-        assert!(
-            String::from_utf8(profile)
-                .unwrap()
-                .contains("tree:team:ABCDE12345")
-        );
+        // The profile names the policy file; the rules go there.
+        let profile = String::from_utf8(profile).unwrap();
+        assert!(profile.contains(&format!("<key>{POLICY_FILE_KEY}</key>")));
+        assert!(profile.contains(POLICY_FILE));
+        assert!(!profile.contains("ABCDE12345"));
         assert_eq!(guard.view(0).message, t!(file_guard::PROFILE_OPENED_FIRST));
 
-        // The extension starts with the profile's rules in force.
-        let forced = with_status(running(ClientState::Running, guard.draft.clone()), |s| {
-            s.managed = true;
+        // The extension starts with the profile in place and the policy
+        // file seeded from the rules in force, none yet: the draft the
+        // profile was installed for is applied, which writes it there.
+        let started = with_status(running(ClientState::Running, Vec::new()), |s| {
+            s.policy_file = POLICY_FILE.into();
         });
-        guard.effect_result(Step::Status, &answer(true, forced));
+        let Some(Request::Effect(Step::Apply, rules)) =
+            guard.effect_result(Step::Status, &answer(true, started))
+        else {
+            panic!("the draft was not applied");
+        };
+        let rules = RuleSet::parse(&rules).unwrap().rules;
+        assert_eq!(rules, guard.draft);
+        let applied = app::FileGuardFacts {
+            applied: true,
+            ..Default::default()
+        };
+        guard.effect_result(Step::Apply, &answer(true, applied));
+        let in_file = with_status(running(ClientState::Running, rules), |s| {
+            s.policy_file = POLICY_FILE.into();
+        });
+        guard.effect_result(Step::Status, &answer(true, in_file));
         let view = guard.view(0);
         assert_eq!(view.state, Phase::Active as i32);
         assert!(!view.dirty);
         assert_eq!(view.message, t!(file_guard::RULES_APPLIED));
-        assert_eq!(view.install_profile_label, t!(file_guard::UPDATE_PROFILE));
+        assert!(
+            view.detail
+                .contains(&t!(file_guard::POLICY_FILE, path = POLICY_FILE))
+        );
+        // Nothing left to install: the next change is an apply.
+        assert!(!view.can_install_profile);
+        assert!(!guard.wants_poll());
     }
 
     #[test]
@@ -2235,24 +2305,31 @@ mod tests {
             panic!("no profile");
         };
         let profile = String::from_utf8(profile).unwrap();
-        assert!(profile.contains("<key>FileAccessPolicy</key>"));
-        assert!(profile.contains("/Users/example/Contracts"));
+        assert!(profile.contains(&format!("<key>{POLICY_FILE_KEY}</key>")));
+        assert!(!profile.contains("/Users/example/Contracts"));
         assert_eq!(guard.view(0).message, t!(file_guard::PROFILE_OPENED));
         // Waiting for the extension to read it, though the page is active.
         assert!(guard.wants_poll());
 
-        let forced = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
-            s.managed = true;
+        // The extension seeded the policy file with the rules in force,
+        // which are the draft: nothing to apply.
+        let in_file = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
+            s.policy_file = POLICY_FILE.into();
         });
-        guard.effect_result(Step::Status, &answer(true, forced));
+        assert_eq!(
+            guard.effect_result(Step::Status, &answer(true, in_file)),
+            None
+        );
         assert!(!guard.wants_poll());
         let view = guard.view(0);
         assert_eq!(view.message, t!(file_guard::RULES_APPLIED));
-        assert!(view.detail.contains(&t!(file_guard::MANAGED)));
-        assert_eq!(view.install_profile_label, t!(file_guard::UPDATE_PROFILE));
-        assert!(view.can_edit && view.can_install_profile);
+        assert!(
+            view.detail
+                .contains(&t!(file_guard::POLICY_FILE, path = POLICY_FILE))
+        );
+        assert!(view.can_edit && !view.can_install_profile);
 
-        // A change to forced rules goes out as a newer profile, never an apply.
+        // A change is an apply, which the extension writes to the file.
         guard.intent(
             &app::FileGuardAction {
                 action: Action::Remove as i32,
@@ -2261,9 +2338,51 @@ mod tests {
             },
             &same,
         );
-        assert!(guard.view(0).dirty);
-        assert!(!guard.view(0).can_apply);
+        assert!(guard.view(0).dirty && guard.view(0).can_apply);
+        assert!(matches!(
+            guard.intent(&act(Action::Apply), &same),
+            Some(Request::Effect(Step::Apply, _))
+        ));
+    }
+
+    /// A profile of an earlier build carries the rules itself: a change goes
+    /// out as the profile that names the policy file, never an apply.
+    #[test]
+    fn rules_an_earlier_profile_carries_change_by_updating_the_profile() {
+        let forced = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
+            s.managed = true;
+        });
+        let mut guard = refreshed(forced.clone());
+        let view = guard.view(0);
+        assert!(view.detail.contains(&t!(file_guard::MANAGED)));
+        assert_eq!(view.install_profile_label, t!(file_guard::UPDATE_PROFILE));
+        assert!(view.can_edit && view.can_install_profile && !view.can_apply);
         assert_eq!(guard.intent(&act(Action::Apply), &same), None);
+
+        // Not while the enabled extension is another build's: one of an
+        // earlier build would drop the rules of a profile it cannot read.
+        let older = app::FileGuardFacts {
+            installed: vec![Installed {
+                version: "160".into(),
+                ..installed(true, false)
+            }],
+            ..forced
+        };
+        let guard = refreshed(older);
+        assert!(!guard.view(0).can_install_profile);
+
+        // A policy file the extension does not write only reads.
+        let elsewhere = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
+            s.managed = true;
+            s.policy_file = "/Library/Managed/policy.plist".into();
+        });
+        let guard = refreshed(elsewhere);
+        let view = guard.view(0);
+        assert!(view.detail.contains(&t!(
+            file_guard::POLICY_FILE_MANAGED,
+            path = "/Library/Managed/policy.plist"
+        )));
+        assert!(!view.can_install_profile && !view.can_apply);
     }
 
     #[test]

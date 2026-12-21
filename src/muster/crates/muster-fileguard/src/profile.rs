@@ -1,12 +1,17 @@
 //! The file access policy as a configuration profile (ADR 0023).
 //!
-//! A profile installed in System Settings › Device Management delivers the
-//! rule set to the extension as a forced managed preference: domain
-//! [`POLICY_DOMAIN`], key [`POLICY_KEY`], the rule set's stored JSON as a
-//! string. The extension reads it as root, applies it in place of rules
-//! changed from the app, and drops it when the profile is removed. Profile
-//! payloads that grant permissions or allow system extensions only take
-//! effect from an MDM server, so the profile carries the policy alone.
+//! A profile installed in System Settings › Device Management names the
+//! policy file to the extension as a forced managed preference: domain
+//! [`POLICY_DOMAIN`], key [`POLICY_FILE_KEY`], the file's path. The
+//! extension reads the rules from that file as root, follows it as it
+//! changes, and drops its rules when the profile is removed. The file this
+//! build's profile names, [`POLICY_FILE`], is in the extension's own
+//! directory, and the extension writes it when the app applies rules, so
+//! changing the rules never takes a new profile. Profiles of earlier
+//! builds carried the rule set itself under [`POLICY_KEY`]; the extension
+//! still reads one. Profile payloads that grant permissions or allow
+//! system extensions only take effect from an MDM server, so the profile
+//! carries the policy alone.
 //!
 //! Its identifiers are fixed: installing a newer profile replaces the
 //! older one instead of adding a second policy.
@@ -15,8 +20,6 @@
 //! (ADR 0023): it allows the extension and grants it Full Disk Access, so
 //! that delivered before Muster is installed, activating the extension asks
 //! the user nothing. macOS refuses it from anywhere but an MDM server.
-
-use crate::rules::RuleSet;
 
 /// The extension's bundle identifier, which the access profile names.
 pub const EXTENSION_IDENTIFIER: &str = "dev.linsheng.muster.fileguard";
@@ -28,9 +31,21 @@ const EXTENSIONS_PAYLOAD_UUID: &str = "5A8F2C1E-93B4-4D7A-8E26-1F0C9B3D7A45";
 const PRIVACY_PAYLOAD_IDENTIFIER: &str = "dev.linsheng.muster.fileguard.access.privacy";
 const PRIVACY_PAYLOAD_UUID: &str = "B7D41E09-6C2A-4F83-A15E-3E8F0D92C6B1";
 
+/// The extension's own directory (root, 0700): its stored rules, who
+/// manages them, and the policy file.
+pub const STATE_DIR: &str = "/Library/Application Support/dev.linsheng.muster.fileguard";
+/// The policy file's name in [`STATE_DIR`].
+pub const POLICY_FILE_NAME: &str = "faa-policy.plist";
+/// The policy file this build's profile names: [`POLICY_FILE_NAME`] in
+/// [`STATE_DIR`].
+pub const POLICY_FILE: &str =
+    "/Library/Application Support/dev.linsheng.muster.fileguard/faa-policy.plist";
 /// The managed preference domain the extension reads.
 pub const POLICY_DOMAIN: &str = "dev.linsheng.muster.fileguard";
-/// The key that holds the rule set's stored JSON.
+/// The key that names the policy file: an absolute path.
+pub const POLICY_FILE_KEY: &str = "FileAccessPolicyPlist";
+/// The key under which profiles of earlier builds carried the rule set's
+/// stored JSON itself.
 pub const POLICY_KEY: &str = "FileAccessPolicy";
 /// The profile's identifier; a profile with the same one replaces it.
 pub const PROFILE_IDENTIFIER: &str = "dev.linsheng.muster.fileguard.policy";
@@ -38,11 +53,11 @@ const PROFILE_UUID: &str = "6109A100-14DA-4A80-B4A8-11C52985FA73";
 const PAYLOAD_IDENTIFIER: &str = "dev.linsheng.muster.fileguard.policy.preferences";
 const PAYLOAD_UUID: &str = "F669BCC9-A12D-4E08-AC90-87EDC2DEC18E";
 
-/// A `.mobileconfig` that forces `set` as the file access policy, under
-/// the name and description System Settings shows (in the display
-/// language: the caller's).
-pub fn policy_profile(set: &RuleSet, name: &str, description: &str) -> Vec<u8> {
-    let policy = String::from_utf8_lossy(&set.to_json()).into_owned();
+/// A `.mobileconfig` that names [`POLICY_FILE`] as the file access
+/// policy, under the name and description System Settings shows (in the
+/// display language: the caller's). It carries no rules: the same profile
+/// serves every rule set.
+pub fn policy_profile(name: &str, description: &str) -> Vec<u8> {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -61,7 +76,7 @@ pub fn policy_profile(set: &RuleSet, name: &str, description: &str) -> Vec<u8> {
 							<key>mcx_preference_settings</key>
 							<dict>
 								<key>{key}</key>
-								<string>{policy}</string>
+								<string>{file}</string>
 							</dict>
 						</dict>
 					</array>
@@ -101,8 +116,8 @@ pub fn policy_profile(set: &RuleSet, name: &str, description: &str) -> Vec<u8> {
 </plist>
 "#,
         domain = POLICY_DOMAIN,
-        key = POLICY_KEY,
-        policy = escape(&policy),
+        key = POLICY_FILE_KEY,
+        file = escape(POLICY_FILE),
         name = escape(name),
         description = escape(description),
         payload_identifier = PAYLOAD_IDENTIFIER,
@@ -256,58 +271,25 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::{Mode, Operation, Others, Rule, Scope};
-
-    fn set() -> RuleSet {
-        RuleSet::new(
-            3,
-            vec![Rule {
-                id: "r1".into(),
-                path: "/Users/example/Contracts & <Drafts>".into(),
-                scope: Scope::Subtree,
-                operations: vec![Operation::Write, Operation::Delete],
-                mode: Mode::Block,
-                policy: String::new(),
-                disabled: false,
-                others: Others::Block,
-                allowed: Vec::new(),
-                allow_platform_binaries: false,
-                refused: Vec::new(),
-                note: "keep \"these\"".into(),
-            }],
-        )
-    }
-
-    /// The `<string>` under the policy key, unescaped.
-    fn policy(profile: &str) -> String {
-        let start = profile
-            .find(&format!("<key>{POLICY_KEY}</key>"))
-            .and_then(|at| profile[at..].find("<string>").map(|s| at + s + 8))
-            .unwrap();
-        let end = start + profile[start..].find("</string>").unwrap();
-        profile[start..end]
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&")
-    }
 
     #[test]
-    fn the_profile_forces_the_rule_set_under_the_policy_key() {
-        let profile = String::from_utf8(policy_profile(&set(), "Policy", "Rules")).unwrap();
+    fn the_profile_names_the_policy_file_and_carries_no_rules() {
+        let profile = String::from_utf8(policy_profile("Policy", "Rules")).unwrap();
         assert!(profile.contains("<string>com.apple.ManagedClient.preferences</string>"));
         assert!(profile.contains(&format!("<key>{POLICY_DOMAIN}</key>")));
         assert!(profile.contains("<key>Forced</key>"));
         assert!(profile.contains("<string>System</string>"));
-        assert!(!profile.contains("Contracts & <Drafts>"));
-        let carried = RuleSet::parse(policy(&profile).as_bytes()).unwrap();
-        assert_eq!(carried, set().normalize().unwrap());
+        assert!(profile.contains(&format!(
+            "<key>{POLICY_FILE_KEY}</key>\n\t\t\t\t\t\t\t\t<string>{POLICY_FILE}</string>"
+        )));
+        assert!(!profile.contains(&format!("<key>{POLICY_KEY}</key>")));
+        assert_eq!(POLICY_FILE, format!("{STATE_DIR}/{POLICY_FILE_NAME}"));
     }
 
     #[test]
     fn every_profile_replaces_the_last_one() {
-        let one = String::from_utf8(policy_profile(&set(), "A", "a")).unwrap();
-        let two =
-            String::from_utf8(policy_profile(&RuleSet::new(4, Vec::new()), "B", "b")).unwrap();
+        let one = String::from_utf8(policy_profile("A", "a")).unwrap();
+        let two = String::from_utf8(policy_profile("B", "b")).unwrap();
         for fixed in [
             PROFILE_IDENTIFIER,
             PROFILE_UUID,
@@ -320,8 +302,7 @@ mod tests {
 
     #[test]
     fn names_are_escaped_and_control_characters_left_out() {
-        let profile =
-            String::from_utf8(policy_profile(&set(), "A & B <x>", "line\u{1}two")).unwrap();
+        let profile = String::from_utf8(policy_profile("A & B <x>", "line\u{1}two")).unwrap();
         assert!(profile.contains("<string>A &amp; B &lt;x&gt;</string>"));
         assert!(profile.contains("<string>linetwo</string>"));
     }
