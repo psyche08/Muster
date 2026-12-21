@@ -9,6 +9,7 @@ internal static class WorkspaceLayoutTests
 {
     public static void Run(string? captures)
     {
+        LongConversation();
         // A nonexistent fixture socket keeps this real form independent of the installed node.
         using var form = new Desktop(true, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "musterd.sock"));
         form.ShowInTaskbar = false;
@@ -375,6 +376,48 @@ internal static class WorkspaceLayoutTests
         transcript.VisibleChanged -= Reset;
         transcript.TextChanged -= Rewrite;
         Console.WriteLine("Passed unchanged frame, live tail and twelve growing replies with a selection and draft.");
+    }
+
+    static void LongConversation()
+    {
+        using var form = new Form { ClientSize = new(640, 380), ShowInTaskbar = false,
+            StartPosition = FormStartPosition.Manual, Location = new(-20000, -20000) };
+        using var reader = new HistoryTranscript { Dock = DockStyle.Fill };
+        form.Controls.Add(reader);
+        form.Show();
+        var lines = Enumerable.Range(0, 4200).Select(i => $"Row {i} with repeated text").ToList();
+        var blocks = lines.Select((_, i) => new TranscriptBlock(i.ToString(), i, 0)).ToList();
+        int clock = lines.Count;
+        lines.Add("Working · 1:00");
+        void Show(int tick)
+        {
+            lines[clock] = $"Working · 1:{tick:00}";
+            reader.Display(("fixture", "long"), [.. lines], [], [.. blocks], true,
+                projectedStyles: [new(clock, 0, lines[clock].Length, TextStyle.WorkHeading)]);
+            Application.DoEvents();
+        }
+        Show(0);
+        int selected = reader.Text.IndexOf("Row 3800", StringComparison.Ordinal);
+        reader.Select(selected, 8);
+        reader.ScrollToCaret();
+        Application.DoEvents();
+        int y = reader.GetPositionFromCharIndex(selected).Y;
+        var writes = new DocumentUpdates();
+        writes.AssignHandle(reader.Handle);
+        for (int tick = 1; tick <= 16; tick++)
+        {
+            if (tick == 13 && writes.Replacements != 0) throw new Exception("Clock rewrote the entire document");
+            if (tick >= 13) lines.Add("New paragraph " + tick);
+            Show(tick);
+            int actual = reader.GetPositionFromCharIndex(selected).Y;
+            if (actual != y || reader.SelectedText != "Row 3800" || !reader.Text.Contains(lines[clock]))
+                throw new Exception($"Long history jumped at tick {tick}: y={y}/{actual}");
+        }
+        writes.ReleaseHandle();
+        TranscriptViewport.End(reader);
+        Show(17);
+        if (JumpToLatest.CanScrollDown(reader)) throw new Exception("Clock lost live tail");
+        Console.WriteLine("Passed long history, ticking progress and growing tail.");
     }
 
     sealed class DocumentUpdates : NativeWindow

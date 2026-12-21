@@ -13,6 +13,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
     sealed record Picture(Size Size, string Hex);
     readonly Dictionary<ByteString, Picture?> cache = new();
     List<string> lines = [];
+    int[] textOffsets = [];
     List<TranscriptBlock> blocks = [];
     List<TranscriptStyle> styles = [];
     HashSet<int> speakers = [];
@@ -84,7 +85,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             && speakers.SetEquals(speakerLines) && styles.SequenceEqual(projectedStyles))
         {
             if (lines.SequenceEqual(text)) return;
-            if (TryAppendReply(text)) { lines = text; return; }
+            if (TryTick(text) || TryAppendReply(text)) { lines = text; return; }
         }
         scope = origin;
         blocks = projected;
@@ -109,6 +110,54 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         UpdateViewport();
     }
 
+    // The elapsed clock changes once a second even when no message arrives.
+    // Replace only digits inside a single, uniformly styled heading. Changed
+    // lengths, paragraph breaks and new styles require the normal layout path.
+    bool TryTick(List<string> next)
+    {
+        if (!IsHandleCreated || next.Count != lines.Count) return false;
+        int line = -1;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i] == next[i]) continue;
+            if (line >= 0 || next[i].Length != lines[i].Length) return false;
+            line = i;
+        }
+        if (line < 0 || !styles.Contains(new(line, 0, lines[line].Length, TextStyle.WorkHeading)) ||
+            lines[line].AsSpan().ContainsAny('\r', '\n') || links.Any(l => l.Line == line)) return false;
+        int first = -1, last = 0;
+        for (int i = 0; i < lines[line].Length; i++)
+        {
+            if (lines[line][i] == next[line][i]) continue;
+            if (!char.IsAsciiDigit(lines[line][i]) || !char.IsAsciiDigit(next[line][i])) return false;
+            if (first < 0) first = i;
+            last = i;
+        }
+        int start = textOffsets[line] + first;
+        string previous = lines[line][first..(last + 1)];
+        string replacement = next[line][first..(last + 1)];
+        bool matched = false;
+        EditDocument(() =>
+        {
+            Select(start, previous.Length);
+            matched = SelectedText == previous;
+            if (matched) SelectedText = replacement;
+        });
+        return matched;
+    }
+
+    void EditDocument(Action edit)
+    {
+        var viewport = new TranscriptViewport(this, BlockOffsets);
+        updating = true;
+        try
+        {
+            using (new ReaderUpdate(this)) edit();
+            viewport.Restore(this, BlockOffsets, latestPage);
+        }
+        finally { updating = false; }
+    }
+
     // Append only to an unstyled final run. Changes to Markdown, links, block
     // boundaries or earlier lines take the full formatting path above.
     bool TryAppendReply(List<string> next)
@@ -125,16 +174,21 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             styles.Any(s => s.Line == last && s.Start + s.Length >= lines[last].Length) ||
             links.Any(l => l.Line == last && l.Start + l.Length >= lines[last].Length)) return false;
 
-        var viewport = new TranscriptViewport(this, BlockOffsets);
         int length = TextLength;
-        using (new ReaderUpdate(this)) AppendText(suffix);
-        viewport.Restore(this, BlockOffsets, latestPage);
+        EditDocument(() => AppendText(suffix));
         return TextLength == length + suffix.Length;
     }
 
     protected override void WndProc(ref Message m)
     {
         const int Paint = 0x000F, EraseBackground = 0x0014, Print = 0x0317, PrintClient = 0x0318;
+        // RichEdit can request synchronous paint while enabling redraw or
+        // selecting a link. Only expose the restored viewport to the user.
+        if (updating && m.Msg is Paint or EraseBackground)
+        {
+            m.Result = m.Msg == EraseBackground ? 1 : 0;
+            return;
+        }
         if (m.Msg is Paint or EraseBackground or Print or PrintClient && prompts is { Count: > 0 }
             && !updating && ClientSize.Width > 0 && ClientSize.Height > 0 && VisiblePrompts() is { Count: > 0 } visible)
         {
@@ -272,7 +326,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             if (!first) { rtf.Append(@"\par "); offset++; }
             first = false;
         }
-        var textOffsets = new int[lines.Count + 1];
+        textOffsets = new int[lines.Count + 1];
         int next = 0;
         for (int line = 0; line <= lines.Count; line++)
         {

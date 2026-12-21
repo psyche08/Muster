@@ -103,15 +103,23 @@ class MsiAuthoringTests(unittest.TestCase):
         update = self.find(root, 'ServiceInstall', Name='MusterUpdate')[0]
         self.assertEqual(update.get('Start'), 'demand')
         self.assertIsNone(update.get('Account'))
-        self.assertTrue(update.find('PermissionEx').get('Sddl').endswith('(A;;LCRP;;;[MUSTERNODESID])'))
+        self.assertEqual(update.find('PermissionEx').get('Sddl'), 'D:P(A;;GA;;;SY)(A;;GA;;;BA)')
         folder = self.find(root, 'Directory', Id='UpdateCache')[0]
         acl = folder.find('Component/CreateFolder/PermissionEx').get('Sddl')
-        self.assertEqual(acl, 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;[MUSTERNODESID])')
+        self.assertEqual(acl, 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
         network = self.find(root, 'ServiceInstall', Name='MusterNetwork')[0]
         self.assertEqual(network.get('Arguments'), '--service [MUSTERNODESID]')
         self.assertEqual(network.get('Start'), 'demand')
         self.assertIsNone(network.get('Account'))  # LocalSystem
-        self.assertIn('(A;;LCRP;;;[MUSTERNODESID])', self.find(network, 'PermissionEx')[0].get('Sddl'))
+        for permission in root.iter('PermissionEx'):
+            self.assertNotIn('[', permission.get('Sddl'))
+        for action in ('SetUpdateAcl', 'SetNetworkAcl', 'SetCacheAcl'):
+            grant = self.find(root, 'CustomAction', Id=action)[0]
+            self.assertEqual(grant.get('Execute'), 'deferred')
+            self.assertEqual(grant.get('Impersonate'), 'no')
+            self.assertEqual(grant.get('Return'), 'check')
+            expected = '*[MUSTERNODESID]:(OI)(CI)(RX)' if action == 'SetCacheAcl' else '(A;;LCRP;;;[MUSTERNODESID])'
+            self.assertIn(expected, grant.get('ExeCommand'))
         stream = self.find(root, 'ServiceInstall', Name='MusterStream')[0]
         self.assertEqual(stream.get('Start'), 'auto')
         sid = self.find(root, 'CustomAction', Id='SetStreamSid')[0]
@@ -221,6 +229,19 @@ class MsiFeedTests(unittest.TestCase):
         self.msi('1.6.5', signed=False)
         with self.assertRaisesRegex(ValueError, 'sign the MSI'):
             feed.write(self.dir, '1.6.5')
+
+    def test_managed_only_needs_explicit_authorization_at_both_steps(self):
+        path = self.msi('1.6.5', signed=False)
+        written = feed.write(self.dir, '1.6.5', managed_only=True)
+        with self.assertRaisesRegex(ValueError, 'sign the MSI'):
+            feed.check(written, self.dir)
+        feed.check(written, self.dir, managed_only=True)
+        path.write_bytes(path.read_bytes() + b'x')
+        with self.assertRaisesRegex(ValueError, 'mismatch'):
+            feed.check(written, self.dir, managed_only=True)
+        (self.dir / 'local-build.txt').touch()
+        with self.assertRaisesRegex(ValueError, 'local runtime'):
+            feed.write(self.dir, '1.6.5', managed_only=True)
 
     def test_signing_binds_the_feed_name_like_the_velopack_feeds(self):
         self.msi('1.6.5')

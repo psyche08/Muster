@@ -15,8 +15,11 @@ import tempfile
 parser = argparse.ArgumentParser()
 parser.add_argument('feed', type=Path)
 parser.add_argument('--key', type=Path, required=True)
+parser.add_argument('--managed-only', action='store_true', help='authorize an MSI update without Authenticode')
 args = parser.parse_args()
 MSI_FEED = 'msi.win-x64.json'
+if args.managed_only and args.feed.name != MSI_FEED:
+    parser.error('--managed-only applies only to the MSI feed')
 if args.feed.name not in {f'releases.{p}.json' for p in ('osx-arm64', 'osx-x64', 'win-arm64', 'win-x64')} | {MSI_FEED}:
     parser.error('expected a platform/architecture release feed or the MSI feed')
 data = args.feed.read_bytes()
@@ -38,7 +41,7 @@ if args.feed.name == MSI_FEED:
     msi_feed = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(msi_feed)
     try:
-        msi_feed.check(feed, args.feed.parent)
+        msi_feed.check(feed, args.feed.parent, managed_only=args.managed_only)
     except ValueError as error:
         parser.error(str(error))
     count = 1

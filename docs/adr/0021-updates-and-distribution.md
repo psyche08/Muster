@@ -390,3 +390,25 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
   revision with the same build. Keep MSI ProductVersion at three fields
   for upgrade comparisons. Check stamped metadata against the integration
   commit and both compiled MSI file tables. Publication is separate.
+
+- 2026-12-20. Installer error 1943 came from embedding a property in
+  MsiLockPermissionsEx. Keep static protected ACLs there. Use checked deferred
+  system tools after service installation for the enrolled SID grants instead
+  of per-device transforms or broad user access. Verify compiled tables and
+  check actual ACLs after a major upgrade.
+- 2026-12-20. The missing Windows feed left managed clients with HTTP 404.
+  Allow an operator to explicitly authorize a Release update without an
+  Authenticode certificate at both manifest creation and signing. This
+  exception is for existing managed clients only. Keep Authenticode as the
+  default and retain mandatory release-key signature and digest checks.
+  Publish corresponding sources and the versioned package before the signed
+  feed. Check the served bytes, standard-user upgrade, restart and enrollment
+  separately from packaging. This does not authorize unsigned bootstrap.
+
+- 2026-12-20. Machine acceptance of 1.9.4 to 1.9.5 showed that the
+  previous waiter reopened the GUI without restoring the user daemon.
+  Let the new client consume a fresh successful service receipt once,
+  matched to the signed feed and installed MSI version. Keep the daemon
+  in the user's session. A new waiter argument alone cannot fix upgrades
+  initiated by older clients. Decline stale, incomplete, invalid or
+  replayed receipts. Verify these cases separately from the paired upgrade.

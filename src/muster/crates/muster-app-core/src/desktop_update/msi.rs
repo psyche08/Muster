@@ -227,6 +227,49 @@ pub fn installed() -> Result<Option<Installed>, String> {
     os::installed()
 }
 
+/// Older waiters reopen the normal app without an argument. Only the
+/// installed user-session app can claim a just-completed managed update.
+/// No network access or permission to install is involved at startup.
+pub fn take_restart() -> bool {
+    if std::env::var_os("MUSTER_DIR").is_some() {
+        return false;
+    }
+    installed()
+        .ok()
+        .flatten()
+        .is_some_and(|app| claim_restart(&app, SystemTime::now(), super::PUBLIC_KEY).is_some())
+}
+
+fn claim_restart(app: &Installed, now: SystemTime, key: &str) -> Option<()> {
+    use std::fs;
+    let cache = app.cache();
+    let result = cache.join("result");
+    let written = fs::metadata(&result).ok()?.modified().ok()?;
+    if now.duration_since(written).ok()? > Duration::from_secs(90) {
+        return None;
+    }
+    let receipt = fs::read_to_string(result).ok()?;
+    let (id, code) = receipt.split_once(' ')?;
+    if id.len() != 32
+        || !id.bytes().all(|b| b.is_ascii_hexdigit())
+        || !APPLIED.contains(&code.parse().ok()?)
+    {
+        return None;
+    }
+    let bytes = fs::read(cache.join("feed.json")).ok()?;
+    let signature = fs::read(cache.join("feed.sig")).ok()?;
+    super::verify_signature(FEED, &bytes, &signature, key).ok()?;
+    let package = select(&bytes, Version(0, 0, 0)).ok()??;
+    if package.version != app.version {
+        return None;
+    }
+    // Exclusive creation also covers simultaneous launches. Keep one small
+    // marker per installed version, never a path supplied by the service caller.
+    fs::create_dir_all(&app.updates).ok()?;
+    fs::File::create_new(app.updates.join(format!("{}.resumed", app.version))).ok()?;
+    Some(())
+}
+
 /// A PowerShell single-quoted literal.
 fn quoted(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', "''"))
@@ -549,6 +592,50 @@ mod tests {
             earlier_failure(dir.path(), &package, written - Duration::from_secs(60)),
             None
         );
+    }
+
+    #[test]
+    fn restart_requires_a_fresh_success_for_this_signed_version_and_is_consumed_once() {
+        use p256::{
+            ecdsa::{Signature, SigningKey, signature::Signer},
+            pkcs8::EncodePublicKey,
+        };
+        use std::fs;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Installed {
+            version: v("1.6.5"),
+            updates: dir.path().join("updates"),
+            app: dir.path().join("Muster.exe"),
+            pid: 42,
+        };
+        let cache = app.cache();
+        fs::create_dir(&cache).unwrap();
+        let key = SigningKey::from_slice(&[7; 32]).unwrap();
+        let public = key
+            .verifying_key()
+            .to_public_key_pem(Default::default())
+            .unwrap();
+        let bytes = feed("1.6.5");
+        let signature: Signature = key.sign(&[b"msi.win-x64.json\n".as_slice(), &bytes].concat());
+        fs::write(cache.join("feed.json"), &bytes).unwrap();
+        fs::write(cache.join("feed.sig"), signature.to_der().as_bytes()).unwrap();
+        let receipt = cache.join("result");
+        for code in ["pending", "1603", "1618"] {
+            fs::write(&receipt, format!("{} {code}", "a".repeat(32))).unwrap();
+            assert!(claim_restart(&app, SystemTime::now(), &public).is_none());
+        }
+        fs::write(&receipt, format!("{} 0", "a".repeat(32))).unwrap();
+        let now = fs::metadata(&receipt).unwrap().modified().unwrap();
+        assert!(claim_restart(&app, now + Duration::from_secs(91), &public).is_none());
+        assert!(claim_restart(&app, now - Duration::from_secs(1), &public).is_none());
+        app.version = v("1.6.4");
+        assert!(claim_restart(&app, now, &public).is_none());
+        app.version = v("1.6.5");
+        fs::write(cache.join("feed.json"), feed("1.6.6")).unwrap();
+        assert!(claim_restart(&app, now, &public).is_none());
+        fs::write(cache.join("feed.json"), bytes).unwrap();
+        assert!(claim_restart(&app, now, &public).is_some());
+        assert!(claim_restart(&app, now, &public).is_none());
     }
 
     #[test]
