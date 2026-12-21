@@ -169,3 +169,18 @@ def test_meter_rules_are_checked(tmp_path):
         parse_config({**base, "meters": {"x/*": {"show": "tokens"}}}, base_dir=tmp_path)
     with pytest.raises(ConfigError, match="unknown keys"):
         parse_config({**base, "meters": {"x/*": {"quota": 1}}}, base_dir=tmp_path)
+
+
+def test_times_for_people_are_local(monkeypatch):
+    import time
+
+    from review_agent.store import local
+
+    monkeypatch.setenv("TZ", "Asia/Shanghai")
+    time.tzset()
+    try:
+        assert local("2026-12-21T10:07:53Z") == "2026-12-21 18:07 +0800"
+        assert local(None) == ""
+    finally:
+        monkeypatch.undo()
+        time.tzset()

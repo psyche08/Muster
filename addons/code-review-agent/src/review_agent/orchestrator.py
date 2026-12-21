@@ -37,7 +37,7 @@ from .budget import CreditLedger
 from .config import REQUIREMENT_ID, Config
 from .context import CommentView, FindingView, ProjectScope, RoundContext
 from .memory import MemoryStore
-from .panel import ReviewPanel
+from .panel import LEAD_SHARE, ReviewPanel
 from .prompts import (
     ANSWER_SCHEMA,
     FIX_SCHEMA,
@@ -51,7 +51,7 @@ from .prompts import (
 from .report import Publisher, render_markdown
 from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
-from .store import DISMISSED_STATUSES, Store, iso
+from .store import DISMISSED_STATUSES, Store, iso, local
 from .tools import ReviewTools
 from .workspace import GitError, Workspaces, git, slug
 
@@ -459,7 +459,7 @@ class Orchestrator:
         allowance = self.ledger.round_allowance()
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
-            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {when}",
+            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {local(when)}",
                            review_key=key, not_before=when,
                            details={"reason": "budget", "budget": self.ledger.status().as_dict()})
 
@@ -608,9 +608,16 @@ class Orchestrator:
 
             if not result.ok or result.structured is None:
                 error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
+                if result.subtype == "error_max_budget_usd":
+                    error = (f"{'; '.join(result.errors)}. This round had ${allowance:.2f} "
+                             f"(budget.per_round_usd ${self.cfg.budget.per_round_usd:.2f}"
+                             + (f", less {verify_cfg.share:.0%} kept for checking findings"
+                                if panel_budget < allowance else "")
+                             + "); Claude's steps get " + " / ".join(f"{k} {v:.0%}" for k, v in LEAD_SHARE.items())
+                             + " of the rest. Raise budget.per_round_usd for longer reviews, then retry.")
                 activity("panel", "error", error)
                 self.store.finish_round(round_row["id"], status="failed", error=error, cost_usd=result.cost_usd,
-                                        session_id=result.session_id, uses=result.uses)
+                                        session_id=result.session_id)
                 return Outcome(event_id, "failed", f"round {round_no} did not finish: {error}", review_key=key,
                                round=round_no, cost_usd=result.cost_usd)
 
@@ -708,7 +715,7 @@ class Orchestrator:
         allowance = self.ledger.round_allowance()
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
-            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {when}",
+            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {local(when)}",
                            review_key=key, not_before=when, details={"reason": "budget"})
         if not self.store.acquire_lease(key, self.worker_id, LEASE_TTL):
             return Outcome(event_id, "deferred", f"another worker is reviewing {key}", review_key=key,
@@ -742,9 +749,10 @@ class Orchestrator:
         finally:
             self.store.release_lease(key, self.worker_id)
         self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode, cost_usd=result.cost_usd,
-                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id, uses=result.uses)
+                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id,
+                           uses=result.uses)
         if result.session_id:
-            self.store.set_review(key, session_id=result.session_id, uses=result.uses)
+            self.store.set_review(key, session_id=result.session_id)
         if not result.ok or not result.structured:
             error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
             activity("claude", "error", error)
@@ -809,7 +817,7 @@ class Orchestrator:
         allowance = self.ledger.round_allowance()
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
-            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {when}",
+            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {local(when)}",
                            review_key=key, not_before=when, details={"reason": "budget"})
         if not self.store.acquire_lease(key, self.worker_id, LEASE_TTL):
             return Outcome(event_id, "deferred", f"another worker is reviewing {key}", review_key=key,
@@ -842,9 +850,10 @@ class Orchestrator:
         finally:
             self.store.release_lease(key, self.worker_id)
         self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode, cost_usd=result.cost_usd,
-                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id, uses=result.uses)
+                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id,
+                           uses=result.uses)
         if result.session_id:
-            self.store.set_review(key, session_id=result.session_id, uses=result.uses)
+            self.store.set_review(key, session_id=result.session_id)
         if not result.ok or not result.structured:
             error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
             activity("claude", "error", error)
@@ -943,7 +952,7 @@ class Orchestrator:
         allowance = self.ledger.round_allowance()
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
-            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {when}",
+            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {local(when)}",
                            review_key=key, not_before=when, details={"reason": "budget"})
         if not self.store.acquire_lease(key, self.worker_id, LEASE_TTL):
             return Outcome(event_id, "deferred", f"another worker is reviewing {key}", review_key=key,

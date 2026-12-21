@@ -25,7 +25,7 @@ from .auth import secret_env_names
 from .budget import BudgetStatus
 from .config import AuthConfig, NotifyConfig
 from .orchestrator import Outcome
-from .store import Store
+from .store import Store, local
 
 SEVERITY_ORDER = {"blocker": 0, "major": 1, "minor": 2, "nit": 3}
 VERDICT_MARK = {"approve": "✅ Approve", "comment": "💬 Comment", "request_changes": "❌ Request changes"}
@@ -155,7 +155,7 @@ def render_review(review: Any, rounds: list[Any], open_count: int) -> str:
 def render_reviews(rows: list[Any]) -> str:
     if not rows:
         return "No reviews yet."
-    return "\n".join(f"• {r['key']} · {r['status']} · {r['updated_at']}" for r in rows[:20])
+    return "\n".join(f"• {r['key']} · {r['status']} · {local(r['updated_at'])}" for r in rows[:20])
 
 
 class Notifier:

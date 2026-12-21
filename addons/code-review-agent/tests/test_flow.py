@@ -222,12 +222,16 @@ async def test_failed_agent_round_records_spend(setup, repos):
 
         async def run(self, req):
             return AgentResult(ok=False, subtype="error_max_budget_usd", structured=None, text="", session_id="s",
-                               cost_usd=2.1, errors=["budget"])
+                               cost_usd=2.1, errors=["Claude's review step reached its cap of $1.20 and stopped "
+                                                     "after $2.10"])
 
     orch.runner = Broken()
     head = repos["api"].commit({"server.py": "b = 1\n"}, "c", branch="feat")
     out = await emit(orch, "pr.opened", {"project": "api", "pr": 4, "head_sha": head})
-    assert out.status == "failed" and "error_max_budget_usd" in out.message
+    # The step's cap is told apart from the round's budget, and how it is split.
+    assert out.status == "failed" and "review step reached its cap of $1.20" in out.message
+    assert "This round had $2.00 (budget.per_round_usd $2.00)" in out.message
+    assert "review 60% / challenge 15% / synthesis 25%" in out.message and "error_max_budget_usd" not in out.message
     assert orch.ledger.status().spent_usd == pytest.approx(2.1)
     assert store.rounds("pr:api#4")[0]["status"] == "failed"
 

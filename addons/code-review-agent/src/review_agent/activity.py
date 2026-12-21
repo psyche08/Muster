@@ -10,7 +10,7 @@ write per tool call.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +25,8 @@ class Activity:
         if self.path is None:
             return
         text = " ".join(str(text).split())
-        entry = {"t": datetime.now(timezone.utc).strftime("%H:%M:%S"), "engine": engine, "kind": kind,
+        # Local time: the app shows it as it is.
+        entry = {"t": datetime.now().astimezone().strftime("%H:%M:%S"), "engine": engine, "kind": kind,
                  "text": text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"}
         with self.path.open("a") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")

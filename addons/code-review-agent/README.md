@@ -529,7 +529,9 @@ goes on with the rest.
 
 If Codex fails or is not signed in, the round goes on with Claude alone and
 the report says so. Claude's per-round budget is split 60/15/25 over the
-three steps. Codex has no per-turn cost cap; `codex.timeout_s` bounds a turn,
+three steps, after the share kept for checking findings. A step that
+reaches its cap fails the round; the error names the step, its cap and
+how the round's budget was split. Codex has no per-turn cost cap; `codex.timeout_s` bounds a turn,
 and with token prices set its spend is recorded in the same ledger.
 
 Sign Codex in once, into its own home (`codex.home`, default
@@ -540,6 +542,9 @@ reach reviews): `review-agent codex-login` for a ChatGPT plan, or
 gateway's model id.
 
 ## What each task used
+
+Times shown to people (chat results, the app, its live log) are this
+computer's local time; the database keeps UTC.
 
 Every task (a round, a thread check, a fix) records what each agent used:
 its tokens per model, priced in USD, and, when you say so, an amount in a

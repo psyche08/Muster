@@ -285,6 +285,11 @@ class ClaudeAgentRunner:
         ok = (not result.is_error) and structured is not None
         usd = SessionCosts(Path(claude_home(self.cfg))).charge(
             req.resume, result.session_id, float(result.total_cost_usd or 0.0))
+        if result.subtype == "error_max_budget_usd":
+            # Claude Code says "Reached maximum budget ($x)", which reads as the
+            # round's budget; x is this step's share of it.
+            errors = [f"Claude's {req.stage} step reached its cap of ${req.max_budget_usd:.2f} "
+                      f"and stopped after ${usd:.2f}"]
         tokens = result.usage or {}
         use = meter.priced(self.cfg, engine="claude", model=self.cfg.model.name,
                            input_tokens=int(tokens.get("input_tokens") or 0),
