@@ -26,8 +26,9 @@ impl Client {
 }
 
 /// OS trust on macOS. It is scoped to provider Cloud HTTPS and the owner's
-/// vision LLM (ADR 0022); relay, device identity, DoH and update clients
-/// retain their independently configured trust.
+/// own endpoints (voice input, the AX agent gateway); relay, device
+/// identity, DoH and update clients retain their independently configured
+/// trust.
 pub(crate) fn with_platform_trust(
     builder: reqwest::ClientBuilder,
 ) -> anyhow::Result<reqwest::ClientBuilder> {

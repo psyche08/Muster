@@ -362,7 +362,6 @@ public final class MusterCore: MusterShell {
     public func multicaService(_ request: Muster_V1_MulticaServiceRequest) { send(.multicaService(request)) }
 
     public func multica(_ request: Muster_V1_MulticaRequest) { send(.multica(request)) }
-    public func vision(_ request: Muster_V1_VisionRequest) { send(.vision(request)) }
     /// Settings › Integrations › AX agent (archived ADR 0534 D5): GET, SAVE, TEST
     /// and CLEAR_KEY to this Mac's musterd. Rust drops SESSION.
     public func axAgent(_ request: Muster_V1_AxAgentRequest) { send(.axAgent(request)) }

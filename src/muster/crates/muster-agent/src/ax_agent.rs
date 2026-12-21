@@ -145,7 +145,7 @@ impl Config {
 
     /// The checked API root.
     pub fn endpoint(&self) -> Result<url::Url, Error> {
-        crate::vision::checked_base_url(&self.base_url())
+        crate::owner_endpoint::checked_base_url(&self.base_url())
             .map_err(|why| Error::Invalid(display!(ax::BAD_BASE_URL, why = why)))
     }
 
@@ -265,7 +265,7 @@ impl Config {
 /// OpenAI-style settings and many gateways write it, would send every
 /// request to `/v1/v1/…`, which answers 404. Repeated, so the result is a
 /// fixed point. Every other path, and what is not a URL, stays as it is
-/// for [`crate::vision::checked_base_url`] to judge.
+/// for [`crate::owner_endpoint::checked_base_url`] to judge.
 fn without_v1(base: &str) -> Cow<'_, str> {
     let Ok(mut url) = url::Url::parse(base) else {
         return Cow::Borrowed(base);

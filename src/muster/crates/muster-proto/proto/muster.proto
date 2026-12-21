@@ -105,6 +105,8 @@ message OpResult {
 message Request {
   reserved 46; // Removed provider CLI session creation.
   reserved "agent_create";
+  reserved 74; // Removed failure screenshot analysis (ADR 0022).
+  reserved "vision";
   oneof req {
     DeviceInfoRequest device_info = 10;
     DeviceWatchRequest device_watch = 11;
@@ -177,7 +179,6 @@ message Request {
     AgentNativeCreateRequest agent_native_create = 72;
     // Explicit user attestation for the exact original send. Never submits input.
     AgentSendRequest agent_confirm_delivered = 73;
-    VisionRequest vision = 74;
     // Field 74 was this request in the 1.1.20 (110) candidate built from this
     // branch; `vision` landed on `main` with that number first, so organization
     // takes the next one. Only the pre-release installs on the authorized Macs
@@ -324,6 +325,8 @@ message ReportFiled {
 }
 
 message Response {
+  reserved 74; // Removed failure screenshot analysis (ADR 0022).
+  reserved "vision";
   oneof resp {
     Error error = 1;
     Ack ack = 2;
@@ -356,7 +359,6 @@ message Response {
     MulticaStatus multica = 70;
     MulticaPage multica_page = 71;
     MulticaService multica_service = 78;
-    VisionStatus vision = 74;
     VoiceInputStatus voice_input = 340;
     Transcript transcript = 341;
     DirectoryList directory_list = 342;
@@ -2311,36 +2313,6 @@ message AgentNativeCreateRequest {
   // Orca installed-agent ID, only with agent.native_create.orca_agent.v1.
   // The receiving Mac checks the exact selection in the target workspace.
   string orca_agent = 7;
-}
-
-// The owner's own vision-capable LLM, which looks at the app window a native
-// send failed in (ADR 0022). Local owner only. The API key is write-only:
-// musterd keeps it in its own login-keychain item and never returns it.
-message VisionRequest {
-  enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; }
-  Action action = 1;
-  bool enabled = 2;
-  string api_format = 3; // openai | anthropic
-  // OpenAI-compatible: the API root with its version path, e.g. /v1.
-  // Anthropic: the host root; requests go to {base_url}/v1/messages.
-  string base_url = 4;
-  string model = 5;
-  // SAVE only; empty keeps the stored key.
-  string api_key = 6;
-}
-message VisionStatus {
-  bool supported = 1;
-  bool enabled = 2;
-  string api_format = 3;
-  string base_url = 4;
-  string model = 5;
-  bool key_stored = 6;
-  // musterd may capture windows (Screen Recording is granted to it).
-  bool screen_recording = 7;
-  // The result of the last SAVE or TEST, or why the feature is unavailable.
-  string message = 8;
-  bool busy = 9; // projected by the app while a request is outstanding
-  DisplayText message_text = 20;
 }
 
 // The AX agent's background commands (ADR 0024): read and act on apps the

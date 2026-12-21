@@ -1021,9 +1021,6 @@ struct SettingsView: View {
         if vm.multica.supported && !vm.embedded {
             MulticaSettings(core: core, status: vm.multica)
         }
-        if vm.vision.supported && !vm.embedded {
-            VisionSettings(core: core, status: vm.vision)
-        }
         if AxAgentSettings.shows(vm) {
             AxAgentSettings(core: core, status: vm.axAgent)
         }

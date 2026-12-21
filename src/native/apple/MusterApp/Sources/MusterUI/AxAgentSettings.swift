@@ -110,7 +110,7 @@ struct AxAgentDraft: Equatable {
 /// The LLM endpoint the AX agent addon reaches through musterd, and the apps
 /// it may drive. Rust owns the state (`AxAgentStatus`); this view keeps only
 /// what is being typed (`AxAgentDraft`). The key field is write-only, as in
-/// the vision settings (ADR 0022): musterd keeps the key in its own keychain
+/// the voice input settings (ADR 0010): musterd keeps the key in its own keychain
 /// item, says only whether one is stored, and never lets it leave musterd.
 struct AxAgentSettings: View {
     let core: MusterCore

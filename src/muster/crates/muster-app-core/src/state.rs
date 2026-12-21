@@ -529,7 +529,6 @@ pub struct State {
     pub multica_mutation_result: u64,
     pub multica_mutation_applied: bool,
     pub multica_mutation_uncertain: bool,
-    pub vision: v1::VisionStatus,
     /// The AX agent's settings as musterd last answered (archived ADR 0534 D5).
     /// Never holds a session token.
     pub ax_agent: v1::AxAgentStatus,
@@ -698,7 +697,6 @@ impl State {
             multica_mutation_result: 0,
             multica_mutation_applied: false,
             multica_mutation_uncertain: false,
-            vision: v1::VisionStatus::default(),
             ax_agent: v1::AxAgentStatus::default(),
             file_guard: Default::default(),
             voice_input: v1::VoiceInputStatus::default(),

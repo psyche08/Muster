@@ -91,7 +91,7 @@ enum SettingsCategory: CaseIterable, Hashable {
             case .sharedMacs: vm.desk.supported
             case .displays: vm.monitors.supported
             case .integrations:
-                ((vm.vision.supported || vm.multica.supported) && !vm.embedded) || AxAgentSettings.shows(vm)
+                (vm.multica.supported && !vm.embedded) || AxAgentSettings.shows(vm)
             case .fileProtection: FileProtectionSettings.shows(vm)
             case .general, .members, .network, .device: true
             }

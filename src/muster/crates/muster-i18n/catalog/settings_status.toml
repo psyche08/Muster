@@ -1,5 +1,5 @@
-# Status lines the daemon writes under Settings › Chrome extension, Vision and
-# Voice input (archived ADR 0412 slice 3). The daemon sends the name; the client
+# Status lines the daemon writes under Settings › Chrome extension and Voice
+# input (archived ADR 0412 slice 3). The daemon sends the name; the client
 # renders it.
 
 [browser_connected]
@@ -18,26 +18,6 @@ zh-Hans = "请先设置原生宿主，再在 Chrome 中加载扩展。"
 en = "Test failed: {error}"
 zh-Hans = "测试失败：{error}"
 note = "{error} is the service's or the network's own message, usually in English."
-
-[vision_macos_only]
-en = "Muster looks at app windows only on macOS"
-zh-Hans = "Muster 只在 macOS 上查看应用窗口"
-
-[vision_key_removed]
-en = "API key removed; Muster no longer looks"
-zh-Hans = "已删除 API 密钥；Muster 不再查看窗口"
-
-[vision_saved_off]
-en = "Saved; Muster does not look"
-zh-Hans = "已保存；Muster 不会查看窗口"
-
-[vision_saved_on]
-en = "Saved; Muster looks when a native send fails"
-zh-Hans = "已保存；原生发送失败时 Muster 会查看窗口"
-
-[vision_answered]
-en = "The model answered: {answer}"
-zh-Hans = "模型回答：{answer}"
 
 [voice_needs_keychain]
 en = "Voice input keeps its API key in the keychain of a Mac or an iPhone"

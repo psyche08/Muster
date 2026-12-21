@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::display_text::{self, Key, Text, k};
-use crate::vision::{bounded, checked_base_url, redact};
+use crate::owner_endpoint::{bounded, checked_base_url, redact};
 
 /// The largest recording accepted. Two minutes of 16 kHz mono 16-bit WAV is
 /// 3.84 MB; DeepSeek's ASR tool takes at most 8 MiB and 120 s.
@@ -194,9 +194,9 @@ impl Config {
         }
     }
 
-    /// The endpoint a recording goes to; the base URL follows the vision
-    /// rule (HTTPS, or HTTP to this machine; no credentials, query or
-    /// fragment). The on-device recognizer has none.
+    /// The endpoint a recording goes to; the base URL follows
+    /// [`checked_base_url`] (HTTPS, or HTTP to this machine; no
+    /// credentials, query or fragment). The on-device recognizer has none.
     pub fn endpoint(&self) -> Result<url::Url, String> {
         let suffix = self
             .format

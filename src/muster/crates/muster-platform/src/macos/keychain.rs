@@ -1,22 +1,11 @@
-//! What a failed native send's look needs from macOS (ADR 0022): a PNG of
-//! the app's window, and musterd's own login-keychain item for the owner's
-//! LLM API key. The policy lives in `muster_agent::vision`.
+//! musterd's own login-keychain items for the owner's API keys: voice
+//! input (ADR 0010) and the AX agent (ADR 0024). Each feature names its own
+//! item; musterd created it, so only musterd reads it back without a prompt.
 
 use std::ffi::{CString, c_char};
-use std::time::Duration;
 
 unsafe extern "C" {
-    fn muster_capture_allowed() -> bool;
-    fn muster_capture_request() -> bool;
-    fn muster_capture_window_png(
-        pids: *const i32,
-        count: usize,
-        max_side: u32,
-        timeout_ms: u32,
-        out: *mut *mut u8,
-        len: *mut usize,
-    ) -> i32;
-    fn muster_vision_free(buffer: *mut u8, len: usize);
+    fn muster_secret_free(buffer: *mut u8, len: usize);
     fn muster_secret_set(
         service: *const c_char,
         account: *const c_char,
@@ -35,61 +24,7 @@ unsafe extern "C" {
     fn muster_secret_delete(service: *const c_char, account: *const c_char) -> i32;
 }
 
-/// The longest side of a capture, in pixels: what vision models read at full
-/// detail without the provider scaling it down.
-pub const MAX_SIDE: u32 = 1568;
 const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
-
-/// Whether musterd may capture windows (Screen Recording).
-pub fn capture_allowed() -> bool {
-    unsafe { muster_capture_allowed() }
-}
-
-/// Asks for Screen Recording; macOS shows its prompt only the first time.
-pub fn request_capture() -> bool {
-    unsafe { muster_capture_request() }
-}
-
-/// A PNG of the largest on-screen, normal-level window any of `pids` owns.
-/// Blocks for up to twice `timeout` (window list, then the capture).
-pub fn window_png(pids: &[u32], timeout: Duration) -> Result<Vec<u8>, String> {
-    let pids: Vec<i32> = pids.iter().filter_map(|p| i32::try_from(*p).ok()).collect();
-    if pids.is_empty() {
-        return Err("the app is not running".into());
-    }
-    let timeout_ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
-    let mut out = std::ptr::null_mut();
-    let mut len = 0usize;
-    let status = unsafe {
-        muster_capture_window_png(
-            pids.as_ptr(),
-            pids.len(),
-            MAX_SIDE,
-            timeout_ms,
-            &mut out,
-            &mut len,
-        )
-    };
-    let bytes = take(out, len);
-    match status {
-        0 => bytes.ok_or_else(|| "the capture is empty".into()),
-        1 => Err("Screen Recording is not allowed for musterd".into()),
-        2 => Err("the app shows no window on screen".into()),
-        3 => Err("the capture timed out".into()),
-        _ => Err("the capture failed".into()),
-    }
-}
-
-fn take(out: *mut u8, len: usize) -> Option<Vec<u8>> {
-    if out.is_null() {
-        return None;
-    }
-    // SAFETY: the shim returned `len` bytes it allocated; it clears and
-    // frees them.
-    let bytes = unsafe { std::slice::from_raw_parts(out, len) }.to_vec();
-    unsafe { muster_vision_free(out, len) };
-    Some(bytes)
-}
 
 /// musterd's own generic password in the login keychain. `label` is the
 /// name Keychain Access shows for it; each key names its own feature.
@@ -169,4 +104,15 @@ fn check(status: i32) -> Result<(), String> {
         -128 => Err("keychain access was denied".into()),
         other => Err(format!("keychain error {other}")),
     }
+}
+
+fn take(out: *mut u8, len: usize) -> Option<Vec<u8>> {
+    if out.is_null() {
+        return None;
+    }
+    // SAFETY: the shim returned `len` bytes it allocated; it clears and
+    // frees them.
+    let bytes = unsafe { std::slice::from_raw_parts(out, len) }.to_vec();
+    unsafe { muster_secret_free(out, len) };
+    Some(bytes)
 }

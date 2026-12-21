@@ -1,8 +1,9 @@
 //! Settings › Integrations › AX agent (archived ADR 0534 D5): the LLM endpoint the
 //! AX agent addon reaches through musterd's loopback gateway, and the apps
-//! it may drive. The settings live with this Mac's musterd, as the vision
-//! settings do (ADR 0022): the API key goes out once in SAVE and never comes
-//! back, and a shell never asks for a session, whose token is the addon's.
+//! it may drive. The settings live with this Mac's musterd, as the voice
+//! input settings do (ADR 0010): the API key goes out once in SAVE and never
+//! comes back, and a shell never asks for a session, whose token is the
+//! addon's.
 
 use super::*;
 use crate::daemon_text::Shown;
@@ -351,8 +352,8 @@ mod tests {
         );
     }
 
-    /// Opening Settings asks this Mac's musterd for the page, as the vision
-    /// settings do, and the shell's intent reaches the same request: a save
+    /// Opening Settings asks this Mac's musterd for the page, as the voice
+    /// input settings do, and the shell's intent reaches the same request: a save
     /// while that GET runs is asked to wait. A phone never asks.
     #[tokio::test]
     async fn opening_settings_asks_musterd_for_the_page() {

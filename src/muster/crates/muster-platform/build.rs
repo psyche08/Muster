@@ -1,5 +1,5 @@
-//! Builds the macOS-only console OS shim, notice panel and vision helpers
-//! (window capture, keychain), and (with `sep`) the Secure Enclave Swift
+//! Builds the macOS-only console OS shim, notice panel and keychain helpers
+//! (Screen Recording permission, keychain), and (with `sep`) the Secure Enclave Swift
 //! adapter. Other hosts and targets never link these adapters.
 //! Module caches live under Cargo OUT_DIR, keeping builds sandbox-compatible.
 
@@ -42,7 +42,7 @@ fn main() {
         ("Display/Monitors.m", "monitors.o"),
         ("Display/Remote.m", "remote.o"),
         ("Notice/Notice.m", "notice.o"),
-        ("Vision/Vision.m", "vision.o"),
+        ("Keychain/Keychain.m", "keychain.o"),
         ("Process/AppHost.m", "apphost.o"),
         ("Input/DeskInput.m", "desk_input.o"),
         ("Desk/Pasteboard.m", "pasteboard.o"),

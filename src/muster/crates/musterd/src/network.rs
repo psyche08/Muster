@@ -304,7 +304,7 @@ impl Daemon {
             screen_recording: {
                 #[cfg(target_os = "macos")]
                 {
-                    if muster_platform::macos::vision::capture_allowed() {
+                    if muster_platform::macos::screen_recording::allowed() {
                         "granted".to_string()
                     } else {
                         "missing".to_string()

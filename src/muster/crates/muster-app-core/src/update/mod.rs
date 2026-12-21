@@ -61,7 +61,6 @@ mod side_chat;
 mod terminals;
 #[cfg(test)]
 mod tests;
-mod vision;
 pub(crate) mod voice;
 
 pub(crate) use agents::flush_chat_cache;
@@ -200,7 +199,6 @@ pub enum Msg {
         message: Vec<u8>,
     },
     Multica(Result<v1::MulticaStatus, Error>),
-    Vision(Result<v1::VisionStatus, Error>),
     /// An AX agent request's answer, and after a failed change the
     /// settings as musterd then holds them.
     AxAgent(Result<v1::AxAgentStatus, Error>, Option<v1::AxAgentStatus>),
@@ -523,7 +521,6 @@ pub fn init(state: &mut State, ctx: &Ctx) {
     load_basics(state, ctx);
     multica::request(state, ctx, v1::MulticaRequest::default());
     multica::start_discovery(state, ctx);
-    vision::request(state, ctx, v1::VisionRequest::default());
     ax_agent::request(state, ctx, v1::AxAgentRequest::default());
     voice::request(state, ctx, v1::VoiceInputRequest::default());
     app_update::launch(state, ctx);
@@ -589,7 +586,6 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             }
         }
         It::Multica(request) => multica::request(state, ctx, request),
-        It::Vision(request) => vision::request(state, ctx, request),
         It::AxAgent(request) => ax_agent::request(state, ctx, request),
         It::FileGuard(action) => file_guard::intent(state, ctx, action),
         // Display only: every later render uses it (ADR 0018).
@@ -813,7 +809,6 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
             multica::request(state, ctx, v1::MulticaRequest::default());
         }
         if screen == Screen::Settings {
-            vision::request(state, ctx, v1::VisionRequest::default());
             ax_agent::request(state, ctx, v1::AxAgentRequest::default());
             voice::request(state, ctx, v1::VoiceInputRequest::default());
         }
@@ -1039,7 +1034,6 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         ),
         Msg::MulticaPage { generation, result } => multica::apply_page(state, generation, result),
         Msg::Multica(result) => multica::apply_result(state, result),
-        Msg::Vision(result) => vision::apply_result(state, result),
         Msg::AxAgent(result, now) => ax_agent::apply_result(state, result, now),
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
         Msg::VoiceInput(result) => voice::apply_result(state, result),

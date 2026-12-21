@@ -326,10 +326,10 @@ async fn send(upload: rules::Upload) -> Result<(u16, String), String> {
     Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
 }
 
-/// musterd's own login-keychain item, as for the vision key (ADR 0022).
+/// musterd's own login-keychain item for the speech-to-text key.
 #[cfg(target_os = "macos")]
 mod key {
-    use muster_platform::macos::vision::Secret;
+    use muster_platform::macos::keychain::Secret;
 
     pub const SUPPORTED: bool = true;
 

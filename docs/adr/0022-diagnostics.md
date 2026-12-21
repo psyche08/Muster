@@ -92,50 +92,30 @@ replaces".
   `muster-app-core/src/session_diagnostics.rs`. (was 0147)
 - Cloud HTTPS failures are reported as bounded, content-free transport
   categories with native phase timing. (was 0026)
-- On macOS, provider Cloud HTTPS and the owner's vision LLM use Rustls with
-  the operating system's certificate verifier, so a locally trusted issuer
-  works. Relay, device identity, DoH and update clients keep their own
+- On macOS, provider Cloud HTTPS and the owner's own endpoints use Rustls
+  with the operating system's certificate verifier, so a locally trusted
+  issuer works. Relay, device identity, DoH and update clients keep their own
   trust. Redirects stay off. Code: `musterd/src/cloud_http.rs`. (was 0026)
 - Native AX diagnostics keep a bounded sample of matching composer metadata,
   separate from unrelated toolbar controls, so the sample is not used up
   before the controls that matter. (was 0026)
 
-### 4. Looking at a failed native send
+### 4. No look at a failed native send
 
-- The local owner can point Muster at their own vision-capable LLM through
-  the local-only `VisionRequest`: an API format (`openai` chat completions or
-  `anthropic` Messages), a base URL, a model and an on/off switch. The base
-  URL must be HTTPS, or HTTP to loopback, with no credentials, query or
-  fragment. Redirects are never followed. The settings live in musterd's
-  store under `vision.config`. It is off until a URL, a model and a key are
-  set. (was 0116)
-- The key is write-only. musterd keeps it in a login-keychain item it
-  created itself (service `dev.linsheng.musterd.vision`). `VisionStatus`
-  says only whether a key exists. A background read never shows a keychain
-  prompt; it fails instead. Muster never unlocks a keychain. (was 0116)
-- Muster looks only after an ordinary native agent send fails as
-  unavailable, not found, I/O or unknown, while the Mac is unlocked. A
-  conflict, a busy app or an invalid request already explains itself and is
-  not looked at. Locked Use operations never reach the look, and the look
-  starts only after the request has released its console reservation. (was
-  0116)
-- It sends a PNG of the session app's largest normal window, at most 1568
-  pixels on its longest side, captured with ScreenCaptureKit, plus the app's
-  name and the bounded failure text with the message removed. The picture
-  shows whatever the window shows. Without Screen Recording permission it
-  sends text only and says so. (was 0116)
-- The reply is asked for in two sentences, flattened to one line and cut to
-  300 characters. It is appended to the failure the phone sees, after
-  `Muster looked:`. It is advice: it changes neither the recorded result nor
-  the outcome class. The call has a 20-second budget; on failure the phone
-  gets `Muster could not look:` and a short reason. (was 0116)
-- Later stages that act on a diagnosis must keep two limits. An assisted
-  send runs only when the outcome is provably not started; the LLM chooses
-  among enumerated Accessibility candidates inside the session's own web
-  area and never supplies text. Synthetic input runs only after the
-  Accessibility path is exhausted, on an unlocked, idle Mac outside Locked
-  Use, stops on any local input, and restores the pointer and the previous
-  frontmost app. Neither stage is implemented. (was 0116)
+- Muster sends neither a picture of an app window nor a failure's text to an
+  LLM. A failed native send reaches the phone as the daemon reported it,
+  with nothing appended.
+- Failure screenshot analysis (was 0116) was removed on 2026-12-21; see
+  Amendments. Its fields stay reserved: `Request.vision` and
+  `Response.vision` (74) in `muster.proto`, `Intent.vision` (93) and
+  `ViewModel.vision` (37) in `app.proto`.
+- At each start, musterd deletes what the feature left: the store key
+  `vision.config`, and on macOS its login-keychain item (service
+  `dev.linsheng.musterd.vision`, account `api-key`). It reads the item's
+  attributes first, which never prompts, so a Mac that never saved a key is
+  asked nothing. A failure is logged and tried again at the next start.
+- Screen Recording stays: musterd still asks for it for the remote display
+  ([ADR 0017](0017-desk-and-displays.md)).
 
 ### 5. Hourly log upload
 
@@ -301,9 +281,6 @@ replaces".
 - Redaction works by pattern. A description or a session can still contain
   personal data, which is why reports go to a private repository and the
   review step shows every file before submission.
-- The look at a failed send sends a picture of the app window, conversation
-  included, to the owner's chosen LLM. That is the owner's choice, made
-  when they turn it on.
 - The per-address collector limits are advisory; the per-device limits are
   not, but any self-made key can sign, so the global report limit is the
   real bound on GitHub writes.
@@ -325,8 +302,9 @@ replaces".
   GitHub App filing against a fake GitHub on loopback.
 - `cargo run -p muster-logs --example redact_preview -- <log file>` shows
   redaction without sending anything.
-- `crates/muster-agent/src/vision.rs` tests cover endpoints, request
-  formats, bounded errors without the key, and the one-line diagnosis.
+- `crates/musterd/src/retired.rs` tests that the removed screenshot
+  analysis settings are deleted at start, and that a second start changes
+  nothing.
 - `crates/muster-app-core/src/send_diagnostics.rs` and
   `session_diagnostics.rs` tests cover privacy, identity and bounds;
   `crates/muster-app-core/examples/session_load_probe.rs` probes a live load.
@@ -339,9 +317,8 @@ replaces".
 - The privacy page is `deploy/public/privacy.html`; its "Automatic
   diagnostic logs" section covers the hourly upload.
 - Open: the effect of the repeated-failure levels on installed log volume is
-  unmeasured; the vision look has no recorded acceptance against a live
-  failed send on an installed Mac; the privacy page does not mention
-  problem reports.
+  unmeasured; the privacy page does not mention problem reports; deleting
+  the old keychain item has no recorded run on a Mac that had saved a key.
 
 ## Records it replaces
 
@@ -349,7 +326,7 @@ replaces".
 |---|---|---|
 | [0026](archive/0026-cloud-trust-and-native-diagnostics.md) | Use platform Cloud trust and expose bounded native diagnostics | In force: §1, §3 |
 | [0038](archive/0038-client-send-diagnostics.md) | Export content-free client send diagnostics | In force: §1, §3 |
-| [0116](archive/0116-failure-screenshot-analysis.md) | Look at a failed native send with the user's own LLM | In force: §4 |
+| [0116](archive/0116-failure-screenshot-analysis.md) | Look at a failed native send with the user's own LLM | Removed on 2026-12-21: §4 records the removal |
 | [0137](archive/0137-keep-the-desktop-apps-log-in-a-file.md) | Keep the desktop app's log in a file | In force: §2 |
 | [0147](archive/0147-correlated-session-load-diagnostics.md) | Correlated session loading diagnostics | In force: §1, §3 |
 | [0228](archive/0228-hourly-redacted-log-upload.md) | Desktops upload redacted log increments hourly, grouped by network | In force: §5, §6; endpoint amended by 0229 and 0394 |
@@ -382,3 +359,19 @@ entry here: what changed, why, and how it was verified.
   `muster-paths`, `muster-ffi`, `muster-logs` and `musterd` (`l4forwarder`,
   including a real child process on Unix), and by `cargo check` for Windows
   and Linux targets.
+- 2026-12-21: Failure screenshot analysis is removed (§4). The owner asked
+  for it to go. It had no recorded acceptance on an installed Mac, it sent
+  a picture of the app window, conversation included, to an outside
+  service, and its settings page sat beside the AX agent's, which asks for
+  the same kind of endpoint. The request, the view-model field, the
+  settings page, the ScreenCaptureKit window capture and the after-send
+  hook are gone; the field numbers are reserved. The endpoint rules it
+  shared with voice input and the AX agent moved to
+  `muster_agent::owner_endpoint`, and the keychain helper to
+  `muster_platform::macos::keychain`. musterd deletes the stored settings
+  and the keychain item at start, since a key should not outlive the
+  feature it was given to. Alternatives: keep the feature off by default,
+  rejected because an unused path that captures windows is still code that
+  can capture windows; leave the stored key, rejected for the same reason
+  the key was write-only. Verified by `cargo test -p musterd retired` and
+  the workspace tests.

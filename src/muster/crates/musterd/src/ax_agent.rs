@@ -924,7 +924,7 @@ async fn key_call<T: Send + 'static>(
 
 #[cfg(all(target_os = "macos", not(test)))]
 mod key {
-    use muster_platform::macos::vision::Secret;
+    use muster_platform::macos::keychain::Secret;
 
     fn secret() -> Secret {
         Secret::new(
