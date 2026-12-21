@@ -20,6 +20,8 @@ message Intent {
   // captured by ComposerAction.
   reserved 1, 18, 83;
   reserved "init", "presence_granted", "chat_draft";
+  reserved 93; // Removed failure screenshot analysis (ADR 0022).
+  reserved "vision";
   oneof it {
     Refresh refresh = 2;
     Navigate navigate = 3;
@@ -63,7 +65,6 @@ message Intent {
     muster.v1.MulticaServiceRequest multica_service = 97;
     muster.v1.MulticaMutation multica_mutation = 139;
     bool multica_mutation_acknowledge = 138;
-    muster.v1.VisionRequest vision = 93;
     // Settings › Integrations › AX agent on a macOS desktop (archived ADR 0534 D5):
     // GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
     // SESSION (its token is the addon's) and every request in an embedded
@@ -991,6 +992,8 @@ message MulticaWorkspaceView {
 message ViewModel {
   reserved 14; // The presence handshake: Authenticate effects carry it.
   reserved "presence";
+  reserved 37; // Removed failure screenshot analysis (ADR 0022).
+  reserved "vision";
   Screen screen = 1;
   repeated Toast toasts = 2;
   bool busy = 3;
@@ -1033,7 +1036,6 @@ message ViewModel {
   DeviceActions device_actions = 32; // for selected_device on the DEVICE screen
   muster.v1.MulticaStatus multica = 35;
   muster.v1.MulticaPage multica_page = 36;
-  muster.v1.VisionStatus vision = 37;
   // The AX agent's endpoint and app list (archived ADR 0534 D5); `supported` only
   // from a macOS desktop's musterd. Never carries a session token.
   muster.v1.AxAgentStatus ax_agent = 419;

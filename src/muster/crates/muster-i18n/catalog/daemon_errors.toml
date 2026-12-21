@@ -883,11 +883,6 @@ en = "unknown scheduler operation kind"
 zh-Hans = "未知的调度操作类型"
 note = "Sent as invalid."
 
-[unknown_vision_action]
-en = "unknown vision action"
-zh-Hans = "未知的视觉操作"
-note = "Sent as invalid."
-
 [unknown_voice_input_action]
 en = "unknown voice input action"
 zh-Hans = "未知的语音输入操作"

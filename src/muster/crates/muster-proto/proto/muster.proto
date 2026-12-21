@@ -105,6 +105,8 @@ message OpResult {
 message Request {
   reserved 46; // Removed provider CLI session creation.
   reserved "agent_create";
+  reserved 74; // Removed failure screenshot analysis (ADR 0022).
+  reserved "vision";
   oneof req {
     DeviceInfoRequest device_info = 10;
     DeviceWatchRequest device_watch = 11;
@@ -177,7 +179,6 @@ message Request {
     AgentNativeCreateRequest agent_native_create = 72;
     // Explicit user attestation for the exact original send. Never submits input.
     AgentSendRequest agent_confirm_delivered = 73;
-    VisionRequest vision = 74;
     // Field 74 was this request in the 1.1.20 (110) candidate built from this
     // branch; `vision` landed on `main` with that number first, so organization
     // takes the next one. Only the pre-release installs on the authorized Macs
@@ -324,6 +325,8 @@ message ReportFiled {
 }
 
 message Response {
+  reserved 74; // Removed failure screenshot analysis (ADR 0022).
+  reserved "vision";
   oneof resp {
     Error error = 1;
     Ack ack = 2;
@@ -356,7 +359,6 @@ message Response {
     MulticaStatus multica = 70;
     MulticaPage multica_page = 71;
     MulticaService multica_service = 78;
-    VisionStatus vision = 74;
     VoiceInputStatus voice_input = 340;
     Transcript transcript = 341;
     DirectoryList directory_list = 342;
@@ -2313,36 +2315,6 @@ message AgentNativeCreateRequest {
   string orca_agent = 7;
 }
 
-// The owner's own vision-capable LLM, which looks at the app window a native
-// send failed in (ADR 0022). Local owner only. The API key is write-only:
-// musterd keeps it in its own login-keychain item and never returns it.
-message VisionRequest {
-  enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; }
-  Action action = 1;
-  bool enabled = 2;
-  string api_format = 3; // openai | anthropic
-  // OpenAI-compatible: the API root with its version path, e.g. /v1.
-  // Anthropic: the host root; requests go to {base_url}/v1/messages.
-  string base_url = 4;
-  string model = 5;
-  // SAVE only; empty keeps the stored key.
-  string api_key = 6;
-}
-message VisionStatus {
-  bool supported = 1;
-  bool enabled = 2;
-  string api_format = 3;
-  string base_url = 4;
-  string model = 5;
-  bool key_stored = 6;
-  // musterd may capture windows (Screen Recording is granted to it).
-  bool screen_recording = 7;
-  // The result of the last SAVE or TEST, or why the feature is unavailable.
-  string message = 8;
-  bool busy = 9; // projected by the app while a request is outstanding
-  DisplayText message_text = 20;
-}
-
 // The AX agent's background commands (ADR 0024): read and act on apps the
 // owner listed in AxAgentRequest.apps, without activating them. Local owner
 // only, never forwarded. Refused while the screen is locked, the Locked Use
@@ -2442,7 +2414,8 @@ message AxReply {
 // The API key is write-only: musterd keeps it in its own login-keychain
 // item and never returns it. SESSION hands the addon a loopback endpoint
 // and a token instead; musterd forwards to base_url with the real key.
-// END_SESSION ends one such session.
+// END_SESSION ends one such session. USE_GATEWAY points the endpoint at a
+// gateway musterd found running on this Mac (AxAgentStatus.gateways).
 message AxAgentRequest {
   enum Action {
     GET = 0;
@@ -2453,6 +2426,7 @@ message AxAgentRequest {
     ALLOW = 5;       // add apps to the list; nothing else changes
     REMOVE = 6;      // take apps off the list; nothing else changes
     END_SESSION = 7; // end the session of session_token
+    USE_GATEWAY = 8; // the endpoint of `gateway`; the model and apps stay
   }
   Action action = 1;
   // SAVE sets only the fields it carries; an absent one keeps its stored
@@ -2473,6 +2447,19 @@ message AxAgentRequest {
   reserved 7;
   // END_SESSION: the token SESSION returned.
   string session_token = 8;
+  // USE_GATEWAY: a name from AxAgentStatus.gateways.
+  string gateway = 9;
+  // USE_GATEWAY: change nothing unless the AX agent was never set up (no
+  // key, the default endpoint) and no gateway filled it in before. The
+  // app's own fill sends it; a button press does not.
+  bool if_unset = 10;
+}
+// A local Anthropic-compatible gateway running on this Mac: CatBoss or
+// Magpie, found through the gateway.json file it writes while it serves.
+message AxAgentGateway {
+  string name = 1;     // catboss | magpie
+  string label = 2;    // its product name, as shown
+  string base_url = 3; // http://127.0.0.1:<port>
 }
 message AxAgentSession {
   // http://127.0.0.1:<port>
@@ -2506,6 +2493,9 @@ message AxAgentStatus {
     UNKNOWN_FORM = 2;  // a form this build cannot decode; CLEAR_KEY resets them
   }
   Settings settings = 11;
+  // Gateways running on this Mac, the preferred first. Only when the
+  // settings are readable.
+  repeated AxAgentGateway gateways = 12;
 }
 
 // Voice input (ADR 0010): the device's own speech recognizer or

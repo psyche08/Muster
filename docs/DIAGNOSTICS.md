@@ -38,7 +38,6 @@ Every diagnostic follows these rules:
 | `l4forwarder.log`, `l4forwarder.log.1` | the l4forwarder add-on's standard error, copied by musterd | same directory | 8 MiB each |
 | `performance.jsonl`, `performance.previous.jsonl` | Apple shells, rows from Shared Rust | the app's diagnostics directory (mode 0700) | 2 MiB each |
 | `log-upload.json` | musterd's uploader | beside the store, mode 0600 | cursors and salt only |
-| `vision.config` | musterd | musterd's store | settings only; the key is in the keychain |
 
 `muster_paths::log_dir()` is `~/Library/Logs/Muster` on macOS and the
 platform state directory elsewhere. `$MUSTER_DIR` overrides both, so a
@@ -113,43 +112,19 @@ runs a load and prints its trace.
 
 **Cloud HTTPS** (`crates/musterd/src/cloud_http.rs`): failures are reported
 as content-free transport categories with phase timing. On macOS the client
-for provider Cloud sessions and the vision LLM uses the operating system's
-certificate verifier (`rustls-platform-verifier`), so an issuer the Mac
-trusts locally works. Relay, device identity, DoH and update clients keep
+for provider Cloud sessions and the owner's own endpoints uses the operating
+system's certificate verifier (`rustls-platform-verifier`), so an issuer the
+Mac trusts locally works. Relay, device identity, DoH and update clients keep
 their own trust. Redirects are off.
 
-## Looking at a failed native send
+## No look at a failed native send
 
-When an ordinary native agent send fails as unavailable, not found, I/O or
-unknown, and the Mac is unlocked, musterd can ask the owner's own
-vision-capable LLM what is on screen.
-
-- **Settings.** The local-only `VisionRequest` gets, saves, tests and clears
-  the configuration: format (`openai` chat completions or `anthropic`
-  Messages), base URL, model and an on/off switch. An OpenAI-compatible base
-  includes its version path (`https://api.openai.com/v1`); an Anthropic base
-  does not (`https://api.anthropic.com`). The base URL must be HTTPS, or HTTP
-  to loopback, with no credentials, query or fragment.
-- **Key.** The app sends the key once over the local socket. musterd stores
-  it in its own login-keychain item, service `dev.linsheng.musterd.vision`.
-  `VisionStatus` says only whether a key exists. A background read never
-  prompts; it fails.
-- **What is sent.** A PNG of the session app's largest normal window, at most
-  1568 pixels on its longest side, captured with ScreenCaptureKit (musterd
-  needs Screen Recording permission), plus the app's name and the failure
-  text with the message removed. Without the permission, text only.
-- **What comes back.** At most two sentences, flattened to one line and cut
-  to 300 characters, appended to the failure after `Muster looked:`. On an
-  error within the 20-second budget, `Muster could not look:` and a reason.
-  The diagnosis never changes the recorded result.
-- **What is never looked at.** Conflicts, a busy app, invalid requests, and
-  any Locked Use operation. The look starts only after the request released
-  its console reservation.
-
-Code: `crates/muster-agent/src/vision.rs` (rules, request formats, the
-reply), `crates/musterd/src/vision.rs` (settings, key, when to look),
-`crates/muster-platform/src/macos/vision.rs` (the capture),
-`crates/muster-app-core/src/update/vision.rs` (Settings state).
+Failure screenshot analysis was removed on 2026-12-21
+([ADR 0022](adr/0022-diagnostics.md) §4). A failed native send reaches the
+phone as the daemon reported it; nothing is sent to an LLM. At each start
+musterd deletes what the feature left: the store key `vision.config` and, on
+macOS, the login-keychain item `dev.linsheng.musterd.vision` / `api-key`.
+Code: `crates/musterd/src/retired.rs`.
 
 ## Hourly log upload
 
@@ -282,7 +257,7 @@ has setup, answers and the outbound-network trade-off.
 | Redaction preview of a real log, sending nothing | `cargo run -p muster-logs --example redact_preview -- <log file>` |
 | `app.log` | `crates/muster-ffi/tests/log_file.rs` |
 | Send and session-load rows | tests in `send_diagnostics.rs` and `session_diagnostics.rs` (`muster-app-core`) |
-| Vision look | tests in `crates/muster-agent/src/vision.rs` |
+| Removed screenshot analysis settings deleted at start | `cargo test -p musterd retired` |
 | Repeated-failure levels | `proxy_failures_report_once_per_target_and_interval`, `proxy_failures_stay_bounded`, `only_a_new_failure_is_a_warning`, `an_unchanged_interruption_warns_once_per_report_interval` |
 | Report rendering | `sessions_render_as_markdown_with_tools_fenced` (`musterd`) |
 
@@ -293,8 +268,6 @@ Run Rust commands from `src/muster`.
 - Redaction works by pattern. Free text, such as a report description or a
   session's messages, can still hold personal data. Reports therefore go to
   a private repository after the owner reviews every file.
-- The vision look sends a picture of the app window, conversation included,
-  to the LLM the owner chose.
 - Per-address collector limits are advisory; any self-made device key can
   sign, so the global report limit bounds GitHub writes.
 - The collector's unit has no outbound address filter, because filing

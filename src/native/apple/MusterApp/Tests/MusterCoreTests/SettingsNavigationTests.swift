@@ -57,7 +57,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(AxAgentSettings.shows(vm))
 
         vm.axAgent = Muster_V1_AxAgentStatus.with { $0.supported = true }
-        XCTAssertFalse(vm.vision.supported || vm.multica.supported)
+        XCTAssertFalse(vm.multica.supported)
         #if os(macOS)
         XCTAssertTrue(AxAgentSettings.shows(vm))
         XCTAssertTrue(SettingsCategory.visible(vm).contains(.integrations))

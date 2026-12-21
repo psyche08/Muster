@@ -1,5 +1,0 @@
-# The owner's own LLM settings (update/vision.rs, ADR 0022, ADR 0018).
-
-[busy]
-en = "Still working on the last request; please wait"
-zh-Hans = "正在处理上一个请求，请稍候"

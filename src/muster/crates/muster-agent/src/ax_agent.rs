@@ -145,7 +145,7 @@ impl Config {
 
     /// The checked API root.
     pub fn endpoint(&self) -> Result<url::Url, Error> {
-        crate::vision::checked_base_url(&self.base_url())
+        crate::owner_endpoint::checked_base_url(&self.base_url())
             .map_err(|why| Error::Invalid(display!(ax::BAD_BASE_URL, why = why)))
     }
 
@@ -265,7 +265,7 @@ impl Config {
 /// OpenAI-style settings and many gateways write it, would send every
 /// request to `/v1/v1/…`, which answers 404. Repeated, so the result is a
 /// fixed point. Every other path, and what is not a URL, stays as it is
-/// for [`crate::vision::checked_base_url`] to judge.
+/// for [`crate::owner_endpoint::checked_base_url`] to judge.
 fn without_v1(base: &str) -> Cow<'_, str> {
     let Ok(mut url) = url::Url::parse(base) else {
         return Cow::Borrowed(base);
@@ -280,6 +280,97 @@ fn without_v1(base: &str) -> Cow<'_, str> {
     let root = root.to_owned();
     url.set_path(&root);
     Cow::Owned(url.as_str().trim_end_matches('/').to_owned())
+}
+
+/// The local gateways the AX agent can use (ADR 0024 §5), preferred
+/// first: CatBoss, the company build of Magpie, before Magpie. Each writes
+/// `~/.config/<name>/gateway.json` while it serves.
+pub const GATEWAYS: &[(&str, &str)] = &[("catboss", "CatBoss"), ("magpie", "Magpie")];
+
+/// The key a gateway fill stores. CatBoss and Magpie take any key while
+/// they hold no gateway keys of their own; one that holds some refuses it,
+/// and the owner enters one of its keys instead.
+pub const GATEWAY_KEY: &str = "muster-ax-agent";
+
+/// The longest `gateway.json` read.
+const MAX_GATEWAY_FILE: u64 = 64 * 1024;
+
+/// What a gateway's `gateway.json` says; the rest of it is ignored.
+#[derive(Deserialize)]
+struct GatewayFile {
+    addr: String,
+    #[serde(default)]
+    pid: u32,
+}
+
+/// The product name of the gateway called `name`.
+pub fn gateway_label(name: &str) -> Option<&'static str> {
+    GATEWAYS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, label)| *label)
+}
+
+/// The API root a gateway's `gateway.json` names, when the process that
+/// wrote it is alive and it listens where this Mac reaches it over
+/// loopback: a loopback address, or every address (then 127.0.0.1 or
+/// ::1). A gateway on a LAN address only is left out: an owner endpoint
+/// takes HTTP only to loopback. A file left behind by a gateway that quit
+/// names a process that is gone.
+pub fn gateway_root(file: &[u8], alive: impl FnOnce(u32) -> bool) -> Option<String> {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+    let file: GatewayFile = serde_json::from_slice(file).ok()?;
+    let addr: SocketAddr = file.addr.trim().parse().ok()?;
+    if addr.port() == 0 || file.pid == 0 {
+        return None;
+    }
+    let ip = match addr.ip() {
+        ip if ip.is_loopback() => ip,
+        IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
+        IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
+        _ => return None,
+    };
+    if !alive(file.pid) {
+        return None;
+    }
+    let root = format!("http://{}", SocketAddr::new(ip, addr.port()));
+    crate::owner_endpoint::checked_base_url(&root).ok()?;
+    Some(root)
+}
+
+/// The gateways running under `config_dir` (the owner's `~/.config`),
+/// preferred first.
+pub fn local_gateways(
+    config_dir: &std::path::Path,
+    alive: impl Fn(u32) -> bool,
+) -> Vec<v1::AxAgentGateway> {
+    GATEWAYS
+        .iter()
+        .filter_map(|&(name, label)| {
+            let file = read_gateway_file(&config_dir.join(name).join("gateway.json"))?;
+            Some(v1::AxAgentGateway {
+                name: name.into(),
+                label: label.into(),
+                base_url: gateway_root(&file, &alive)?,
+            })
+        })
+        .collect()
+}
+
+/// A regular file of at most [`MAX_GATEWAY_FILE`] bytes. Anything else, a
+/// pipe whose open would wait for a writer included, is no gateway.
+fn read_gateway_file(path: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_GATEWAY_FILE + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_GATEWAY_FILE).then_some(bytes)
 }
 
 /// A model name, or empty for the SDK's default.
@@ -817,6 +908,74 @@ pub fn token_matches(given: &str, live: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gateway_is_reached_over_loopback_while_its_process_lives() {
+        let file = |addr: &str| format!(r#"{{"addr":"{addr}","pid":42,"serves":"app"}}"#);
+        let alive = |pid| pid == 42;
+        let root = |addr: &str| gateway_root(file(addr).as_bytes(), alive);
+        assert_eq!(
+            root("127.0.0.1:3425").as_deref(),
+            Some("http://127.0.0.1:3425")
+        );
+        assert_eq!(root("[::1]:3425").as_deref(), Some("http://[::1]:3425"));
+        // Listening everywhere (`catboss lan on`): reached on loopback.
+        assert_eq!(
+            root("0.0.0.0:3425").as_deref(),
+            Some("http://127.0.0.1:3425")
+        );
+        assert_eq!(root("[::]:3425").as_deref(), Some("http://[::1]:3425"));
+        // Only a LAN address: plain HTTP would leave this Mac.
+        assert_eq!(root("192.168.1.20:3425"), None);
+        assert_eq!(root("127.0.0.1:0"), None);
+        assert_eq!(root("localhost:3425"), None);
+        // A file left behind by a gateway that quit.
+        assert_eq!(
+            gateway_root(file("127.0.0.1:3425").as_bytes(), |_| false),
+            None
+        );
+        assert_eq!(
+            gateway_root(br#"{"addr":"127.0.0.1:3425"}"#, |_| true),
+            None
+        );
+        assert_eq!(gateway_root(b"not json", |_| true), None);
+    }
+
+    #[test]
+    fn catboss_is_preferred_and_odd_files_are_no_gateway() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, body: &[u8]| {
+            std::fs::create_dir_all(dir.path().join(name)).unwrap();
+            std::fs::write(dir.path().join(name).join("gateway.json"), body).unwrap();
+        };
+        assert!(local_gateways(dir.path(), |_| true).is_empty());
+        write("magpie", br#"{"addr":"127.0.0.1:4000","pid":7}"#);
+        write("catboss", br#"{"addr":"127.0.0.1:3425","pid":7}"#);
+        let found = local_gateways(dir.path(), |_| true);
+        let names: Vec<_> = found
+            .iter()
+            .map(|g| (g.name.as_str(), g.label.as_str(), g.base_url.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("catboss", "CatBoss", "http://127.0.0.1:3425"),
+                ("magpie", "Magpie", "http://127.0.0.1:4000"),
+            ]
+        );
+        // Too long to be a gateway's own file.
+        let mut long = br#"{"addr":"127.0.0.1:3425","pid":7,"pad":""#.to_vec();
+        long.extend(std::iter::repeat_n(b'x', 70 * 1024));
+        long.extend(br#""}"#);
+        write("catboss", &long);
+        assert_eq!(local_gateways(dir.path(), |_| true).len(), 1);
+        // A directory where the file should be.
+        std::fs::remove_file(dir.path().join("magpie/gateway.json")).unwrap();
+        std::fs::create_dir(dir.path().join("magpie/gateway.json")).unwrap();
+        assert!(local_gateways(dir.path(), |_| true).is_empty());
+        assert_eq!(gateway_label("catboss"), Some("CatBoss"));
+        assert_eq!(gateway_label("other"), None);
+    }
 
     fn node(depth: u32, role: &str) -> Node {
         Node {

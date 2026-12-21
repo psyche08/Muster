@@ -30,9 +30,9 @@ mod orca_pane;
 mod presence;
 mod price_refresh;
 mod report;
+mod retired;
 mod send_report;
 mod service_access;
-pub mod vision;
 pub mod voice;
 pub mod web;
 
@@ -774,6 +774,7 @@ impl Daemon {
         {
             daemon.tasks.lock().unwrap().push(task);
         }
+        retired::forget(&daemon, daemon.config.listen);
         // A window the owner opened earlier is open again after a restart; a
         // port it can no longer bind is logged, not fatal.
         if let Err(error) = daemon.sync_web_window().await {

@@ -64,7 +64,6 @@ fn access_for(req: &Req) -> Access {
     match req {
         Req::Multica(_)
         | Req::MulticaMutation(_)
-        | Req::Vision(_)
         | Req::Ax(_)
         | Req::AxAgent(_)
         | Req::VoiceInput(_)
@@ -467,7 +466,6 @@ impl Handler for MusterHandler {
                 }
             }
             let locked_prepare = matches!(request, Req::LockedUsePrepare(_));
-            let look = vision_target(&daemon, &request);
             let cancelled = events.cancelled().clone();
             let work = muster_agent::control_guard::WorkQueue::default();
             let needs_turn = matches!(&request, Req::DeviceDebug(r) if matches!(r.what.as_str(), "ax-chat-options" | "ax-chat-mode" | "ax-select-session"))
@@ -555,34 +553,9 @@ impl Handler for MusterHandler {
             if let Err(error) = ordinary_terminal_request(&daemon, &publication_request).await {
                 return fail(error);
             }
-            // Look only after the console reservation is released, so a
-            // Locked Use transaction never waits for an LLM (ADR 0022).
-            drop(_console_write);
-            drop(turn);
-            match look {
-                Some(target) => crate::vision::after_send(&daemon, target, reply, cancelled).await,
-                None => reply,
-            }
+            reply
         })
     }
-}
-
-/// An ordinary native send whose failure the owner's LLM may look at
-/// (ADR 0022). Locked Use operations never reach here.
-fn vision_target(daemon: &Daemon, request: &Req) -> Option<crate::vision::Target> {
-    let Req::AgentSend(r) = request else {
-        return None;
-    };
-    if independent_session(daemon, request)
-        || plugin_session(daemon, request)
-        || !crate::vision::config(daemon).enabled
-    {
-        return None;
-    }
-    Some(crate::vision::Target {
-        session: r.session.clone(),
-        text: r.text.clone(),
-    })
 }
 
 /// The Ghostty terminal a request reads or writes. Listing works without
@@ -1710,7 +1683,6 @@ async fn dispatch(
             Resp::MulticaPage(page)
         }
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
-        Req::Vision(r) => Resp::Vision(crate::vision::request(daemon, r).await?),
         Req::Ax(r) => Resp::Ax(Box::pin(crate::ax_agent::ax(daemon, r)).await?),
         Req::AxAgent(r) => Resp::AxAgent(Box::pin(crate::ax_agent::request(daemon, r)).await?),
         Req::DirectoryList(r) => Resp::DirectoryList(crate::directories::list(r).await?),
@@ -2086,7 +2058,7 @@ async fn dispatch(
             #[cfg(target_os = "macos")]
             {
                 let granted =
-                    tokio::task::spawn_blocking(muster_platform::macos::vision::request_capture)
+                    tokio::task::spawn_blocking(muster_platform::macos::screen_recording::request)
                         .await
                         .map_err(|e| Error::Unavailable(e.to_string().into()))?;
                 log::info!("screen recording requested: {granted}");

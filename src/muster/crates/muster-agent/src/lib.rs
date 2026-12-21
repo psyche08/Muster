@@ -61,6 +61,7 @@ pub mod native_step;
 pub mod native_tree;
 pub mod orca_ide;
 pub mod organization;
+pub mod owner_endpoint;
 pub mod places;
 pub mod plugin_control;
 pub mod prediction;
@@ -82,7 +83,6 @@ pub mod transcript;
 pub mod unconfirmed;
 mod usage;
 pub mod viewer;
-pub mod vision;
 pub mod voice;
 
 use std::collections::{HashMap, HashSet};

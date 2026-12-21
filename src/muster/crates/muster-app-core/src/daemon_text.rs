@@ -107,9 +107,6 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
     if let Some(browser) = vm.browser.as_mut().and_then(|b| b.status.as_mut()) {
         put(&mut browser.message, browser.message_text.as_ref());
     }
-    if let Some(vision) = &mut vm.vision {
-        put(&mut vision.message, vision.message_text.as_ref());
-    }
     if let Some(ax_agent) = &mut vm.ax_agent {
         put(&mut ax_agent.message, ax_agent.message_text.as_ref());
     }

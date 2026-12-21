@@ -18,6 +18,9 @@ use muster_proto::v1::{self, ax_outcome::Status};
 use crate::{Daemon, Error};
 
 const CONFIG_KEY: &str = "ax_agent.config";
+/// Set once a gateway filled in settings that were never set up, so the
+/// app's own fill never comes back after the owner changed them.
+const GATEWAY_FILLED_KEY: &str = "ax_agent.gateway_filled";
 #[cfg(all(target_os = "macos", not(test)))]
 const KEY_SERVICE: &str = "dev.linsheng.musterd.ax-agent";
 #[cfg(all(target_os = "macos", not(test)))]
@@ -199,7 +202,10 @@ fn stored(daemon: &Daemon) -> Result<Config, Error> {
 /// says that first.
 fn answer(daemon: &Daemon, message: Option<Text>) -> v1::AxAgentStatus {
     match read(daemon) {
-        Ok(config) => config.status(true, key::exists(), message),
+        Ok(config) => v1::AxAgentStatus {
+            gateways: gateways(),
+            ..config.status(true, key::exists(), message)
+        },
         Err(unreadable) => {
             let reason = unreadable.reason();
             let settings = unreadable.settings() as i32;
@@ -743,7 +749,7 @@ pub async fn request(
         // request is dropped, but a keychain call it began still lands, and
         // it must neither land unlocked, after a later change, nor skip the
         // steps that follow it.
-        Action::Save | Action::ClearKey | Action::Allow | Action::Remove => {
+        Action::Save | Action::ClearKey | Action::Allow | Action::Remove | Action::UseGateway => {
             let daemon = daemon.clone();
             let change = tokio::spawn(async move {
                 let _settings = daemon.ax_agent.settings.lock().await;
@@ -766,6 +772,7 @@ async fn change(
     use v1::ax_agent_request::Action;
     match action {
         Action::Save => save(daemon, r).await,
+        Action::UseGateway => use_gateway(daemon, r).await,
         // Sessions end before the key goes, so none keeps using it even if
         // the deletion waits on a keychain dialog.
         Action::ClearKey => {
@@ -836,6 +843,89 @@ async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
         }
     }
     Ok(display!(ax::SAVED))
+}
+
+/// Points the endpoint at a gateway running on this Mac (ADR 0024 §5),
+/// through SAVE's own steps: the API root and the `x-api-key` style it
+/// takes, with [`rules::GATEWAY_KEY`] when the endpoint moves or no key is
+/// stored. A key already saved for that gateway stays. The model and the
+/// app list stay. With `if_unset`, settings someone set up, or a gateway
+/// filled in before, are left as they are.
+async fn use_gateway(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
+    let name = r.gateway.trim();
+    let label = rules::gateway_label(name).ok_or_else(|| {
+        // i18n: diagnostic detail for a malformed local request
+        Error::Invalid("unknown gateway".into())
+    })?;
+    let Some(gateway) = gateways().into_iter().find(|gateway| gateway.name == name) else {
+        return Err(Error::Unavailable(display!(
+            ax::GATEWAY_NOT_RUNNING,
+            gateway = label
+        )));
+    };
+    let current = stored(daemon)?;
+    if r.if_unset
+        && (current.moves_endpoint(&Config::default())
+            || key::exists()
+            || daemon.store().kv_get(GATEWAY_FILLED_KEY)?.is_some())
+    {
+        return Ok(Text::default());
+    }
+    let mut save_request = v1::AxAgentRequest {
+        action: v1::ax_agent_request::Action::Save as i32,
+        base_url: Some(gateway.base_url.clone()),
+        auth: Some(rules::Auth::ApiKey.name().into()),
+        ..Default::default()
+    };
+    if current.moves_endpoint(&current.saved(&save_request)?) || !key::exists() {
+        save_request.api_key = rules::GATEWAY_KEY.into();
+    }
+    save(daemon, &save_request).await?;
+    if r.if_unset {
+        daemon.store().kv_set(GATEWAY_FILLED_KEY, b"1")?;
+    }
+    log::info!("AX agent: endpoint set to the local {label} gateway");
+    Ok(display!(
+        ax::GATEWAY_USED,
+        gateway = label,
+        url = gateway.base_url
+    ))
+}
+
+/// The gateways running on this Mac, preferred first.
+fn gateways() -> Vec<v1::AxAgentGateway> {
+    config_dir().map_or_else(Vec::new, |dir| rules::local_gateways(&dir, alive))
+}
+
+/// The owner's `~/.config`, where CatBoss and Magpie write `gateway.json`.
+#[cfg(not(test))]
+fn config_dir() -> Option<std::path::PathBuf> {
+    std::env::home_dir().map(|home| home.join(".config"))
+}
+
+/// The tests' own directory: no test reads the owner's gateways.
+#[cfg(test)]
+fn config_dir() -> Option<std::path::PathBuf> {
+    tests::CONFIG_DIR.with(|dir| dir.borrow().clone())
+}
+
+/// Whether process `pid` runs. Another user's process counts too; it is
+/// still not this owner's gateway, but its file is in this owner's home.
+fn alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let Ok(pid) = libc::pid_t::try_from(pid) else {
+            return false;
+        };
+        pid > 0
+            && (unsafe { libc::kill(pid, 0) } == 0
+                || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        false
+    }
 }
 
 /// The endpoint test's result; settings that cannot be read refuse it.
@@ -924,7 +1014,7 @@ async fn key_call<T: Send + 'static>(
 
 #[cfg(all(target_os = "macos", not(test)))]
 mod key {
-    use muster_platform::macos::vision::Secret;
+    use muster_platform::macos::keychain::Secret;
 
     fn secret() -> Secret {
         Secret::new(
@@ -1781,6 +1871,121 @@ mod tests {
                 assert_eq!(sent, answered);
             }
         }
+    }
+
+    thread_local! {
+        /// The `~/.config` of a test on this thread; none for every other
+        /// test. A single-threaded test's spawned changes run here too.
+        pub(super) static CONFIG_DIR: std::cell::RefCell<Option<std::path::PathBuf>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    #[tokio::test]
+    async fn a_running_gateway_fills_in_settings_never_set_up_once() {
+        use v1::ax_agent_request::Action;
+        let _turn = KEY_TESTS.lock().await;
+        key::delete().unwrap();
+        let config = tempfile::tempdir().unwrap();
+        std::fs::create_dir(config.path().join("catboss")).unwrap();
+        std::fs::write(
+            config.path().join("catboss/gateway.json"),
+            format!(r#"{{"addr":"0.0.0.0:3425","pid":{}}}"#, std::process::id()),
+        )
+        .unwrap();
+        CONFIG_DIR.with(|dir| *dir.borrow_mut() = Some(config.path().into()));
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        let model = v1::AxAgentRequest {
+            model: Some("m1".into()),
+            ..settings(Action::Save)
+        };
+        request_for_test(&daemon, model).await.unwrap();
+        let status = request_for_test(&daemon, settings(Action::Get))
+            .await
+            .unwrap();
+        let found: Vec<_> = status
+            .gateways
+            .iter()
+            .map(|g| (g.name.as_str(), g.label.as_str(), g.base_url.as_str()))
+            .collect();
+        assert_eq!(found, [("catboss", "CatBoss", "http://127.0.0.1:3425")]);
+        let use_gateway = |name: &str, if_unset: bool| v1::AxAgentRequest {
+            gateway: name.into(),
+            if_unset,
+            ..settings(Action::UseGateway)
+        };
+
+        // The app's fill: the endpoint, auth style and a key; the model stays.
+        let filled = request_for_test(&daemon, use_gateway("catboss", true))
+            .await
+            .unwrap();
+        assert_eq!(filled.base_url, "http://127.0.0.1:3425");
+        assert_eq!(
+            (filled.auth.as_str(), filled.model.as_str()),
+            ("x-api-key", "m1")
+        );
+        assert_eq!(
+            key::get(false).unwrap().as_deref(),
+            Some(rules::GATEWAY_KEY)
+        );
+        assert_eq!(
+            filled.message,
+            display!(
+                ax::GATEWAY_USED,
+                gateway = "CatBoss",
+                url = "http://127.0.0.1:3425"
+            )
+            .as_str()
+        );
+
+        // The owner sets up another endpoint, then deletes its key: the
+        // settings look unset again, but the fill never comes back.
+        let elsewhere = v1::AxAgentRequest {
+            base_url: Some("https://api.anthropic.com".into()),
+            api_key: "sk-owner".into(),
+            ..settings(Action::Save)
+        };
+        request_for_test(&daemon, elsewhere).await.unwrap();
+        request_for_test(&daemon, settings(Action::ClearKey))
+            .await
+            .unwrap();
+        let kept = request_for_test(&daemon, use_gateway("catboss", true))
+            .await
+            .unwrap();
+        assert_eq!(
+            (kept.base_url.as_str(), kept.key_stored),
+            ("https://api.anthropic.com", false)
+        );
+
+        // A button press still moves it, and keeps a key the owner saved
+        // for the gateway itself.
+        let pressed = request_for_test(&daemon, use_gateway("catboss", false))
+            .await
+            .unwrap();
+        assert_eq!(
+            (pressed.base_url.as_str(), pressed.key_stored),
+            ("http://127.0.0.1:3425", true)
+        );
+        let own_key = v1::AxAgentRequest {
+            api_key: "gateway-key".into(),
+            ..settings(Action::Save)
+        };
+        request_for_test(&daemon, own_key).await.unwrap();
+        request_for_test(&daemon, use_gateway("catboss", false))
+            .await
+            .unwrap();
+        assert_eq!(key::get(false).unwrap().as_deref(), Some("gateway-key"));
+
+        // Magpie is not running; an unknown name is refused.
+        let error = request_for_test(&daemon, use_gateway("magpie", false))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Unavailable(_)), "{error:?}");
+        let error = request_for_test(&daemon, use_gateway("other", false))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Invalid(_)), "{error:?}");
+        CONFIG_DIR.with(|dir| *dir.borrow_mut() = None);
     }
 
     async fn request_for_test(
