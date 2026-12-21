@@ -22,9 +22,9 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
-    Allowed, ClientState, DEFAULT_PATHS, DroppedRule, ExtensionStatus, Field, Imported, Listed,
-    MAX_POLICY_NAME, Mode, Operation, Others, READ_GUARDS, Rule, RuleError, RuleSet, Scope,
-    SigningTeam, access_profile, import_policy, policy_profile,
+    Allowed, ClientState, DEFAULT_PATHS, DroppedRule, EventRecord, ExtensionStatus, Field,
+    Imported, Listed, MAX_POLICY_NAME, Mode, Operation, Others, READ_GUARDS, Rule, RuleError,
+    RuleSet, Scope, SigningTeam, access_profile, import_policy, policy_profile,
 };
 use muster_i18n::{k, t};
 use muster_proto::app::file_guard_action::Action;
@@ -38,7 +38,6 @@ use super::*;
 /// expected to act in System Settings.
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const POLLS: u32 = 60;
-const MAX_SHOWN_EVENTS: usize = 20;
 /// System Settings › General › Device Management, where a downloaded
 /// profile waits to be installed.
 const DEVICE_MANAGEMENT_URL: &str =
@@ -788,24 +787,11 @@ impl FileGuard {
             } else {
                 self.message.clone()
             },
-            events: self
+            event_groups: self
                 .status
-                .iter()
-                .flat_map(|s| s.events.iter().rev())
-                .take(MAX_SHOWN_EVENTS)
-                .map(|e| app::FileGuardEventView {
-                    time: ago(now_ms, e.unix_ms),
-                    path: e.path.clone(),
-                    operation: label(e.operation).into(),
-                    process: if e.signing_id.is_empty() {
-                        e.process.clone()
-                    } else {
-                        format!("{} ({})", e.process, e.signing_id)
-                    },
-                    denied: e.decision == muster_fileguard::Decision::Deny,
-                    rule: e.rule.clone(),
-                })
-                .collect(),
+                .as_ref()
+                .map(|s| event_groups(&s.events, now_ms))
+                .unwrap_or_default(),
             operations: Operation::ALL
                 .into_iter()
                 .map(|op| app::FileGuardOperationView {
@@ -1791,6 +1777,79 @@ fn mount_points() -> Vec<String> {
 #[cfg(not(target_os = "macos"))]
 fn mount_points() -> Vec<String> {
     Vec::new()
+}
+
+/// The extension's records folded by the program that made them (ADR
+/// 0023): an app's by its bundle (signing) ID, so its helpers fold in with
+/// it, any other program's by its path. The group with the newest record
+/// comes first, and each holds its records newest first.
+fn event_groups(events: &[EventRecord], now_ms: u64) -> Vec<app::FileGuardEventGroupView> {
+    let mut groups: Vec<app::FileGuardEventGroupView> = Vec::new();
+    let mut counts: Vec<(usize, usize)> = Vec::new();
+    for e in events.iter().rev() {
+        let key = if e.signing_id.is_empty() {
+            &e.process
+        } else {
+            &e.signing_id
+        };
+        let at = match groups.iter().position(|g| &g.key == key) {
+            Some(at) => at,
+            None => {
+                let app = app_bundle(&e.process);
+                groups.push(app::FileGuardEventGroupView {
+                    key: key.clone(),
+                    title: program_name(app.unwrap_or(&e.process)),
+                    process: e.process.clone(),
+                    signing_id: e.signing_id.clone(),
+                    app: app.unwrap_or_default().into(),
+                    time: ago(now_ms, e.unix_ms),
+                    ..Default::default()
+                });
+                counts.push((0, 0));
+                groups.len() - 1
+            }
+        };
+        let denied = e.decision == muster_fileguard::Decision::Deny;
+        if denied {
+            counts[at].0 += 1;
+        } else {
+            counts[at].1 += 1;
+        }
+        groups[at].events.push(app::FileGuardEventView {
+            time: ago(now_ms, e.unix_ms),
+            path: e.path.clone(),
+            operation: label(e.operation).into(),
+            process: e.process.clone(),
+            denied,
+            rule: e.rule.clone(),
+        });
+    }
+    for (group, (blocked, logged)) in groups.iter_mut().zip(counts) {
+        group.denied = blocked > 0;
+        let parts = [
+            (blocked > 0).then(|| t!(file_guard::GROUP_BLOCKED, count = blocked)),
+            (logged > 0).then(|| t!(file_guard::GROUP_LOGGED, count = logged)),
+        ];
+        group.summary = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    }
+    groups
+}
+
+/// The app bundle an executable runs from: the innermost `.app` above its
+/// `Contents` folder, so a helper app inside another is named for itself.
+fn app_bundle(process: &str) -> Option<&str> {
+    let end = process.rfind(".app/Contents/")? + ".app".len();
+    Some(&process[..end])
+}
+
+/// What Finder calls a program: an app's name without `.app`, or an
+/// executable's file name.
+fn program_name(path: &str) -> String {
+    let name = path
+        .rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or(path);
+    name.strip_suffix(".app").unwrap_or(name).to_string()
 }
 
 fn ago(now_ms: u64, then_ms: u64) -> String {
@@ -2830,42 +2889,88 @@ mod tests {
     }
 
     #[test]
-    fn recent_records_are_shown_newest_first() {
+    fn recent_records_fold_by_the_program_that_made_them() {
         let mut facts = running(ClientState::Running, vec![stored_rule()]);
         let mut status = ExtensionStatus::parse(&facts.status).unwrap();
-        for (i, decision) in [
-            muster_fileguard::Decision::Audit,
-            muster_fileguard::Decision::Deny,
+        let app = "/Applications/Example.app/Contents/MacOS/Example";
+        let helper = "/Applications/Example.app/Contents/Frameworks/Example Helper.app/Contents/MacOS/Helper";
+        for (i, (decision, process, signing_id)) in [
+            (muster_fileguard::Decision::Audit, "/bin/rm", ""),
+            (muster_fileguard::Decision::Deny, app, "com.example.app"),
+            (muster_fileguard::Decision::Deny, "/bin/rm", ""),
+            (muster_fileguard::Decision::Audit, helper, "com.example.app"),
+            (muster_fileguard::Decision::Deny, app, "com.example.app"),
         ]
         .into_iter()
         .enumerate()
         {
             status.events.push(muster_fileguard::EventRecord {
-                unix_ms: 1_000_000 + i as u64 * 120_000,
+                unix_ms: 1_000_000 + i as u64 * 60_000,
                 decision,
                 operation: Operation::Delete,
                 path: format!("/Users/example/Contracts/{i}"),
-                process: "/bin/rm".into(),
-                signing_id: "com.apple.rm".into(),
+                process: process.into(),
+                signing_id: signing_id.into(),
                 team_id: String::new(),
                 pid: 7,
                 rule: "r1".into(),
             });
         }
         facts.status = status.to_json();
-        let view = refreshed(facts).view(1_000_000 + 180_000);
-        assert_eq!(view.events.len(), 2);
-        assert!(view.events[0].denied);
+        let view = refreshed(facts).view(1_000_000 + 300_000);
+        let groups = &view.event_groups;
+        assert_eq!(groups.len(), 2, "{groups:?}");
+
+        let example = &groups[0];
+        assert_eq!(example.key, "com.example.app");
+        assert_eq!(example.title, "Example");
+        assert_eq!(example.app, "/Applications/Example.app");
+        assert_eq!(example.process, app);
+        assert!(example.denied);
+        assert_eq!(example.time, t!(file_guard::MINUTES_AGO, minutes = 1));
         assert_eq!(
-            view.events[0].time,
-            t!(file_guard::MINUTES_AGO, minutes = 1)
+            example.summary,
+            format!(
+                "{} · {}",
+                t!(file_guard::GROUP_BLOCKED, count = 2),
+                t!(file_guard::GROUP_LOGGED, count = 1)
+            )
         );
-        assert_eq!(view.events[0].process, "/bin/rm (com.apple.rm)");
-        assert_eq!(view.events[0].operation, t!(file_guard::OP_DELETE));
+        let paths: Vec<_> = example.events.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(
-            view.events[1].time,
-            t!(file_guard::MINUTES_AGO, minutes = 3)
+            paths,
+            [
+                "/Users/example/Contracts/4",
+                "/Users/example/Contracts/3",
+                "/Users/example/Contracts/1"
+            ]
         );
+        assert_eq!(
+            example.events[1].process, helper,
+            "a helper folds in by its ID"
+        );
+        assert!(!example.events[1].denied);
+        assert_eq!(example.events[0].operation, t!(file_guard::OP_DELETE));
+
+        let rm = &groups[1];
+        assert_eq!((rm.key.as_str(), rm.title.as_str()), ("/bin/rm", "rm"));
+        assert!(rm.app.is_empty());
+        assert_eq!(rm.events.len(), 2);
+        assert_eq!(rm.time, t!(file_guard::MINUTES_AGO, minutes = 3));
+        assert_eq!(rm.events[1].time, t!(file_guard::MINUTES_AGO, minutes = 5));
+    }
+
+    #[test]
+    fn a_program_is_named_for_its_own_app() {
+        let helper = "/Applications/A.app/Contents/Frameworks/B Helper.app/Contents/MacOS/B";
+        assert_eq!(
+            app_bundle(helper),
+            Some("/Applications/A.app/Contents/Frameworks/B Helper.app")
+        );
+        assert_eq!(program_name(app_bundle(helper).unwrap()), "B Helper");
+        assert_eq!(app_bundle("/usr/bin/cat"), None);
+        assert_eq!(program_name("/usr/bin/cat"), "cat");
+        assert_eq!(app_bundle("/Applications/Odd.app"), None);
     }
 
     #[test]

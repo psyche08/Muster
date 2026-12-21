@@ -66720,6 +66720,264 @@ export const muster = $root.muster = (() => {
             return FileGuardEventView;
         })();
 
+        app.FileGuardEventGroupView = (function() {
+
+            /**
+             * Properties of a FileGuardEventGroupView.
+             * @memberof muster.app
+             * @interface IFileGuardEventGroupView
+             * @property {string|null} [key] FileGuardEventGroupView key
+             * @property {string|null} [title] FileGuardEventGroupView title
+             * @property {string|null} [process] FileGuardEventGroupView process
+             * @property {string|null} [signingId] FileGuardEventGroupView signingId
+             * @property {string|null} [app] FileGuardEventGroupView app
+             * @property {string|null} [summary] FileGuardEventGroupView summary
+             * @property {boolean|null} [denied] FileGuardEventGroupView denied
+             * @property {string|null} [time] FileGuardEventGroupView time
+             * @property {Array.<muster.app.IFileGuardEventView>|null} [events] FileGuardEventGroupView events
+             */
+
+            /**
+             * Constructs a new FileGuardEventGroupView.
+             * @memberof muster.app
+             * @classdesc Represents a FileGuardEventGroupView.
+             * @implements IFileGuardEventGroupView
+             * @constructor
+             * @param {muster.app.IFileGuardEventGroupView=} [properties] Properties to set
+             */
+            function FileGuardEventGroupView(properties) {
+                this.events = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * FileGuardEventGroupView key.
+             * @member {string} key
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.key = "";
+
+            /**
+             * FileGuardEventGroupView title.
+             * @member {string} title
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.title = "";
+
+            /**
+             * FileGuardEventGroupView process.
+             * @member {string} process
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.process = "";
+
+            /**
+             * FileGuardEventGroupView signingId.
+             * @member {string} signingId
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.signingId = "";
+
+            /**
+             * FileGuardEventGroupView app.
+             * @member {string} app
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.app = "";
+
+            /**
+             * FileGuardEventGroupView summary.
+             * @member {string} summary
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.summary = "";
+
+            /**
+             * FileGuardEventGroupView denied.
+             * @member {boolean} denied
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.denied = false;
+
+            /**
+             * FileGuardEventGroupView time.
+             * @member {string} time
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.time = "";
+
+            /**
+             * FileGuardEventGroupView events.
+             * @member {Array.<muster.app.IFileGuardEventView>} events
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.events = $util.emptyArray;
+
+            /**
+             * Creates a new FileGuardEventGroupView instance using the specified properties.
+             * @function create
+             * @memberof muster.app.FileGuardEventGroupView
+             * @static
+             * @param {muster.app.IFileGuardEventGroupView=} [properties] Properties to set
+             * @returns {muster.app.FileGuardEventGroupView} FileGuardEventGroupView instance
+             */
+            FileGuardEventGroupView.create = function create(properties) {
+                return new FileGuardEventGroupView(properties);
+            };
+
+            /**
+             * Encodes the specified FileGuardEventGroupView message. Does not implicitly {@link muster.app.FileGuardEventGroupView.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.FileGuardEventGroupView
+             * @static
+             * @param {muster.app.IFileGuardEventGroupView} message FileGuardEventGroupView message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            FileGuardEventGroupView.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.key != null && Object.hasOwnProperty.call(message, "key"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.key);
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.title);
+                if (message.process != null && Object.hasOwnProperty.call(message, "process"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.process);
+                if (message.signingId != null && Object.hasOwnProperty.call(message, "signingId"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.signingId);
+                if (message.app != null && Object.hasOwnProperty.call(message, "app"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.app);
+                if (message.summary != null && Object.hasOwnProperty.call(message, "summary"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.summary);
+                if (message.denied != null && Object.hasOwnProperty.call(message, "denied"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.denied);
+                if (message.time != null && Object.hasOwnProperty.call(message, "time"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.time);
+                if (message.events != null && message.events.length)
+                    for (let i = 0; i < message.events.length; ++i)
+                        $root.muster.app.FileGuardEventView.encode(message.events[i], writer.uint32(/* id 9, wireType 2 =*/74).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a FileGuardEventGroupView message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.FileGuardEventGroupView
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.FileGuardEventGroupView} FileGuardEventGroupView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            FileGuardEventGroupView.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.FileGuardEventGroupView();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.key = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.title = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.process = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.signingId = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.app = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.summary = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.denied = reader.bool();
+                            break;
+                        }
+                    case 8: {
+                            message.time = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            if (!(message.events && message.events.length))
+                                message.events = [];
+                            message.events.push($root.muster.app.FileGuardEventView.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for FileGuardEventGroupView
+             * @function getTypeUrl
+             * @memberof muster.app.FileGuardEventGroupView
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            FileGuardEventGroupView.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.FileGuardEventGroupView";
+            };
+
+            return FileGuardEventGroupView;
+        })();
+
         app.FileGuardView = (function() {
 
             /**
@@ -66740,7 +66998,6 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [canApply] FileGuardView canApply
              * @property {boolean|null} [canEdit] FileGuardView canEdit
              * @property {string|null} [message] FileGuardView message
-             * @property {Array.<muster.app.IFileGuardEventView>|null} [events] FileGuardView events
              * @property {Array.<muster.app.IFileGuardOperationView>|null} [operations] FileGuardView operations
              * @property {muster.app.IFileGuardRuleView|null} [editor] FileGuardView editor
              * @property {string|null} [editorError] FileGuardView editorError
@@ -66753,6 +67010,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [showsRules] FileGuardView showsRules
              * @property {string|null} [importLocalLabel] FileGuardView importLocalLabel
              * @property {string|null} [othersHint] FileGuardView othersHint
+             * @property {Array.<muster.app.IFileGuardEventGroupView>|null} [eventGroups] FileGuardView eventGroups
              */
 
             /**
@@ -66765,8 +67023,8 @@ export const muster = $root.muster = (() => {
              */
             function FileGuardView(properties) {
                 this.rules = [];
-                this.events = [];
                 this.operations = [];
+                this.eventGroups = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -66886,14 +67144,6 @@ export const muster = $root.muster = (() => {
             FileGuardView.prototype.message = "";
 
             /**
-             * FileGuardView events.
-             * @member {Array.<muster.app.IFileGuardEventView>} events
-             * @memberof muster.app.FileGuardView
-             * @instance
-             */
-            FileGuardView.prototype.events = $util.emptyArray;
-
-            /**
              * FileGuardView operations.
              * @member {Array.<muster.app.IFileGuardOperationView>} operations
              * @memberof muster.app.FileGuardView
@@ -66990,6 +67240,14 @@ export const muster = $root.muster = (() => {
             FileGuardView.prototype.othersHint = "";
 
             /**
+             * FileGuardView eventGroups.
+             * @member {Array.<muster.app.IFileGuardEventGroupView>} eventGroups
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.eventGroups = $util.emptyArray;
+
+            /**
              * Creates a new FileGuardView instance using the specified properties.
              * @function create
              * @memberof muster.app.FileGuardView
@@ -67046,9 +67304,6 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 13, wireType 0 =*/104).bool(message.canEdit);
                 if (message.message != null && Object.hasOwnProperty.call(message, "message"))
                     writer.uint32(/* id 14, wireType 2 =*/114).string(message.message);
-                if (message.events != null && message.events.length)
-                    for (let i = 0; i < message.events.length; ++i)
-                        $root.muster.app.FileGuardEventView.encode(message.events[i], writer.uint32(/* id 15, wireType 2 =*/122).fork(), q + 1).ldelim();
                 if (message.operations != null && message.operations.length)
                     for (let i = 0; i < message.operations.length; ++i)
                         $root.muster.app.FileGuardOperationView.encode(message.operations[i], writer.uint32(/* id 16, wireType 2 =*/130).fork(), q + 1).ldelim();
@@ -67074,6 +67329,9 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 26, wireType 2 =*/210).string(message.importLocalLabel);
                 if (message.othersHint != null && Object.hasOwnProperty.call(message, "othersHint"))
                     writer.uint32(/* id 27, wireType 2 =*/218).string(message.othersHint);
+                if (message.eventGroups != null && message.eventGroups.length)
+                    for (let i = 0; i < message.eventGroups.length; ++i)
+                        $root.muster.app.FileGuardEventGroupView.encode(message.eventGroups[i], writer.uint32(/* id 28, wireType 2 =*/226).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -67169,12 +67427,6 @@ export const muster = $root.muster = (() => {
                             message.message = reader.string();
                             break;
                         }
-                    case 15: {
-                            if (!(message.events && message.events.length))
-                                message.events = [];
-                            message.events.push($root.muster.app.FileGuardEventView.decode(reader, reader.uint32(), undefined, long + 1));
-                            break;
-                        }
                     case 16: {
                             if (!(message.operations && message.operations.length))
                                 message.operations = [];
@@ -67223,6 +67475,12 @@ export const muster = $root.muster = (() => {
                         }
                     case 27: {
                             message.othersHint = reader.string();
+                            break;
+                        }
+                    case 28: {
+                            if (!(message.eventGroups && message.eventGroups.length))
+                                message.eventGroups = [];
+                            message.eventGroups.push($root.muster.app.FileGuardEventGroupView.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     default:

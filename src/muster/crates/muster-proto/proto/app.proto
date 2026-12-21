@@ -714,6 +714,19 @@ message FileGuardEventView {
   bool denied = 5;   // false: an audit-only record
   string rule = 6;
 }
+// The records one program made: an app's, by its bundle (signing) ID, or
+// another program's, by its path. Shown folded to one line until opened.
+message FileGuardEventGroupView {
+  string key = 1;      // the signing ID, or the path: stable while shown
+  string title = 2;    // the app's name, or the executable's
+  string process = 3;  // the newest record's executable path
+  string signing_id = 4;
+  string app = 5;      // the app bundle's path; empty: not in an app
+  string summary = 6;  // "9 blocked · 2 logged"
+  bool denied = 7;     // any record was a block
+  string time = 8;     // the newest record's
+  repeated FileGuardEventView events = 9; // newest first
+}
 message FileGuardView {
   enum State {
     CHECKING = 0;
@@ -740,7 +753,7 @@ message FileGuardView {
   bool can_apply = 12;
   bool can_edit = 13;
   string message = 14;
-  repeated FileGuardEventView events = 15; // newest first
+  reserved 15; // Removed the flat record list for event_groups.
   repeated FileGuardOperationView operations = 16;
   FileGuardRuleView editor = 17;  // present while a rule is being edited
   string editor_error = 18;
@@ -757,6 +770,8 @@ message FileGuardView {
   // Non-empty: offer IMPORT with empty data, the MSanta policy on this Mac.
   string import_local_label = 26;
   string others_hint = 27;        // what `others_blocked` means
+  // Recent records by the program that made them, newest group first.
+  repeated FileGuardEventGroupView event_groups = 28;
 }
 
 // --------------------------------------------------------------- effects

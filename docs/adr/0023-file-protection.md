@@ -264,6 +264,15 @@ file access policy profile is decided here.
   `fileguard-records` thread through a bounded queue of 1,024 notes. A full
   queue drops the record, never the count. `status` waits at most half a
   second for the queue. The ring keeps the last 64 records. (was 0378, 0526)
+- The page shows the ring folded by the program that made each record, the
+  way a conversation folds a run of tool calls. An app's records fold by
+  its bundle (signing) ID, so its helpers join it; any other program's by
+  its executable path. Each group is one line: the app's icon and name, how
+  many records it blocked and logged, and when the newest came. The group
+  with the newest record comes first. Opening a line shows the signing ID,
+  the executable and every record, newest first; groups start folded, and
+  which are open is the page's own state. The core groups and counts; the
+  page only folds. (amended 2026-12-21)
 - The extension writes every system log message from a serial utility
   queue, and answers the kernel before it logs a denial. (was 0526)
 
@@ -392,7 +401,8 @@ file access policy profile is decided here.
   validation, profile before extension, the draft applied to the policy
   file, the profile offered only with this build's extension, the default
   policy from MSanta,
-  import, the MDM profile, polling and the Time Machine warnings.
+  import, the MDM profile, polling, the Time Machine warnings and records
+  folded by program (`recent_records_fold_by_the_program_that_made_them`).
 - `clang -fsyntax-only` on `MusterFileGuard/main.m`;
   `xcodebuild -target MusterFileGuard CODE_SIGNING_ALLOWED=NO`;
   `check-fileguard.py` on a signed build.
@@ -435,3 +445,12 @@ file access policy profile is decided here.
   `muster-fileguard` test `list_entries_keep_a_note_of_their_own`,
   `muster-app-core` test `list_entries_keep_their_notes` and `swift test`
   on macOS; the suggestions on a device, open.
+- 2026-12-21. Recent records fold by the program that made them (§9).
+  One busy program filled the list with the same two lines, so the page
+  showed nothing else. The view now carries `event_groups`, keyed by
+  signing ID or executable path, in place of the flat list of the 20
+  newest records, and shows all 64 the ring keeps. Field 15 of
+  `FileGuardView` is reserved. Verified with `muster-app-core` tests
+  `recent_records_fold_by_the_program_that_made_them` and
+  `a_program_is_named_for_its_own_app` and `swift test` on macOS; the page
+  on a device, open.
