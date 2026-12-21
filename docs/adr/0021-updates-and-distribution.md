@@ -360,8 +360,9 @@ bullets that come from them cite those numbers.
   `test_publish_phone_release.py`, `test_release_ancestry.py`.
 - `python3 scripts/desktop-version.py --check` at a release commit.
 - Open: installed acceptance of hourly unattended updates on a Mac in use;
-  a signed MSI and an enrolled standard-user service upgrade; the first signed HarmonyOS manifest and device
-  install; device acceptance of the Android and HarmonyOS reminders; a
+  a signed MSI and an enrolled standard-user service upgrade; a device
+  install from the signed HarmonyOS manifest (the first, for 1.9.4, was
+  signed, checked and published on 2026-12-21); device acceptance of the Android and HarmonyOS reminders; a
   readback of the Xcode Cloud post-action setting; whether the copy of the
   feed key made for 1.9.0 still exists.
 

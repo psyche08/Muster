@@ -46,11 +46,24 @@ the archived record that each section names.
   carries no default file protection policy; the update site's build carries
   the owner's policy, the five rules applied on the owner's Mac, as
   `FileGuardDefaultPolicy.json`. The policy file is not in the repository.
+  On the release Mac for phones: the HarmonyOS HAP (1.9.4, code 58) from
+  `2121bf05` and the Android APK (1.9.4, code 11) from `a119eb81`. Both differ
+  from the tag only in their version numbers, comments and records, the
+  wording of two refusals a Mac's daemon sends, and for the APK the app
+  module's NDK pin. The first APK, built from `2121bf05`, carried an
+  unstripped 375 MB `libmuster_jni.so` (428 MB in all) and was not published
+  ([ADR 0020]).
 - **Published.** macOS on GitHub (the policy-less build) and the update site
   (the policy build: notarized Velopack portable, full package, signed feed).
-  Registered-device iOS OTA build 312. Windows stays on 1.9.4 (308) as a
-  managed update; HarmonyOS stays on 1.9.2 (57); Linux and Android stay on
-  1.8.1; public TestFlight stays on 1.9.2 (277).
+  Registered-device iOS OTA build 312, and build 312 submitted to TestFlight
+  beta review for the public group. Windows 1.9.4 (308): the managed update,
+  the MSI and its corresponding sources on the GitHub release, and the update
+  site's Windows card. Android 1.9.4 and HarmonyOS 1.9.4 on the GitHub
+  release and the update site, with the first signed HarmonyOS install
+  manifest and its icon ([ADR 0021]). Linux stays on 1.8.1.
+- **Pruned.** From the update site, after the owner's approval: the 1.9.3
+  full package and the three hash-named iOS files of build 292. Ten older
+  superseded files remain.
 - **Verified.**
   - Source: `scripts/desktop-version.py --check` reports 1.9.4;
     `verify-release.sh` accepted the daemon's build stamp for both builds;
@@ -77,12 +90,38 @@ the archived record that each section names.
     `a9810770449f6c43e2048c3face1c01a2fd3b9033777881e24d4230273334d40`.
   - iOS: archived with the live five-device team profile in place of the
     stale four-device one; the archive's devices match the 1.9.3 IPA's.
+  - Phone packages: the APK reads 1.9.4 (11) in its badging, `apksigner`
+    verifies the release certificate (SHA-256 `c427600e…`), `zipalign -c -P
+    16` passes, and both of its libraries have 0x4000 LOAD alignment and no
+    debug sections; it is 91 MB. The HAP passes `verify-app` with the release
+    certificate and an internal-testing profile and reads 1.9.4 (58); like
+    1.9.2 it is built in debug mode. `harmonyos-manifest.py` wrote the
+    manifest from the HAP; Huawei's manifest-sign-tool 1.0.0 signed it with
+    the HAP's key and verified it, and `harmonyos-manifest.py check` accepted
+    it.
+  - Phone publication: 7 staged files were checked by SHA-256 on the server
+    and promoted as the APK, HAP, icon, checksums and manifest, then the six
+    copies of the shared page, where only the Android and HarmonyOS cards
+    changed. All 12 were read back with `no-store`, and the manifest, icon and
+    HAP also from the manifest's host. `publish-github.py --publish` uploaded
+    the APK and HAP and merged `SHA256SUMS`; GitHub's digests match. APK
+    SHA-256 `c15d7a069319b9e1bbdeed83c16f4d6b538f16d5959b57d82709a27a1714fe06`;
+    HAP SHA-256
+    `f4cdf07a0e2e810396a5b339465e735e8e9a813728a82aca27232366e370c396`;
+    manifest SHA-256
+    `82b2b524de138d7345dd2329f43371c524e678cf75ecab74381016a5939ed161`.
   - Installation: a separately notarized build of the same commit, not the
     published files, was installed by hand on one Mac before publication, and
-    its file protection extension was updated to 312 there.
-- **Open.** No Mac or iOS device was updated from the published files.
-  Hosted CI is reported in each source pull request, not for the release.
-  Old site files were not pruned.
+    its file protection extension was updated to 312 there. Another Mac
+    updated itself from the update site's feed to 1.9.4 (312), carrying the
+    site's policy file; its app passes `codesign --strict` and Gatekeeper
+    ("Notarized Developer ID"). For about an hour before, its updater refused
+    the install 67 times because Mac protection had not finished.
+- **Open.** No iOS, Android or HarmonyOS device was updated from the
+  published files, and the HarmonyOS manifest has not been installed on a
+  device: the test phones run 1.9.2, whose reminder opens the release page.
+  Public TestFlight waits for beta review. Hosted CI is reported in each
+  source pull request, not for the release.
 
 ## Windows 1.9.4 (308) (2026-12-21)
 
