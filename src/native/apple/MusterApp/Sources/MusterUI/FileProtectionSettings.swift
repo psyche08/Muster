@@ -15,6 +15,8 @@ struct FileProtectionSettings: View {
     let core: MusterCore
     let view: Muster_App_FileGuardView
     @State private var importing = false
+    /// The record groups the owner opened, by key; every group starts folded.
+    @State private var openGroups: Set<String> = []
 
     /// Desktop macOS only: hidden in the embedded build and on iOS, where the
     /// core projects no FileGuardView.
@@ -78,7 +80,7 @@ struct FileProtectionSettings: View {
         if view.showsRules {
             rules
         }
-        if !view.events.isEmpty {
+        if !view.eventGroups.isEmpty {
             events
         }
     }
@@ -165,22 +167,107 @@ struct FileProtectionSettings: View {
         }
     }
 
+    /// One folded line per program, opened like a run of tool calls in a
+    /// conversation: the core groups and counts, the page only folds.
     private var events: some View {
         Section("最近的拦截与记录") {
-            ForEach(Array(view.events.enumerated()), id: \.offset) { _, event in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
+            ForEach(view.eventGroups, id: \.key) { group in
+                FileGuardEventGroup(group: group, open: Binding(
+                    get: { openGroups.contains(group.key) },
+                    set: { open in
+                        if open { openGroups.insert(group.key) } else { openGroups.remove(group.key) }
+                    }
+                ))
+            }
+        }
+    }
+}
+
+/// A program's records: a line with its icon, name, counts and newest time
+/// that opens to the program's identity and every record, newest first.
+private struct FileGuardEventGroup: View {
+    let group: Muster_App_FileGuardEventGroupView
+    @Binding var open: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .frame(width: 12)
+                    icon
+                    Text(group.title).fontWeight(.medium).lineLimit(1)
+                    Text(group.summary)
+                        .foregroundStyle(group.denied ? Color.red : Color.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(group.time).font(.caption).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(Text(open ? "已展开" : "已收起"))
+            .accessibilityIdentifier("fileguard-record-group")
+            if open {
+                records
+                    .padding(.leading, 18)
+                    .overlay(alignment: .leading) {
+                        // The thread that ties the records to their program.
+                        Rectangle().fill(.quaternary).frame(width: 1).padding(.leading, 5)
+                    }
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var records: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: group.signingID.isEmpty ? group.process : "\(group.signingID) · \(group.process)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            ForEach(Array(group.events.enumerated()), id: \.offset) { _, event in
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
                         Text(event.denied ? "已阻止" : "已记录")
                             .foregroundStyle(event.denied ? Color.red : Color.secondary)
                         Text(event.operation)
-                        Spacer()
+                        Text(event.path)
+                            .font(.caption.monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 8)
                         Text(event.time).foregroundStyle(.secondary)
-                    }.font(.caption)
-                    Text(event.path).font(.callout.monospaced()).textSelection(.enabled)
-                    Text(event.process).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    if event.process != group.process {
+                        // A helper of the same app, named where it differs.
+                        Text(event.process)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                    }
                 }
+                .font(.caption)
             }
         }
+    }
+
+    @ViewBuilder private var icon: some View {
+        #if os(macOS)
+        Image(nsImage: NSWorkspace.shared.icon(forFile: group.app.isEmpty ? group.process : group.app))
+            .resizable()
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+        #endif
     }
 }
 

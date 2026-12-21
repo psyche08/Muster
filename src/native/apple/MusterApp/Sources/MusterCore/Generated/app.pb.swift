@@ -4029,6 +4029,44 @@ public nonisolated struct Muster_App_FileGuardEventView: Sendable {
   public init() {}
 }
 
+/// The records one program made: an app's, by its bundle (signing) ID, or
+/// another program's, by its path. Shown folded to one line until opened.
+public nonisolated struct Muster_App_FileGuardEventGroupView: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// the signing ID, or the path: stable while shown
+  public var key: String = String()
+
+  /// the app's name, or the executable's
+  public var title: String = String()
+
+  /// the newest record's executable path
+  public var process: String = String()
+
+  public var signingID: String = String()
+
+  /// the app bundle's path; empty: not in an app
+  public var app: String = String()
+
+  /// "9 blocked · 2 logged"
+  public var summary: String = String()
+
+  /// any record was a block
+  public var denied: Bool = false
+
+  /// the newest record's
+  public var time: String = String()
+
+  /// newest first
+  public var events: [Muster_App_FileGuardEventView] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Muster_App_FileGuardView: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4107,12 +4145,6 @@ public nonisolated struct Muster_App_FileGuardView: @unchecked Sendable {
     set {_uniqueStorage()._message = newValue}
   }
 
-  /// newest first
-  public var events: [Muster_App_FileGuardEventView] {
-    get {_storage._events}
-    set {_uniqueStorage()._events = newValue}
-  }
-
   public var operations: [Muster_App_FileGuardOperationView] {
     get {_storage._operations}
     set {_uniqueStorage()._operations = newValue}
@@ -4184,6 +4216,12 @@ public nonisolated struct Muster_App_FileGuardView: @unchecked Sendable {
   public var othersHint: String {
     get {_storage._othersHint}
     set {_uniqueStorage()._othersHint = newValue}
+  }
+
+  /// Recent records by the program that made them, newest group first.
+  public var eventGroups: [Muster_App_FileGuardEventGroupView] {
+    get {_storage._eventGroups}
+    set {_uniqueStorage()._eventGroups = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -14397,9 +14435,79 @@ nonisolated extension Muster_App_FileGuardEventView: SwiftProtobuf.Message, Swif
   }
 }
 
+nonisolated extension Muster_App_FileGuardEventGroupView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileGuardEventGroupView"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}title\0\u{1}process\0\u{3}signing_id\0\u{1}app\0\u{1}summary\0\u{1}denied\0\u{1}time\0\u{1}events\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.key) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.process) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.signingID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.app) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.denied) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.time) }()
+      case 9: try { try decoder.decodeRepeatedMessageField(value: &self.events) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.key.isEmpty {
+      try visitor.visitSingularStringField(value: self.key, fieldNumber: 1)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
+    }
+    if !self.process.isEmpty {
+      try visitor.visitSingularStringField(value: self.process, fieldNumber: 3)
+    }
+    if !self.signingID.isEmpty {
+      try visitor.visitSingularStringField(value: self.signingID, fieldNumber: 4)
+    }
+    if !self.app.isEmpty {
+      try visitor.visitSingularStringField(value: self.app, fieldNumber: 5)
+    }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 6)
+    }
+    if self.denied != false {
+      try visitor.visitSingularBoolField(value: self.denied, fieldNumber: 7)
+    }
+    if !self.time.isEmpty {
+      try visitor.visitSingularStringField(value: self.time, fieldNumber: 8)
+    }
+    if !self.events.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.events, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardEventGroupView, rhs: Muster_App_FileGuardEventGroupView) -> Bool {
+    if lhs.key != rhs.key {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.process != rhs.process {return false}
+    if lhs.signingID != rhs.signingID {return false}
+    if lhs.app != rhs.app {return false}
+    if lhs.summary != rhs.summary {return false}
+    if lhs.denied != rhs.denied {return false}
+    if lhs.time != rhs.time {return false}
+    if lhs.events != rhs.events {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileGuardView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{1}events\0\u{1}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0\u{3}can_install_profile\0\u{3}install_profile_label\0\u{3}can_export_access_profile\0\u{3}refused_hint\0\u{3}shows_rules\0\u{3}import_local_label\0\u{3}others_hint\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{2}\u{2}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0\u{3}can_install_profile\0\u{3}install_profile_label\0\u{3}can_export_access_profile\0\u{3}refused_hint\0\u{3}shows_rules\0\u{3}import_local_label\0\u{3}others_hint\0\u{3}event_groups\0\u{c}\u{f}\u{1}")
 
   fileprivate class _StorageClass {
     var _visible: Bool = false
@@ -14416,7 +14524,6 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
     var _canApply: Bool = false
     var _canEdit: Bool = false
     var _message: String = String()
-    var _events: [Muster_App_FileGuardEventView] = []
     var _operations: [Muster_App_FileGuardOperationView] = []
     var _editor: Muster_App_FileGuardRuleView? = nil
     var _editorError: String = String()
@@ -14429,6 +14536,7 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
     var _showsRules: Bool = false
     var _importLocalLabel: String = String()
     var _othersHint: String = String()
+    var _eventGroups: [Muster_App_FileGuardEventGroupView] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -14453,7 +14561,6 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       _canApply = source._canApply
       _canEdit = source._canEdit
       _message = source._message
-      _events = source._events
       _operations = source._operations
       _editor = source._editor
       _editorError = source._editorError
@@ -14466,6 +14573,7 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       _showsRules = source._showsRules
       _importLocalLabel = source._importLocalLabel
       _othersHint = source._othersHint
+      _eventGroups = source._eventGroups
     }
   }
 
@@ -14498,7 +14606,6 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         case 12: try { try decoder.decodeSingularBoolField(value: &_storage._canApply) }()
         case 13: try { try decoder.decodeSingularBoolField(value: &_storage._canEdit) }()
         case 14: try { try decoder.decodeSingularStringField(value: &_storage._message) }()
-        case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._events) }()
         case 16: try { try decoder.decodeRepeatedMessageField(value: &_storage._operations) }()
         case 17: try { try decoder.decodeSingularMessageField(value: &_storage._editor) }()
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._editorError) }()
@@ -14511,6 +14618,7 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         case 25: try { try decoder.decodeSingularBoolField(value: &_storage._showsRules) }()
         case 26: try { try decoder.decodeSingularStringField(value: &_storage._importLocalLabel) }()
         case 27: try { try decoder.decodeSingularStringField(value: &_storage._othersHint) }()
+        case 28: try { try decoder.decodeRepeatedMessageField(value: &_storage._eventGroups) }()
         default: break
         }
       }
@@ -14565,9 +14673,6 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       if !_storage._message.isEmpty {
         try visitor.visitSingularStringField(value: _storage._message, fieldNumber: 14)
       }
-      if !_storage._events.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._events, fieldNumber: 15)
-      }
       if !_storage._operations.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._operations, fieldNumber: 16)
       }
@@ -14604,6 +14709,9 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       if !_storage._othersHint.isEmpty {
         try visitor.visitSingularStringField(value: _storage._othersHint, fieldNumber: 27)
       }
+      if !_storage._eventGroups.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._eventGroups, fieldNumber: 28)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -14627,7 +14735,6 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         if _storage._canApply != rhs_storage._canApply {return false}
         if _storage._canEdit != rhs_storage._canEdit {return false}
         if _storage._message != rhs_storage._message {return false}
-        if _storage._events != rhs_storage._events {return false}
         if _storage._operations != rhs_storage._operations {return false}
         if _storage._editor != rhs_storage._editor {return false}
         if _storage._editorError != rhs_storage._editorError {return false}
@@ -14640,6 +14747,7 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         if _storage._showsRules != rhs_storage._showsRules {return false}
         if _storage._importLocalLabel != rhs_storage._importLocalLabel {return false}
         if _storage._othersHint != rhs_storage._othersHint {return false}
+        if _storage._eventGroups != rhs_storage._eventGroups {return false}
         return true
       }
       if !storagesAreEqual {return false}

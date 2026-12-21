@@ -427,6 +427,16 @@ zh-Hans = "{path} 不在启动磁盘上：把宗卷卸载后装载到别处就�
 en = "Another volume is mounted at {mount}: unmounting it and mounting it elsewhere would get around the block rule on {path}; eject it first, or use Record only"
 zh-Hans = "{mount} 挂载着另一个宗卷：把它卸载后装载到别处就能绕过 {path} 的阻止规则；请先推出它，或改为仅记录"
 
+# --- Records folded by the program that made them
+
+[group_blocked]
+en = "{count} blocked"
+zh-Hans = "已阻止 {count} 次"
+
+[group_logged]
+en = "{count} logged"
+zh-Hans = "已记录 {count} 次"
+
 # --- When a record happened
 
 [just_now]
