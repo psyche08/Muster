@@ -25538,7 +25538,8 @@ export namespace muster {
                 OPEN_SETTINGS = 9,
                 INSTALL_PROFILE = 10,
                 EXPORT_ACCESS_PROFILE = 11,
-                IMPORT = 12
+                IMPORT = 12,
+                EXPORT_POLICY = 13
             }
         }
 
@@ -26129,6 +26130,9 @@ export namespace muster {
 
             /** FileGuardView eventGroups */
             eventGroups?: (muster.app.IFileGuardEventGroupView[]|null);
+
+            /** FileGuardView canExportPolicy */
+            canExportPolicy?: (boolean|null);
         }
 
         /** Represents a FileGuardView. */
@@ -26220,6 +26224,9 @@ export namespace muster {
 
             /** FileGuardView eventGroups. */
             public eventGroups: muster.app.IFileGuardEventGroupView[];
+
+            /** FileGuardView canExportPolicy. */
+            public canExportPolicy: boolean;
 
             /**
              * Creates a new FileGuardView instance using the specified properties.
@@ -26715,6 +26722,9 @@ export namespace muster {
 
             /** FileGuardFacts team */
             team?: (string|null);
+
+            /** FileGuardFacts defaultPolicy */
+            defaultPolicy?: (Uint8Array|null);
         }
 
         /** Represents a FileGuardFacts. */
@@ -26761,6 +26771,9 @@ export namespace muster {
 
             /** FileGuardFacts team. */
             public team: string;
+
+            /** FileGuardFacts defaultPolicy. */
+            public defaultPolicy: Uint8Array;
 
             /**
              * Creates a new FileGuardFacts instance using the specified properties.

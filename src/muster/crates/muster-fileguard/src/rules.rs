@@ -388,12 +388,6 @@ fn rule_from(value: serde_json::Value, version: u32) -> Result<Rule, RuleError> 
     rule.map_err(|e| RuleError::new(Field::Set, format!("无法读取规则：{e}")))
 }
 
-/// The default policy's paths (ADR 0023): the coding agents' own folders,
-/// which hold their sign-ins, settings and transcripts. Written from the
-/// home folder; the settings page resolves them as it resolves a typed
-/// path.
-pub const DEFAULT_PATHS: [&str; 2] = ["~/.claude", "~/.codex"];
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "StoredSet")]
 pub struct RuleSet {
@@ -760,26 +754,6 @@ impl Rule {
             && self.allow_platform_binaries == other.allow_platform_binaries
             && self.note == other.note
             && self.notes == other.notes
-    }
-
-    /// A rule of the default policy for `path`, already resolved: every
-    /// operation, reading included, of the processes still to be listed.
-    pub fn default_for(id: String, path: String) -> Rule {
-        Rule {
-            id,
-            policy: String::new(),
-            path,
-            scope: Scope::Subtree,
-            operations: Operation::ALL.to_vec(),
-            mode: Mode::Block,
-            disabled: false,
-            others: Others::Allow,
-            refused: Vec::new(),
-            allowed: Vec::new(),
-            allow_platform_binaries: false,
-            notes: Default::default(),
-            note: String::new(),
-        }
     }
 }
 
@@ -1733,8 +1707,12 @@ mod tests {
     }
 
     #[test]
-    fn the_default_rules_list_nobody_yet_and_survive_a_round_trip() {
-        let default = Rule::default_for("r1".into(), "/Users/example/.claude".into());
+    fn an_inert_rule_lists_nobody_yet_and_survives_a_round_trip() {
+        let default = Rule {
+            operations: Operation::ALL.to_vec(),
+            others: Others::Allow,
+            ..rule("r1", "/Users/example/.claude")
+        };
         assert!(default.inert());
         let set = RuleSet::new(1, vec![default]).normalize().unwrap();
         let json = String::from_utf8(set.to_json()).unwrap();

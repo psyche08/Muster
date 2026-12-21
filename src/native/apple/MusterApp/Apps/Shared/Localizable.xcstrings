@@ -11796,6 +11796,22 @@
         }
       }
     },
+    "导出策略" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Policy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出策略"
+          }
+        }
+      }
+    },
     "屏幕录制权限" : {
       "localizations" : {
         "en" : {

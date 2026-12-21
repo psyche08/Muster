@@ -78,9 +78,9 @@ a dangling symbolic link.
 
 ### Install
 
-1. The page shows the default policy as a draft: this Mac's MSanta policy
-   (`~/Library/Application Support/MSanta/consumer-policy.json`) when there
-   is one, else inert rules for `~/.claude` and `~/.codex` that list nobody.
+1. The page shows the default policy as a draft: the rule set this build
+   of Muster carries. The site's builds carry the owner's policy; GitHub's
+   carry none, and the page starts empty.
 2. *Install profile* writes the draft as a `.mobileconfig` and opens it, then
    opens System Settings › General › Device Management. The owner installs
    it, so the policy is forced before the extension first runs.
@@ -126,9 +126,16 @@ rule.
 ### Import
 
 *Import from MSanta on this Mac* and *Import Policy File…* read an MSanta
-consumer policy (schema versions 1 to 4) or a Muster rule set. Entries
-Muster cannot express, and paths missing or not allowed here, are named on
-the page. The result is a draft.
+consumer policy (schema versions 1 to 4,
+`~/Library/Application Support/MSanta/consumer-policy.json` on this Mac) or a
+Muster rule set. Entries Muster cannot express, and paths missing or not
+allowed here, are named on the page. The result is a draft.
+
+### Export
+
+*Export Policy* saves the rules the page shows, with their descriptions, to
+`~/Downloads/Muster File Protection Policy.json` and shows it in Finder. A
+site build carries such a file as its default policy (see Build).
 
 ### MDM
 
@@ -159,6 +166,11 @@ macOS honours it only from a user-approved MDM server.
 `MUSTER_FILEGUARD=YES` with the scheme `MusterMacFileGuard` builds and embeds
 the extension; `src/native/apple/MusterApp/scripts/install-mac.sh` and
 `src/muster/deploy/desktop/package-macos.sh` use it by default.
+`MUSTER_FILEGUARD_DEFAULT_POLICY=<exported file>` makes the build carry that
+rule set as its default policy, in
+`Contents/Resources/FileGuardDefaultPolicy.json`; give `package-macos.sh` the
+same variable, or none for a build without one. Keep the file out of the
+repository: it names the owner's teams and paths.
 `src/native/apple/MusterApp/scripts/build-ffi.sh` builds
 `libmuster_fileguard_ffi.a` for `aarch64-apple-darwin`. See
 [MusterApp/README.md](../src/native/apple/MusterApp/README.md) for the

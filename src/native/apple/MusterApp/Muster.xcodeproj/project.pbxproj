@@ -323,6 +323,7 @@
 				F231F7FB0D762AF3F55E3203 /* Frameworks */,
 				8DDE3FE4BED41D02143D104C /* Bundle musterd and muster */,
 				4EE7013706A4FBF20BF9B4D9 /* Embed the file protection extension */,
+				2D15692A163BD93F5111CAAB /* Bundle the default file protection policy */,
 				7C884A76467691DB513534F6 /* Embed source-built desktop engines */,
 			);
 			buildRules = (
@@ -431,6 +432,25 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		2D15692A163BD93F5111CAAB /* Bundle the default file protection policy */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle the default file protection policy";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\n# ADR 0023. Only a build that names one carries it; any other\n# drops a copy an earlier build left. Copied before signing.\nDEST=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/FileGuardDefaultPolicy.json\"\nrm -f \"$DEST\"\n[ -n \"${MUSTER_FILEGUARD_DEFAULT_POLICY:-}\" ] || exit 0\n[ \"${MUSTER_FILEGUARD:-NO}\" = YES ] || { echo \"error: MUSTER_FILEGUARD_DEFAULT_POLICY needs MUSTER_FILEGUARD=YES\"; exit 1; }\n/usr/bin/python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); sys.exit(0 if s.get(\"format\") == \"muster.fileguard.rules\" and s.get(\"rules\") else \"error: \" + sys.argv[1] + \" is not a Muster rule set with rules; export it from Settings\")' \"$MUSTER_FILEGUARD_DEFAULT_POLICY\"\ninstall -m 0644 \"$MUSTER_FILEGUARD_DEFAULT_POLICY\" \"$DEST\"\n";
+		};
 		4EE7013706A4FBF20BF9B4D9 /* Embed the file protection extension */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -642,7 +662,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 311;
+				CURRENT_PROJECT_VERSION = 312;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -662,6 +682,7 @@
 				MTL_FAST_MATH = YES;
 				MUSTER_CARGO_TARGET_DIR = "$(CARGO_TARGET_DIR:default=$(SRCROOT)/../../../muster/target)";
 				MUSTER_FILEGUARD = NO;
+				MUSTER_FILEGUARD_DEFAULT_POLICY = "";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -739,7 +760,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 311;
+				CURRENT_PROJECT_VERSION = 312;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -765,6 +786,7 @@
 				MTL_FAST_MATH = YES;
 				MUSTER_CARGO_TARGET_DIR = "$(CARGO_TARGET_DIR:default=$(SRCROOT)/../../../muster/target)";
 				MUSTER_FILEGUARD = NO;
+				MUSTER_FILEGUARD_DEFAULT_POLICY = "";
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;

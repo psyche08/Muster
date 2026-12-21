@@ -3834,6 +3834,10 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
     /// in `data` to the draft, replacing policies of the same name (ADR
     /// 0023). Empty `data`: the MSanta policy on this Mac.
     case `import` // = 12
+
+    /// Save the rules the page shows as a Muster rule set in Downloads and
+    /// show it in Finder: the policy a site build carries (ADR 0023).
+    case exportPolicy // = 13
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -3855,6 +3859,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       case 10: self = .installProfile
       case 11: self = .exportAccessProfile
       case 12: self = .import
+      case 13: self = .exportPolicy
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -3874,6 +3879,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       case .installProfile: return 10
       case .exportAccessProfile: return 11
       case .import: return 12
+      case .exportPolicy: return 13
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -3893,6 +3899,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       .installProfile,
       .exportAccessProfile,
       .import,
+      .exportPolicy,
     ]
 
   }
@@ -4222,6 +4229,12 @@ public nonisolated struct Muster_App_FileGuardView: @unchecked Sendable {
   public var eventGroups: [Muster_App_FileGuardEventGroupView] {
     get {_storage._eventGroups}
     set {_uniqueStorage()._eventGroups = newValue}
+  }
+
+  /// offer EXPORT_POLICY
+  public var canExportPolicy: Bool {
+    get {_storage._canExportPolicy}
+    set {_uniqueStorage()._canExportPolicy = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -4674,6 +4687,11 @@ public nonisolated struct Muster_App_FileGuardFacts: Sendable {
 
   /// this Muster.app's signing team; empty unsigned
   public var team: String = String()
+
+  /// The rule set this Muster.app carries as its default policy
+  /// (Contents/Resources/FileGuardDefaultPolicy.json, ADR 0023); empty when
+  /// it carries none, as GitHub's builds do.
+  public var defaultPolicy: Data = Data()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -14162,7 +14180,7 @@ nonisolated extension Muster_App_FileGuardAction: SwiftProtobuf.Message, SwiftPr
 }
 
 nonisolated extension Muster_App_FileGuardAction.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0REFRESH\0\u{1}INSTALL\0\u{1}UNINSTALL\0\u{1}EDIT\0\u{1}SAVE_RULE\0\u{1}CANCEL_EDIT\0\u{1}REMOVE\0\u{1}APPLY\0\u{1}DISCARD\0\u{1}OPEN_SETTINGS\0\u{1}INSTALL_PROFILE\0\u{1}EXPORT_ACCESS_PROFILE\0\u{1}IMPORT\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0REFRESH\0\u{1}INSTALL\0\u{1}UNINSTALL\0\u{1}EDIT\0\u{1}SAVE_RULE\0\u{1}CANCEL_EDIT\0\u{1}REMOVE\0\u{1}APPLY\0\u{1}DISCARD\0\u{1}OPEN_SETTINGS\0\u{1}INSTALL_PROFILE\0\u{1}EXPORT_ACCESS_PROFILE\0\u{1}IMPORT\0\u{1}EXPORT_POLICY\0")
 }
 
 nonisolated extension Muster_App_FileGuardRuleView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -14507,7 +14525,7 @@ nonisolated extension Muster_App_FileGuardEventGroupView: SwiftProtobuf.Message,
 
 nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileGuardView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{2}\u{2}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0\u{3}can_install_profile\0\u{3}install_profile_label\0\u{3}can_export_access_profile\0\u{3}refused_hint\0\u{3}shows_rules\0\u{3}import_local_label\0\u{3}others_hint\0\u{3}event_groups\0\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{2}\u{2}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0\u{3}can_install_profile\0\u{3}install_profile_label\0\u{3}can_export_access_profile\0\u{3}refused_hint\0\u{3}shows_rules\0\u{3}import_local_label\0\u{3}others_hint\0\u{3}event_groups\0\u{3}can_export_policy\0\u{c}\u{f}\u{1}")
 
   fileprivate class _StorageClass {
     var _visible: Bool = false
@@ -14537,6 +14555,7 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
     var _importLocalLabel: String = String()
     var _othersHint: String = String()
     var _eventGroups: [Muster_App_FileGuardEventGroupView] = []
+    var _canExportPolicy: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -14574,6 +14593,7 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       _importLocalLabel = source._importLocalLabel
       _othersHint = source._othersHint
       _eventGroups = source._eventGroups
+      _canExportPolicy = source._canExportPolicy
     }
   }
 
@@ -14619,6 +14639,7 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         case 26: try { try decoder.decodeSingularStringField(value: &_storage._importLocalLabel) }()
         case 27: try { try decoder.decodeSingularStringField(value: &_storage._othersHint) }()
         case 28: try { try decoder.decodeRepeatedMessageField(value: &_storage._eventGroups) }()
+        case 29: try { try decoder.decodeSingularBoolField(value: &_storage._canExportPolicy) }()
         default: break
         }
       }
@@ -14712,6 +14733,9 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       if !_storage._eventGroups.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._eventGroups, fieldNumber: 28)
       }
+      if _storage._canExportPolicy != false {
+        try visitor.visitSingularBoolField(value: _storage._canExportPolicy, fieldNumber: 29)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -14748,6 +14772,7 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         if _storage._importLocalLabel != rhs_storage._importLocalLabel {return false}
         if _storage._othersHint != rhs_storage._othersHint {return false}
         if _storage._eventGroups != rhs_storage._eventGroups {return false}
+        if _storage._canExportPolicy != rhs_storage._canExportPolicy {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -15224,7 +15249,7 @@ nonisolated extension Muster_App_FileGuardEffect.Action: SwiftProtobuf._ProtoNam
 
 nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileGuardFacts"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}embedded\0\u{3}bundle_version\0\u{3}properties_known\0\u{1}installed\0\u{1}outcome\0\u{3}error_code\0\u{1}error\0\u{1}reachable\0\u{1}status\0\u{1}applied\0\u{3}os_major\0\u{1}team\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}embedded\0\u{3}bundle_version\0\u{3}properties_known\0\u{1}installed\0\u{1}outcome\0\u{3}error_code\0\u{1}error\0\u{1}reachable\0\u{1}status\0\u{1}applied\0\u{3}os_major\0\u{1}team\0\u{3}default_policy\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -15244,6 +15269,7 @@ nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftPro
       case 10: try { try decoder.decodeSingularBoolField(value: &self.applied) }()
       case 11: try { try decoder.decodeSingularInt32Field(value: &self.osMajor) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self.team) }()
+      case 13: try { try decoder.decodeSingularBytesField(value: &self.defaultPolicy) }()
       default: break
       }
     }
@@ -15286,6 +15312,9 @@ nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftPro
     if !self.team.isEmpty {
       try visitor.visitSingularStringField(value: self.team, fieldNumber: 12)
     }
+    if !self.defaultPolicy.isEmpty {
+      try visitor.visitSingularBytesField(value: self.defaultPolicy, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -15302,6 +15331,7 @@ nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftPro
     if lhs.applied != rhs.applied {return false}
     if lhs.osMajor != rhs.osMajor {return false}
     if lhs.team != rhs.team {return false}
+    if lhs.defaultPolicy != rhs.defaultPolicy {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

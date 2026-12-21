@@ -656,6 +656,9 @@ message FileGuardAction {
     // in `data` to the draft, replacing policies of the same name (ADR
     // 0023). Empty `data`: the MSanta policy on this Mac.
     IMPORT = 12;
+    // Save the rules the page shows as a Muster rule set in Downloads and
+    // show it in Finder: the policy a site build carries (ADR 0023).
+    EXPORT_POLICY = 13;
   }
   Action action = 1;
   string rule_id = 2;       // a policy's id for EDIT and REMOVE
@@ -772,6 +775,7 @@ message FileGuardView {
   string others_hint = 27;        // what `others_blocked` means
   // Recent records by the program that made them, newest group first.
   repeated FileGuardEventGroupView event_groups = 28;
+  bool can_export_policy = 29;          // offer EXPORT_POLICY
 }
 
 // --------------------------------------------------------------- effects
@@ -878,6 +882,10 @@ message FileGuardFacts {
   bool applied = 10;              // APPLY: stored and active in the extension
   int32 os_major = 11;
   string team = 12;               // this Muster.app's signing team; empty unsigned
+  // The rule set this Muster.app carries as its default policy
+  // (Contents/Resources/FileGuardDefaultPolicy.json, ADR 0023); empty when
+  // it carries none, as GitHub's builds do.
+  bytes default_policy = 13;
 }
 
 // Fire-and-forget, id=0: append this bounded content-free JSON record locally.

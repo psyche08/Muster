@@ -29,6 +29,14 @@ swift "$(dirname "$0")/check-presence-signing.swift" "$app" --export-entitlement
 # Every Mac release carries file protection (ADR 0023); MUSTER_FILEGUARD=NO
 # packages a build without it on purpose.
 if [ "${MUSTER_FILEGUARD:-YES}" = YES ]; then python3 "$(dirname "$0")/check-fileguard.py" "$app"; fi
+# The site's build carries the default policy it was built with, GitHub's
+# none (ADR 0023): name the same file here as for the build, or nothing.
+bundled="$app/Contents/Resources/FileGuardDefaultPolicy.json"
+if [ -n "${MUSTER_FILEGUARD_DEFAULT_POLICY:-}" ]; then
+  cmp -s "$MUSTER_FILEGUARD_DEFAULT_POLICY" "$bundled" || { echo "$app does not carry $MUSTER_FILEGUARD_DEFAULT_POLICY as its default file protection policy" >&2; exit 2; }
+elif [ -e "$bundled" ]; then
+  echo "$app carries a default file protection policy; a GitHub package carries none, and a site package names it in MUSTER_FILEGUARD_DEFAULT_POLICY" >&2; exit 2
+fi
 args=(pack --packId Muster --packTitle Muster --packVersion "$version" --packDir "$app" --mainExe Muster --runtime "$channel" --channel "$channel" --delta None --noInst --outputDir "$output" --signAppIdentity "$SIGN_IDENTITY" --signDisableDeep --signEntitlements "$entitlements")
 if [ -n "${MUSTER_NOTARY_PROFILE:-}" ]; then args+=(--notaryProfile "$MUSTER_NOTARY_PROFILE"); fi
 "$VPK" "${args[@]}"
