@@ -25,6 +25,65 @@ pass; where a record says why, hosted Actions were disabled or the release PR
 reported no checks. Artifact digests and notarization submission IDs stay in
 the archived record that each section names.
 
+## 1.9.4 (2026-12-21)
+
+- **Ships.** Prompts to a running Codex or Claude desktop app take
+  Accessibility first, with app-server IPC and the Claude peer as fallbacks,
+  and Muster no longer opens the Codex app to start a session ([ADR 0005],
+  [ADR 0006]). The Locked Use cover stays up until the lock screen shows
+  ([ADR 0004]). AX errors classified by their header, bounded `musterd` and
+  `l4forwarder` logs, and Orca in New session ([ADR 0006], [ADR 0011],
+  [ADR 0022]). The AX agent filled in from CatBoss or Magpie and accepting a
+  base URL that ends in `/v1`; failure screenshot analysis removed
+  ([ADR 0024], [ADR 0022]). File protection: the profile points at a policy
+  file, every list entry has a description, recent records fold by program,
+  and **Export policy** saves the rules shown ([ADR 0023]). Claude Cloud
+  sessions read with the Claude CLI's own Keychain item, and the CLI ends
+  quietly on a closed pipe. Windows changes of the same period shipped as
+  Windows 1.9.4 (308).
+- **Built.** `80b740c2`, tag `v1.9.4`, Apple build 312. One Mac build per
+  destination from that commit ([ADR 0021], [ADR 0023]): the GitHub build
+  carries no default file protection policy; the update site's build carries
+  the owner's policy, the five rules applied on the owner's Mac, as
+  `FileGuardDefaultPolicy.json`. The policy file is not in the repository.
+- **Published.** macOS on GitHub (the policy-less build) and the update site
+  (the policy build: notarized Velopack portable, full package, signed feed).
+  Registered-device iOS OTA build 312. Windows stays on 1.9.4 (308) as a
+  managed update; HarmonyOS stays on 1.9.2 (57); Linux and Android stay on
+  1.8.1; public TestFlight stays on 1.9.2 (277).
+- **Verified.**
+  - Source: `scripts/desktop-version.py --check` reports 1.9.4;
+    `verify-release.sh` accepted the daemon's build stamp for both builds;
+    `check-fileguard.py` passed before and after `vpk pack` for both;
+    `package-macos.sh` accepted the GitHub build without a policy and the
+    site build with a policy equal to the file it was given.
+  - Signing: built with the Developer ID certificate that the Presence and
+    file protection profiles list. Both builds were notarized and accepted
+    (GitHub `669cdb16`, site `911b3bcc`). The stapled GitHub app passed
+    `stapler validate` and Gatekeeper ("Notarized Developer ID"). The site's
+    unstapled update portable has the notarized app's CDHash and passed
+    Gatekeeper online.
+  - Publication: the GitHub zip and the site's portable carry `UpdateMac` and
+    `sq.version` 1.9.4; the feed names this run's full package with its
+    SHA-256 and size and verifies with `release-public.pem`. 13 staged files
+    were checked by SHA-256 on the server and promoted as packages, hash-named
+    iOS manifests, aliases, checksums, feed and `version.json`, then the six
+    copies of the shared page, where only the Mac and iOS cards and the iOS
+    release time changed. All 18 were read back with `no-store`. The GitHub
+    release was created as a draft, its digests checked, then published as
+    latest. GitHub zip SHA-256
+    `89c40bb3977b737899cabb5ea37f986402b7899233890f86487186a4b3224f76`;
+    site full package SHA-256
+    `a9810770449f6c43e2048c3face1c01a2fd3b9033777881e24d4230273334d40`.
+  - iOS: archived with the live five-device team profile in place of the
+    stale four-device one; the archive's devices match the 1.9.3 IPA's.
+  - Installation: a separately notarized build of the same commit, not the
+    published files, was installed by hand on one Mac before publication, and
+    its file protection extension was updated to 312 there.
+- **Open.** No Mac or iOS device was updated from the published files.
+  Hosted CI is reported in each source pull request, not for the release.
+  Old site files were not pruned.
+
 ## Windows 1.9.4 (308) (2026-12-21)
 
 - **Ships.** Restore the 1.9.4 desktop label. Windows Installer and the

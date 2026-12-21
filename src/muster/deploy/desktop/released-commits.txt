@@ -105,3 +105,4 @@
 1.9.3 9611b65813d984f8dee30243d1888b0d57ade3d9 Notarized Apple silicon portable, signed desktop update and registered-device iOS OTA build 292 (archived ADR 0541).
 1.9.4+307 f43e8b6fc31212b00978479a8206e77ca3eab1c2 Windows MSI 1.9.307, withdrawn after a file version conflict.
 1.9.4+308 05aa4e4997fbcde395a3a14bd4b63e89d1e2c72b Windows MSI 1.9.308, signed managed update with the shared Apple build number.
+1.9.4 80b740c262330d342c273189bf6e2baec5423c59 Notarized Apple silicon portable (GitHub without, update site with the owner's default file protection policy), signed desktop update and registered-device iOS OTA build 312 (docs/RELEASES.md).
