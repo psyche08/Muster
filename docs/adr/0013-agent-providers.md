@@ -82,10 +82,12 @@ footers [ADR 0010](0010-conversation-view.md).
 - **Desktop app, CLI and cloud stay distinct.** A desktop session is not
   replaced by a CLI session, and a provider without a host API is not shown
   as if it had one. (was 0093)
-- **Creation.** `route::creatable()` lists the providers that can create a
-  session, in the order each driver ranks itself: Claude, Codex, then
-  Orca. How a
-  session is created is [ADR 0007](0007-native-desktop-sessions.md) and
+- **Creation.** `route::creatable()` lists the providers a client offers
+  for a new session, in the order each driver ranks itself: Claude, Codex,
+  then Orca. A host also creates a DeepSeek Harness session on a direct
+  request and from the Multica workbench, which no client offers in that
+  list ([ADR 0012](0012-deepseek-harness.md) §4). How a session is created
+  is [ADR 0007](0007-native-desktop-sessions.md) and
   [ADR 0008](0008-native-cli-sessions.md). (was 0341)
 
 ### 3. Removed apps stay inert
@@ -218,7 +220,7 @@ footers [ADR 0010](0010-conversation-view.md).
 - Registry and routes: `profile::tests::profiles_cover_the_registry`
   (`muster-agent/src/profile.rs`); `session_ref` tests such as
   `every_id_form_has_one_domain` and `malformed_ids_are_app_sessions`;
-  `route` tests such as `creation_is_offered_in_claude_then_codex`,
+  `route` tests such as `creation_is_offered_in_claude_codex_then_orca`,
   `an_app_session_offers_what_its_profile_declares`,
   `the_cells_the_daemon_refused_before_are_still_refused` and
   `a_removed_provider_is_unknown_and_refused_per_request`.
@@ -255,5 +257,14 @@ footers [ADR 0010](0010-conversation-view.md).
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-21: §2 said `route::creatable()` lists the providers that can
+  create a session, which left out DeepSeek Harness: ADR 0012 §4 has a host
+  create one on a direct request and from the Multica workbench. §2 now says
+  the list is what a client offers for a new session and points to ADR 0012
+  for DeepSeek Harness. Verification now names the route test by its
+  current name. No behaviour changed; verified against
+  `route::creatable`, `musterd/src/native_create.rs` and the
+  `creation_is_offered_in_claude_codex_then_orca` route test.
+
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.

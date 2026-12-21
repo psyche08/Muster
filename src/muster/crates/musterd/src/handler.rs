@@ -4373,7 +4373,8 @@ async fn native_operation(
 
 /// Why a session of an app driven through its local interface has no
 /// controller. An app that serves the interface itself (`[runtime]`) is
-/// named from its profile; DeepSeek Harness's wording is its own.
+/// named from its profile; DeepSeek Harness's wording is its own. A
+/// Windows host refuses the same way, so the words name no platform.
 fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> String {
     let own = agent
         .session(session)
@@ -4381,10 +4382,10 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
         .filter(|app| app.runtime.is_some());
     match own {
         Some(app) => format!(
-            "{} is not running on this Mac, or its version is not one Muster supports. Nothing was sent.",
+            "{} is not running on this device, or its version is not one Muster supports. Nothing was sent.",
             app.app.agent_label
         ),
-        None => "DeepSeek Harness is not running with Muster's plugin on this Mac; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
+        None => "DeepSeek Harness is not running with Muster's plugin on this device; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
     }
 }
 
