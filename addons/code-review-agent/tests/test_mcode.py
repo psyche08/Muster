@@ -38,8 +38,12 @@ elif cmd == "list":
     print(json.dumps({{"me": state["me"], "state": state["view"]["state"],
                       "head": state["view"]["fromRef"]["commitId"], "comments": state.get("comments", [])}}))
 elif cmd == "post":
-    posted = [{{"path": i["path"], "line": i["line"], "side": "new", "id": 500 + n}} for n, i in enumerate(entry["items"])]
-    print(json.dumps({{"posted": posted, "skipped": []}}))
+    off = state.get("off_diff", [])
+    posted = [{{"path": i["path"], "line": i["line"], "side": "new", "id": 500 + n}}
+              for n, i in enumerate(entry["items"]) if i["line"] not in off]
+    skipped = [{{"path": i["path"], "line": i["line"], "reason": "not in the diff"}}
+               for i in entry["items"] if i["line"] in off]
+    print(json.dumps({{"posted": posted, "skipped": skipped}}))
 elif cmd == "approve":
     state["view"]["reviewers"][0]["approved"] = True
     json.dump(state, open(state_path, "w"))
@@ -175,6 +179,27 @@ async def test_review_posts_resolves_and_approves(mc, tmp_path):
     assert next(c for c in calls if c["cmd"] == "resolve")["opts"]["--comment"] == "500"
     assert next(c for c in calls if c["cmd"] == "comment")["opts"]["--text"] == "通过"
     assert second.details["published"]["mcode"]["approved"] == "approved"
+
+
+async def test_a_finding_off_the_diff_goes_into_the_general_comment(mc):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    fake.write(**{**fake.read(), "off_diff": [40]})
+    runner.script.append(lambda req: output(verdict="comment", findings=[
+        finding("mc-sec-api", "Mobile still waits", line=40, severity="minor"),
+        finding("mc-sec-api", "Doc says MTU errors", file="docs/a.md", line=None, severity="minor",
+                category="docs"),
+        finding("mc-sec-api", "Spacing", line=1, severity="minor", category="style"),
+    ]))
+    out = await emit(orch, "pr.opened", {"project": "mcode", "repo": "sec/api", "pr": 7, "head_sha": head})
+    assert out.status == "done", out.message
+    calls = fake.calls()
+    [post] = [c for c in calls if c["cmd"] == "post"]
+    assert sorted(i["line"] for i in post["items"]) == [1, 40]
+    [general] = [c["opts"]["--text"] for c in calls if c["cmd"] == "comment" and "AI 审查" in c["opts"]["--text"]]
+    assert "`docs/a.md`\n【AI 审查·文档】Doc says MTU errors" in general
+    assert "`server.py:40`\n【AI 审查·建议】Mobile still waits" in general
+    published = out.details["published"]["mcode"]
+    assert [p["place"] for p in published["posted"]] == ["server.py:1"]
 
 
 async def test_stale_or_closed_pr_is_skipped(mc):

@@ -208,6 +208,13 @@ def repair_prompt(problems: str) -> str:
             "every required field present under its exact name, and nothing else.")
 
 
+# Values that claim nothing, used when an enum field is missing or holds a
+# value of the model's own: a verdict of "comment" (Claude's synthesis makes
+# the round's verdict), a design verdict of "n/a", a check "skipped", an
+# earlier finding "still_open", a challenge "uncertain". A severity or
+# category has none, so a wrong one is asked for again.
+NEUTRAL = ("comment", "n/a", "skipped", "still_open", "uncertain")
+
 # Names a model may use for a field, by the field's name in the schema.
 FIELD_ALIASES = {"detail": ("description", "details", "explanation"), "suggestion": ("fix", "recommendation"),
                  "file": ("path",), "title": ("summary",)}
@@ -219,13 +226,18 @@ def normalize(value: Any, schema: dict[str, Any], *, project: str | None, fixes:
     under a known other name, a missing string, list or nullable field, a
     number given as a string, a string where an object's first field is a
     string (a design alternative given as text), a missing project (the PR's own), and fields
-    the schema does not have. A missing enum, boolean or object stays
-    missing, for schema_problems to report."""
+    the schema does not have, and an enum field missing or off its values
+    when the field has a neutral value (NEUTRAL; a design verdict given as
+    prose moves into the rationale). Anything else wrong stays, for
+    schema_problems to report."""
     types = schema.get("type")
     allowed = types if isinstance(types, list) else [types]
     if isinstance(value, str) and "integer" in allowed and value.strip().isdigit():
         fixes.append(f"{path} as integer")
         return int(value)
+    if value is None and "string" in allowed and "null" not in allowed:
+        fixes.append(f"{path} null as \"\"")
+        return ""
     if isinstance(value, list) and isinstance(schema.get("items"), dict):
         return [normalize(v, schema["items"], project=project, fixes=fixes, path=f"{path}[{i}]")
                 for i, v in enumerate(value)]
@@ -249,12 +261,27 @@ def normalize(value: Any, schema: dict[str, Any], *, project: str | None, fixes:
         for key in [k for k in out if k not in props]:
             del out[key]
             fixes.append(f"{path}.{key} dropped")
+    for key, sub in props.items():
+        enum = sub.get("enum")
+        if not enum or key not in out or out[key] in enum:
+            continue
+        neutral = next((v for v in NEUTRAL if v in enum), None)
+        if neutral is None:
+            continue
+        said = out[key]
+        out[key] = neutral
+        fixes.append(f"{path}.{key} {said!r} as {neutral!r}")
+        if isinstance(said, str) and said.strip() and isinstance(out.get("rationale"), str):
+            out["rationale"] = f"{said.strip()}\n\n{out['rationale']}".strip()
     for key in schema.get("required", []):
         if key in out:
             continue
         sub = props.get(key, {})
         kinds = sub.get("type") if isinstance(sub.get("type"), list) else [sub.get("type")]
-        if key == "project" and project and "string" in kinds:
+        neutral = next((v for v in NEUTRAL if v in (sub.get("enum") or ())), None)
+        if neutral is not None:
+            out[key] = neutral
+        elif key == "project" and project and "string" in kinds:
             out[key] = project
         elif "null" in kinds:
             out[key] = None

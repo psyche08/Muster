@@ -153,6 +153,20 @@ The owner set three requirements for the review agent on the M4mini:
   - A second miss fails Codex only, and the round goes on with Claude's
     review.
   Of that day's six Gemini answers, four pass after patching.
+  - The first four-reviewer rounds the same day showed more slips:
+    - glm and kimi gave `checks` as text, a design verdict of their own
+      (`appropriate`, or prose), no top-level `verdict`, and `null` for
+      `file`.
+    - An enum field that is missing, or holds a value of the model's own,
+      now gets a value that claims nothing, where the field has one. The
+      verdict becomes `comment`, since Claude's synthesis makes the round's
+      verdict. The design verdict becomes `n/a`, with the prose moved into
+      the rationale. A check becomes `skipped`.
+    - A severity or category has no such value, so a wrong one is still
+      asked for again.
+    - Of the day's 15 answers from the three models, 13 pass after
+      patching. The two that fail are Gemini's, with a category given as
+      the severity.
 - A Developer ID build needs that identity in the keychain. Notarization is
   still needed before the app is given to other people.
 
@@ -181,6 +195,11 @@ The owner set three requirements for the review agent on the M4mini:
     - a failed reviewer leaves the round to the others;
     - reviewers are named after their models.
     `pytest`: 101 passed, the same 1 failed.
+  - MCode cannot attach a comment to a line outside the PR's diff. On PR
+    1473, two of three findings were skipped for that reason and never
+    posted. Such findings now go into the general comment, each with its
+    place. With the neutral enum values, `pytest` gives 103 passed and the
+    same 1 failed.
   - `swift test`: 23 tests, 1 skipped (live engine).
   - `macos/scripts/check-strings.py`: 172 keys, 0 problems.
 - **Gateway.** On the M4mini, CatBoss answered `/v1/models` with and without

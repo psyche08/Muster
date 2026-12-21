@@ -407,8 +407,9 @@ After the round:
   `tusk-mcode post` as line comments (待解决问题), blockers first, at most
   `max_comments`, tagged 【AI 审查·阻塞】 (blocker, major), 【AI 审查·建议】
   or 【AI 审查·文档】. `post` itself skips lines outside the PR's diff and
-  comments the PR already has. Documentation findings without a line become
-  one general comment.
+  comments the PR already has. Documentation findings without a line, and
+  findings whose line is outside the diff, become one general comment (at
+  most five, each with its place).
 - Comments of findings this round found fixed are resolved.
 - On someone else's PR that lists you as a reviewer, open, at the reviewed
   head, with no blocker or major finding open and a verdict other than
@@ -471,7 +472,9 @@ segment when two would share a name). The three steps work the same:
   it, for example `kimi; confirmed by claude; disputed by glm`.
 
 Every reviewer's answer is checked against the output schema. Plain slips,
-such as a renamed or missing optional field, are patched. Otherwise the
+such as a renamed or missing optional field, are patched. So is a verdict,
+design verdict or check status that is missing or off its values: it gets a
+value that claims nothing (`comment`, `n/a`, `skipped`). Otherwise the
 reviewer is asked once more. A reviewer that still fails, or fails in any
 other way, drops out of that round; the report names it, and the round
 goes on with the rest.

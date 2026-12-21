@@ -218,10 +218,22 @@ def pr_fields(view: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Findings in one general comment: docs findings with no line, and findings
+# whose line is outside the PR's diff.
+GENERAL_ITEMS = 5
+
+
 def tag(finding: Any) -> str:
     if finding["category"] == "docs":
         return "文档"
     return "阻塞" if finding["severity"] in BLOCKING else "建议"
+
+
+def _placed(finding: Any) -> str:
+    """The place of a finding in a general comment, which has none of its own."""
+    if not finding["file"]:
+        return ""
+    return f"`{finding['file']}" + (f":{finding['line']}" if finding["line"] else "") + "`\n"
 
 
 def comment_text(finding: Any) -> str:
@@ -279,6 +291,7 @@ class McodePublisher:
                and not self.store.get_meta(COMMENT_PREFIX + f["id"])]
         new.sort(key=lambda f: (SEVERITY_RANK.get(f["severity"], 9), f["file"], f["line"] or 0))
         lined = [f for f in new if f["file"] and f["line"]]
+        off_diff: list[Any] = []
         if lined:
             items = [{"path": f["file"], "line": f["line"], "text": comment_text(f)} for f in lined]
             reply = self.client.post(repo, pr, head, items, max_items=self.cfg.mcode.max_comments)
@@ -299,13 +312,20 @@ class McodePublisher:
                                           "place": f"{f['file']}:{f['line']}"})
             result.skipped += [{"place": f"{r.get('path')}:{r.get('line')}", "reason": r.get("reason", "")}
                                for r in reply.data.get("skipped") or []]
-        unplaced_docs = [f for f in new if f["category"] == "docs" and not (f["file"] and f["line"])]
-        if unplaced_docs:
-            text = "\n\n".join(comment_text(f) for f in unplaced_docs[:3])
+            # A line outside the PR's diff cannot carry a comment; such a
+            # finding goes into the general comment instead of being lost.
+            for r in reply.data.get("skipped") or []:
+                queue = waiting.get((r.get("path"), int(r.get("line") or 0))) or []
+                if queue:
+                    off_diff.append(queue.pop(0))
+        unplaced = [f for f in new if f["category"] == "docs" and not (f["file"] and f["line"])] + off_diff
+        unplaced = unplaced[:GENERAL_ITEMS]
+        if unplaced:
+            text = "\n\n".join(_placed(f) + comment_text(f) for f in unplaced)
             reply = self.client.comment(repo, pr, text)
             if reply.ok:
                 result.docs_comment = True
-                for f in unplaced_docs[:3]:
+                for f in unplaced:
                     self.store.set_meta(COMMENT_PREFIX + f["id"], str(reply.data.get("id", "general")))
             else:
                 result.errors.append(f"docs comment failed ({reply.code}): {reply.error}")
