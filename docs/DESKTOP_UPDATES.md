@@ -365,7 +365,7 @@ then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
 source and compare them with the signed copies. A missing feed is a
 publication failure. This option never changes the service trust checks.
 
-The product label stays at 1.9.4 until the next explicit release milestone
+The product label stays at 1.9.5 until the next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
 with first-parent integrations. Build 307 is already spent. The Windows
 assembly uses the Apple `CURRENT_PROJECT_VERSION` as its fourth field.
