@@ -25,6 +25,35 @@ NESTED = {"libdisplaydevice": ["third-party/lizardbyte-common"],
           "moonlight-common-c": ["enet", "nanors"]}
 CODECS = ["third-party/FFmpeg/" + name for name in ("FFmpeg", "SVT-AV1", "x264", "x265_git",
                                                      "AMF", "Vulkan-Headers", "Vulkan-Loader")]
+# The AMD AMF SDK checkout carries prebuilt Windows FFmpeg DLLs, import
+# libraries and PDBs (about 1.2 GB). They are not source and no Muster build
+# uses them, so source archives leave them out.
+PREBUILT = ("third-party", "FFmpeg", "AMF", "Thirdparty")
+# The macOS source archive is published beside the packages, not in the app.
+# The app carries a notice naming it, its digest and where to download it.
+SOURCES_RELEASES = "https://github.com/psyche08/Muster/releases"
+SOURCES_SITE = "https://linsheng.dev:8443/muster/desktop/"
+
+
+def corresponding_source(parts):
+    """Whether a file, given as path parts relative to a dependency checkout,
+    belongs in a corresponding source archive."""
+    return ".git" not in parts and tuple(parts[:len(PREBUILT)]) != PREBUILT
+
+
+def sources_notice(name, sha256, size):
+    return (
+        "Muster's remote desktop engines are separate programs under the GNU General\n"
+        "Public License, version 3: Contents/MacOS/muster-stream-host (downstream\n"
+        "Sunshine) and Contents/MacOS/muster-moonlight (Moonlight). Their license and\n"
+        "notice texts are in Contents/Resources/MusterDesktop.\n\n"
+        "Their complete corresponding source, with the build scripts and the pinned\n"
+        "dependency archives this build used, is published separately:\n\n"
+        f"  File:    {name}\n  SHA-256: {sha256}\n  Size:    {size} bytes\n\n"
+        "Download it at no charge from the GitHub release that carries this Muster\n"
+        f"package ({SOURCES_RELEASES}) or from\n"
+        f"{SOURCES_SITE}{name}\n"
+    )
 
 
 def run(*args, **kwargs):
@@ -185,6 +214,8 @@ def cmake_sources(cache):
 
 
 def build(cache, executable, sources, identity):
+    """Build into the enclosing bundle; write the source archive into the
+    directory `sources`, which must lie outside the bundle."""
     arch = platform.machine()
     if platform.system() != "Darwin" or arch not in FFMPEG_SHA:
         raise ValueError("Build the native macOS capture engine on an Intel or Apple Silicon Mac")
@@ -253,7 +284,8 @@ def build(cache, executable, sources, identity):
         checkout(cache, output("git", "-C", deps["build-deps"], "remote", "get-url", "origin"),
                  deps["build-deps"].name, CODECS)
         def keep(entry):
-            return None if ".git" in Path(entry.name).parts else entry
+            # entry.name is dependencies/<module>/<path in the checkout>.
+            return entry if corresponding_source(Path(entry.name).parts[2:]) else None
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             archive = Path(temp) / offer.name
             with tarfile.open(archive, "w:gz", compresslevel=1) as tar:
@@ -276,8 +308,14 @@ def build(cache, executable, sources, identity):
     contents = executable.parent.parent
     if executable != contents / "MacOS/muster-stream-host" or contents.name != "Contents":
         raise ValueError("Expected a capture tool in the enclosing app's Contents/MacOS")
+    if sources == contents.parent or contents.parent in sources.parents:
+        raise ValueError("Publish the source archive outside the app bundle: " + str(sources))
     executable.parent.mkdir(parents=True, exist_ok=True)
-    sources.parent.mkdir(parents=True, exist_ok=True)
+    sources.mkdir(parents=True, exist_ok=True)
+    sha256 = digest(offer)
+    published = "Muster-Host-Sources-macos-" + arch + "-" + sha256[:16] + ".tar.gz"
+    third_party = contents / "Resources/ThirdParty"
+    third_party.mkdir(parents=True, exist_ok=True)
     resources = contents / "Resources/MusterDesktop"
     resources.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=executable.parent) as temp:
@@ -289,10 +327,15 @@ def build(cache, executable, sources, identity):
         run("ditto", obj / "assets", resources / "assets")
         for name in ("LICENSE", "NOTICE"):
             shutil.copy2(src / name, resources / ("Sunshine-" + name + ".txt"))
-        with tempfile.TemporaryDirectory(dir=sources.parent) as work:
-            staged = Path(work) / sources.name
-            shutil.copy2(offer, staged)
-            staged.replace(sources)
+        if not (sources / published).is_file() or digest(sources / published) != sha256:
+            with tempfile.TemporaryDirectory(dir=sources) as work:
+                staged = Path(work) / published
+                shutil.copy2(offer, staged)
+                staged.replace(sources / published)
+        (third_party / "Host-Sources.txt").write_text(
+            sources_notice(published, sha256, offer.stat().st_size))
+        # Earlier builds put the archive itself in the bundle.
+        (third_party / "Host-Sources.tar.gz").unlink(missing_ok=True)
         candidate.replace(executable)
         # Keep the GPL controller in its own executable on macOS.
         import runpy
@@ -313,7 +356,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("cache", type=Path)
     p.add_argument("executable", type=Path)
-    p.add_argument("sources", type=Path)
+    p.add_argument("sources", type=Path, help="directory for the source archive, outside the bundle")
     p.add_argument("--identity", default="-")
     args = p.parse_args()
     cache = args.cache.resolve()

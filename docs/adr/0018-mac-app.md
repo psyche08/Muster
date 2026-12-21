@@ -47,6 +47,15 @@ replaces".
   never falls back to `Contents/MacOS`. Invariant: nothing registers with
   Launch Services under `dev.linsheng.muster` except the app itself and the
   daemon's background-only record (§3). (was 0128, 0132)
+- A Release bundle ships its executables without local symbols. Xcode
+  strips the app executable (`STRIP_STYLE = non-global`) after writing
+  `Muster.app.dSYM`; the bundling phase runs `dsymutil` on each Rust
+  executable from cargo's objects, then `strip -x`, before signing. The
+  release Cargo profiles (`src/muster`, `addons/l4forwarder`) keep `debug = 1`
+  and add `lto = "thin"` and `codegen-units = 1`; they do not set `strip`,
+  which would drop the Windows PDBs. `package-macos.sh` refuses a bundle
+  whose stripped executables have no dSYM with the same UUID and keeps the
+  dSYMs in `symbols/`, unpublished. (amended 2026-12-21)
 - The root helper `dev.linsheng.muster.helper` is registered on its own with
   `SMAppService.daemon`. It installs the Locked Use plugin and serves the
   network routes ([ADR 0004](0004-locked-use.md),
@@ -247,6 +256,10 @@ replaces".
   change; no check catches a stale list. (was 0373)
 - Accessibility labels used to find controls stay untranslated, so
   matching works in either language. (was 0412)
+- Stripped executables symbolicate only with the matching dSYMs, which each
+  Mac release must keep. LTO and a single codegen unit make release Rust
+  builds slower on every platform. Function names in a raw macOS crash
+  report need the dSYM. (amended 2026-12-21)
 
 ## Verification
 
@@ -290,5 +303,14 @@ replaces".
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add
-a dated entry here: what changed, why, and how it was verified.
+- 2026-12-21. The 1.9.4 app shipped its executables with full symbol
+  tables: `__LINKEDIT` was 59 MB of the 128 MB app executable and 19 MB of
+  the 59 MB daemon. `strip -x` on 1.9.4's copies cut them to 79 MB and 41 MB
+  (36.5 to 29.9 MB and 19.2 to 16.8 MB compressed). Strip Release
+  executables after writing their dSYMs, add thin LTO with one codegen unit
+  to the release Cargo profiles, and check dSYM UUIDs when packaging. The
+  owner dropped merging the executables into one multi-call binary: each
+  process keeps its own signing identifier (§1). Thinning Velopack's
+  universal `UpdateMac` to arm64 was also left out: vpk copies it from its
+  own install with no override. The LTO build and the size of a stripped
+  Release bundle are recorded below when measured.

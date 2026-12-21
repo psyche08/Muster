@@ -294,6 +294,16 @@ unless its daemon:
 - contains every string in `deploy/desktop/release-fingerprints.txt`, each of
   which stands for a fix an earlier release shipped.
 
+`package-macos.sh` also refuses a bundle that still carries a source
+archive or whose `Resources/ThirdParty/Host-Sources.txt` names an archive
+it cannot find with that SHA-256 in `HostSources/` beside the app
+(`MUSTER_HOST_SOURCES_DIR` overrides), and one whose stripped executables
+lack matching dSYMs beside the app (`MUSTER_DSYM_DIR` overrides). It
+copies the archive into the output directory: upload it to the site's
+`desktop/` and attach it to the GitHub release with the packages, before
+the feed (ADR 0016, ADR 0021). Keep `symbols/Muster-<version>-<channel>-dSYMs.zip`
+with the release's files; it is not published (ADR 0018).
+
 A prerelease such as 1.7.0-beta1 (see [RELEASES.md](RELEASES.md)) keeps the
 label out of the bundles, whose `CFBundleShortVersionString` is three integers. Pass the
 labelled version to `package-macos.sh`, which accepts only the bundle's

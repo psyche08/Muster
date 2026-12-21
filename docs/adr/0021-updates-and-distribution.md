@@ -101,7 +101,9 @@ bullets that come from them cite those numbers.
   GitHub takes the site's build at its next automatic update. (amended
   2026-12-21)
 - Publication to the update site goes in this order: packages (portable,
-  `Muster-<version>-osx-arm64-full.nupkg`, hash-named IPA, HAP), hash-named
+  `Muster-<version>-osx-arm64-full.nupkg`, the
+  `Muster-Host-Sources-macos-<arch>-<prefix>.tar.gz` that
+  `package-macos.sh` copies beside them, hash-named IPA, HAP), hash-named
   iOS manifests, the fixed aliases, `SHA256SUMS`, the feed with its `.sig`
   and `version.json`, then the pages. A client therefore never sees a feed,
   manifest or page that names a missing file. Every file is read back over
@@ -115,7 +117,10 @@ bullets that come from them cite those numbers.
   `SHA256SUMS`, and a package mirrored from GitHub matches GitHub's bytes
   exactly, checked before the page switches. (was 0466, 0487)
 - A GitHub release is created as a draft with its assets. Their digests are
-  checked against the local files, and only then is it published. (was 0541)
+  checked against the local files, and only then is it published. A Mac
+  release attaches the host source archive its app's notice names (ADR
+  0016). That archive stays on the site and on GitHub as long as any
+  offered package names it. (was 0541; amended 2026-12-21)
 - A prerelease label belongs to the package, not the bundle: the package
   version, Git tag, GitHub release and page say `1.7.0-beta1`, the bundles
   say `1.7.0`. The GitHub release is marked prerelease, phone reminders
@@ -456,3 +461,11 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
   owner's (ADR 0023). One feed still serves both. A second feed for GitHub
   installations was not added; the owner accepted that they take the
   site's build when they update.
+
+- 2026-12-21. The Mac app no longer carries its remote desktop engines'
+  corresponding source (ADR 0016). `package-macos.sh` checks the archive
+  against the app's notice and copies it beside the packages; publication
+  uploads it to the site's `desktop/` and the GitHub release with the other
+  packages, before the feed. It also keeps the release's dSYMs in
+  `symbols/` (ADR 0018). Verified by shell syntax checks and unit tests;
+  the first release that uses it records the upload.

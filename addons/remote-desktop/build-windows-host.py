@@ -61,7 +61,7 @@ def build(cache, output, msys):
                 archive.write(path, "remote-desktop/vendor/sunshine/" + path.relative_to(src).as_posix())
         for name, tree in deps.items():
             for path in sorted(tree.rglob("*")):
-                if path.is_file() and ".git" not in path.parts:
+                if path.is_file() and host["corresponding_source"](path.relative_to(tree).parts):
                     archive.write(path, "dependencies/" + name + "/" + path.relative_to(tree).as_posix())
         archive.write(root / "windows/stream-host.cpp", "remote-desktop/windows/stream-host.cpp")
         for name in ("build-host.py", "build-windows-host.py", "sunshine-submodules.txt"):
