@@ -163,6 +163,8 @@ Build from the repository root into a fresh output directory.
 Both configurations build the Rust services, FFI and .NET app and invoke
 WiX candle and light. The default version comes from `desktop-version.py`.
 The output directories are `<version>-Debug` and `<version>-Release`.
+The MSI filename and Installer version use `major.minor.build`. For example,
+product 1.9.4 at build 308 has MSI version 1.9.308 and file version 1.9.308.0.
 The configurations share a product family. Use a strictly higher version
 when switching between them. Each MSI contains its own cabinet.
 
@@ -170,7 +172,7 @@ For a local development install, first build as an ordinary user. Review
 the build and its SHA-256. In an elevated x64 shell supply that hash
 explicitly to the repository bootstrap.
 
-    ./src/native/windows/installer/Install-MsiChannel.ps1 -Msi .\artifacts\1.9.4-Debug\Muster-1.9.4-Debug-x64.msi -Account (whoami) -LocalBuildSha256 $approvedHash
+    ./src/native/windows/installer/Install-MsiChannel.ps1 -Msi .\artifacts\1.9.4-Debug\Muster-1.9.308-Debug-x64.msi -Account (whoami) -LocalBuildSha256 $approvedHash
 
 In a trusted elevated development shell `dev.ps1 -Mode Install -Account
 (whoami)` builds and installs Debug. Add `-Release` to install Release.

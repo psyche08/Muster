@@ -31,6 +31,14 @@ def release_version(value):
     return parts
 
 
+def installer_version(product, build):
+    """Keep MSI ordering independent of the public patch label (ADR 0021)."""
+    major, minor, _ = release_version(product)
+    if not 1 <= build <= 65535:
+        raise ValueError("Build number exceeds Windows Installer limits")
+    return f"{major}.{minor}.{build}"
+
+
 def identifier(name):
     return hashlib.sha256(name.casefold().encode()).hexdigest()[:32]
 
@@ -245,7 +253,8 @@ def main():
     parser.add_argument("--wix", type=Path)
     parser.add_argument("--stage-only", action="store_true")
     parser.add_argument("--configuration", choices=("Debug", "Release"), required=True)
-    parser.add_argument("--prepare", metavar="VERSION")
+    parser.add_argument("--prepare", metavar="PRODUCT_VERSION")
+    parser.add_argument("--build-number", type=int)
     parser.add_argument("--runtime", type=Path)
     args = parser.parse_args()
     if args.stage_only:
@@ -255,7 +264,10 @@ def main():
         parser.error("WiX compilation requires both --output and --wix")
     stage = args.stage.resolve(strict=True)
     if args.prepare:
-        prepare(stage, args.prepare, args.configuration, args.runtime)
+        if args.build_number is None:
+            parser.error("--prepare requires --build-number")
+        version = installer_version(args.prepare, args.build_number)
+        prepare(stage, version, args.configuration, args.runtime)
     release = json.loads((stage / "release.json").read_bytes())
     if release.get("configuration") != args.configuration:
         parser.error("stage and requested build configuration differ")

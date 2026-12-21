@@ -38,25 +38,25 @@ bullets that come from them cite those numbers.
   120 for the product number (three digits with decimal carry, so 120 is
   1.2.0) and to 139 for the Apple build number. On `main` the count continues
   from the main baseline at distance 24. (was 0359, 0372)
-- A product-version milestone resets the product number: the first
-  integration after a listed commit takes that version, and later
-  integrations advance the patch. Milestones live only in
+- The first integration after a product milestone takes the selected
+  product version. Historical milestones advanced the patch on subsequent
+  integrations. From the 1.9.4 correction onward the product version stays
+  fixed until the next explicit milestone. Milestones live only in
   `scripts/desktop-version.py`. A milestone or anchor counts only when it is
   on the first-parent line of the commit being stamped; a branch whose
   first-parent line lacks it keeps its numbers. (was 0359, 0372, 0402, 0403,
   0407, 0453)
 - The shared Apple and Windows build number keeps the full integration distance, so it only
   increases, across milestones and platforms. (was 0402, 0403, 0407, 0453)
-- A version or build number is never reused for different source. A number
-  that an installed or published build carries is spent, even if the build
-  was never released. The updater offers only a strictly newer version:
+- Different sources may share a marketing version. Never reuse a build
+  number or a published update package version for different source.
+  The updater offers only a strictly newer package version:
   Velopack runs with downgrades off, and the MSI selector skips an equal or
   older MSI. (was 0050, 0057, 0081, 0085, 0138, 0152, 0166, 0403)
-- One exception is on record. The owner kept 1.9.4 as the version of the
-  release in preparation after targeted installations had carried 1.9.4 to
-  1.9.6 (builds 301 to 303). Milestone `PRE_194_RESTAMP` stamps it again,
-  with build 307. A machine that holds 1.9.5 or 1.9.6 takes it only by a
-  manual installation.
+- The owner kept 1.9.4 after targeted installations and Windows updates
+  had carried 1.9.4 to 1.9.6 (builds 301 to 303). `PRE_194_RESTAMP`
+  starts the correction with build 307. Apple clients on higher versions
+  require manual installation. Windows compares the MSI version (`5).
 - A targeted installation is not a release. Its build number is above every
   build already installed on the owner's Macs, so no installation is a
   downgrade. `src/muster/deploy/desktop/released-commits.txt` lists published
@@ -225,6 +225,13 @@ bullets that come from them cite those numbers.
 
 ### 5. Windows
 
+- From the 1.9.4 correction the MSI ProductVersion, package filename and
+  signed feed use `major.minor.build`. The executable FileVersion must
+  follow the same sequence with a trailing zero. Windows Installer costs
+  the component before removing the previous product and can skip a lower
+  file version. The app assembly, daemon and CLI keep the product label.
+  The first-parent history already accounts for withdrawn build 307.
+  Never overwrite an earlier MSI or weaken the service comparison.
 - Debug and Release use one x64 WiX MSI product family. Each version has
   its own product code. A major upgrade removes the prior product inside
   the new installation transaction. Keep the account, console task, data
@@ -382,6 +389,19 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
 [0050](archive/0050-paired-release-1-0-94.md), [0057](archive/0057-targeted-deployment-1-1-0.md), [0059](archive/0059-first-public-apple-release.md), [0081](archive/0081-paired-release-1-1-8.md), [0085](archive/0085-paired-release-1-1-9.md), [0089](archive/0089-paired-release-1-1-10.md), [0138](archive/0138-paired-release-1-1-22.md), [0143](archive/0143-paired-release-1-1-23.md), [0152](archive/0152-install-1-1-26-for-desktop-session-acceptance.md), [0166](archive/0166-release-apple-1-1-28.md), [0182](archive/0182-publish-native-create-options.md), [0402](archive/0402-product-version-1-5-0.md), [0403](archive/0403-product-version-1-6-0-on-main.md), [0407](archive/0407-product-version-1-6-1.md), [0453](archive/0453-release-1-7-0-beta1.md), [0466](archive/0466-release-1-7-2.md), [0487](archive/0487-release-1-8-0.md), [0512](archive/0512-release-1-9-0.md), [0518](archive/0518-release-1-9-1.md), [0523](archive/0523-release-1-9-2.md), [0541](archive/0541-release-1-9-3.md).
 
 ## Amendments
+
+- 2026-12-21. The first correction passed MSI version checks but an upgrade
+  from 1.9.6 treated the lower executable file version as ineligible and
+  left the GUI missing. The feed was rolled back. Require a strictly newer
+  FileVersion in the compiled MSI, independently check the assembly label,
+  and verify installed files after the replacement upgrade.
+
+- 2026-12-21. Two Windows updates advanced the product label while the
+  intended release was still 1.9.4. Keep the selected label across integrations
+  and advance the shared build number. A one-off project edit would be
+  overwritten by the next stamp. Check the correction boundary, later
+  builds and all project metadata. Check compiled MSI and executable
+  versions separately. Preserve existing published packages.
 
 - 2026-12-20. Replace the ZIP install and certificate-bound MSP proposal
   with WiX major upgrades through a release-key-authorized system service.

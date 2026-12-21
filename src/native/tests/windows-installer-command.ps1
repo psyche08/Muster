@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Read compiled MSI tables without installing anything or starting services.
 param([Parameter(Mandatory)][string]$Msi, [Parameter(Mandatory)][ValidateSet('Debug','Release')][string]$Configuration,
-      [int]$BuildNumber)
+      [int]$BuildNumber, [version]$ProductVersion)
 $ErrorActionPreference = 'Stop'
 $file = (Resolve-Path "$PSScriptRoot\..\windows\installer\Install-MsiChannel.ps1").Path
 $errors = $null
@@ -46,8 +46,13 @@ foreach ($action in 'FindRelatedProducts','AppSearch','LaunchConditions','Instal
 }
 $version = Read-MsiValue Property Value Property ProductVersion
 if ($PSBoundParameters.ContainsKey('BuildNumber')) {
+    if (!$ProductVersion) {
+        $ProductVersion = [version]([xml](Get-Content -Raw "$PSScriptRoot/../windows/Muster.csproj")).Project.PropertyGroup.Version
+    }
+    $expectedMsi = "$($ProductVersion.Major).$($ProductVersion.Minor).$BuildNumber"
+    if ($version -ne $expectedMsi) { throw "Expected MSI $expectedMsi, got $version" }
     # The WiX File key is F plus the first 32 hex digits of SHA256("muster.exe").
-    Assert-MsiValue File Version File F7522e28978679ead9c581ff42ae27fff "$version.$BuildNumber"
+    Assert-MsiValue File Version File F7522e28978679ead9c581ff42ae27fff "$expectedMsi.0"
 }
 Assert-MsiValue Upgrade VersionMax ActionProperty WIX_UPGRADE_DETECTED $version
 Assert-MsiValue Upgrade VersionMin ActionProperty WIX_DOWNGRADE_DETECTED $version

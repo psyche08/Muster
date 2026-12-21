@@ -93,7 +93,7 @@ try {
         Copy-Item -LiteralPath "$root\src\browser\agenthalo-extension\$file" -Destination $extension.FullName
     }
     $argsMsi = @('--stage', $work, '--configuration', $Configuration, '--output', $dest, '--wix', $Wix,
-        '--prepare', $Version.ToString())
+        '--prepare', $Version.ToString(), '--build-number', $buildNumber)
     if ($RuntimeDirectory) { $argsMsi += @('--runtime', $RuntimeDirectory) }
     python -X utf8 "$PSScriptRoot\build-msi.py" @argsMsi
     $msi = Get-ChildItem -LiteralPath $dest -Filter '*.msi' -File

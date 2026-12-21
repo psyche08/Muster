@@ -24,10 +24,11 @@ PRE_191 = "e6b60aeffbcfccf7a64aaea88522e4a4c5abdf14"  # Parent of 1.9.1 (the 1.9
 PRE_192 = "3cb5792e8fdcc1904537f8c82fbc505397b67632"  # Parent of 1.9.2 (the 1.9.2 release record, moved for the HarmonyOS link fix).
 PRE_193 = "c60ed842f5fac1150d708851518756679e53eb98"  # Parent of 1.9.3 (the 1.9.3 release record).
 PRE_194 = "040310fc411eb2fdfa0594ad57cd35a302c06d2c"  # Parent of the 1.9.4 version stamp.
-PRE_194_RESTAMP = "a44b01b4a77c260e281e0ccd02bc587ec62148bc"  # Parent of the restamped 1.9.4 (owner decision 2026-12-21; ADR 0021).
-# Product-version milestones, newest first: the first integration after each
-# commit on its first-parent line takes that number, later ones advance the patch.
-MILESTONES = ((PRE_194_RESTAMP, 194), (PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
+# The correction applies after this commit, without renumbering prior builds.
+PRE_194_RESTAMP = "a44b01b4a77c260e281e0ccd02bc587ec62148bc"
+# Newest first. New milestones hold their product label until explicitly changed.
+MILESTONES = ((PRE_194_RESTAMP, 194),)
+HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 
 
@@ -35,6 +36,18 @@ def version_string(number):
     major, digits = divmod(number, 100)
     minor, patch = divmod(digits, 10)
     return f"{major}.{minor}.{patch}"
+
+
+def product_number(history, distance, step):
+    for baseline, number in MILESTONES:
+        if baseline in history and history.index(baseline) + step > 0:
+            return number
+    for baseline, number in HISTORICAL_MILESTONES:
+        if baseline in history:
+            since_baseline = history.index(baseline) + step
+            if since_baseline > 0:
+                return number + since_baseline - 1
+    return 120 + distance + step
 
 
 def main():
@@ -58,14 +71,7 @@ def main():
         parser.error("no integrated desktop release anchor in this history")
     step = int(args.stamp_next)
     build = 139 + distance + step
-    product_number = 120 + distance + step
-    for baseline, number in MILESTONES:
-        if baseline in history:
-            since_baseline = history.index(baseline) + step
-            if since_baseline > 0:
-                product_number = number + since_baseline - 1
-                break
-    version = version_string(product_number)
+    version = version_string(product_number(history, distance, step))
     if args.stamp_next or args.check:
         fields = {
             Path("src/native/windows/Muster.csproj"): [
