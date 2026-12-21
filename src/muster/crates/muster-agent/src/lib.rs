@@ -21,7 +21,7 @@ pub mod claude_runtime;
 pub mod cli;
 pub mod cloud;
 pub mod codex;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 pub mod codex_approvals;
 pub mod codex_global_state;
 mod codex_history;
@@ -325,7 +325,7 @@ pub struct AgentService {
     #[cfg(target_os = "macos")]
     ending: tokio::sync::Mutex<()>,
     /// Codex desktop approvals answered over IPC (ADR 0005).
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     desktop_approvals: codex_approvals::DesktopApprovals,
     open_locks: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     chatgpt_catalog: Mutex<chat_catalog::LocalCatalog>,

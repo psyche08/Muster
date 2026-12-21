@@ -3928,11 +3928,13 @@ async fn native_operation(
     .to_owned();
     let preparation_started = std::time::Instant::now();
     // A Codex desktop approval the app-server asked Muster too is answered
-    // over IPC: no window, navigation or Accessibility (ADR 0005).
-    #[cfg(any(windows, target_os = "macos"))]
+    // over IPC: no window, navigation or Accessibility (ADR 0005). Only a
+    // Mac answers approvals; a Windows host takes prompts and question-card
+    // answers only.
+    #[cfg(target_os = "macos")]
     let ipc_answer = matches!(&request, Req::AgentRespond(r)
         if r.answers.is_empty() && agent.answers_over_ipc(&session, &r.interaction));
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(target_os = "macos"))]
     let ipc_answer = false;
     log::info!("Agent {what} op={op_id:?} target={session:?}: waiting for provider queue");
     // FIFO for this provider, including navigation, input and its receipt.
@@ -4038,9 +4040,9 @@ async fn native_operation(
     #[cfg(target_os = "macos")]
     let native = !plugin && writer.is_none() && peer.is_none() && !resuming && !ipc_answer;
     #[cfg(windows)]
-    let native = !plugin && writer.is_none() && !ipc_answer;
+    let native = !plugin && writer.is_none();
     #[cfg(not(any(windows, target_os = "macos")))]
-    let native = !plugin && !ipc_answer;
+    let native = !plugin;
     // Why Accessibility could not prepare a prompt it was to carry first,
     // for the app's own channel inside the same ledger entry (ADR 0005).
     #[cfg(target_os = "macos")]

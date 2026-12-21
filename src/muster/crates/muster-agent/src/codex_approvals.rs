@@ -1,6 +1,8 @@
-//! Answer Codex desktop approvals through the desktop's own app-server
-//! (ADR 0005). One connection watches thread status and subscribes to a
-//! thread only while it waits for an approval.
+//! Answer Codex desktop approvals through the desktop's own app-server on
+//! macOS (ADR 0005). One connection watches thread status and subscribes to
+//! a thread only while it waits for an approval. A Windows host answers no
+//! approvals (it takes prompts and question-card answers only), so it has no
+//! such watcher.
 use crate::{
     AgentService, Error, Event, PendingInteraction,
     codex_writer::{self, Socket},

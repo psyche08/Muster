@@ -118,9 +118,9 @@ only the observed Code runtime commands, including the compact macOS
 launch. Other commands and policy probes pass through. There is no TCP
 listener.
 
-### Approvals over the same socket
+### Approvals over the same socket (macOS)
 
-With the relay or the managed daemon, the host answers command and
+On a Mac, with the relay or the managed daemon, the host answers command and
 file-change approvals through the same app-server. One verified connection
 watches thread status and subscribes to no thread. When a writable desktop
 thread waits for an approval, it joins that thread with `thread/resume`
@@ -139,9 +139,13 @@ locked Mac.
 The host never replies to permission requests, terminal-input or managed
 human approvals, questions, MCP elicitations, tool calls, sign-in refreshes
 or unknown requests. While one is pending in a thread, that thread's
-approvals stay with the desktop window (AX on macOS). In the host log,
-look for `Codex desktop approvals listening` and, after an answer,
+approvals stay with the desktop window (AX). In the host log, look for
+`Codex desktop approvals listening` and, after an answer,
 `desktop app-server resolved an approval`.
+
+A Windows host answers no approvals: it takes prompts and answers to
+question cards only, and runs no approval watcher. Answer approvals in the
+Codex app there.
 
 ### A closed Codex app's thread
 
