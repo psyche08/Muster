@@ -81,8 +81,7 @@ class CodexRunner:
                 inputs += [SkillInput(name, str(skill_file(name))) for name in REVIEW_SKILLS]
             turn = await thread.turn(inputs, output_schema=req.output_schema, effort=self.cfg.codex.effort)
             final, usage, error = await self._follow(turn, req)
-            structured = _parse_json(final)
-            problems = schema_problems(structured, req.output_schema) if structured is not None else []
+            structured, problems = self._check(final, req)
             if error is None and final and (structured is None or problems):
                 # A model behind a gateway may not hold to the output schema
                 # (seen with catpaw-cli/gemini-4-neon on 2026-12-21: findings
@@ -94,8 +93,7 @@ class CodexRunner:
                                          effort=self.cfg.codex.effort)
                 final, more, error = await self._follow(turn, req)
                 usage = _add_usage(usage, more)
-                structured = _parse_json(final)
-                problems = schema_problems(structured, req.output_schema) if structured is not None else []
+                structured, problems = self._check(final, req)
         errors = [error] if error else []
         if final and structured is None:
             errors.append("the final answer is not JSON matching the output schema")
@@ -107,6 +105,18 @@ class CodexRunner:
             structured=structured, text=final or "", session_id=thread.id, cost_usd=self._cost(usage),
             usage=usage, errors=errors,
         )
+
+    def _check(self, final: str | None, req: AgentRequest) -> tuple[dict[str, Any] | None, list[str]]:
+        """Parse the answer, patch the small slips a gateway model makes, and
+        list what still breaks the schema."""
+        structured = _parse_json(final)
+        if structured is None:
+            return None, []
+        fixes: list[str] = []
+        structured = normalize(structured, req.output_schema, project=req.primary_project, fixes=fixes)
+        if fixes:
+            req.log("codex", "text", "patched the answer to the output schema: " + "; ".join(fixes[:10]))
+        return structured, schema_problems(structured, req.output_schema)
 
     async def _follow(self, turn: Any, req: AgentRequest) -> tuple[str | None, dict[str, Any] | None, str | None]:
         """Read the turn's events: log progress, keep the final answer and usage."""
@@ -193,6 +203,69 @@ def repair_prompt(problems: str) -> str:
     return ("Your final answer does not match the required JSON output schema: "
             f"{problems}. Reply again with only the corrected JSON object: the same review, "
             "every required field present under its exact name, and nothing else.")
+
+
+# Names a model may use for a field, by the field's name in the schema.
+FIELD_ALIASES = {"detail": ("description", "details", "explanation"), "suggestion": ("fix", "recommendation"),
+                 "file": ("path",), "title": ("summary",)}
+
+
+def normalize(value: Any, schema: dict[str, Any], *, project: str | None, fixes: list[str],
+              path: str = "$") -> Any:
+    """Patch an answer toward the schema where the intent is plain: a field
+    under a known other name, a missing string, list or nullable field, a
+    number given as a string, a string where an object's first field is a
+    string (a design alternative given as text), a missing project (the PR's own), and fields
+    the schema does not have. A missing enum, boolean or object stays
+    missing, for schema_problems to report."""
+    types = schema.get("type")
+    allowed = types if isinstance(types, list) else [types]
+    if isinstance(value, str) and "integer" in allowed and value.strip().isdigit():
+        fixes.append(f"{path} as integer")
+        return int(value)
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [normalize(v, schema["items"], project=project, fixes=fixes, path=f"{path}[{i}]")
+                for i, v in enumerate(value)]
+    if isinstance(value, str) and "object" in allowed and schema.get("properties"):
+        first = next(iter(schema["properties"]))
+        if "string" in str(schema["properties"][first].get("type")):
+            fixes.append(f"{path} as {{{first}: ...}}")
+            value = {first: value}
+    if not isinstance(value, dict) or "properties" not in schema:
+        return value
+    props = schema["properties"]
+    out = dict(value)
+    for key in props:
+        if key in out:
+            continue
+        alias = next((a for a in FIELD_ALIASES.get(key, ()) if a in out and a not in props), None)
+        if alias is not None:
+            out[key] = out.pop(alias)
+            fixes.append(f"{path}.{alias} as {key}")
+    if schema.get("additionalProperties") is False:
+        for key in [k for k in out if k not in props]:
+            del out[key]
+            fixes.append(f"{path}.{key} dropped")
+    for key in schema.get("required", []):
+        if key in out:
+            continue
+        sub = props.get(key, {})
+        kinds = sub.get("type") if isinstance(sub.get("type"), list) else [sub.get("type")]
+        if key == "project" and project and "string" in kinds:
+            out[key] = project
+        elif "null" in kinds:
+            out[key] = None
+        elif "array" in kinds:
+            out[key] = []
+        elif "string" in kinds and "enum" not in sub:
+            out[key] = ""
+        else:
+            continue
+        fixes.append(f"{path}.{key} filled")
+    for key, sub in props.items():
+        if key in out:
+            out[key] = normalize(out[key], sub, project=project, fixes=fixes, path=f"{path}.{key}")
+    return out
 
 
 def schema_problems(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:

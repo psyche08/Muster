@@ -63,6 +63,8 @@ class AgentRequest:
     stage: str = "review"
     output_schema: dict[str, Any] = field(default_factory=lambda: REVIEW_OUTPUT_SCHEMA)
     activity: Activity | None = None
+    # The PR's own project: a finding that names none belongs to it.
+    primary_project: str | None = None
 
     def log(self, engine: str, kind: str, text: str) -> None:
         if self.activity is not None:

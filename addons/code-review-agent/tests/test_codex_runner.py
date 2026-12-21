@@ -212,26 +212,46 @@ async def test_failed_turn_and_bad_answer_are_errors(tmp_path, repos, codex):
     assert not bad.ok and "not JSON" in bad.errors[0] and bad.text == "not json"
 
 
+async def test_small_slips_are_patched_without_another_turn(tmp_path, repos, codex):
+    # catpaw-cli/gemini-4-neon on 2026-12-21: no "project", "description" for
+    # "detail", and later no "suggestion".
+    off = ({k: v for k, v in GOOD_FINDING.items() if k not in ("project", "detail", "suggestion")}
+           | {"description": "d", "line": "3", "confidence": "high"})
+    sdk = codex([message(review([off])), completed()])
+    result = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path, primary_project="api"))
+    assert result.ok and result.structured["findings"] == [GOOD_FINDING | {"suggestion": ""}]
+    assert sum(c[0] == "turn" for c in sdk.calls) == 1
+
+
+def test_a_design_alternative_given_as_text_becomes_an_option():
+    from review_agent.codex_runner import normalize, schema_problems
+    from review_agent.prompts import REVIEW_OUTPUT_SCHEMA
+    answer = json.loads(review([]))
+    answer["design"]["alternatives"] = ["keep the session cache"]
+    fixed = normalize(answer, REVIEW_OUTPUT_SCHEMA, project="api", fixes=[])
+    assert fixed["design"]["alternatives"] == [{"option": "keep the session cache", "tradeoff": ""}]
+    assert schema_problems(fixed, REVIEW_OUTPUT_SCHEMA) == []
+
+
 async def test_an_answer_off_the_schema_is_asked_for_again(tmp_path, repos, codex):
-    # catpaw-cli/gemini-4-neon on 2026-12-21: no "project", "description" for "detail".
-    off = {k: v for k, v in GOOD_FINDING.items() if k not in ("project", "detail")} | {"description": "d"}
-    sdk = codex([message(review([off])), event("thread/tokenUsage/updated", usage(input_tokens=10, output_tokens=2)), completed()],
-                more=[[message(review([GOOD_FINDING])), event("thread/tokenUsage/updated", usage(input_tokens=5, output_tokens=1)), completed()]])
-    result = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path))
+    off = {k: v for k, v in GOOD_FINDING.items() if k != "severity"}
+    sdk = codex([message(review([off])), event("thread/tokenUsage/updated", usage(input_tokens=10, output_tokens=2)),
+                 completed()],
+                more=[[message(review([GOOD_FINDING])),
+                       event("thread/tokenUsage/updated", usage(input_tokens=5, output_tokens=1)), completed()]])
+    result = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path, primary_project="api"))
     assert result.ok and result.structured["findings"] == [GOOD_FINDING]
     turns = [c for c in sdk.calls if c[0] == "turn"]
-    assert len(turns) == 2
-    again = turns[1][1][0].text
-    assert "$.findings[0].project is missing" in again and "$.findings[0].description is not allowed" in again
+    assert len(turns) == 2 and "$.findings[0].severity is missing" in turns[1][1][0].text
     assert result.usage == {"input_tokens": 15, "output_tokens": 3}
 
 
 async def test_an_answer_still_off_the_schema_fails_this_engine(tmp_path, repos, codex):
-    off = {k: v for k, v in GOOD_FINDING.items() if k != "project"}
+    off = {k: v for k, v in GOOD_FINDING.items() if k != "severity"}
     codex([message(review([off])), completed()], more=[[message(review([off])), completed()]])
-    result = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path))
+    result = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path, primary_project="api"))
     assert not result.ok and result.structured is None
-    assert "does not match the output schema: $.findings[0].project is missing" in result.errors[0]
+    assert "does not match the output schema: $.findings[0].severity is missing" in result.errors[0]
 
 
 def test_schema_problems():

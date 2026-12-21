@@ -560,7 +560,7 @@ class Orchestrator:
             system_prompt=system_prompt("claude", language=language, primary=project),
             cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=panel_budget,
             resume=review["session_id"] if resume else None,
-            transcript_path=log_dir / "transcript.jsonl", activity=activity,
+            transcript_path=log_dir / "transcript.jsonl", activity=activity, primary_project=project,
         )
         (log_dir / "prompt.md").write_text(request.prompt)
 
