@@ -137,9 +137,12 @@ replaces".
 
 ### 7. Packages and signing
 
-- The Android build pins NDK r30 (`ndkVersion = "30.0.16248370"`) and links
-  `libmuster_jni.so` with `-Wl,-z,max-page-size=16384`. The Rust core is a
-  static archive, so the JNI link decides the alignment. (was 0420)
+- The Android build pins NDK r30 (`ndkVersion = "30.0.16248370"`) in both
+  the core and the app module, and links `libmuster_jni.so` with
+  `-Wl,-z,max-page-size=16384`. The Rust core is a static archive, so the JNI
+  link decides the alignment. The app strips the native libraries it packages
+  with its own NDK; left to the plugin's default version, which need not be
+  installed, it packages them unstripped. (was 0420)
 - The APK ships `arm64-v8a` only: the core and app `abiFilters` and
   `scripts/build-ffi.sh` build that one ABI. The Compose BOM stays at
   `2024.12.01`, whose graphics library is already 16 KB aligned; a bump
@@ -257,5 +260,11 @@ here because the phone exposed them; they belong with
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add
-a dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-21, §7: the app module pins the same NDK as the core. The 1.9.4
+  release build had no NDK for the plugin's default version, so Gradle
+  reported "Unable to strip" and the APK carried a 375 MB unstripped
+  `libmuster_jni.so` (428 MB in all; 1.8.1 was 89 MB). Verified by rebuilding
+  the release APK and reading its library size and alignment.
