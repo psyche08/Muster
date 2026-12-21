@@ -65652,6 +65652,7 @@ export const muster = $root.muster = (() => {
              * @property {number} INSTALL_PROFILE=10 INSTALL_PROFILE value
              * @property {number} EXPORT_ACCESS_PROFILE=11 EXPORT_ACCESS_PROFILE value
              * @property {number} IMPORT=12 IMPORT value
+             * @property {number} EXPORT_POLICY=13 EXPORT_POLICY value
              */
             FileGuardAction.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -65668,6 +65669,7 @@ export const muster = $root.muster = (() => {
                 values[valuesById[10] = "INSTALL_PROFILE"] = 10;
                 values[valuesById[11] = "EXPORT_ACCESS_PROFILE"] = 11;
                 values[valuesById[12] = "IMPORT"] = 12;
+                values[valuesById[13] = "EXPORT_POLICY"] = 13;
                 return values;
             })();
 
@@ -67011,6 +67013,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [importLocalLabel] FileGuardView importLocalLabel
              * @property {string|null} [othersHint] FileGuardView othersHint
              * @property {Array.<muster.app.IFileGuardEventGroupView>|null} [eventGroups] FileGuardView eventGroups
+             * @property {boolean|null} [canExportPolicy] FileGuardView canExportPolicy
              */
 
             /**
@@ -67248,6 +67251,14 @@ export const muster = $root.muster = (() => {
             FileGuardView.prototype.eventGroups = $util.emptyArray;
 
             /**
+             * FileGuardView canExportPolicy.
+             * @member {boolean} canExportPolicy
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.canExportPolicy = false;
+
+            /**
              * Creates a new FileGuardView instance using the specified properties.
              * @function create
              * @memberof muster.app.FileGuardView
@@ -67332,6 +67343,8 @@ export const muster = $root.muster = (() => {
                 if (message.eventGroups != null && message.eventGroups.length)
                     for (let i = 0; i < message.eventGroups.length; ++i)
                         $root.muster.app.FileGuardEventGroupView.encode(message.eventGroups[i], writer.uint32(/* id 28, wireType 2 =*/226).fork(), q + 1).ldelim();
+                if (message.canExportPolicy != null && Object.hasOwnProperty.call(message, "canExportPolicy"))
+                    writer.uint32(/* id 29, wireType 0 =*/232).bool(message.canExportPolicy);
                 return writer;
             };
 
@@ -67481,6 +67494,10 @@ export const muster = $root.muster = (() => {
                             if (!(message.eventGroups && message.eventGroups.length))
                                 message.eventGroups = [];
                             message.eventGroups.push($root.muster.app.FileGuardEventGroupView.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 29: {
+                            message.canExportPolicy = reader.bool();
                             break;
                         }
                     default:
@@ -68581,6 +68598,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [applied] FileGuardFacts applied
              * @property {number|null} [osMajor] FileGuardFacts osMajor
              * @property {string|null} [team] FileGuardFacts team
+             * @property {Uint8Array|null} [defaultPolicy] FileGuardFacts defaultPolicy
              */
 
             /**
@@ -68696,6 +68714,14 @@ export const muster = $root.muster = (() => {
             FileGuardFacts.prototype.team = "";
 
             /**
+             * FileGuardFacts defaultPolicy.
+             * @member {Uint8Array} defaultPolicy
+             * @memberof muster.app.FileGuardFacts
+             * @instance
+             */
+            FileGuardFacts.prototype.defaultPolicy = $util.newBuffer([]);
+
+            /**
              * Creates a new FileGuardFacts instance using the specified properties.
              * @function create
              * @memberof muster.app.FileGuardFacts
@@ -68748,6 +68774,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 11, wireType 0 =*/88).int32(message.osMajor);
                 if (message.team != null && Object.hasOwnProperty.call(message, "team"))
                     writer.uint32(/* id 12, wireType 2 =*/98).string(message.team);
+                if (message.defaultPolicy != null && Object.hasOwnProperty.call(message, "defaultPolicy"))
+                    writer.uint32(/* id 13, wireType 2 =*/106).bytes(message.defaultPolicy);
                 return writer;
             };
 
@@ -68833,6 +68861,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 12: {
                             message.team = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            message.defaultPolicy = reader.bytes();
                             break;
                         }
                     default:

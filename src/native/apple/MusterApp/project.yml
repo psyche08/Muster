@@ -42,6 +42,11 @@ settings:
     # MUSTER_FILEGUARD=YES (scheme MusterMacFileGuard) Muster.app embeds the
     # extension and is signed with the system-extension install entitlement.
     MUSTER_FILEGUARD: "NO"
+    # A Muster rule set the app carries as its default file protection
+    # policy (ADR 0023): the site's builds name the one exported from the
+    # owner's reference Mac; GitHub's leave it empty and carry none. Never a
+    # file in the repository: it names the owner's teams and paths.
+    MUSTER_FILEGUARD_DEFAULT_POLICY: ""
 targets:
   MusterMac:
     type: application
@@ -203,6 +208,18 @@ targets:
           [ -d "$EXT" ] || { echo "error: $EXT missing; build the scheme MusterMacFileGuard"; exit 1; }
           install -d "$DEST"
           ditto "$EXT" "$DEST/dev.linsheng.muster.fileguard.systemextension"
+      - name: Bundle the default file protection policy
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          # ADR 0023. Only a build that names one carries it; any other
+          # drops a copy an earlier build left. Copied before signing.
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/FileGuardDefaultPolicy.json"
+          rm -f "$DEST"
+          [ -n "${MUSTER_FILEGUARD_DEFAULT_POLICY:-}" ] || exit 0
+          [ "${MUSTER_FILEGUARD:-NO}" = YES ] || { echo "error: MUSTER_FILEGUARD_DEFAULT_POLICY needs MUSTER_FILEGUARD=YES"; exit 1; }
+          /usr/bin/python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); sys.exit(0 if s.get("format") == "muster.fileguard.rules" and s.get("rules") else "error: " + sys.argv[1] + " is not a Muster rule set with rules; export it from Settings")' "$MUSTER_FILEGUARD_DEFAULT_POLICY"
+          install -m 0644 "$MUSTER_FILEGUARD_DEFAULT_POLICY" "$DEST"
       - name: Embed source-built desktop engines
         basedOnDependencyAnalysis: false
         script: |

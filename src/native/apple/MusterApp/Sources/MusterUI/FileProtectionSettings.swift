@@ -132,6 +132,10 @@ struct FileProtectionSettings: View {
                 Button("导入策略文件…") { importing = true }
                     .disabled(!view.canEdit)
                     .accessibilityIdentifier("fileguard-import")
+                // The rules shown, for a site build to carry (ADR 0023).
+                Button("导出策略") { core.fileGuard(.exportPolicy) }
+                    .disabled(!view.canExportPolicy)
+                    .accessibilityIdentifier("fileguard-export-policy")
                 Spacer()
                 if view.dirty {
                     Button("放弃修改") { core.fileGuard(.discard) }

@@ -229,6 +229,14 @@ zh-Hans = "MDM 描述文件已保存到 {path}。把它上传到你的 MDM 服�
 en = "Could not save the MDM profile: {error}"
 zh-Hans = "无法保存 MDM 描述文件：{error}"
 
+[policy_exported]
+en = "Saved the rules shown here to {path}."
+zh-Hans = "已把这里显示的规则保存到 {path}。"
+
+[policy_export_failed]
+en = "Could not save the policy: {error}"
+zh-Hans = "无法保存策略：{error}"
+
 [profile_failed]
 en = "Could not write the profile: {error}"
 zh-Hans = "无法写出描述文件：{error}"
@@ -524,7 +532,10 @@ zh-Hans = "未导入：{items}。"
 en = "{path} is already protected by {policy}"
 zh-Hans = "{path} 已由 {policy} 保护"
 
-[defaults_from_msanta]
-en = "The default policy is MSanta's policy on this Mac (policies: {policies}; paths: {paths}), not yet in force. Review it, then apply."
-zh-Hans = "默认策略取自这台 Mac 上 MSanta 的策略：{policies} 条策略、{paths} 个路径，尚未生效。请检查后应用。"
-note = "MSanta is a product name."
+[defaults_from_build]
+en = "The default policy comes with this build of Muster (policies: {policies}; paths: {paths}) and is not yet in force. Review it, then apply."
+zh-Hans = "默认策略随这个版本的 Muster 提供：{policies} 条策略、{paths} 个路径，尚未生效。请检查后应用。"
+
+[default_policy_unreadable]
+en = "Could not read the default policy that comes with this build: {error}"
+zh-Hans = "无法读取这个版本自带的默认策略：{error}"

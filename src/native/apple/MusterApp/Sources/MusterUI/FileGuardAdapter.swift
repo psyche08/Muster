@@ -213,8 +213,15 @@ final class FileGuardAdapter {
             facts.embedded = true
             facts.bundleVersion = info["CFBundleVersion"] as? String ?? ""
         }
+        facts.defaultPolicy = defaultPolicy
         return facts
     }
+
+    /// The default policy a site build carries (ADR 0023); Shared Rust reads
+    /// it. GitHub's builds carry none.
+    private static let defaultPolicy: Data = Bundle.main
+        .url(forResource: "FileGuardDefaultPolicy", withExtension: "json")
+        .flatMap { try? Data(contentsOf: $0) } ?? Data()
 
     private static func machServiceName() -> String? {
         if let name = extensionInfo()?["NSEndpointSecurityMachServiceName"] as? String, !name.isEmpty {

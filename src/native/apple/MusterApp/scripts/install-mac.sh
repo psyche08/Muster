@@ -28,10 +28,17 @@
 # docs/PRESENCE_ENROLLMENT.md. File protection is built in (ADR
 # 0023): the extension's profile (MUSTER_FILEGUARD_PROFILE, default "Muster
 # File Guard Developer ID") must be installed too, and the app's must carry
-# the system-extension entitlement. MUSTER_FILEGUARD=NO leaves it out. The
-# Developer ID certificate has to be in the login keychain -- unlock it
+# the system-extension entitlement. MUSTER_FILEGUARD=NO leaves it out.
+# MUSTER_FILEGUARD_DEFAULT_POLICY names a rule set exported with Settings ›
+# 文件保护 › 导出策略 for the app to carry as its default policy, as the
+# site's builds do; GitHub's carry none. The Developer ID certificate has to be in the login keychain -- unlock it
 # yourself if signing fails with errSecInternalComponent.
 set -eu
+default_policy="${MUSTER_FILEGUARD_DEFAULT_POLICY:-}"
+if [ -n "$default_policy" ]; then
+  [ -f "$default_policy" ] || { echo "no file at $default_policy" >&2; exit 1; }
+  default_policy="$(cd "$(dirname "$default_policy")" && pwd)/$(basename "$default_policy")"
+fi
 cd "$(dirname "$0")/.."
 install_uid=$(id -u)
 [ "$install_uid" -gt 0 ] || { echo "Run this script as the console user; SMAppService manages privileged helper approval." >&2; exit 1; }
@@ -58,7 +65,8 @@ xcodebuild -project Muster.xcodeproj -scheme "$scheme" -configuration Release \
   -derivedDataPath build/DerivedData CODE_SIGN_STYLE=Manual "DEVELOPMENT_TEAM=$team" \
   "CODE_SIGN_IDENTITY=$identity" OTHER_CODE_SIGN_FLAGS=--timestamp \
   "MUSTER_FILEGUARD=$fileguard" "MUSTER_MAC_PROFILE=$mac_profile" \
-  "MUSTER_FILEGUARD_PROFILE=$fileguard_profile" build
+  "MUSTER_FILEGUARD_PROFILE=$fileguard_profile" \
+  "MUSTER_FILEGUARD_DEFAULT_POLICY=$default_policy" build
 app=build/DerivedData/Build/Products/Release/Muster.app
 codesign --verify --deep --strict "$app"
 if [ "$fileguard" = YES ]; then

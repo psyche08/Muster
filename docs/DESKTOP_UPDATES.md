@@ -302,6 +302,17 @@ Velopack orders it before the final version, and `prune-releases.py` reads
 the package version from the portable's `sq.version`. Mark its GitHub
 release as a prerelease.
 
+GitHub's Mac package and the site's are two builds of the same commit
+(ADR 0021, ADR 0023). Before building, export the policy on the reference
+Mac with Settings › 文件保护 › 导出策略 and copy
+`~/Downloads/Muster File Protection Policy.json` to the build Mac, outside
+the repository. Build and package once without
+`MUSTER_FILEGUARD_DEFAULT_POLICY` for the GitHub release, and once with it
+naming that file, for the site: in the environment of `install-mac.sh` (or
+as a setting on the `xcodebuild` command line) and of `package-macos.sh`.
+Notarize both. The site gets that second run's portable, `-full.nupkg` and
+feed; the GitHub release gets the first run's portable.
+
 After publishing, append the new version and its stamped commit to
 `released-commits.txt`. A version number alone proves nothing about content:
 1.0.20 was built from a line that never received 1.0.16–1.0.18.

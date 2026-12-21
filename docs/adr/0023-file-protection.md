@@ -252,10 +252,16 @@ file access policy profile is decided here.
   left out and named on the page. A path under another account's home moves
   to this account's home. The result is a draft until applied. (was 0525)
 - Default policy: when the extension is not installed, or runs with no
-  rules and no forced profile, the page imports this Mac's MSanta policy
-  from `~/Library/Application Support/MSanta/consumer-policy.json`. Without
-  one, it shows inert rules for `~/.claude` and `~/.codex`
-  (`DEFAULT_PATHS`). No team IDs ship in the repository. (was 0522, 0525)
+  rules and no forced profile, the page shows the rule set the app carries
+  in `Contents/Resources/FileGuardDefaultPolicy.json` as a draft, added as
+  an import adds it. The site's builds carry the policy exported on the
+  owner's reference Mac; GitHub's carry none and start empty (§10). This
+  Mac's MSanta policy is offered as *Import from MSanta on this Mac*, not
+  taken as the default. No team IDs ship in the repository. (was 0522,
+  0525; amended 2026-12-21)
+- *Export Policy* saves the rules the page shows, notes included, as a
+  Muster rule set in `~/Downloads/Muster File Protection Policy.json`,
+  readable by its owner alone, and shows it in Finder. (amended 2026-12-21)
 
 ### 9. Logs off the decision path
 
@@ -294,6 +300,16 @@ file access policy profile is decided here.
   (was 0501, 0522)
 - The extension and `libmuster_fileguard_ffi.a` are arm64 only, like the
   app's Rust core. (was 0378)
+- `MUSTER_FILEGUARD_DEFAULT_POLICY` names the rule set a build carries as
+  its default policy. It needs `MUSTER_FILEGUARD=YES`. The MusterMac build
+  checks that the file is a rule set with rules and copies it to
+  `Contents/Resources/FileGuardDefaultPolicy.json` before signing; a build
+  without it drops a copy an earlier build left. `install-mac.sh` passes
+  it through. `package-macos.sh` refuses a bundle that does not carry the
+  file the variable names and, with the variable unset, a bundle that
+  carries one. The site's build names the file exported on the reference
+  Mac; GitHub's leaves it unset. The file never enters the repository.
+  (amended 2026-12-21)
 
 ## Alternatives
 
@@ -322,6 +338,15 @@ file access policy profile is decided here.
 - Default team IDs or the owner's MSanta policy in the repository: which
   teams to stop depends on the Mac's owner. Reading the policy on the Mac
   gives the same result. (was 0522, 0525)
+- This Mac's MSanta policy, or inert rules for `~/.claude` and `~/.codex`,
+  as the default: a new installation started with rules its owner had not
+  chosen, and the site's installations did not start with the owner's.
+  (amended 2026-12-21)
+- Reading the reference Mac's rules for the build from the extension's
+  directory, or from a copy the app keeps: the directory is root's, and a
+  copy would let any process of the account read which teams and paths
+  are guarded. The owner exports them when a release needs them.
+  (amended 2026-12-21)
 - Storing policies instead of rules: no gain in what is enforced. (was 0525)
 - Reading the process tree from the process table on each event: a system
   call per ancestor on the decision path, and processes whose parent exited
@@ -375,6 +400,14 @@ file access policy profile is decided here.
   (was 0501, 0522, 0525)
 - The policy file is as safe as its directory: only root can write it, and
   the extension's built-in rule refuses other processes there.
+- An installation from GitHub that updates automatically takes the site's
+  build from the shared feed (ADR 0021) and then carries the site's default
+  policy. A default is shown only while the extension has no rules and no
+  profile forces any, so rules in force never change on update.
+  (amended 2026-12-21)
+- The site's default policy names the reference Mac's teams, paths and
+  their descriptions; anyone who downloads the site's package can read
+  them. (amended 2026-12-21)
 - Manual prerequisites: Apple's Endpoint Security entitlement and the
   Developer ID profiles for `dev.linsheng.muster.fileguard` and
   `dev.linsheng.muster`; the app in `/Applications`; approval in System
@@ -400,8 +433,9 @@ file access policy profile is decided here.
 - `cargo test -p muster-app-core --lib file_guard`: install states, editor
   validation, profile before extension, the draft applied to the policy
   file, the profile offered only with this build's extension, the default
-  policy from MSanta,
-  import, the MDM profile, polling, the Time Machine warnings and records
+  policy a build carries and a build without one
+  (`the_rules_shown_export_as_another_mac_s_default_policy`,
+  `a_build_without_a_default_policy_starts_empty`), import, the MDM profile, polling, the Time Machine warnings and records
   folded by program (`recent_records_fold_by_the_program_that_made_them`).
 - `clang -fsyntax-only` on `MusterFileGuard/main.m`;
   `xcodebuild -target MusterFileGuard CODE_SIGNING_ALLOWED=NO`;
@@ -454,3 +488,15 @@ file access policy profile is decided here.
   `recent_records_fold_by_the_program_that_made_them` and
   `a_program_is_named_for_its_own_app` and `swift test` on macOS; the page
   on a device, open.
+- 2026-12-21. GitHub's builds carry no default policy and the site's carry
+  the owner's (§8, §10, Alternatives, Consequences). The default was this
+  Mac's MSanta policy, else inert rules for `~/.claude` and `~/.codex`, so
+  a new installation started with rules its owner had not chosen. A build
+  now carries the rule set `MUSTER_FILEGUARD_DEFAULT_POLICY` names, which
+  the app reports with its status (`FileGuardFacts.default_policy`, field
+  13); without one the page starts empty. *Export Policy*
+  (`EXPORT_POLICY`, `can_export_policy`) saves the rules shown for the
+  site's build. `DEFAULT_PATHS` and `Rule::default_for` are removed.
+  Verified with the `muster-fileguard` and `muster-app-core` tests and
+  `swift test` on macOS; a site build carrying an exported policy, on a
+  device, open.

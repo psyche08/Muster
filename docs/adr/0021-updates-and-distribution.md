@@ -93,6 +93,13 @@ bullets that come from them cite those numbers.
   plain Xcode build or an `install-mac.sh` bundle is never published. The
   publisher checks that the zip holds `UpdateMac` and
   `Contents/Resources/sq.version` with the package version. (was 0457)
+- GitHub's Mac package and the site's are two notarized builds of the same
+  commit and version. GitHub's carries no default file protection policy;
+  the site's carries the policy exported on the owner's reference Mac (ADR
+  0023). The feed and `-full.nupkg` come from the site build's `vpk pack`
+  run, and the feed serves every installation, so a Mac installed from
+  GitHub takes the site's build at its next automatic update. (amended
+  2026-12-21)
 - Publication to the update site goes in this order: packages (portable,
   `Muster-<version>-osx-arm64-full.nupkg`, hash-named IPA, HAP), hash-named
   iOS manifests, the fixed aliases, `SHA256SUMS`, the feed with its `.sig`
@@ -444,3 +451,8 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
   in the user's session. A new waiter argument alone cannot fix upgrades
   initiated by older clients. Decline stale, incomplete, invalid or
   replayed receipts. Verify these cases separately from the paired upgrade.
+- 2026-12-21. GitHub's Mac package and the site's are separate builds
+  (§2): only the site's carries a default file protection policy, the
+  owner's (ADR 0023). One feed still serves both. A second feed for GitHub
+  installations was not added; the owner accepted that they take the
+  site's build when they update.
