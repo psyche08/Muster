@@ -414,8 +414,9 @@ After the round:
   `max_comments`, tagged 【AI 审查·阻塞】 (blocker, major), 【AI 审查·建议】
   or 【AI 审查·文档】. `post` itself skips lines outside the PR's diff and
   comments the PR already has. Documentation findings without a line, and
-  findings whose line is outside the diff, become one general comment (at
-  most five, each with its place).
+  findings whose line is outside the diff, become one general comment
+  (each with its place). Every comment carries the whole finding: title,
+  detail and suggestion, never clipped.
 - Comments of findings this round found fixed are resolved.
 - On someone else's PR that lists you as a reviewer, open, at the reviewed
   head, with no blocker or major finding open and a verdict other than

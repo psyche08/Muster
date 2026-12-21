@@ -40,7 +40,6 @@ META_PREFIX = "mcode.project."     # mcode.project.<name> = <project>/<repo>
 COMMENT_PREFIX = "mcode.comment."  # mcode.comment.<finding id> = MCode comment id
 SEVERITY_RANK = {"blocker": 0, "major": 1, "minor": 2, "nit": 3}
 BLOCKING = ("blocker", "major")
-COMMENT_CHARS = 400
 APPROVE_TEXT = "通过"
 
 MCODE_NOTES = """\
@@ -252,11 +251,6 @@ def source_repo(view: dict[str, Any]) -> str:
     return str((view.get("fromRef") or {}).get("repo") or "")
 
 
-# Findings in one general comment: docs findings with no line, and findings
-# whose line is outside the PR's diff.
-GENERAL_ITEMS = 5
-
-
 def tag(finding: Any) -> str:
     if finding["category"] == "docs":
         return "文档"
@@ -276,8 +270,8 @@ def comment_text(finding: Any) -> str:
         parts.append(finding["detail"].strip())
     if finding["suggestion"].strip():
         parts.append(f"建议：{finding['suggestion'].strip()}")
-    text = "\n".join(parts)
-    return text if len(text) <= COMMENT_CHARS else text[:COMMENT_CHARS - 1].rstrip() + "…"
+    # Whole: a clipped finding leaves the author without the reason or the fix.
+    return "\n".join(parts)
 
 
 @dataclass
@@ -353,7 +347,7 @@ class McodePublisher:
                 if queue:
                     off_diff.append(queue.pop(0))
         unplaced = [f for f in new if f["category"] == "docs" and not (f["file"] and f["line"])] + off_diff
-        unplaced = unplaced[:GENERAL_ITEMS]
+        # All of them, in one general comment.
         if unplaced:
             text = "\n\n".join(_placed(f) + comment_text(f) for f in unplaced)
             reply = self.client.comment(repo, pr, text)

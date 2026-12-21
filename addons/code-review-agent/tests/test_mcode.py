@@ -470,3 +470,12 @@ async def test_no_commit_without_an_identity(mc, monkeypatch, tmp_path):
     tip = subprocess.run(["git", "rev-parse", "feat"], cwd=upstream.path, capture_output=True, text=True,
                          check=True).stdout.strip()
     assert tip == head
+
+
+def test_a_long_finding_is_posted_whole():
+    from review_agent.mcode import comment_text
+
+    detail = "第 169 行不检查托管是否已失效。" * 60
+    text = comment_text({"category": "logic", "severity": "blocker", "title": "自动恢复永远不会触发",
+                         "detail": detail, "suggestion": "先排除这两种状态。"})
+    assert detail in text and text.endswith("建议：先排除这两种状态。") and "…" not in text

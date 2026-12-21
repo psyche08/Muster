@@ -86,7 +86,9 @@ report is written, and only on a PR that is still open at the reviewed head.
   above that have a line go to `post` in one call. They are sent blockers
   first, at most `max_comments` (default 10).
   - Each text starts with 【AI 审查·阻塞】 (blocker or major), 【AI 审查·建议】
-    or 【AI 审查·文档】 and has at most 400 characters.
+    or 【AI 审查·文档】 and carries the whole finding: title, detail and
+    suggestion. Until 2026-12-21 texts were clipped at 400 characters, which
+    cut the reason and the fix off long findings.
   - `post` checks the PR's state, its head and each line against MCode's
     diff, and drops comments the PR already has.
   - The comment id that comes back is stored per finding.
