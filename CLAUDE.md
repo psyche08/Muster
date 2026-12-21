@@ -22,6 +22,9 @@ validation, commit, and security requirements.
 - Write pull request titles and descriptions in English.
 - Write repository documentation in English. When adding or updating a
   document, keep its prose, headings, captions, and examples in English.
+- Exception: `README.zh-CN.md` is the owner-requested Simplified Chinese
+  translation of the root `README.md`. Keep it in Chinese and update it
+  with `README.md`.
 - Preserve code identifiers, commands, paths, protocol literals, and quoted
   source material when translating would change their meaning.
 - These rules apply to repository artifacts; respond to users in their
