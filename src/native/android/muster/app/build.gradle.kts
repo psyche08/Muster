@@ -27,6 +27,11 @@ val releaseSigning = providers.environmentVariable("MUSTER_ANDROID_SIGNING").orN
 android {
     namespace = "dev.linsheng.muster.app"
     compileSdk = 35
+    // The NDK that :core builds with. The app strips the native libraries it
+    // packages with its own NDK; without this it asks for AGP's default
+    // version, and where that is not installed it packages them unstripped
+    // (a 428 MB APK instead of under 100 MB).
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "dev.linsheng.muster"
