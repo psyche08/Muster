@@ -66163,6 +66163,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [team] FileGuardIdentityView team
              * @property {string|null} [value] FileGuardIdentityView value
              * @property {boolean|null} [tree] FileGuardIdentityView tree
+             * @property {string|null} [note] FileGuardIdentityView note
              */
 
             /**
@@ -66213,6 +66214,14 @@ export const muster = $root.muster = (() => {
             FileGuardIdentityView.prototype.tree = false;
 
             /**
+             * FileGuardIdentityView note.
+             * @member {string} note
+             * @memberof muster.app.FileGuardIdentityView
+             * @instance
+             */
+            FileGuardIdentityView.prototype.note = "";
+
+            /**
              * Creates a new FileGuardIdentityView instance using the specified properties.
              * @function create
              * @memberof muster.app.FileGuardIdentityView
@@ -66248,6 +66257,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.value);
                 if (message.tree != null && Object.hasOwnProperty.call(message, "tree"))
                     writer.uint32(/* id 4, wireType 0 =*/32).bool(message.tree);
+                if (message.note != null && Object.hasOwnProperty.call(message, "note"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.note);
                 return writer;
             };
 
@@ -66299,6 +66310,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 4: {
                             message.tree = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.note = reader.string();
                             break;
                         }
                     default:
