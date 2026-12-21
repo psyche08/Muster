@@ -52,7 +52,7 @@ if ($PSBoundParameters.ContainsKey('BuildNumber')) {
     $expectedMsi = "$($ProductVersion.Major).$($ProductVersion.Minor).$BuildNumber"
     if ($version -ne $expectedMsi) { throw "Expected MSI $expectedMsi, got $version" }
     # The WiX File key is F plus the first 32 hex digits of SHA256("muster.exe").
-    Assert-MsiValue File Version File F7522e28978679ead9c581ff42ae27fff "$ProductVersion.$BuildNumber"
+    Assert-MsiValue File Version File F7522e28978679ead9c581ff42ae27fff "$expectedMsi.0"
 }
 Assert-MsiValue Upgrade VersionMax ActionProperty WIX_UPGRADE_DETECTED $version
 Assert-MsiValue Upgrade VersionMin ActionProperty WIX_DOWNGRADE_DETECTED $version

@@ -26,6 +26,7 @@ PRE_193 = "c60ed842f5fac1150d708851518756679e53eb98"  # Parent of 1.9.3 (the 1.9
 PRE_194 = "040310fc411eb2fdfa0594ad57cd35a302c06d2c"  # Parent of the 1.9.4 version stamp.
 # The correction applies after this commit, without renumbering prior builds.
 PRE_194_CORRECTION = "a44b01b4a77c260e281e0ccd02bc587ec62148bc"
+WITHDRAWN_307 = "f43e8b6fc31212b00978479a8206e77ca3eab1c2"
 # Newest first. New milestones hold their product label until explicitly changed.
 MILESTONES = ((PRE_194_CORRECTION, 194),)
 HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
@@ -36,6 +37,16 @@ def version_string(number):
     major, digits = divmod(number, 100)
     minor, patch = divmod(digits, 10)
     return f"{major}.{minor}.{patch}"
+
+
+def build_number(history, distance, step):
+    # Build 307 shipped on the PR and was withdrawn. Its merge into main
+    # must also consume that number if it is absent from the first-parent line.
+    build = 139 + distance + step
+    if (PRE_194_CORRECTION in history and history.index(PRE_194_CORRECTION) + step > 0
+            and WITHDRAWN_307 not in history):
+        build += 1
+    return build
 
 
 def product_number(history, distance, step):
@@ -70,7 +81,7 @@ def main():
     else:
         parser.error("no integrated desktop release anchor in this history")
     step = int(args.stamp_next)
-    build = 139 + distance + step
+    build = build_number(history, distance, step)
     version = version_string(product_number(history, distance, step))
     if args.stamp_next or args.check:
         fields = {

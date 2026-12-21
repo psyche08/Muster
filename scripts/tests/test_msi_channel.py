@@ -68,6 +68,15 @@ class MsiAuthoringTests(unittest.TestCase):
         return [e for e in root.iter(tag)
                 if all(e.get(k) == v for k, v in attributes.items())]
 
+    def test_withdrawn_build_is_reserved_on_both_first_parent_lines(self):
+        base = [desktop.PRE_194_CORRECTION]
+        branch = [desktop.WITHDRAWN_307, *base]
+        self.assertEqual(desktop.build_number(base, 167, 0), 306)
+        self.assertEqual(desktop.build_number(branch, 168, 0), 307)
+        self.assertEqual(desktop.build_number(branch, 168, 1), 308)
+        self.assertEqual(desktop.build_number(['merge', *base], 168, 0), 308)
+        self.assertEqual(desktop.build_number(['merge', *base], 168, 1), 309)
+
     def test_shared_build_advances_msi_without_changing_product_label(self):
         history = [desktop.PRE_194_CORRECTION, 'old', desktop.PRE_194]
         self.assertEqual(desktop.product_number(history, 167, 0), 195)
