@@ -965,7 +965,7 @@ fn watch_agent_traced(
                                 token: token.clone(),
                                 device: device.clone(),
                                 session: session_id.clone(),
-                                event,
+                                event: Box::new(event),
                             }));
                         }
                         event => queued.push_back(event),
@@ -1108,7 +1108,7 @@ fn watch_agent_traced(
                             token: token.clone(),
                             device: device.clone(),
                             session: session_id.clone(),
-                            event,
+                            event: Box::new(event),
                         }));
                     }
                     next = match queued.pop_front() {

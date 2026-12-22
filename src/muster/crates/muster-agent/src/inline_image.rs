@@ -26,8 +26,9 @@ const BUDGET: usize = 48 << 20;
 
 // During a cold projection retain only the requested source, even if a
 // later image in the same history would evict it before poll() returns.
+type PendingRead = (Preview, Option<Arc<[u8]>>);
 thread_local! {
-    static READING: std::cell::RefCell<Option<(Preview, Option<Arc<[u8]>>)>> = const { std::cell::RefCell::new(None) };
+    static READING: std::cell::RefCell<Option<PendingRead>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(crate) fn recover(preview: Preview, read: impl FnOnce()) -> Option<Arc<[u8]>> {

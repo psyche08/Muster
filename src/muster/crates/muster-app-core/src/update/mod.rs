@@ -395,7 +395,7 @@ pub enum Msg {
         token: CancellationToken,
         device: String,
         session: String,
-        event: v1::agent_event::Ev,
+        event: Box<v1::agent_event::Ev>,
     },
     WatchEnded {
         what: &'static str,
@@ -1243,7 +1243,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             session,
             event,
-        } => agents::msg_agent_event(state, ctx, token, device, session, event),
+        } => agents::msg_agent_event(state, ctx, token, device, session, *event),
         Msg::WatchEnded {
             what,
             device,

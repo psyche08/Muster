@@ -143,7 +143,7 @@ impl AgentService {
         if image.sha256.len() != 32
             || image.message_id.is_empty()
             || offset >= IMAGE_LIMIT
-            || !offset.is_multiple_of(IMAGE_CHUNK)
+            || offset % IMAGE_CHUNK != 0
         {
             return Err(missing());
         }
