@@ -50,12 +50,14 @@ impl AgentService {
             }
         };
         let source = discovered.clone();
+        let uploads = self.config.attachment_root.clone();
         let history_cache = self
             .config
             .history_cache
             .as_ref()
             .map(|root| root.join(discovered.provider.as_str()));
         let parsed = tokio::task::spawn_blocking(move || {
+            let session_id = discovered.id.clone();
             let indexed_source =
                 (discovered.path.extension().is_some_and(|e| e == "jsonl")).then(|| {
                     (
@@ -82,7 +84,8 @@ impl AgentService {
                 )));
             };
             let stat = viewer.stamp().map_err(|e| Error::Io(e.to_string()))?;
-            let polled = viewer.poll().map_err(|e| Error::Io(e.to_string()))?;
+            let mut polled = viewer.poll().map_err(|e| Error::Io(e.to_string()))?;
+            attachments::project(uploads.as_deref(), &session_id, &mut polled.messages);
             if let (Some(root), Some((path, id, Some(stamp)))) = (history_cache, indexed_source) {
                 let _ = history_store::write(&root, &id, &path, &stamp, &polled.messages);
             }

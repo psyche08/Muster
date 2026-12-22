@@ -11,7 +11,7 @@ pub(crate) const MAX_PREVIEWS: usize = 8;
 const JPEG_LIMIT: usize = 16 * 1024;
 pub(crate) const UNAVAILABLE: &str = "Image preview unavailable";
 
-fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
     let format = image::guess_format(bytes).ok()?;
     if !matches!(
         format,
@@ -60,7 +60,7 @@ fn embedded_url(url: &str) -> Option<Vec<u8>> {
 // Traverse relative components with no-follow opens. A concurrent rename or
 // symlink substitution cannot redirect an already opened directory descriptor.
 #[cfg(unix)]
-fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
+pub(crate) fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
     use std::ffi::CString;
     use std::os::{
         fd::{AsRawFd, FromRawFd},
@@ -89,7 +89,7 @@ fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
 }
 
 #[cfg(windows)]
-fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
+pub(crate) fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
     use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
     let root = root.canonicalize().ok()?;
@@ -116,11 +116,11 @@ fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn scoped_file(_: &Path, _: &Path) -> Option<std::fs::File> {
+pub(crate) fn scoped_file(_: &Path, _: &Path) -> Option<std::fs::File> {
     None
 }
 
-fn read_image(root: &Path, rel: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_image(root: &Path, rel: &Path) -> Option<Vec<u8>> {
     if !rel.components().all(|p| matches!(p, Component::Normal(_))) {
         return None;
     }

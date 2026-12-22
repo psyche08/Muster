@@ -426,7 +426,13 @@ Internal notifications and sidechain records do not retire human questions.
 A complete transcript rewrite retires stale cards; a temporarily unreadable
 source keeps them and blocks writes that cannot be revalidated.
 
-**Submitting an option** needs an unchanged source interaction, a verified
+**Closing replies.** If Form recovery sees a complete tree with one
+composer and no closing question or choices, a selected plain wrap-up
+reply may use the same guarded composer. Only the selected label is sent.
+The operation must still be unsubmitted. Native actions and ambiguous
+cards require their own controls ([ADR 0025](adr/0025-reply-and-upload-display.md)).
+
+**Submitting an option on a card** needs an unchanged source interaction, a verified
 session, and enabled, unique controls. The adapter handles separate question
 text and the combined recap-plus-question node. It refuses ambiguous cards
 and controls outside the card. An action name never runs a shell command.

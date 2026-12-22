@@ -44,3 +44,4 @@ New records use [template.md](template.md).
 | [0022](0022-diagnostics.md) | diagnostics | Diagnostics | [DIAGNOSTICS.md](../DIAGNOSTICS.md) | Accepted |
 | [0023](0023-file-protection.md) | file-protection | File Protection | [FILE_PROTECTION.md](../FILE_PROTECTION.md) | Accepted |
 | [0024](0024-add-ons.md) | addons | Add-ons | [l4forwarder](../../addons/l4forwarder/README.md), [code-review-agent](../../addons/code-review-agent/README.md), [ax-agent](../../addons/ax-agent/README.md) | Accepted |
+| [0025](0025-reply-and-upload-display.md) | ax-control, conversation-ui | Missing reply cards and upload display | [Agent control](../AGENT_CONTROL_DESIGN.md), [Conversation](../CONVERSATION_WORKBENCH.md) | Accepted |

@@ -4131,8 +4131,14 @@ async fn native_operation(
             #[cfg(target_os = "macos")]
             let orca_fallen_back = orca_fallback.clone();
             let response = Box::pin(prepared_send(daemon, r, prepare, |r| async move {
+                let upload_session = r.session.clone();
                 let text = tokio::task::spawn_blocking(move || {
-                    muster_agent::attachments::prepare(&root, &r.text, &r.attachments)
+                    muster_agent::attachments::prepare_for_session(
+                        &root,
+                        &upload_session,
+                        &r.text,
+                        &r.attachments,
+                    )
                 })
                 .await
                 .map_err(|e| Error::Unavailable(e.to_string().into()))??;

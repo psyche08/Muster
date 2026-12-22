@@ -579,6 +579,7 @@ impl Daemon {
             }
             agent.side_chat_db = Some(config.dir.join("side-chats.sqlite"));
             agent.history_cache = Some(config.dir.join("history-index"));
+            agent.attachment_root = Some(config.dir.join("attachments"));
             agent.muster_archive = Some(config.dir.join("session-archive.json"));
             // Where a look at a desktop app that ended without an answer
             // keeps its shape, content-free and bounded (archived ADR 0343 D9).

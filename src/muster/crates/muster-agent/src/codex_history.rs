@@ -783,8 +783,13 @@ pub(crate) fn project_all(
         "imageView" => {
             let path = v["path"].as_str()?;
             let preview = preview_root.and_then(|root| crate::inline_image::codex(v, Some(root)));
-            let name = Path::new(path).file_name()?.to_string_lossy();
-            let label = if preview.is_some() {
+            // The receiver-bound preview belongs to the user turn. This
+            // record only reports the provider's subsequent view.
+            let uploaded = crate::attachments::viewed_name(Path::new(path));
+            let name = uploaded
+                .map(std::borrow::Cow::Borrowed)
+                .unwrap_or(Path::new(path).file_name()?.to_string_lossy());
+            let label = if preview.is_some() || uploaded.is_some() {
                 "Viewed image"
             } else {
                 crate::inline_image::UNAVAILABLE

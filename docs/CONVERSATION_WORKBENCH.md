@@ -55,6 +55,11 @@ render the blocks and own only disclosure choices and the viewport.
 - **Cards.** Codex questions show where they were asked; their controls
   appear only while that call is pending. Claude's optional wrap-up shows
   open on Apple: a subdued recap, the question and the provider's buttons.
+- **Uploads.** The user turn shows the draft and attachment names. New
+  uploads can carry bounded previews bound to the session, filename and
+  content. Older uploads keep their names. Codex's encoded leading spaces
+  are accounted for when retiring pending rows. Delivery still requires a
+  provider receipt ([ADR 0025](adr/0025-reply-and-upload-display.md)).
 - **Media.** Images that Claude, Codex and DeepSeek record arrive as small
   JPEG previews and show inline. Apple file previews add zoom, selectable
   text and line navigation. Model fallback, handoff and provider activity

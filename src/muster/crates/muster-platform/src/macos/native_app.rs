@@ -2452,11 +2452,27 @@ impl NativeAppController {
         expected: Option<&PendingInteraction>,
         on_draft: Draft,
     ) -> Result<(), Error> {
-        let mut trace = Trace::new("send", self.profile.app.provider, &self.session);
         let _write = self
             .write
             .try_lock()
             .map_err(|_| Error::Conflict("Another native operation is in progress".into()))?;
+        self.send_prompt_locked(text, expected, on_draft, None)
+            .await
+    }
+
+    async fn send_prompt_locked(
+        &self,
+        text: &str,
+        expected: Option<&PendingInteraction>,
+        on_draft: Draft,
+        required_generation: Option<u64>,
+    ) -> Result<(), Error> {
+        let mut trace = Trace::new("send", self.profile.app.provider, &self.session);
+        if required_generation.is_some_and(|g| self.input_generation() != g) {
+            return Err(Error::Conflict(
+                "Input changed before the question reply".into(),
+            ));
+        }
         if text.is_empty()
             || text.len() > 64 * 1024
             || text
@@ -2539,7 +2555,9 @@ impl NativeAppController {
             result => result?,
         };
         muster_agent::control_guard::check()?;
-        if self.input_generation() != generation {
+        if self.input_generation() != generation
+            || required_generation.is_some_and(|g| g != generation)
+        {
             return Err(Error::Conflict(
                 "local input changed before drafting; not sent".into(),
             ));
@@ -2795,7 +2813,9 @@ impl NativeAppController {
             ));
         }
         muster_agent::control_guard::check()?;
-        if self.input_generation() != generation {
+        if self.input_generation() != generation
+            || required_generation.is_some_and(|g| g != generation)
+        {
             return Err(Error::Conflict(
                 "Local input changed before submit; not sent".into(),
             ));

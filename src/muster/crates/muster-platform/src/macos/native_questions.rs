@@ -1,5 +1,5 @@
 //! Native question form adapter. The transcript supplies the exact questions;
-//! only controls in the verified session's visible AX form can receive answers.
+//! Only the verified session can receive a card press or a plain wrap-up reply.
 use super::*;
 use muster_agent::ax_engine::question::{self, Form};
 use muster_agent::questions::{AnswerPlan, remaining_matches, validate};
@@ -422,14 +422,19 @@ impl NativeAppController {
         Ok(tree)
     }
 
-    async fn locate_form(
+    async fn locate_submit(
         &self,
         pending: &PendingInteraction,
         generation: u64,
         question: &InteractionQuestion,
     ) -> Result<(Tree, Form), Error> {
-        self.locate_controls(pending, generation, question, false)
-            .await
+        let (tree, form) = self
+            .locate_controls(pending, generation, question, true)
+            .await?;
+        Ok((
+            tree,
+            form.ok_or_else(|| Error::Unavailable("The submit control is missing".into()))?,
+        ))
     }
 
     async fn locate_controls(
@@ -438,13 +443,13 @@ impl NativeAppController {
         generation: u64,
         question: &InteractionQuestion,
         require_submit: bool,
-    ) -> Result<(Tree, Form), Error> {
+    ) -> Result<(Tree, Option<Form>), Error> {
         let mut nodes = 0;
         let result = self
             .wait_for_controls(pending, generation, question, require_submit, &mut nodes)
             .await;
         let Err(error @ Error::Unavailable(_)) = result else {
-            return result;
+            return result.map(|(tree, form)| (tree, Some(form)));
         };
         self.question_guard(pending, generation)?;
         let Some(tool) = self.recover_view(Stage::Question, generation, nodes).await else {
@@ -459,7 +464,14 @@ impl NativeAppController {
             tree.ready_form(pending, question, cards(self.profile), require_submit)
         };
         match form {
-            Some(form) => Ok((tree, form)),
+            Some(form) => Ok((tree, Some(form))),
+            None if !require_submit
+                && tool == Tool::Form
+                && self.profile.provider() == "claude"
+                && muster_agent::claude_cards::is_wrap(pending) =>
+            {
+                Ok((tree, None))
+            }
             None => Err(error),
         }
     }
@@ -657,9 +669,33 @@ impl NativeAppController {
         // Locate each requested question. This is admission for the next
         // action, not a selected-value or provider-receipt confirmation.
         tokio::time::sleep(Duration::from_millis(200)).await;
-        let (mut tree, mut form) = self
-            .locate_form(pending, generation, &plan.question)
+        let (mut tree, form) = self
+            .locate_controls(pending, generation, &plan.question, false)
             .await?;
+        let Some(mut form) = form else {
+            // First page of one plain wrap-up only. An action or a partially
+            // visible card still requires its own unique native control.
+            let reply = tree
+                .missing_wrap_reply(pending, plan, cards(self.profile))
+                .ok_or_else(|| {
+                    Error::Unavailable(
+                        "Claude's reply controls are missing or ambiguous; nothing was submitted"
+                            .into(),
+                    )
+                })?;
+            self.question_guard(pending, generation)?;
+            if !muster_agent::control_guard::current_delivery().is_some_and(|d| d.not_started()) {
+                return Err(Error::Conflict(
+                    "Cannot verify the original submission state".into(),
+                ));
+            }
+            log::info!("ax_recovery provider=claude stage=Question route=wrap_reply");
+            Box::pin(self.send_prompt_locked(reply, Some(pending), Draft::Keep, Some(generation)))
+                .await?;
+            return Ok(FilledQuestion::Immediate {
+                needs_submit: false,
+            });
+        };
         if tree.answers_on_press(&form, cards(self.profile), pending, plan) {
             let choice = plan
                 .question
@@ -1216,14 +1252,14 @@ impl NativeAppController {
                     // value or provider acknowledgement. A missing Submit is
                     // an explicit failure, not silently reported as dispatched.
                     let (tree, form) = self
-                        .locate_controls(&pending, generation, &plan.question, true)
+                        .locate_submit(&pending, generation, &plan.question)
                         .await?;
                     self.submit_question_page(&pending, generation, &plan.question, &tree, &form)?;
                 }
                 FilledQuestion::Immediate { .. } => {}
                 FilledQuestion::Form(_, _) if final_page => {
                     let (tree, form) = self
-                        .locate_controls(&pending, generation, &plan.question, true)
+                        .locate_submit(&pending, generation, &plan.question)
                         .await?;
                     self.submit_question_page(&pending, generation, &plan.question, &tree, &form)?;
                 }
