@@ -11,16 +11,30 @@ The SDK's figure is a client-side estimate, not the invoice; set
 monthly_usd a little below the plan's credit, or use reserve_usd. In
 subscription mode the ledger still throttles, but the plan's usage limits,
 not dollars, are what is actually consumed.
+
+With budget.source = "gateway" the ledger is calibrated against the model
+gateway's own reading of the Anthropic balance (CatBoss's
+/v1/catboss/quotas): spent = monthly_usd - balance, plus what the ledger
+recorded after the balance was read. The local estimate is used whenever the
+gateway gives no reading.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import re
+import time
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Callable
 
 from . import meter
-from .config import BudgetConfig
+from .config import BudgetConfig, Config
 from .store import Store, iso
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -30,6 +44,10 @@ class BudgetStatus:
     limit_usd: float
     spent_usd: float
     reserve_usd: float
+    # "gateway" when spent_usd is calibrated against the gateway's balance.
+    source: str = "ledger"
+    balance_usd: float | None = None
+    balance_at: str = ""
 
     @property
     def remaining_usd(self) -> float:
@@ -43,6 +61,9 @@ class BudgetStatus:
             "spent_usd": round(self.spent_usd, 4),
             "reserve_usd": round(self.reserve_usd, 4),
             "remaining_usd": round(self.remaining_usd, 4),
+            "source": self.source,
+            "balance_usd": None if self.balance_usd is None else round(self.balance_usd, 4),
+            "balance_at": self.balance_at,
         }
 
 
@@ -58,13 +79,57 @@ def cycle_bounds(now: datetime, anchor_day: int) -> tuple[datetime, datetime]:
     return start, datetime(year, month, anchor_day, tzinfo=timezone.utc)
 
 
+Balance = tuple[float, datetime]  # USD, when the gateway read it
+
+
+def gateway_balance(url: str, *, timeout_s: float = 5.0) -> Balance | None:
+    """The Anthropic balance the gateway last read, from CatBoss's quotas."""
+    with urllib.request.urlopen(f"{url}/v1/catboss/quotas", timeout=timeout_s) as resp:  # noqa: S310 - loopback
+        body = json.load(resp)
+    for entry in body.get("data", []):
+        if entry.get("provider") == "anthropic" and entry.get("kind") == "balance":
+            match = re.search(r"-?\d[\d,]*(?:\.\d+)?", str(entry.get("balance", "")))
+            read_at = entry.get("readAt") or ""
+            if match and read_at:
+                return float(match.group(0).replace(",", "")), datetime.fromisoformat(read_at)
+    return None
+
+
 class CreditLedger:
-    def __init__(self, store: Store, cfg: BudgetConfig) -> None:
+    CACHE_S = 60.0
+
+    def __init__(self, store: Store, cfg: BudgetConfig, *,
+                 balance: Callable[[], Balance | None] | None = None) -> None:
         self.store = store
         self.cfg = cfg
+        self.balance = balance
+        self._cached: tuple[float, Balance | None] | None = None
+
+    def _reading(self) -> Balance | None:
+        if self.balance is None:
+            return None
+        now = time.monotonic()
+        if self._cached and now - self._cached[0] < self.CACHE_S:
+            return self._cached[1]
+        try:
+            reading = self.balance()
+        except Exception as exc:  # noqa: BLE001 - the local estimate stands in
+            log.warning("could not read the gateway's balance: %s", exc)
+            reading = None
+        self._cached = (now, reading)
+        return reading
 
     def status(self) -> BudgetStatus:
         start, end = cycle_bounds(self.store.clock(), self.cfg.cycle_anchor_day)
+        reading = self._reading()
+        if reading is not None:
+            balance, read_at = reading
+            read_at = read_at.astimezone(timezone.utc)
+            if start <= read_at < end:
+                after = self.store.spent_between(iso(read_at), iso(end))
+                spent = max(0.0, self.cfg.monthly_usd - balance) + after
+                return BudgetStatus(start, end, self.cfg.monthly_usd, spent, self.cfg.reserve_usd,
+                                    source="gateway", balance_usd=balance, balance_at=iso(read_at))
         spent = self.store.spent_between(iso(start), iso(end))
         return BudgetStatus(start, end, self.cfg.monthly_usd, spent, self.cfg.reserve_usd)
 
@@ -91,3 +156,11 @@ class CreditLedger:
             usage=usage, model_usage=model_usage, session_id=session_id, uses=uses,
         )
         meter.note(uses)
+
+
+def ledger(store: Store, cfg: Config) -> CreditLedger:
+    """The ledger, calibrated against the gateway when budget.source says so."""
+    if cfg.budget.source == "gateway":
+        url = cfg.auth.gateway_url
+        return CreditLedger(store, cfg.budget, balance=lambda: gateway_balance(url))
+    return CreditLedger(store, cfg.budget)

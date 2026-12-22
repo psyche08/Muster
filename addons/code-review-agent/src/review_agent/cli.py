@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import mcode
-from .budget import CreditLedger
+from . import budget as budget_mod
 from .config import Config, ConfigError, load_config, reviewer_names
 from .memory import KINDS, MemoryStore
 from .notify import (Notifier, render_budget, render_findings, render_outcome, render_queued, render_review,
@@ -237,7 +237,7 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
             time.sleep(args.poll)
 
     if cmd == "budget":
-        status = CreditLedger(store, cfg.budget).status()
+        status = budget_mod.ledger(store, cfg).status()
         if im:
             print(render_budget(status, cfg.auth.mode))
         else:

@@ -43,7 +43,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__, knowledge, knowledge_repo
 from .activity import read_activity
-from .budget import CreditLedger
+from . import budget as budget_mod
 from .config import Config
 from .memory import MemoryStore
 from .orchestrator import EventError, Orchestrator, Outcome, parse_review_key
@@ -195,7 +195,7 @@ class App:
         return {"reviews": reviews, "queued": len(queued), "running": len(running), "version": __version__,
                 "engines": list(self.cfg.review.engines), "projects": sorted(self.cfg.projects),
                 "language": self.cfg.review.language,
-                "budget": CreditLedger(store, self.cfg.budget).status().as_dict()}
+                "budget": budget_mod.ledger(store, self.cfg).status().as_dict()}
 
     def _review(self, store: Store, key: str) -> dict[str, Any]:
         project, number = parse_review_key(key)

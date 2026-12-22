@@ -91,6 +91,9 @@ class BudgetConfig:
     per_round_usd: float = 5.0
     reserve_usd: float = 0.0
     min_round_usd: float = 0.5
+    # ledger: the engine's own cost estimates. gateway: calibrated against
+    # the Anthropic balance the model gateway reads (auth.mode = "gateway").
+    source: str = "ledger"
 
 
 @dataclass(frozen=True)
@@ -399,6 +402,10 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         raise ConfigError(f"model.effort must be one of {EFFORTS}")
 
     budget = _build(BudgetConfig, section("budget"), "budget")
+    if budget.source not in ("ledger", "gateway"):
+        raise ConfigError("budget.source must be ledger or gateway")
+    if budget.source == "gateway" and auth.mode != "gateway":
+        raise ConfigError("budget.source = \"gateway\" needs auth.mode = \"gateway\"")
     if not 1 <= budget.cycle_anchor_day <= 28:
         raise ConfigError("budget.cycle_anchor_day must be between 1 and 28")
     if budget.monthly_usd <= 0 or budget.per_round_usd < 0:

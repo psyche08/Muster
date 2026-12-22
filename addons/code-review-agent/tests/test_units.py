@@ -60,6 +60,43 @@ def test_ledger_resets_next_cycle(store, clock):
     assert ledger.round_allowance() == 5
 
 
+def test_ledger_calibrates_against_the_gateway_balance(store, clock, monkeypatch):
+    clock.now = datetime(2026, 12, 22, 8, 0, tzinfo=timezone.utc)
+    store.record_spend(review_key="k", round_no=1, auth_mode="gateway", cost_usd=90.0)  # the local estimate
+    read_at = datetime(2026, 12, 22, 8, 17, tzinfo=timezone.utc)
+    reading = [(127.19, read_at)]
+    ledger = CreditLedger(store, BudgetConfig(monthly_usd=200, per_round_usd=0), balance=lambda: reading[0])
+    clock.now = datetime(2026, 12, 22, 9, 0, tzinfo=timezone.utc)
+    ledger.record(review_key="k", round_no=2, auth_mode="gateway", cost_usd=2.0)  # after the reading
+    status = ledger.status()
+    assert status.source == "gateway" and status.balance_usd == 127.19
+    assert status.spent_usd == pytest.approx(200 - 127.19 + 2.0)
+    assert ledger.round_allowance() == pytest.approx(125.19)
+
+    # No reading (gateway down, or one from before the cycle): the local estimate.
+    for value in (None, (50.0, datetime(2026, 11, 30, tzinfo=timezone.utc))):
+        fallback = CreditLedger(store, BudgetConfig(monthly_usd=200), balance=lambda v=value: v)
+        assert fallback.status().source == "ledger" and fallback.status().spent_usd == pytest.approx(92.0)
+
+    def broken():
+        raise OSError("refused")
+    assert CreditLedger(store, BudgetConfig(monthly_usd=200), balance=broken).status().spent_usd == pytest.approx(92.0)
+
+
+def test_gateway_balance_parses_catboss_quotas(monkeypatch):
+    import io
+    import json as _json
+
+    from review_agent import budget
+    body = {"data": [{"provider": "catpaw-cli", "kind": "subscription"},
+                     {"provider": "anthropic", "kind": "balance", "balance": "≈$1,127.19",
+                      "readAt": "2026-12-22T16:17:53.609906+08:00"}]}
+    monkeypatch.setattr(budget.urllib.request, "urlopen",
+                        lambda url, timeout: io.BytesIO(_json.dumps(body).encode()))
+    amount, at = budget.gateway_balance("http://127.0.0.1:3425")
+    assert amount == 1127.19 and at == datetime(2026, 12, 22, 8, 17, 53, 609906, tzinfo=timezone.utc)
+
+
 def test_auth_api_key_scrubs_plan_token():
     env = {"MY_KEY": "sk-test", "CLAUDE_CODE_OAUTH_TOKEN": "oauth", "ANTHROPIC_AUTH_TOKEN": "t"}
     out = prepare_auth(AuthConfig(mode="api_key", api_key_env="MY_KEY"), env)

@@ -259,3 +259,25 @@ The owner set three requirements for the review agent on the M4mini:
     clean environment were paid from the plan's monthly API credit.
   - The app's engine starts with a clean environment, so its requests
     carry no such markers.
+
+## Addendum 2026-12-22: the budget calibrated against the gateway's balance
+
+The engine's SDK estimates drifted from the real credit. They showed $90.16
+spent of a $100 budget, while the plan's monthly credit is $200 and CatBoss
+read the Anthropic balance as about $127.19, that is $72.81 spent.
+Anthropic's API has no endpoint for the credit balance. The Usage and Cost
+Analytics API reports spend only, and needs an Admin API key, which an
+individual Console account cannot create. CatBoss already reads the
+balance and lists it in `/v1/catboss/quotas`.
+
+- `budget.source = "gateway"` (only with `auth.mode = "gateway"`)
+  calibrates the ledger. It counts spent as `monthly_usd` − balance, plus
+  the ledger's own records after the balance's `readAt`.
+- Without a reading, the ledger uses its own estimates. This covers a
+  gateway that is down, a missing balance entry, or a reading from before
+  the cycle.
+- Readings are cached for 60 s.
+- `review-agent budget` says which balance it used.
+- On the M4mini the budget is now `monthly_usd = 200` with
+  `source = "gateway"`. A dry run on the live database gave $72.81 used and
+  $127.19 left, which matches CatBoss.

@@ -33,7 +33,7 @@ from typing import Any, Callable
 
 from . import knowledge, knowledge_repo, mcode, meter, verify
 from .activity import Activity
-from .budget import CreditLedger
+from . import budget as budget_mod
 from .config import REQUIREMENT_ID, Config
 from .context import CommentView, FindingView, ProjectScope, RoundContext
 from .memory import MemoryStore
@@ -113,7 +113,7 @@ class Orchestrator:
                  publisher: Publisher | None = None, desktop_runner: AgentRunner | None = None) -> None:
         self.cfg = cfg
         self.store = store
-        self.ledger = CreditLedger(store, cfg.budget)
+        self.ledger = budget_mod.ledger(store, cfg)
         if cfg.desktop.enabled:
             # Claude in a desktop session when the budget runs short.
             runner = FallbackRunner(runner, desktop_runner or DesktopAgentRunner(cfg), self._short)
