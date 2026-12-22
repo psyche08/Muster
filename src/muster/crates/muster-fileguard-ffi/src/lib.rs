@@ -2088,6 +2088,19 @@ mod tests {
         assert_eq!(read(&cat(402, 2, (300, 1))), MFG_DENY);
         // Neither it nor its parent is known: its ancestry is unknown.
         assert_eq!(read(&cat(403, 2, (999, 1))), MFG_DENY);
+        // A hardened CLI without library validation matches the listed
+        // team on its own read. Its child gets no such exception.
+        let cli = MfgProcess {
+            executable: bytes(b"/usr/local/bin/tool"),
+            signing_id: bytes(b"com.example.tool"),
+            team_id: bytes(b"ABCDE12345"),
+            platform_binary: false,
+            codesigning_flags: 0x2201_0301,
+            ..cat(404, 2, (300, 1))
+        };
+        unsafe { muster_fileguard_exec(&engine, &cli, 1) };
+        assert_eq!(read(&cli), MFG_ALLOW);
+        assert_eq!(read(&cat(405, 2, (404, 2))), MFG_DENY);
         // The launcher itself is blocked.
         let launcher = MfgProcess {
             executable: bytes(b"/Applications/Launcher.app/Contents/MacOS/Launcher"),

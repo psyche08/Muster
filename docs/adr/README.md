@@ -643,3 +643,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0531](0531-windows-session-refresh.md) | Accepted, Windows form tests verified, paired refresh pending | Keep the Windows conversation stable during streaming |
 | [0532](0532-windows-prompt-bubbles.md) | Accepted, Windows form tests verified, paired refresh pending | Group Windows prompt text in rounded bubbles |
 | [0533](0533-remote-viewer-on-the-locked-mac.md) | Accepted; source and tests verified, physical Remote acceptance pending | A Remote viewer types on the Mac lock screen and reconnects after the standing unlock |
+| [0534](0534-fileguard-accessor-signatures.md) | Accepted for local development, device acceptance pending | Match the signed executable on direct file access |
