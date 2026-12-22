@@ -57,8 +57,9 @@ pub(super) async fn run(
     // member's request has ended, and its withdrawal no longer ends the
     // lease (ADR 0004).
     let mut kept_standing = false;
-    // A Remote viewer asked to end the standing unlock (ADR 0016): accept no
-    // new operation, and relock once the ones in flight have finished.
+    // A Remote viewer or a desktop update asked to end the standing unlock
+    // (ADR 0016, ADR 0021): accept no new operation, and relock once the ones
+    // in flight have finished.
     let mut ending_standing = false;
     let mut last_maintenance = Instant::now();
     let close_terminal = || {
@@ -299,10 +300,10 @@ pub(super) async fn run(
                 Command::Shutdown => {
                     cancel.cancel();
                 }
-                Command::EndStanding => {
+                Command::EndStanding { why } => {
                     if !ending_standing {
                         log::info!(
-                            "Locked Use: a Remote viewer ends the standing unlock; relocking once its operations finish"
+                            "Locked Use: {why} ends the standing unlock; relocking once its operations finish"
                         );
                     }
                     ending_standing = true;

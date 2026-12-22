@@ -1455,6 +1455,10 @@ impl Daemon {
     pub async fn shutdown(&self) {
         self.closing
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        // First, so that it relocks and uncovers while the rest stops: the
+        // time until launchd kills the daemon is short (ADR 0004).
+        let locked_use_by = std::time::Instant::now() + locked_use::STOP_LIMIT;
+        self.locked_use.shutdown();
         desk::stop_service(self).await;
         let startup = self.vnet_startup.lock().unwrap().take();
         if let Some(startup) = startup {
@@ -1491,7 +1495,14 @@ impl Daemon {
         if let Some(monitors) = &self.monitors {
             monitors.shutdown().await;
         }
-        self.locked_use.shutdown();
+        // Before the plugin's listener goes with the tasks below. An owner cut
+        // off here leaves its watchdog's record, and with it a quarantine
+        // that only a logout clears.
+        if !self.locked_use.finished(locked_use_by).await {
+            log::warn!(
+                "Locked Use had not taken its cover down when the daemon stopped; log out and in to use it again"
+            );
+        }
         // Drop the listening endpoint before a replacement daemon binds the same name.
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
         for task in &tasks {

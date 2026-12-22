@@ -258,7 +258,8 @@ without it reads as on. It is active only with `allow_locked_control`.
 - Local input (key, mouse, a Touch ID press), either switch turning off, or
   any failed check ends it: relock, then the cover comes off once the lock
   screen shows. A Remote viewer being admitted ends it once nothing runs
-  under it ([ADR 0016](adr/0016-remote-desktop.md)).
+  under it ([ADR 0016](adr/0016-remote-desktop.md)). So does a desktop
+  update that waits for the console (`Owner::update_permit`).
 - A Touch ID press that ends it still needs a second touch on the lock
   screen. One-touch unlock is not decided.
 
@@ -354,8 +355,17 @@ watchdog or restarting the daemon is not a recovery. A watchdog startup that
 fails before the cover removes the record itself, reports `F` and exits:
 the owner starts the lock-screen request only after an `R` from a live
 watchdog, so no authorization can have started. If the record cannot be
-removed, it stays and the quarantine stands. The watchdog's stderr ("Locked
-Use watchdog stderr: …") and exit status go to musterd's log.
+removed, it stays and the quarantine stands.
+
+An ordinary stop of the daemon (a restart, an update, `launchctl bootout`)
+leaves no record: `Daemon::shutdown` ends the live lease first, refuses new
+ones, and waits up to 4 s (`locked_use::STOP_LIMIT`) for the relock and the
+release of the cover. launchd kills the daemon 5 s after asking. If the wait
+runs out, musterd logs "Locked Use had not taken its cover down when the
+daemon stopped" and the quarantine stands.
+
+The watchdog's stderr ("Locked Use watchdog stderr: …") and exit status go to
+musterd's log.
 
 ## 7. Diagnostics
 
@@ -396,8 +406,8 @@ python3 -m unittest discover -s ../native/apple/MusterLockedUse -p 'test_*.py'
   quotas, receipts, digests and persistence.
 - `musterd/src/locked_use/tests.rs`: the owner with a simulated OS, covering
   queue draining, cancellation, unknown outcomes, terminal and manual
-  leases, unattended, scheduled and standing leases, and the lock-screen
-  wait.
+  leases, unattended, scheduled and standing leases, the lock-screen wait,
+  a stopping daemon and an update under the standing unlock.
 - `muster-platform/src/macos/locked_use.rs` and `cover.rs`: watchdog status
   frames, the startup marker and heartbeat timing.
 
@@ -412,6 +422,7 @@ installed Macs:
   external displays;
 - the plugin's callback and destroy order against the real unlock;
 - the lock-screen wait and the standing unlock with a real Touch ID press;
+- a daemon restart and a desktop update while the standing unlock holds;
 - the terminal lease's watchdog extension, Accessibility under the cover,
   Ghostty focus and its one-time Automation consent;
 - a phone-initiated operation end to end, including a session switch under
