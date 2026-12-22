@@ -650,6 +650,33 @@ fn selected_codex_project(json: &serde_json::Value) -> Option<&serde_json::Value
     }
 }
 
+/// An empty Codex home can navigate to a project but cannot prove one.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CodexPicker {
+    Empty,
+    Selected(String),
+}
+
+impl CodexPicker {
+    pub fn from_label(value: &str) -> Option<Self> {
+        match value {
+            "Choose project" => Some(Self::Empty),
+            _ => value
+                .strip_prefix("Change project: ")
+                .filter(|name| !name.trim().is_empty())
+                .map(|name| Self::Selected(name.to_owned())),
+        }
+    }
+
+    pub fn home_heading(value: &str, has_empty_picker: impl FnOnce() -> bool) -> bool {
+        match value.trim() {
+            "What should we build in" | "What should we work on in" => true,
+            "What should we build?" => has_empty_picker(),
+            _ => false,
+        }
+    }
+}
+
 /// Exact registry label for the sidebar action or the new-chat project picker.
 /// The live selection is verified independently after navigation.
 pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
@@ -881,6 +908,28 @@ mod tests {
             assert!(handoff_arrived(1, 2, front, true).is_err());
         }
         assert!(handoff_arrived(1, 2, Owner::Process(3), false).is_err());
+    }
+
+    #[test]
+    fn codex_picker_distinguishes_navigation_from_destination_evidence() {
+        assert!(CodexPicker::home_heading("What should we build?", || true));
+        assert!(!CodexPicker::home_heading("What should we build?", || {
+            false
+        }));
+        assert!(!CodexPicker::home_heading("Build?", || true));
+        assert!(CodexPicker::home_heading("What should we build in", || {
+            false
+        }));
+        assert_eq!(
+            CodexPicker::from_label("Choose project"),
+            Some(CodexPicker::Empty)
+        );
+        assert_eq!(
+            CodexPicker::from_label("Change project: Example"),
+            Some(CodexPicker::Selected("Example".into()))
+        );
+        assert_eq!(CodexPicker::from_label("Change project: "), None);
+        assert_eq!(CodexPicker::from_label("Choose project Example"), None);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use super::{
 };
 use muster_agent::{
     Error, control_guard,
-    native_runtime::{CreationWindow, NativeConsole},
+    native_runtime::{CodexPicker, CreationWindow, NativeConsole},
     profile::App,
 };
 use std::{
@@ -382,7 +382,7 @@ fn missing_directory(provider: &str, cwd: &Path) -> Result<(), Error> {
 
 // The form strategy can use the same exact label in AXTitle when
 // Chromium exposes no description. Never resolve conflicting labels.
-fn project_label(node: &Element) -> Option<String> {
+fn project_control(node: &Element) -> Option<CodexPicker> {
     if node.role() != "AXPopUpButton" {
         return None;
     }
@@ -394,7 +394,7 @@ fn project_label(node: &Element) -> Option<String> {
     } else {
         description
     }?;
-    value.strip_prefix("Change project: ").map(str::to_owned)
+    CodexPicker::from_label(&value)
 }
 
 fn selection_matches(
@@ -439,8 +439,8 @@ fn selection_matches(
             });
         good.then_some(Selection::Claude)
     } else {
-        let labels: Vec<_> = all.iter().filter_map(project_label).collect();
-        if labels.len() == 1
+        let labels: Vec<_> = all.iter().filter_map(project_control).collect();
+        if let [CodexPicker::Selected(name)] = labels.as_slice()
             && (!require_codex_home || codex_home_heading(&all))
             && all
                 .iter()
@@ -451,7 +451,7 @@ fn selection_matches(
             })
         {
             codex_project_state()
-                .and_then(|b| muster_agent::native_runtime::codex_project(&b, &labels[0], cwd))
+                .and_then(|b| muster_agent::native_runtime::codex_project(&b, name, cwd))
                 .map(Selection::Codex)
         } else {
             None
@@ -480,15 +480,15 @@ fn new_page(provider: &str, page: &Element) -> bool {
 }
 
 fn codex_home_heading(all: &[Element]) -> bool {
-    // The Codex home hero exposes the literal static prefix followed
-    // by the project picker. An existing thread can have an empty editor.
+    // On an unconfigured home the question is complete. Pair it with the
+    // empty picker on this same page so a conversation cannot stand in.
     all.iter().any(|n| {
         n.role() == "AXStaticText"
             && n.string("AXValue").is_some_and(|v| {
-                matches!(
-                    v.trim(),
-                    "What should we build in" | "What should we work on in"
-                )
+                CodexPicker::home_heading(&v, || {
+                    all.iter()
+                        .any(|node| project_control(node) == Some(CodexPicker::Empty))
+                })
             })
     })
 }
@@ -499,10 +499,11 @@ fn empty_session_marker(window: &Element) -> Result<bool, Error> {
     }))
 }
 
+fn codex_picker_button(page: &Element) -> Result<Option<Element>, Error> {
+    unique(page, |n| project_control(n).is_some())
+}
+
 fn picker(page: &Element, prefix: &str) -> Result<Option<Element>, Error> {
-    if prefix == "Change project: " {
-        return unique(page, |n| project_label(n).is_some());
-    }
     unique(page, |n| {
         n.role() == "AXPopUpButton"
             && n.string("AXDescription")
@@ -1320,7 +1321,7 @@ fn in_app_route(
         }
         let use_picker = matches!(target.route, BackgroundRoute::ProjectPicker(..));
         let home = if use_picker && let Some(page) = unique(&window, |n| new_page("codex", n))? {
-            verified_empty_form("codex", &page) && picker(&page, "Change project: ")?.is_some()
+            verified_empty_form("codex", &page) && codex_picker_button(&page)?.is_some()
         } else {
             false
         };
@@ -1544,7 +1545,7 @@ pub async fn submit(
                 && let Some(name) = picker_project.as_deref()
                 && !chose_directory
                 && verified_empty_form("codex", &page)
-                && let Some(selector) = picker(&page, "Change project: ")?
+                && let Some(selector) = codex_picker_button(&page)?
             {
                 stage("codex_background_project_picker");
                 codex_picker::choose(&guard, &window, &page, &selector, cwd, name).await?;
@@ -1585,7 +1586,7 @@ pub async fn submit(
             sought_help = true;
             let tree = nodes(&window)?;
             let heading = provider == "codex" && codex_home_heading(&tree);
-            let selectors = tree.iter().filter(|n| project_label(n).is_some()).count();
+            let selectors = tree.iter().filter(|n| project_control(n).is_some()).count();
             log::info!(
                 "Native creation stalled provider={provider} home_heading={heading} project_selectors={selectors} routed_picker={} directory_pressed={chose_directory}",
                 picker_project.is_some()

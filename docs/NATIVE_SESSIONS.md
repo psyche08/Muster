@@ -126,7 +126,9 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
      or Claude's sidebar "New" button in a Code window;
    - Codex only: the home form's project picker
      (`native_create/codex_picker.rs`), which searches for the exact
-     project label and presses only a unique match;
+     project label and presses only a unique match. An empty home page
+     may offer Choose project before any project is selected. That popup
+     alone cannot establish the destination (ADR 0030);
    - the directory route (below), after a focus check.
 5. Prove the form: the exact new-session page, local mode, the selected
    project or environment, the full directory and an empty composer.

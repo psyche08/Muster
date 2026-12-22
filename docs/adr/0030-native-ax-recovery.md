@@ -32,6 +32,16 @@ duplicate a message. Extending the lease or allowing independent background
 work under cover would change the owner's authority. Recovery can still
 stop for lost authority, ambiguous evidence or an unavailable model.
 
+## Codex home form
+
+The installed controller requested Form under Standing Unlock and queried
+the pinned renderer. Structural diagnosis found a distinct home state
+before project selection. Recognize the exact empty home heading with its
+unique Choose project popup for navigation only. This state can never
+certify a selected project. Require the app's selected name, registry,
+directory, mode and empty composer before submission. Test both states,
+ambiguity and receipt verification separately.
+
 ## Verification
 
 Test task binding, cancellation, background isolation, one turn per
