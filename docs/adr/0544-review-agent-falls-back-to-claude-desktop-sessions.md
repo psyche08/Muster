@@ -1,7 +1,7 @@
 # ADR 0544: Review agent falls back to Claude desktop sessions when its budget runs short
 
 - Date: 2026-12-22
-- Status: Accepted; source and tests verified with a fake Muster daemon; Muster's dispatch grant, a live desktop step and installation pending
+- Status: Accepted; source and tests verified; dispatch grant, a live desktop step and its continuation, and installation verified on the M4mini; a fallback inside a real round pending
 - Related: [0542](0542-review-agent-through-a-model-gateway-in-homes-of-its-own.md) (Claude through the gateway, the monthly budget), [0199](0199-local-dispatch-grant-for-locked-use.md) (the dispatch grant), [0543](0543-review-agent-reviews-mcode-prs-through-tusk-server.md) (MCode tasks)
 
 ## Context
@@ -104,5 +104,14 @@ Muster starts. That session uses the desktop app's own Claude sign-in.
   `tests/test_flow.py` checks that a round runs on the desktop instead of
   waiting when the budget is spent. The full suite passes, except the known
   Linux-only shell test.
-- Pending: the live grant on the M4mini, a live desktop step, and
-  installation.
+- Live on the M4mini, 2026-12-22:
+  - The owner granted `review-agent` on `<state_dir>/workspaces` for
+    30 days and made the Claude environment "Review Agent" on that folder.
+  - A smoke step in a scratch workspace created desktop session `26de245f`.
+    It answered with schema-valid JSON in 80 s.
+  - A second step continued the same session in about 5 s and left the
+    file unchanged.
+  - The build was installed and `codesign --verify --deep --strict`
+    passed. `[desktop]` was turned on with `min_allowance_usd = 3`.
+- Pending: a fallback inside a real round, once the month's budget drops
+  below $3.
