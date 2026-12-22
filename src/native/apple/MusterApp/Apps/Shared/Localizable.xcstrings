@@ -5690,6 +5690,22 @@
         }
       }
     },
+    "Unlock the Mac before creating this session. The app must be ready to receive the first message." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock the Mac before creating this session. The app must be ready to receive the first message."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先解锁目标 Mac，并确保应用可以接收首条消息。"
+          }
+        }
+      }
+    },
     "Optional, e.g. zh or en; leave empty to auto-detect" : {
       "localizations" : {
         "en" : {

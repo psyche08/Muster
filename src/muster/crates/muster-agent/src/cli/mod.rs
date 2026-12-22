@@ -301,6 +301,27 @@ impl Source {
         let _ = self.events.send(Event::State(Box::new(next.info)));
         Ok(())
     }
+    pub(crate) async fn image_preview(
+        &self,
+        id: &str,
+        image: &muster_proto::v1::TranscriptImage,
+    ) -> Result<Option<crate::model::Preview>, Error> {
+        let _guard = self.serial.lock().await;
+        self.read(id)?;
+        let entry = self.entry(id)?;
+        Ok(entry
+            .messages
+            .iter()
+            .find(|m| m.id == image.message_id)
+            .and_then(|m| {
+                let i = image.index as usize;
+                Some(crate::model::Preview {
+                    jpeg: m.preview_jpegs.get(i)?.clone(),
+                    sha256: m.image_sha256.get(i)?.as_slice().try_into().ok()?,
+                })
+            }))
+    }
+
     pub async fn history(
         &self,
         request: &muster_proto::v1::AgentMessagesRequest,

@@ -150,7 +150,7 @@ pub(super) fn op_request_from(
                     && !info
                         .services
                         .iter()
-                        .any(|s| s == "agent.native_create.orca_agent.v1")
+                        .any(|s| s == muster_proto::ORCA_AGENT_CREATE)
                 {
                     return Err(Error::Unavailable(
                         t!(native::UPDATE_FOR_MODEL_CHOICE).into(),

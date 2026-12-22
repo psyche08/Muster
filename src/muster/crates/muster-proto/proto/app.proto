@@ -382,6 +382,8 @@ message NewSessionView {
   bool can_browse = 6;   // device_id lists its folders
   NewSessionBrowser browser = 7;
   bool creating = 8;
+  bool fixed_target = 10; // no model or agent field
+  bool requires_unlocked = 11;
   bool selects_orca_agent = 9; // The optional text field selects an agent instead of a model.
 }
 message NewSessionSelect { string device_id = 1; string provider = 2; }
@@ -606,6 +608,8 @@ message OpenFiles {
   string path = 1;
 }
 message OpenFile {
+  muster.v1.TranscriptImage image = 2;
+  bytes preview = 3; // fallback for older hosts
   string path = 1;
 }
 message OpenFileLink {
@@ -1448,6 +1452,7 @@ message FilesView {
 }
 
 message FileView {
+  bool transcript_image = 13;
   string device_id = 1;
   string session = 2;
   string path = 3;

@@ -402,7 +402,15 @@ impl Daemon {
                 services.push("agent.native_create.v1".to_string());
                 // Its model and effort, chosen before the first message (ADR 0007).
                 services.push("agent.native_create.options.v1".to_string());
-                services.push("agent.native_create.orca_agent.v1".to_string());
+                services.push(muster_proto::ORCA_AGENT_CREATE.to_string());
+                if self
+                    .config
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.deepseek_home.is_some())
+                {
+                    services.push(muster_proto::DSH_CREATE.to_string());
+                }
                 // Only where Orca keeps its data, so a Mac without Orca is
                 // not offered for it (ADR 0011).
                 if self

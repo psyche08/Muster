@@ -68,34 +68,36 @@ struct NewSessionSheet: View {
                         }
                     }
                 }
-                Section {
-                    HStack {
-                        TextField(form.selectsOrcaAgent ? "Orca Agent ID" : catboss ? "CatBoss model ID" : "Model (provider default)", text: $model)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                            #endif
-                        if !form.models.isEmpty && !catboss {
-                            Menu {
-                                Button("Provider default") { model = "" }
-                                ForEach(form.models, id: \.self) { name in Button(name) { model = name } }
-                            } label: {
-                                Image(systemName: "chevron.up.chevron.down")
+                if !form.fixedTarget {
+                    Section {
+                        HStack {
+                            TextField(form.selectsOrcaAgent ? "Orca Agent ID" : catboss ? "CatBoss model ID" : "Model (provider default)", text: $model)
+                                .autocorrectionDisabled()
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                #endif
+                            if !form.models.isEmpty && !catboss {
+                                Menu {
+                                    Button("Provider default") { model = "" }
+                                    ForEach(form.models, id: \.self) { name in Button(name) { model = name } }
+                                } label: {
+                                    Image(systemName: "chevron.up.chevron.down")
+                                }
+                                .accessibilityLabel(form.selectsOrcaAgent ? "Choose an Orca agent" : "Choose a model")
                             }
-                            .accessibilityLabel(form.selectsOrcaAgent ? "Choose an Orca agent" : "Choose a model")
                         }
+                        if isCLI {
+                            Toggle("Use the CatBoss gateway", isOn: $catboss)
+                        }
+                    } header: {
+                        Text(form.selectsOrcaAgent ? "Orca Agent" : "Model")
+                    } footer: {
+                        Text(form.selectsOrcaAgent
+                             ? "Enter an installed agent ID, such as dsh, or leave blank for the Orca default. The Mac checks availability before creating the chat."
+                             : catboss
+                             ? "The session runs through the CatBoss gateway on that device with this model."
+                             : "Leave empty for the provider's own default. The list shows models this provider offered before.")
                     }
-                    if isCLI {
-                        Toggle("Use the CatBoss gateway", isOn: $catboss)
-                    }
-                } header: {
-                    Text(form.selectsOrcaAgent ? "Orca Agent" : "Model")
-                } footer: {
-                    Text(form.selectsOrcaAgent
-                         ? "Enter an installed agent ID, such as dsh, or leave blank for the Orca default. The Mac checks availability before creating the chat."
-                         : catboss
-                         ? "The session runs through the CatBoss gateway on that device with this model."
-                         : "Leave empty for the provider's own default. The list shows models this provider offered before.")
                 }
                 if provider?.needsPrompt == true {
                     Section {
@@ -103,7 +105,11 @@ struct NewSessionSheet: View {
                     } header: {
                         Text("First message")
                     } footer: {
-                        Text("Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.")
+                        if form.requiresUnlocked {
+                            Text("Unlock the Mac before creating this session. The app must be ready to receive the first message.")
+                        } else {
+                            Text("Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.")
+                        }
                     }
                 }
             }

@@ -45,3 +45,5 @@ New records use [template.md](template.md).
 | [0023](0023-file-protection.md) | file-protection | File Protection | [FILE_PROTECTION.md](../FILE_PROTECTION.md) | Accepted |
 | [0024](0024-add-ons.md) | addons | Add-ons | [l4forwarder](../../addons/l4forwarder/README.md), [code-review-agent](../../addons/code-review-agent/README.md), [ax-agent](../../addons/ax-agent/README.md) | Accepted |
 | [0025](0025-reply-and-upload-display.md) | ax-control, conversation-ui | Missing reply cards and upload display | [Agent control](../AGENT_CONTROL_DESIGN.md), [Conversation](../CONVERSATION_WORKBENCH.md) | Accepted |
+| [0026](0026-original-conversation-images.md) | conversation-ui | Open original images | [Conversation](../CONVERSATION_WORKBENCH.md) | Accepted |
+| [0027](0027-new-session-targets.md) | orca, deepseek-harness, mobile-apps | Named Orca and DSH session targets | [Orca](../ORCA_ADAPTER.md), [DSH](../DEEPSEEK_HARNESS.md) | Accepted |

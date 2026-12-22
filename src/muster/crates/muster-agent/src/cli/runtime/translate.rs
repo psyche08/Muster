@@ -17,9 +17,10 @@ fn message(role: &str, text: &str) -> Value {
 fn status(text: &str) -> Value {
     json!({"kind":"status","text":text})
 }
-fn image_block(preview: Option<Vec<u8>>) -> Value {
+fn image_block(preview: Option<crate::model::Preview>) -> Value {
     json!({"type":"image-ref","alt":if preview.is_some() {"Image"} else {crate::inline_image::UNAVAILABLE},
-        "previewJpeg":preview.map(|jpeg| STANDARD.encode(jpeg))})
+        "originalSha256":preview.as_ref().map(|p| STANDARD.encode(p.sha256)),
+        "previewJpeg":preview.map(|p| STANDARD.encode(p.jpeg))})
 }
 /// A tool's output as the journal keeps it: at most its last 64 KiB, so one
 /// long command never outgrows a journal item (ADR 0008).

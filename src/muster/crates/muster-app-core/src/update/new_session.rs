@@ -55,9 +55,35 @@ fn app_label(provider: &str) -> String {
         "claude" => "Claude",
         "codex" => "Codex",
         "orca-ide" => "Orca",
+        "deepseek" => "DSH",
         other => other,
     };
     t!(new_session::APP_LABEL, name = name)
+}
+
+// The menu IDs are local shortcuts. Only a canonical provider participates
+// in access checks, the operation ledger and the new session's identity.
+const ORCA_TARGETS: &[&str] = &["orca-codex", "orca-claude", "orca-dsh", "orca-agent"];
+
+fn orca_id(name: &str) -> &str {
+    match name {
+        "orca-agent" => name,
+        _ => name.strip_prefix("orca-").unwrap_or(name),
+    }
+}
+
+fn fixed(provider: &str) -> bool {
+    provider == "deepseek" || ORCA_TARGETS.contains(&provider)
+}
+
+fn native_target<'a>(provider: &'a str, choice: &'a str) -> Option<(&'a str, &'a str)> {
+    match provider {
+        "deepseek" => Some(("deepseek", "")),
+        id if ORCA_TARGETS.contains(&id) => Some(("orca-ide", orca_id(id))),
+        "orca-ide" if choice == "orca-" => None,
+        "orca-ide" => Some(("orca-ide", orca_id(choice))),
+        _ => Some((provider, choice)),
+    }
 }
 
 /// Every device a session can be created on, this one first, each with the
@@ -74,12 +100,26 @@ pub(crate) fn devices(state: &State) -> Vec<app::NewSessionDevice> {
             let mut providers = cli_providers(state, &m.device_id);
             if mac_hosts.contains(&m.device_id) {
                 let apps = native_create::apps_on(state, &m.device_id);
-                providers.extend(apps.iter().map(|id| app::NewSessionProvider {
-                    id: (*id).into(),
-                    label: app_label(id),
-                    kind: "app".into(),
-                    needs_prompt: true,
-                }));
+                for id in apps {
+                    let mut add = |id: &str, label: String| {
+                        providers.push(app::NewSessionProvider {
+                            id: id.into(),
+                            label,
+                            kind: "app".into(),
+                            needs_prompt: true,
+                        })
+                    };
+                    add(id, app_label(id));
+                    if id == "orca-ide"
+                        && crate::render::host_services(state, &m.device_id).is_some_and(
+                            |(_, s)| s.iter().any(|x| x == muster_proto::ORCA_AGENT_CREATE),
+                        )
+                    {
+                        for target in ORCA_TARGETS {
+                            add(target, (*target).into());
+                        }
+                    }
+                }
             }
             (!providers.is_empty()).then_some(app::NewSessionDevice {
                 device_id: m.device_id,
@@ -185,6 +225,9 @@ fn folder_name(path: &str) -> String {
 }
 
 fn models(state: &State, device: &str, provider: &str) -> Vec<String> {
+    if fixed(provider) {
+        return Vec::new();
+    }
     if provider == "orca-ide" {
         return [
             "dsh",
@@ -232,6 +275,8 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
     };
     app::NewSessionView {
         places: places(state, &device_id),
+        fixed_target: fixed(&provider),
+        requires_unlocked: fixed(&provider) || provider == "orca-ide",
         selects_orca_agent: provider == "orca-ide",
         models: models(state, &device_id, &provider),
         can_browse: !device_id.is_empty() && can_browse(state, &device_id),
@@ -390,15 +435,19 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
     let directory = c.directory.trim().to_owned();
     let model = c.model.trim().to_owned();
     if provider.kind == "app" {
+        let Some((target, choice)) = native_target(&c.provider, &model) else {
+            state.toast(t!(new_session::CHOOSE_DEVICE_PROVIDER), true);
+            return;
+        };
         native_create::create(
             state,
             ctx,
             app::NativeCreate {
                 device_id: c.device_id,
-                provider: c.provider,
+                provider: target.into(),
                 directory,
                 prompt: c.prompt,
-                model,
+                model: choice.into(),
             },
         );
     } else {

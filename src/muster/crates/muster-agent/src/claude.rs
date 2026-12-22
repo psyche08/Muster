@@ -438,7 +438,11 @@ impl Hooks for ClaudeHooks {
         true
     }
 
-    fn image(&self, block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+    fn image(
+        &self,
+        block: &Value,
+        _attachment_home: Option<&Path>,
+    ) -> Option<crate::model::Preview> {
         crate::inline_image::claude(block)
     }
 

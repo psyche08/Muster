@@ -155,7 +155,13 @@ questions, images and attachments.
 
 ## Creating a session
 
-`agent_native_create` with provider `deepseek` (`through_deepseek`):
+Choose **DSH** in **New session** on an unlocked Mac advertising
+`agent.native_create.deepseek.v1`. The Mac advertises this after finding
+the DSH data directory at startup. The standalone choice uses the plugin
+and takes no model. For Orca's DSH agent choose `orca-dsh` instead
+([ADR 0027](adr/0027-new-session-targets.md)).
+
+The provider is `deepseek` in `agent_native_create` (`through_deepseek`).
 
 1. Before the ledger: the Mac is unlocked and no Locked Use transaction owns
    the console, the app is on the allowlist, the directory exists and its

@@ -206,6 +206,7 @@
     { "name": "new_session_model_note", "value": "留空则使用提供方的默认模型。列表显示该提供方以前提供过的模型。" },
     { "name": "new_session_first_message", "value": "第一条消息" },
     { "name": "new_session_first_message_placeholder", "value": "用来开始会话的消息" },
+    { "name": "new_session_unlocked", "value": "请先解锁目标 Mac，并确保应用可以接收首条消息。" },
     { "name": "new_session_first_message_note", "value": "在那台 Mac 的应用中新建会话并发送此消息。那台 Mac 锁屏时，Muster 会检查你的锁屏操作权限。" },
     { "name": "new_session_back_to_form", "value": "返回表单" },
     { "name": "new_session_folders", "value": "文件夹" },

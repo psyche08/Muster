@@ -80,6 +80,14 @@ pub(super) fn project(
                                 .and_then(|s| STANDARD.decode(s).ok())
                             {
                                 part.preview_jpegs.push(bytes);
+                                part.image_sha256.push(
+                                    block["originalSha256"]
+                                        .as_str()
+                                        .filter(|s| s.len() == 44)
+                                        .and_then(|s| STANDARD.decode(s).ok())
+                                        .filter(|v| v.len() == 32)
+                                        .unwrap_or_default(),
+                                );
                             }
                             part.text = format!(
                                 "[{}]",

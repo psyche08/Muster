@@ -199,6 +199,7 @@
     <string name="new_session_catboss_hint">会话将通过该设备上的 CatBoss 网关使用此模型运行。</string>
     <string name="new_session_model_hint">留空则使用提供方的默认模型。列表显示该提供方以前提供过的模型。</string>
     <string name="new_session_first_message">第一条消息</string>
+    <string name="new_session_unlocked">请先解锁目标 Mac，并确保应用可以接收首条消息。</string>
     <string name="new_session_first_message_hint">在那台 Mac 的应用中新建会话并发送此消息。那台 Mac 锁屏时，Muster 会检查你的锁屏操作权限。</string>
     <string name="new_session_folders">文件夹</string>
     <string name="new_session_up_to">返回上级 %1$s</string>

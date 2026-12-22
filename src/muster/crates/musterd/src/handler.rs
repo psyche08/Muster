@@ -2937,7 +2937,14 @@ async fn dispatch(
             }
         }
         Req::AgentHandoff(r) => Resp::AgentHandoff(crate::handoff::exchange(daemon, ctx, r)?),
-        Req::AgentMessages(r) => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+        Req::AgentMessages(r) => match &r.image {
+            Some(image) => Resp::FileContent(
+                agent_of(daemon)?
+                    .transcript_image(&r.session, image)
+                    .await?,
+            ),
+            None => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+        },
         // End process (ADR 0008): no window and no Locked Use; a CLI
         // session also skipped the console reservation (independent).
         // Boxed for the same reason as the organize arm below.

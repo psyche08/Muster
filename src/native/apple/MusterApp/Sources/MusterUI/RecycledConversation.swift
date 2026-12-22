@@ -38,6 +38,7 @@ extension View {
         self.environment(\.self, environment)
             .environment(\.conversationStyle, environment.conversationStyle)
             .environment(\.conversationRendering, environment.conversationRendering)
+            .environment(\.openTranscriptImage, environment.openTranscriptImage)
             .environment(\.colorScheme, environment.colorScheme)
             .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
     }

@@ -470,6 +470,10 @@ public final class MusterCore: MusterShell {
     public func openChange(summary: String, path: String) {
         send(.openChange(Muster_App_OpenChange.with { $0.summaryID = summary; $0.path = path }))
     }
+    public func openTranscriptImage(_ image: Muster_V1_TranscriptImage, preview: Data) {
+        send(.openFile(Muster_App_OpenFile.with { $0.image = image; $0.preview = preview }))
+    }
+
     public func openFile(path: String) {
         send(.openFile(Muster_App_OpenFile.with { $0.path = path }))
     }

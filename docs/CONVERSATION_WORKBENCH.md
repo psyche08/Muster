@@ -61,7 +61,10 @@ render the blocks and own only disclosure choices and the viewport.
   are accounted for when retiring pending rows. Delivery still requires a
   provider receipt ([ADR 0025](adr/0025-reply-and-upload-display.md)).
 - **Media.** Images that Claude, Codex and DeepSeek record arrive as small
-  JPEG previews and show inline. Apple file previews add zoom, selectable
+  JPEG previews inline. Opening an image on Apple fetches and verifies
+  the original from its session. A preview-only fallback is marked as
+  truncated ([ADR 0026](adr/0026-original-conversation-images.md)).
+  Apple file previews add zoom, selectable
   text and line navigation. Model fallback, handoff and provider activity
   show as information.
 - **Mermaid.** A complete top-level `mermaid` fence renders as a diagram on

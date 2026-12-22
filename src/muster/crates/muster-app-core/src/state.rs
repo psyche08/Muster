@@ -1001,6 +1001,9 @@ impl State {
             return;
         }
         self.application_access_draft = None;
+        if self.screen == Screen::File && self.file.as_ref().is_some_and(|f| f.transcript_image) {
+            self.file = None;
+        }
         match self.stack.pop() {
             Some(previous) => {
                 self.screen = if previous == Screen::Home {

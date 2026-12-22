@@ -683,7 +683,10 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::TerminalCreate(c) => terminals::intent_terminal_create(state, ctx, c),
         It::TerminalResize(r) => terminals::intent_terminal_resize(state, ctx, r),
         It::OpenFiles(o) => open_files(state, ctx, o.path),
-        It::OpenFile(o) => open_file(state, ctx, o.path),
+        It::OpenFile(o) => match o.image {
+            Some(image) => files::open_image(state, ctx, image, o.preview),
+            None => open_file(state, ctx, o.path),
+        },
         It::OpenChange(o) => open_change(state, o),
         It::OpenFileLink(o) => files::intent_open_file_link(state, ctx, o),
         It::OpenGit(o) => open_git(state, ctx, o.diff_commit),

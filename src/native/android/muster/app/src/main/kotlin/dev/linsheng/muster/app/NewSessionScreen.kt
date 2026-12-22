@@ -159,39 +159,41 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                 form.placesList.forEach { place -> PlaceRow(place, directory == place.path) { directory = place.path } }
             }
 
-            SectionHeader(stringResource(R.string.chat_options_model))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MusterTextField(model, { model = it }, Modifier.weight(1f),
-                    label = stringResource(if (catboss) R.string.new_session_catboss_model else R.string.new_session_model_default), singleLine = true)
-                if (form.modelsList.isNotEmpty() && !catboss) {
-                    var open by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, stringResource(R.string.new_session_choose_model)) }
-                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.new_session_provider_default)) }, onClick = { open = false; model = "" })
-                            form.modelsList.forEach { name ->
-                                DropdownMenuItem(text = { Text(name) }, onClick = { open = false; model = name })
+            if (!form.fixedTarget) {
+                SectionHeader(stringResource(R.string.chat_options_model))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MusterTextField(model, { model = it }, Modifier.weight(1f),
+                        label = stringResource(if (catboss) R.string.new_session_catboss_model else R.string.new_session_model_default), singleLine = true)
+                    if (form.modelsList.isNotEmpty() && !catboss) {
+                        var open by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, stringResource(R.string.new_session_choose_model)) }
+                            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.new_session_provider_default)) }, onClick = { open = false; model = "" })
+                                form.modelsList.forEach { name ->
+                                    DropdownMenuItem(text = { Text(name) }, onClick = { open = false; model = name })
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (cli) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.new_session_use_catboss), Modifier.weight(1f))
-                    Switch(checked = catboss, onCheckedChange = { catboss = it })
+                if (cli) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.new_session_use_catboss), Modifier.weight(1f))
+                        Switch(checked = catboss, onCheckedChange = { catboss = it })
+                    }
                 }
+                Text(
+                    stringResource(if (catboss) R.string.new_session_catboss_hint else R.string.new_session_model_hint),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(
-                stringResource(if (catboss) R.string.new_session_catboss_hint else R.string.new_session_model_hint),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             if (provider?.needsPrompt == true) {
                 SectionHeader(stringResource(R.string.new_session_first_message))
                 MusterTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minHeight = 100.dp)
                 Text(
-                    stringResource(R.string.new_session_first_message_hint),
+                    stringResource(if (form.requiresUnlocked) R.string.new_session_unlocked else R.string.new_session_first_message_hint),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

@@ -130,6 +130,83 @@ impl AgentService {
         Ok(())
     }
 
+    /// Uses the same session authorization as history. No path from the peer
+    /// participates in resolving the selected original.
+    pub async fn transcript_image(
+        &self,
+        id: &str,
+        image: &muster_proto::v1::TranscriptImage,
+    ) -> Result<muster_proto::v1::FileContent, Error> {
+        use muster_proto::attachments::{IMAGE_CHUNK, IMAGE_LIMIT};
+        let missing = || Error::NotFound(inline_image::UNAVAILABLE.into());
+        let offset = image.offset as usize;
+        if image.sha256.len() != 32
+            || image.message_id.is_empty()
+            || offset >= IMAGE_LIMIT
+            || !offset.is_multiple_of(IMAGE_CHUNK)
+        {
+            return Err(missing());
+        }
+        let (preview, source) = match Domain::of(id) {
+            Domain::Cli => (
+                self.cli_source()?
+                    .image_preview(id, image)
+                    .await?
+                    .ok_or_else(missing)?,
+                None,
+            ),
+            Domain::App => {
+                self.ensure_open(id).await?;
+                let inner = self.inner.lock().unwrap();
+                let source = inner.catalog.get(id).ok_or_else(missing)?;
+                let open = inner.open.get(id).ok_or_else(missing)?;
+                let preview = open
+                    .messages
+                    .iter()
+                    .find(|m| m.id == image.message_id)
+                    .and_then(|m| m.preview_jpegs.get(image.index as usize))
+                    .ok_or_else(missing)?;
+                (preview.clone(), Some(source.clone()))
+            }
+            _ => return Err(missing()),
+        };
+        if preview.sha256.as_slice() != image.sha256 {
+            return Err(missing());
+        }
+        let bytes = if let Some(data) = inline_image::original(&preview) {
+            data
+        } else {
+            let source = source.ok_or_else(missing)?;
+            let uploads = self.config.attachment_root.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut viewer: Box<dyn Viewer> = if codex_history::is(&source) {
+                    Box::new(codex_history::History::new(source.clone()))
+                } else if let Some((records, hooks)) = source.provider.jsonl() {
+                    Box::new(jsonl::JsonlViewer::open(&source, records, hooks))
+                } else {
+                    return None;
+                };
+                inline_image::recover(preview, || {
+                    if let Ok(mut read) = viewer.poll() {
+                        attachments::project(uploads.as_deref(), &source.id, &mut read.messages);
+                    }
+                })
+            })
+            .await
+            .map_err(|e| Error::Io(e.to_string()))?
+            .ok_or_else(missing)?
+        };
+        if offset >= bytes.len() {
+            return Err(missing());
+        }
+        let end = (offset + IMAGE_CHUNK).min(bytes.len());
+        Ok(muster_proto::v1::FileContent {
+            path: String::new(),
+            content: bytes[offset..end].to_vec(),
+            truncated: end < bytes.len(),
+        })
+    }
+
     pub async fn history_page(
         self: &Arc<Self>,
         request: &muster_proto::v1::AgentMessagesRequest,

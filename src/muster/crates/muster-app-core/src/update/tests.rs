@@ -4215,7 +4215,10 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         .map(|m| m.device_id.as_str())
         .collect();
     assert_eq!(hosts, ["mini"], "only an online Mac hosts a desktop app");
-    assert_eq!(view.native_create_apps, ["claude", "codex", "orca-ide"]);
+    assert_eq!(
+        view.native_create_apps,
+        ["claude", "codex", "orca-ide", "deepseek"]
+    );
     let input = app::NativeCreate {
         device_id: "mini".into(),
         provider: "codex".into(),
@@ -5089,7 +5092,7 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
     assert_eq!(opened(&mut state), "mini");
 }
 
-/// Orca is offered last, and only on a Mac that says Orca keeps its data
+/// Orca is offered only on a Mac that says Orca keeps its data
 /// there; its optional field then names an Orca agent, and a creation
 /// elsewhere is refused before anything is sent.
 #[tokio::test]
@@ -5126,7 +5129,25 @@ async fn the_new_session_form_offers_orca_only_where_the_mac_has_it() {
             .collect()
     };
     assert_eq!(apps(&state, "mini"), ["claude", "codex"]);
-    assert_eq!(apps(&state, "studio"), ["claude", "codex", "orca-ide"]);
+    assert_eq!(
+        apps(&state, "studio"),
+        [
+            "claude",
+            "codex",
+            "orca-ide",
+            "orca-codex",
+            "orca-claude",
+            "orca-dsh",
+            "orca-agent"
+        ]
+    );
+    let mut legacy = host(true);
+    legacy
+        .services
+        .retain(|s| s != muster_proto::ORCA_AGENT_CREATE);
+    state.manual_devices.insert("mini".into(), legacy);
+    assert_eq!(apps(&state, "mini"), ["claude", "codex", "orca-ide"]);
+    state.manual_devices.insert("mini".into(), host(false));
 
     new_session::select(
         &mut state,
@@ -5178,6 +5199,78 @@ async fn the_new_session_form_offers_orca_only_where_the_mac_has_it() {
         (draft.provider.as_str(), draft.model.as_str()),
         ("orca-ide", "dsh")
     );
+}
+
+#[tokio::test]
+async fn new_session_distinguishes_named_orca_agents_from_standalone_dsh() {
+    let (_dir, ctx, mut state) = phone().await;
+    state.network = Some(network_of(vec![mac("studio", "online")]));
+    state.manual_devices.insert(
+        "studio".into(),
+        v1::DeviceInfo {
+            platform: "macos".into(),
+            services: [
+                "agent",
+                "agent.native_create.v1",
+                muster_proto::ORCA_IDE_CREATE,
+                muster_proto::ORCA_AGENT_CREATE,
+                muster_proto::DSH_CREATE,
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            ..Default::default()
+        },
+    );
+    for (provider, typed, canonical, agent) in [
+        ("orca-codex", "stale", "orca-ide", "codex"),
+        ("orca-claude", "", "orca-ide", "claude"),
+        ("orca-dsh", "", "orca-ide", "dsh"),
+        ("orca-agent", "", "orca-ide", "orca-agent"),
+        (
+            "orca-ide",
+            "orca-claude-agent-teams",
+            "orca-ide",
+            "claude-agent-teams",
+        ),
+        ("orca-ide", "orca-agent", "orca-ide", "orca-agent"),
+        ("deepseek", "stale", "deepseek", ""),
+    ] {
+        state.agents.native_creating = false;
+        state.agents.native_create_draft = None;
+        new_session::select(
+            &mut state,
+            &ctx,
+            app::NewSessionSelect {
+                device_id: "studio".into(),
+                provider: provider.into(),
+            },
+        );
+        let form = new_session::view(&state);
+        assert_eq!(form.provider, provider);
+        assert!(form.requires_unlocked);
+        assert_eq!(form.fixed_target, provider != "orca-ide");
+        if form.fixed_target {
+            assert!(form.models.is_empty());
+        }
+        new_session::create(
+            &mut state,
+            &ctx,
+            app::NewSessionCreate {
+                device_id: "studio".into(),
+                provider: provider.into(),
+                model: typed.into(),
+                directory: "/srv/example".into(),
+                prompt: "Synthetic message".into(),
+                ..Default::default()
+            },
+        );
+        let draft = state.agents.native_create_draft.as_ref().unwrap();
+        assert_eq!(
+            (draft.provider.as_str(), draft.model.as_str()),
+            (canonical, agent)
+        );
+    }
 }
 
 #[tokio::test]

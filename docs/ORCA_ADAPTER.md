@@ -131,7 +131,10 @@ In Agents, choose **New session**, a Mac, then **Orca**, an absolute
 directory that is an Orca workspace on that Mac, and a first message. The
 optional field names the Orca agent; leave it empty for Orca's default. The
 form suggests Orca's agent IDs (`dsh`, `codex`, `claude` and others), and
-the Mac checks that Orca offers the one chosen.
+the Mac checks that Orca offers the one chosen. Hosts with agent selection
+also offer direct choices such as `orca-codex`, `orca-claude`, `orca-dsh`
+and `orca-agent`. A prefixed ID works in the generic field too. The
+standalone **DSH** entry creates in DeepSeek Harness ([ADR 0027](adr/0027-new-session-targets.md)).
 
 Orca is listed after Claude and Codex, and only on a Mac that advertises
 `agent.native_create.orca-ide.v1` (`muster_proto::ORCA_IDE_CREATE`). musterd

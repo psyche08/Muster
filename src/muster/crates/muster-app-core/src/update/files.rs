@@ -184,6 +184,101 @@ pub(super) fn open_change(state: &mut State, request: app::OpenChange) {
     state.go(Screen::File);
 }
 
+pub(super) fn open_image(
+    state: &mut State,
+    ctx: &Ctx,
+    image: v1::TranscriptImage,
+    preview: Vec<u8>,
+) {
+    if preview.is_empty() || preview.len() > 16 * 1024 {
+        return;
+    }
+    let Some((device, session)) = chat_target(state) else {
+        return;
+    };
+    state.file_revision += 1;
+    let revision = state.file_revision;
+    state.file = Some(app::FileView {
+        device_id: device.clone(),
+        session: session.clone(),
+        transcript_image: true,
+        loading: true,
+        ..Default::default()
+    });
+    state.go(Screen::File);
+    let self_id = state.self_id.clone();
+    let backend = ctx.backend.clone();
+    spawn(ctx, async move {
+        let load = async {
+            if image.sha256.len() != 32 {
+                return None;
+            }
+            let client = backend.client_for(&device, &self_id).await.ok()?;
+            original_image(&client, &session, image).await
+        };
+        let bytes = tokio::time::timeout(std::time::Duration::from_secs(45), load)
+            .await
+            .ok()
+            .flatten();
+        let result = Ok(v1::FileContent {
+            path: String::new(),
+            truncated: bytes.is_none(),
+            content: bytes.unwrap_or(preview),
+        });
+        Msg::File {
+            revision,
+            device,
+            session,
+            path: String::new(),
+            result,
+        }
+    });
+}
+
+async fn original_image(
+    client: &Client,
+    session: &str,
+    mut image: v1::TranscriptImage,
+) -> Option<Vec<u8>> {
+    use muster_proto::attachments::IMAGE_LIMIT;
+    let mut bytes = Vec::new();
+    while bytes.len() < IMAGE_LIMIT {
+        image.offset = bytes.len() as u32;
+        let request = v1::AgentMessagesRequest {
+            session: session.into(),
+            image: Some(image.clone()),
+            tail: 1,
+            ..Default::default()
+        };
+        let Resp::FileContent(chunk) = unary(client, Req::AgentMessages(request)).await.ok()?
+        else {
+            return None;
+        };
+        if append_image(&mut bytes, chunk, &image.sha256)? {
+            return Some(bytes);
+        }
+    }
+    None
+}
+
+fn append_image(bytes: &mut Vec<u8>, chunk: v1::FileContent, expected: &[u8]) -> Option<bool> {
+    use muster_proto::attachments::{IMAGE_CHUNK, IMAGE_LIMIT};
+    use sha2::{Digest, Sha256};
+    if !chunk.path.is_empty()
+        || chunk.content.is_empty()
+        || chunk.content.len() > IMAGE_CHUNK
+        || (chunk.truncated && chunk.content.len() != IMAGE_CHUNK)
+        || bytes.len() + chunk.content.len() > IMAGE_LIMIT
+    {
+        return None;
+    }
+    bytes.extend(chunk.content);
+    if chunk.truncated {
+        return Some(false);
+    }
+    (&Sha256::digest(bytes)[..] == expected).then_some(true)
+}
+
 pub(super) fn open_file(state: &mut State, ctx: &Ctx, path: String) {
     let Some((device, session)) = chat_target(state) else {
         return;
@@ -354,4 +449,38 @@ pub(super) fn msg_git(
         }
         Err(error) => state.toast(format!("git: {error}"), true),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn transcript_image_rejects_incomplete_or_mismatched_chunks() {
+    use sha2::{Digest, Sha256};
+    let part = |content: &[u8], truncated| v1::FileContent {
+        content: content.to_vec(),
+        truncated,
+        ..Default::default()
+    };
+    let head = vec![7; muster_proto::attachments::IMAGE_CHUNK];
+    let expected = Sha256::new()
+        .chain_update(&head)
+        .chain_update(b"end")
+        .finalize();
+    let mut bytes = Vec::new();
+    assert_eq!(append_image(&mut bytes, part(b"", true), &expected), None);
+    assert_eq!(
+        append_image(&mut bytes, part(b"short", true), &expected),
+        None
+    );
+    assert_eq!(
+        append_image(&mut bytes, part(&head, true), &expected),
+        Some(false)
+    );
+    assert_eq!(
+        append_image(&mut bytes.clone(), part(b"bad", false), &expected),
+        None
+    );
+    assert_eq!(
+        append_image(&mut bytes, part(b"end", false), &expected),
+        Some(true)
+    );
 }

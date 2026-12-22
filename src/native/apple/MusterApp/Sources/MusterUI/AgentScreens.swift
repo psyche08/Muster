@@ -545,6 +545,7 @@ struct ChatView: View {
         #endif
         .environment(\.executeCode, { core.codeAction(.preview, id: $0) })
         .environment(\.loadWork, { core.agentLoadWork($0) })
+        .environment(\.openTranscriptImage, { core.openTranscriptImage($0, preview: $1) })
         .sheet(isPresented: Binding(get: { chat.hasCodePreview }, set: { if !$0 { core.codeAction(.dismiss) } })) {
             CodeExecutionPreview(preview: chat.codePreview, cancel: { core.codeAction(.dismiss) }, run: {
                 core.codeAction(.run, id: chat.codePreview.id); contentTab = "Terminal"
@@ -899,6 +900,17 @@ struct AdmittedSendRow: View, Equatable {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct OpenTranscriptImageKey: EnvironmentKey {
+    static let defaultValue: (Muster_V1_TranscriptImage, Data) -> Void = { _, _ in }
+}
+
+extension EnvironmentValues {
+    var openTranscriptImage: (Muster_V1_TranscriptImage, Data) -> Void {
+        get { self[OpenTranscriptImageKey.self] }
+        set { self[OpenTranscriptImageKey.self] = newValue }
     }
 }
 
@@ -1261,7 +1273,11 @@ struct MessageBubble: View, Equatable {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(message.previewJpegs.indices, id: \.self) { index in
                     if let image = rasterThumbnail(message.previewJpegs[index], size: 480) {
-                        TranscriptImage(image: image, data: message.previewJpegs[index])
+                        TranscriptImage(image: image, data: message.previewJpegs[index], reference: .with {
+                            $0.messageID = message.id
+                            $0.index = UInt32(index)
+                            if message.imageSha256.indices.contains(index) { $0.sha256 = message.imageSha256[index] }
+                        })
                     }
                 }
                 if MessagePartDisplay.usesParts(parts, rendering: rendering) {

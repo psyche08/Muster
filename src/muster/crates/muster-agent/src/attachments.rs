@@ -120,7 +120,7 @@ fn binding(session: &str, name: &str, bytes: &[u8]) -> [u8; 32] {
     hash.finalize().into()
 }
 
-fn previews(root: &Path, session: &str, upload: &Upload<'_>) -> Vec<Vec<u8>> {
+fn previews(root: &Path, session: &str, upload: &Upload<'_>) -> Vec<crate::model::Preview> {
     if session.is_empty() || upload.batch.parent() != Some(root) {
         return Vec::new();
     }
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(view.text, "Viewed image: Example image.png");
         let p = previews(&root, "alpha", &upload);
         assert_eq!(p.len(), 1);
-        assert!(p[0].starts_with(&[255, 216]));
+        assert!(p[0].jpeg.starts_with(&[255, 216]));
         assert!(previews(&root, "other", &upload).is_empty());
         assert!(previews(dir.path(), "alpha", &upload).is_empty());
         assert!(parse(&prompt.replace("0-Example", "1-Example")).is_none());

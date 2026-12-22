@@ -332,9 +332,7 @@ impl SessionRoute {
 }
 
 /// The apps a client offers for a new session on a Mac, in the order they
-/// are offered. A Mac also creates a DeepSeek Harness session on a direct
-/// request and from the Multica workbench (ADR 0012 §4), which no client
-/// offers here.
+/// are offered. Clients filter plugin apps by device capabilities (ADR 0027).
 pub fn creatable() -> Vec<&'static str> {
     let mut offered: Vec<_> = Provider::all()
         .filter_map(|p| Some((p.driver().creation_rank()?, p.as_str())))
@@ -772,10 +770,10 @@ mod tests {
         }
     }
 
-    /// Creation is offered in Claude, Codex and Orca, in that order.
+    /// Plugin apps follow the two AX providers.
     #[test]
-    fn creation_is_offered_in_claude_codex_then_orca() {
-        assert_eq!(creatable(), ["claude", "codex", "orca-ide"]);
+    fn creation_is_offered_in_claude_codex_orca_and_dsh() {
+        assert_eq!(creatable(), ["claude", "codex", "orca-ide", "deepseek"]);
     }
 
     fn offered(provider: &str, domain: Domain) -> Vec<Capability> {

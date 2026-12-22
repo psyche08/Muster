@@ -17,7 +17,7 @@
     <NeutralLanguage>en</NeutralLanguage>
     <DefineConstants Condition="'$(MusterIsolatedDevelopment)' == 'true'">$(DefineConstants);MUSTER_ISOLATED_DEVELOPMENT</DefineConstants>
     <Version>1.9.7</Version>
-    <MusterBuildNumber>327</MusterBuildNumber>
+    <MusterBuildNumber>328</MusterBuildNumber>
     <AssemblyVersion>$(Version).$(MusterBuildNumber)</AssemblyVersion>
     <!-- MSI compares this before removing the older product. Keep it monotonic
          when the display label in AssemblyVersion moves back. -->

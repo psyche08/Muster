@@ -938,6 +938,9 @@
   <data name="new_session_places" xml:space="preserve">
     <value>Recent, projects and environments</value>
   </data>
+  <data name="new_session_unlocked" xml:space="preserve">
+    <value>Unlock the Mac before creating this session. The app must be ready to receive the first message.</value>
+  </data>
   <data name="new_session_prompt_help" xml:space="preserve">
     <value>Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.</value>
   </data>

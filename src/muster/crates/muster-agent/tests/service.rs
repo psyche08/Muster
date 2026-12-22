@@ -1798,3 +1798,88 @@ async fn archiving_a_cli_session_ends_its_child_only_when_idle() {
     assert!(alive(busy_pid), "a busy session's child was ended");
     assert_eq!(cli.session(&busy).unwrap().process_state, "running");
 }
+
+#[tokio::test]
+async fn transcript_image_reassembles_original_only_in_its_session_and_slot() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use muster_proto::{attachments::IMAGE_CHUNK, v1::TranscriptImage};
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let day = dir.path().join("sessions/2026/09/24");
+    std::fs::create_dir_all(&day).unwrap();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let other = "22222222-2222-4222-8222-222222222222";
+    let mut img = image::RgbImage::new(1200, 720);
+    let mut seed = 7u32;
+    for byte in img.as_mut() {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        *byte = (seed >> 24) as u8;
+    }
+    let mut output = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut output, image::ImageFormat::Png).unwrap();
+    let bytes = output.into_inner();
+    assert!(bytes.len() > 2 * IMAGE_CHUNK);
+    for session in [id, other] {
+        let mut file =
+            std::fs::File::create(day.join(format!("rollout-2026-09-24T10-00-00-{session}.jsonl")))
+                .unwrap();
+        writeln!(
+            file,
+            r#"{{"type":"session_meta","payload":{{"id":"{session}","cwd":"/example"}}}}"#
+        )
+        .unwrap();
+        writeln!(file, r#"{{"type":"turn_context","payload":{{}}}}"#).unwrap();
+        let part = if session == id {
+            serde_json::json!({"type":"input_image","image_url":format!("data:image/png;base64,{}",STANDARD.encode(&bytes))})
+        } else {
+            serde_json::json!({"type":"input_text","text":"Sample"})
+        };
+        writeln!(file, "{}",serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[part]}})).unwrap();
+    }
+    let service = codex_service(dir.path());
+    service.rescan().await;
+    let rows = service.messages(id, 10, None).await.unwrap().0;
+    let row = rows.iter().find(|m| !m.preview_jpegs.is_empty()).unwrap();
+    assert!(row.preview_jpegs[0].len() <= 16 * 1024);
+    let mut query = TranscriptImage {
+        message_id: row.id.clone(),
+        sha256: row.image_sha256[0].clone(),
+        ..Default::default()
+    };
+    assert_eq!(query.sha256, Sha256::digest(&bytes).to_vec());
+    assert!(service.transcript_image(other, &query).await.is_err());
+    for bad in [
+        TranscriptImage {
+            message_id: "missing".into(),
+            ..query.clone()
+        },
+        TranscriptImage {
+            index: 1,
+            ..query.clone()
+        },
+        TranscriptImage {
+            sha256: vec![0; 32],
+            ..query.clone()
+        },
+        TranscriptImage {
+            offset: 17,
+            ..query.clone()
+        },
+        TranscriptImage {
+            offset: 3 * IMAGE_CHUNK as u32,
+            ..query.clone()
+        },
+    ] {
+        assert!(service.transcript_image(id, &bad).await.is_err());
+    }
+    let mut assembled = Vec::new();
+    loop {
+        let part = service.transcript_image(id, &query).await.unwrap();
+        assembled.extend(part.content);
+        if !part.truncated {
+            break;
+        }
+        query.offset = assembled.len() as u32;
+    }
+    assert!(assembled == bytes);
+}
