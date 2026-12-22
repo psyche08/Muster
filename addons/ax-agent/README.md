@@ -341,3 +341,11 @@ options and the MCP server.
 Not covered: a real model, the real `muster ax` commands and musterd's
 gateway, and Accessibility on a Mac. Those need an installed Muster with the
 AX agent configured.
+
+## Native recovery
+
+The macOS daemon uses the same AX agent gateway for a constrained recovery
+turn on native provider failures. It offers only tools specific to the
+failed stage. The standalone CLI's deny list still covers provider apps.
+No installation of the Python CLI or change to its app list is needed for
+the built-in tools. See [ADR 0006](../../docs/adr/0006-accessibility-control.md).

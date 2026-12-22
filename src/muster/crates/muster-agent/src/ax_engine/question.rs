@@ -672,6 +672,27 @@ impl<E> Tree<E> {
                         && self.command(form, cards.next).is_some())))
     }
 
+    /// The AX agent's form tool can additionally prove a prompt split
+    /// across sibling static texts. Keep the same choice, recap, unique
+    /// form, composer boundary and submit requirements.
+    pub fn recovered_form(
+        &self,
+        pending: &PendingInteraction,
+        question: &InteractionQuestion,
+        cards: &Questions,
+        require_submit: bool,
+    ) -> Option<Form> {
+        let labels = self.prompt_labels(pending, question);
+        let form = self.form_labels(
+            question,
+            cards,
+            &labels,
+            crate::claude_cards::is_wrap(pending).then_some(pending.prompt.as_str()),
+            true,
+        )?;
+        (!require_submit || self.command(&form, cards.submit).is_some()).then_some(form)
+    }
+
     pub fn ready_form(
         &self,
         pending: &PendingInteraction,
@@ -812,6 +833,37 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn ax_recovery_resolves_only_complete_split_questions() {
+        let q = question("0", "Continue now?");
+        let pending = PendingInteraction {
+            questions: vec![q.clone()],
+            ..Default::default()
+        };
+        let mut tree = Tree {
+            nodes: vec![
+                node(None, "AXGroup", ""),
+                node(Some(0), "AXGroup", ""),
+                node(Some(1), "AXStaticText", "Continue"),
+                node(Some(1), "AXStaticText", "now?"),
+                node(Some(0), "AXButton", "Yes"),
+            ],
+        };
+        assert!(tree.ready_form(&pending, &q, claude(), false).is_none());
+        assert_eq!(
+            tree.recovered_form(&pending, &q, claude(), false)
+                .unwrap()
+                .choices,
+            [4]
+        );
+        assert!(tree.recovered_form(&pending, &q, claude(), true).is_none());
+        tree.nodes.push(node(Some(1), "AXStaticText", "more"));
+        assert!(tree.recovered_form(&pending, &q, claude(), false).is_none());
+        tree.nodes.pop();
+        tree.nodes.push(node(Some(0), "AXButton", "Yes"));
+        assert!(tree.recovered_form(&pending, &q, claude(), false).is_none());
+    }
+
     fn collapsed_question(label: &str) -> (Tree, PendingInteraction) {
         // Reduced structure from the installed frontend's question wrapper:
         // question text and an Answer question button reopen its reply panel.

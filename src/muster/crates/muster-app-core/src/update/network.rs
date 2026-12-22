@@ -921,10 +921,14 @@ pub(super) fn msg_update_checked(
         Ok(Some(candidate)) => {
             state.desktop_update.version = candidate.version();
             state.desktop_update.status = "available".into();
+            log::info!("desktop update check completed: available");
             state.desktop_update.can_download = true;
             state.update_candidate = Some(candidate);
         }
-        Ok(None) => state.desktop_update.status = "current".into(),
+        Ok(None) => {
+            state.desktop_update.status = "current".into();
+            log::info!("desktop update check completed: current");
+        }
         // Settings shows the error only while it is open; app.log keeps it
         // for the unattended checks nobody watches (ADR 0021).
         Err(e) => {

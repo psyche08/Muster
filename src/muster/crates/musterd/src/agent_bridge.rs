@@ -21,7 +21,11 @@ const SCAN: Duration = Duration::from_secs(3);
 /// `queues` lets the scan stand aside while an operation drives the app:
 /// a concurrent AX walk of the same app only slows that operation down.
 #[cfg(target_os = "macos")]
-pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues) {
+pub(crate) async fn native_apps(
+    daemon: std::sync::Weak<crate::Daemon>,
+    agent: Arc<AgentService>,
+    queues: ProviderQueues,
+) {
     use muster_platform::macos::native_app::{NativeAppController, app_pids, discover, profiles};
     let mut last_error: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
@@ -76,19 +80,26 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
                             continue;
                         }
                     }
-                    match NativeAppController::attach(
-                        profile,
-                        pid,
+                    let run = crate::ax_recovery::task(
+                        daemon.clone(),
+                        profile.provider(),
                         &session,
-                        resolver.clone(),
-                        agent.controller_events(),
-                        agent.question_source(&session),
-                        agent.send_receipt_source(&session),
-                        agent.queue_source(&session),
-                        agent.desktop_write_guard(&session),
-                        agent.controller_runtime(),
-                    )
-                    .await
+                        true,
+                    );
+                    match run
+                        .scope(NativeAppController::attach(
+                            profile,
+                            pid,
+                            &session,
+                            resolver.clone(),
+                            agent.controller_events(),
+                            agent.question_source(&session),
+                            agent.send_receipt_source(&session),
+                            agent.queue_source(&session),
+                            agent.desktop_write_guard(&session),
+                            agent.controller_runtime(),
+                        ))
+                        .await
                     {
                         Ok(controller) => {
                             if agent.attach_native(controller as Arc<dyn Controller>) {

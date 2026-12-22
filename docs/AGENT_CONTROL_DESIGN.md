@@ -497,3 +497,12 @@ keeps profile strings and replaces other text, and are kept as fixtures in
 - Never submit a test answer to a real work conversation. A combined
   option-and-Other answer from a phone has been confirmed on a live card;
   multi-page Claude and Codex cards still need a live unanswered card.
+
+## Native AX agent recovery
+
+A native Codex or Claude operation may ask the configured AX agent for
+one recovery tool. The native controller re-reads the target and enforces
+its original guards. The model cannot supply text, answers, coordinates
+or a different session. After possible delivery only evidence is checked.
+A diagnostic records the stage, decision and outcome without window content.
+Background observation is read-only and rate limited.

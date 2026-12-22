@@ -12,6 +12,7 @@
 use muster_agent::ax_engine::failure::{self, Class};
 use muster_agent::ax_engine::settle;
 use muster_agent::ax_engine::surface::Look;
+use muster_agent::ax_recovery::{self, Stage, Tool};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -547,6 +548,7 @@ pub struct PreparedSession {
 use muster_agent::native_runtime::NativeConsole;
 
 struct NavigationHost<'a> {
+    dispatched: std::sync::atomic::AtomicBool,
     profile: &'static AppProfile,
     pid: u32,
     start: u64,
@@ -718,6 +720,8 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         muster_agent::native_navigation::restore::Navigation::expand(
             target,
             || {
+                self.dispatched
+                    .store(true, std::sync::atomic::Ordering::Release);
                 toggle.control.press().map_err(|_| {
                     Error::Unavailable("parent disclosure press failed; not retried".into())
                 })
@@ -750,6 +754,8 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         }
         permit.check(self.generation())?;
         muster_agent::native_navigation::restore::dispatch(false);
+        self.dispatched
+            .store(true, std::sync::atomic::Ordering::Release);
         let pressed = control.press_timed();
         match pressed.failure("navigation_press") {
             None => Ok(()),
@@ -835,6 +841,7 @@ pub async fn select_session(
         app.enable_manual_accessibility();
         let focus = super::events::foreground_owner();
         let host = NavigationHost {
+            dispatched: false.into(),
             profile,
             pid,
             start,
@@ -854,8 +861,37 @@ pub async fn select_session(
             },
             inspect_uncovered: inspect && !covered,
         };
-        let (surface, generation) =
-            muster_agent::native_navigation::select(&host, Default::default()).await?;
+        use muster_agent::native_navigation::Host as _;
+        let initial = host.generation();
+        let select = || muster_agent::native_navigation::select(&host, Default::default());
+        let (surface, generation) = match select().await {
+            Ok(found) => found,
+            Err(error) => {
+                host.check()?;
+                host.check_navigation()?;
+                muster_agent::native_navigation::check_generation(initial, host.generation())?;
+                let dispatched = host.dispatched.load(std::sync::atomic::Ordering::Acquire);
+                let stage = if dispatched {
+                    Stage::Receipt
+                } else {
+                    Stage::Navigation
+                };
+                let Some(_) = ax_recovery::request(profile.provider(), &session, stage, 0).await
+                else {
+                    return Err(error);
+                };
+                host.check()?;
+                host.check_navigation()?;
+                muster_agent::native_navigation::check_generation(initial, host.generation())?;
+                host.refresh_renderer(ax::WALK_BUDGET)?;
+                if dispatched {
+                    // Even a failed press might already have navigated.
+                    (host.surface()?.ok_or(error)?, initial)
+                } else {
+                    select().await?
+                }
+            }
+        };
         trace.finish();
         Ok(PreparedSession {
             profile,
@@ -1728,7 +1764,22 @@ impl NativeAppController {
         app.enable_manual_accessibility();
         let generation = target_input_generation(pid);
         let root = super::session_window::for_profile(&app, profile.controls())?;
-        let surface = find_surface(profile, &root, session, &resolver)?;
+        let surface = match find_surface(profile, &root, session, &resolver) {
+            Ok(surface) => surface,
+            Err(error) => {
+                if ax_recovery::request(profile.provider(), session, Stage::Frame, 0)
+                    .await
+                    .is_none()
+                    || codesign::process_start(pid) != Some(start)
+                    || screen_locked()
+                    || target_input_generation(pid) != generation
+                {
+                    return Err(error);
+                }
+                app.enable_manual_accessibility();
+                find_surface(profile, &root, session, &resolver)?
+            }
+        };
         Self::attach_prepared(
             PreparedSession {
                 profile,
@@ -1806,7 +1857,8 @@ impl NativeAppController {
             interaction_epoch: rand::random(),
             next_interaction: std::sync::atomic::AtomicU64::new(1),
         });
-        runtime.spawn(controller.clone().poll_loop());
+        let observer = ax_recovery::current();
+        runtime.spawn(controller.clone().poll_loop(observer));
         Ok(controller)
     }
 
@@ -1814,6 +1866,47 @@ impl NativeAppController {
     /// apps does not change it (ADR 0006).
     fn input_generation(&self) -> u64 {
         target_input_generation(self.pid)
+    }
+
+    // Re-resolve only the bound session, after the model turn and the
+    // same process, console and input checks as the original task.
+    async fn recover_view(&self, stage: Stage, generation: u64, nodes: usize) -> Option<Tool> {
+        let live = || {
+            codesign::process_start(self.pid) == Some(self.start)
+                && !screen_locked()
+                && ax::trusted()
+                && self.input_generation() == generation
+                && muster_agent::control_guard::check().is_ok()
+        };
+        if !live() {
+            return None;
+        }
+        let tool =
+            ax_recovery::request(self.profile.provider(), &self.session, stage, nodes).await?;
+        if !live() {
+            return None;
+        }
+        // A user task may have started during a background model turn.
+        // Do not keep the write permit across the network request.
+        let _idle = if stage == Stage::Observation {
+            Some(self.write.try_lock().ok()?)
+        } else {
+            None
+        };
+        self.app.enable_manual_accessibility();
+        let area = self.surface.lock().unwrap().web_area.clone();
+        if self.operation_root().ok()?.contains(&area)
+            && (self.resolver)(&WebAreaKey::of(&area)).as_deref() == Some(self.session.as_str())
+        {
+            self.app.query_renderer(&area);
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let fresh = self.fresh_surface().ok()?;
+        if !live() || self.operation_root().ok()? != fresh.root {
+            return None;
+        }
+        *self.surface.lock().unwrap() = fresh;
+        Some(tool)
     }
 
     fn operation_root(&self) -> Result<Element, Error> {
@@ -1935,7 +2028,7 @@ impl NativeAppController {
         .to_string())
     }
 
-    async fn poll_loop(self: Arc<Self>) {
+    async fn poll_loop(self: Arc<Self>, observer: Option<Arc<ax_recovery::Run>>) {
         use super::ax_port::{Priority, with_priority};
         let mut previous_process = None;
         let mut next_observation = std::time::Instant::now();
@@ -1999,6 +2092,19 @@ impl NativeAppController {
             // The background look gives way to a client's operation on the
             // same app.
             if let Err(error) = with_priority(Priority::Observation, || self.check_identity()) {
+                if let Some(run) = &observer
+                    && !self.unconfirmed.is_unconfirmed()
+                    && self.write.try_lock().is_ok()
+                    && run
+                        .observer()
+                        .scope(self.recover_view(Stage::Observation, self.input_generation(), 0))
+                        .await
+                        .is_some()
+                {
+                    backoff.succeeded();
+                    next_observation = std::time::Instant::now() + backoff.delay();
+                    continue;
+                }
                 next_observation = std::time::Instant::now() + backoff.failed();
                 if backoff.first_failure() {
                     log::info!(
@@ -2361,7 +2467,12 @@ impl NativeAppController {
                 "text must be 1 byte to 64 KiB without control characters".into(),
             ));
         }
-        self.check_identity()?;
+        let initial = self.input_generation();
+        if let Err(error) = self.check_identity()
+            && self.recover_view(Stage::Frame, initial, 0).await.is_none()
+        {
+            return Err(error);
+        }
         self.composer_question_guard(expected)?;
         if (self.question_source)().is_some_and(|s| {
             s.iter()
@@ -2386,7 +2497,7 @@ impl NativeAppController {
         // Preparation is read-only. A brief input change here may settle;
         // every retry resolves this exact session and reads its draft afresh.
         trace.stage("prepare_draft");
-        let ((mut action, composer, working_view), generation) =
+        let prepare = || {
             muster_agent::control_guard::prepare_stable(
                 || self.input_generation(),
                 || {
@@ -2413,7 +2524,20 @@ impl NativeAppController {
                     Ok((action, composer, working_view))
                 },
             )
-            .await?;
+        };
+        let ((mut action, composer, working_view), generation) = match prepare().await {
+            Err(error @ Error::Unavailable(_)) => {
+                if self
+                    .recover_view(Stage::Composer, initial, 0)
+                    .await
+                    .is_none()
+                {
+                    return Err(error);
+                }
+                prepare().await?
+            }
+            result => result?,
+        };
         muster_agent::control_guard::check()?;
         if self.input_generation() != generation {
             return Err(Error::Conflict(
@@ -2471,7 +2595,7 @@ impl NativeAppController {
         trace.stage("draft_echo");
         // Setting AXValue can rebuild Electron's composer and send button.
         // Re-resolve only this verified session, then confirm the exact draft.
-        let started = std::time::Instant::now();
+        let mut started = std::time::Instant::now();
         let mut readiness = muster_agent::native_send::DraftWait::default();
         // Content-free evidence for an unconfirmed draft: how the value differs
         // and whether Electron replaced the composer element meanwhile.
@@ -2573,6 +2697,15 @@ impl NativeAppController {
                 }
                 Readiness::Wait => {}
                 failure => {
+                    if self
+                        .recover_view(Stage::Send, generation, buttons.len())
+                        .await
+                        .is_some()
+                    {
+                        // Re-read the existing echo. Never type the draft a second time.
+                        started = std::time::Instant::now();
+                        continue;
+                    }
                     let message = match failure {
                         Readiness::EchoTimeout => {
                             log::warn!(
@@ -2708,6 +2841,15 @@ impl NativeAppController {
                     &self.session[..8.min(self.session.len())],
                     receipt_budget.as_millis()
                 );
+                if ax_recovery::request(self.profile.provider(), &self.session, Stage::Receipt, 0)
+                    .await
+                    == Some(Tool::Verify)
+                {
+                    self.unconfirmed.reconcile();
+                    if self.unconfirmed.confirmed_operation(&token) {
+                        break;
+                    }
+                }
                 return Err(Error::UnknownOutcome("Waiting for the provider's send receipt; delivery is unconfirmed, do not resend".into()));
             }
             if let Some(working) = &working_press
@@ -3004,7 +3146,13 @@ impl Controller for NativeAppController {
             self.app
                 .query_renderer(&self.surface.lock().unwrap().web_area);
         }
-        if !self.observe().await {
+        if !self.observe().await
+            && (self
+                .recover_view(Stage::Approval, generation, 0)
+                .await
+                .is_none()
+                || !self.observe().await)
+        {
             return Err(Error::Unavailable(
                 "Cannot refresh the permission card; no press sent".into(),
             ));
@@ -3190,16 +3338,31 @@ impl Controller for NativeAppController {
             .write
             .try_lock()
             .map_err(|_| Error::Conflict("Another native operation is in progress".into()))?;
-        self.check_identity()?;
-        let web_area = self.surface.lock().unwrap().web_area.clone();
-        let mut stop = None;
-        web_area.walk(|node| {
-            if self.profile.controls().stop.matches(node) {
-                stop = Some(node.clone());
-                return false;
-            }
-            true
-        });
+        let generation = self.input_generation();
+        let locate = || {
+            self.check_identity()?;
+            let web_area = self.surface.lock().unwrap().web_area.clone();
+            let mut stop = None;
+            web_area.walk(|node| {
+                if self.profile.controls().stop.matches(node) {
+                    stop = Some(node.clone());
+                    return false;
+                }
+                true
+            });
+            Ok::<_, Error>((web_area, stop))
+        };
+        let first = locate();
+        let (web_area, stop) = if !matches!(first, Ok((_, Some(_))))
+            && self
+                .recover_view(Stage::Stop, generation, 0)
+                .await
+                .is_some()
+        {
+            locate()?
+        } else {
+            first?
+        };
         let Some(stop) = stop else {
             let mut draft = false;
             web_area.walk(|node| {
@@ -3219,6 +3382,7 @@ impl Controller for NativeAppController {
         let before = self.stop_look(&web_area, STOP_LOOK_BUDGET);
         let mut trace = Trace::new("interrupt", self.profile.app.provider, &self.session);
         trace.stage("stop_press");
+        muster_agent::native_navigation::check_generation(generation, self.input_generation())?;
         muster_agent::control_guard::check()?;
         muster_agent::control_guard::delivery_attempt();
         let front = super::events::foreground_owner();

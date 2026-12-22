@@ -79,6 +79,8 @@ pub(crate) struct State {
     /// Held across every settings change and session opening, so a change
     /// read from one state never lands on another and no session opens
     /// with a key or endpoint a concurrent change just replaced.
+    #[cfg(target_os = "macos")]
+    pub(crate) recovery: crate::ax_recovery::Cooldown,
     settings: tokio::sync::Mutex<()>,
     pub(crate) gateway: crate::ax_gateway::Gateway,
 }
@@ -91,6 +93,8 @@ impl Default for State {
             // At most 2^24 − 1: short enough to type, far apart across
             // restarts.
             next: AtomicU64::new(u64::from(rand::random::<u32>() & 0x00ff_ffff)),
+            #[cfg(target_os = "macos")]
+            recovery: Default::default(),
             settings: tokio::sync::Mutex::new(()),
             gateway: crate::ax_gateway::Gateway::default(),
         }
@@ -976,6 +980,12 @@ async fn test(daemon: &Daemon) -> Result<Text, Error> {
             Err(error) => display!(ax::TEST_UNREACHABLE, error = error),
         },
     )
+}
+
+#[cfg(target_os = "macos")]
+pub(super) async fn recovery_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {
+    let _settings = daemon.ax_agent.settings.lock().await;
+    open_session(daemon).await
 }
 
 async fn open_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {

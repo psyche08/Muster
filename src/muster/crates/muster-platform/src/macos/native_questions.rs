@@ -439,6 +439,39 @@ impl NativeAppController {
         question: &InteractionQuestion,
         require_submit: bool,
     ) -> Result<(Tree, Form), Error> {
+        let mut nodes = 0;
+        let result = self
+            .wait_for_controls(pending, generation, question, require_submit, &mut nodes)
+            .await;
+        let Err(error @ Error::Unavailable(_)) = result else {
+            return result;
+        };
+        self.question_guard(pending, generation)?;
+        let Some(tool) = self.recover_view(Stage::Question, generation, nodes).await else {
+            return Err(error);
+        };
+        // Never re-enter the opener, page navigation or previous answers.
+        let tree = self.fresh_question_tree(pending, generation)?;
+        self.question_guard(pending, generation)?;
+        let form = if tool == Tool::Form {
+            tree.recovered_form(pending, question, cards(self.profile), require_submit)
+        } else {
+            tree.ready_form(pending, question, cards(self.profile), require_submit)
+        };
+        match form {
+            Some(form) => Ok((tree, form)),
+            None => Err(error),
+        }
+    }
+
+    async fn wait_for_controls(
+        &self,
+        pending: &PendingInteraction,
+        generation: u64,
+        question: &InteractionQuestion,
+        require_submit: bool,
+        nodes: &mut usize,
+    ) -> Result<(Tree, Form), Error> {
         let mut step = Step::new(
             if require_submit {
                 "question submit ready"
@@ -456,6 +489,7 @@ impl NativeAppController {
             }
             step.check()?;
             let tree = self.fresh_question_tree(pending, generation)?;
+            *nodes = tree.nodes.len();
             self.controls_step(&step, &tree, pending, question, require_submit)?;
             let matched_at = Instant::now();
             let form = tree.ready_form(pending, question, cards(self.profile), require_submit);

@@ -4353,7 +4353,9 @@ async fn native_operation(
     };
     #[cfg(target_os = "macos")]
     if let Some(app) = app {
-        return crate::navigation_restore::run(
+        let run =
+            crate::ax_recovery::task(Arc::downgrade(daemon), app.provider(), &destination, false);
+        let result = crate::navigation_restore::run(
             daemon,
             app,
             Some(&destination),
@@ -4364,9 +4366,51 @@ async fn native_operation(
             } else {
                 Default::default()
             },
-            operation,
+            run.clone().scope(operation),
         )
         .await;
+        let status = match &result {
+            Ok(Resp::OpResult(r)) => {
+                Status::try_from(r.status).map_or("unknown", |s| s.as_str_name())
+            }
+            Ok(_) => "ok",
+            Err(_) => "error",
+        };
+        let failed = match &result {
+            Ok(Resp::OpResult(r)) => matches!(
+                Status::try_from(r.status),
+                Ok(Status::Rejected | Status::Unknown)
+            ),
+            Ok(_) => false,
+            Err(_) => true,
+        };
+        if failed && !run.used() {
+            // No safe, more specific tool applied. Check the original
+            // operation only. Never resubmit from a terminal error.
+            use muster_agent::ax_recovery::{Stage, Tool, request};
+            if run
+                .clone()
+                .scope(request(app.provider(), &destination, Stage::Receipt, 0))
+                .await
+                == Some(Tool::Verify)
+            {
+                if what == "send" {
+                    let guard = agent.desktop_write_guard(&destination);
+                    guard.reconcile();
+                    log::info!("ax_recovery verify send_pending={}", guard.is_unconfirmed());
+                } else {
+                    let observed = agent.refresh_interactions(&destination).await.is_ok();
+                    log::info!("ax_recovery verify observation={observed}");
+                }
+            }
+        }
+        if run.used() || failed {
+            log::info!(
+                "ax_recovery operation={what} op={op_id:?} attempted={} outcome={status}",
+                run.used()
+            );
+        }
+        return result;
     }
     operation.await
 }

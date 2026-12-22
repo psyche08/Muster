@@ -386,3 +386,12 @@ entry here: what changed, why, and how it was verified.
   and `catboss_is_preferred_and_odd_files_are_no_gateway`, `musterd` test
   `a_running_gateway_fills_in_settings_never_set_up_once`, and app-core test
   `a_found_gateway_fills_in_unset_settings_once`.
+- 2026-12-22. The daemon also runs a constrained AX agent for native
+  recovery (ADR 0006). The external add-on still cannot drive providers.
+  Inside an authorized operation the agent can select one of the native
+  read and recovery tools over its existing model gateway. Only fixed
+  stage names, provider type and structural counts leave the controller.
+  A generic background session would lose the operation's authority and
+  delivery history. No key or general-purpose action handle reaches the
+  model. Check refusal, malformed replies, gateway lifetime and real model
+  availability separately.

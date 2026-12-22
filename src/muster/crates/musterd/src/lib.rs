@@ -9,6 +9,8 @@ mod agent_end_process;
 mod authorized_keys;
 mod ax_agent;
 mod ax_gateway;
+#[cfg(target_os = "macos")]
+mod ax_recovery;
 mod blackout;
 pub mod browser;
 pub mod build_info;
@@ -788,6 +790,7 @@ impl Daemon {
             && daemon.platform.accessibility().is_some()
         {
             let bridge = tokio::spawn(agent_bridge::native_apps(
+                Arc::downgrade(&daemon),
                 agent.clone(),
                 daemon.agent_operations.clone(),
             ));
