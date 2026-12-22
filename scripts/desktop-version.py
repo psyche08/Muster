@@ -28,8 +28,9 @@ PRE_194 = "040310fc411eb2fdfa0594ad57cd35a302c06d2c"  # Parent of the 1.9.4 vers
 PRE_194_RESTAMP = "a44b01b4a77c260e281e0ccd02bc587ec62148bc"
 PRE_195 = "b4dd6da4e63b81c86f6959ff2383b2da817c7bd2"  # Parent of the 1.9.5 version stamp.
 PRE_196 = "04b7192f95cf4fcb230c5e6a3eb2d1bb5fe298dc"  # Parent of the 1.9.6 integration.
+PRE_197 = "253f2a9e51727dabf673014d7f2a98d7c7601a57"  # Parent of the 1.9.7 integration.
 # Newest first. New milestones hold their product label until explicitly changed.
-MILESTONES = ((PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
+MILESTONES = ((PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
 HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 

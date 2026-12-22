@@ -51,7 +51,7 @@ clone and copyfile, exchangedata, extended attributes, ACL, mode, owner and
 flags. It blocks or only audits. Each rule has:
 
 - a **block list** (highest priority), matched by what a process claims;
-- an **allow list**, matched only by what its signature proves;
+- an **allow list**, matched by signing identity or executable path;
 - **others**: block or allow every process no entry decides;
 - whether Apple platform binaries are allowed;
 - an optional **policy** name. Rules that share a name and settings are one
@@ -62,6 +62,13 @@ List entries are `team:<TEAMID>`, `signing:<TEAMID>:<id>`,
 prefix makes the entry match any ancestor of the accessing process, not only
 the accessor. From the accessor upward, the closest named process decides;
 the block list wins at the same depth.
+
+Signature entries require valid, signed code that is not being debugged.
+Non-platform programs also need hardened runtime without `get-task-allow`
+or an invalid-page allowance. A program that disables library validation
+can still match for its own access, including code it loads as plug-ins.
+For a non-platform ancestor to grant access by signature through `tree:`,
+library validation must be in force.
 
 A new rule protects every operation, reading included. A block rule that
 protects reading also protects creating, renaming and hard-linking. A

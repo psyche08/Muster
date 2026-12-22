@@ -81,11 +81,12 @@ file access policy profile is decided here.
   settings, so every path of a policy carries the same notes.
   (amended 2026-12-21)
 - The block list matches what a process claims (team, signing ID, platform
-  flag and cdhash as the kernel reports them). The allow list matches only
-  what a signature proves: valid, signed, not debugged and, outside Apple's
-  platform, hardened runtime with library validation in force and no
-  `get-task-allow`. Anything else can be allowed only by path. (was 0378,
-  0522)
+  flag and cdhash as the kernel reports them). Signature entries on the
+  allow list require valid, signed, non-debugged code. Outside Apple's
+  platform they also require hardened runtime with `CS_GET_TASK_ALLOW` and
+  `CS_INVALID_ALLOWED` clear. Only a non-platform ancestor must additionally
+  have library validation in force (`CS_REQUIRE_LV` or `CS_FORCED_LV`).
+  Path entries match the executable path. (was 0378, 0522, amended 2026-12-22)
 - From the process that touches the file towards launchd, the closest
   process an entry names decides, and the block list wins at the same depth.
   The accessor is matched by every entry; an ancestor only by `tree:`
@@ -375,9 +376,9 @@ file access policy profile is decided here.
   are allowed. While an allowed process keeps such a mount, the files can be
   read below its mount point. The page names the exceptions and the
   exposure. (was 0378)
-- Signature exceptions do not match programs that disable library
-  validation or allow debugging, such as plug-in hosts and Debug builds;
-  they need a `path:` entry. (was 0378)
+- Direct access trusts any plug-ins the allowed executable loads, even
+  with library validation disabled. A signing ID or cdhash narrows the
+  set of trusted executables compared with an entire team. (amended 2026-12-22)
 - Siblings that share the first three characters of a rule's name, in any
   equivalent spelling, reach the extension and are allowed. (was 0378, 0522)
 - Volumes other than the startup disk can be unmounted and moved; block
@@ -500,3 +501,12 @@ file access policy profile is decided here.
   Verified with the `muster-fileguard` and `muster-app-core` tests and
   `swift test` on macOS; a site build carrying an exported policy, on a
   device, open.
+- 2026-12-22. A listed hardened CLI with flags `0x22010301` could not read
+  its settings because neither library validation bit was set. Team,
+  signing ID and cdhash entries now match the accessing executable in
+  this case, including a direct match against a `tree:` entry. A path
+  exception would trust replacements at that path. Keep the stricter
+  ancestor check to avoid extending access to other programs. All 83
+  engine and 30 C ABI crate tests passed, covering each identity, invalid
+  flags, refusal precedence and the process tree. Live extension
+  acceptance remains open.
