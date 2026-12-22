@@ -397,6 +397,14 @@ fn project_control(node: &Element) -> Option<CodexPicker> {
     CodexPicker::from_label(&value)
 }
 
+fn local_codex_mode(all: &[Element]) -> bool {
+    all.iter()
+        .any(|n| label(n, "Switch mode, current mode: Codex"))
+        && all.iter().any(|n| {
+            n.role() == "AXStaticText" && n.string("AXValue").as_deref() == Some("This computer")
+        })
+}
+
 fn selection_matches(
     provider: &str,
     page: &Element,
@@ -442,13 +450,7 @@ fn selection_matches(
         let labels: Vec<_> = all.iter().filter_map(project_control).collect();
         if let [CodexPicker::Selected(name)] = labels.as_slice()
             && (!require_codex_home || codex_home_heading(&all))
-            && all
-                .iter()
-                .any(|n| label(n, "Switch mode, current mode: Codex"))
-            && all.iter().any(|n| {
-                n.role() == "AXStaticText"
-                    && n.string("AXValue").as_deref() == Some("This computer")
-            })
+            && local_codex_mode(&all)
         {
             codex_project_state()
                 .and_then(|b| muster_agent::native_runtime::codex_project(&b, name, cwd))
@@ -1192,6 +1194,22 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                     ));
                 };
                 let tree = nodes(window)?;
+                if provider == "codex"
+                    && has_dialog(&tree)
+                    && draft_free_window(profile, window, &tree)
+                    && codex_picker::resume(&guard, window, cwd, tree.len()).await?
+                {
+                    guard.check()?;
+                    guard.shown = shown.take();
+                    break (
+                        guard,
+                        root,
+                        Some(BackgroundTarget {
+                            window: window.clone(),
+                            route: BackgroundRoute::Ready,
+                        }),
+                    );
+                }
                 if !safe_to_navigate(profile, window, &tree) {
                     return Err(conflict(
                         "Native window has a draft, dialog or ambiguous composer",

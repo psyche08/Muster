@@ -75,6 +75,26 @@ fn has_other_dialog<'a, T: PartialEq + 'a>(
     dialogs.any(|dialog| Some(dialog) != owned)
 }
 
+// Chromium can insert layout groups between the search and its dialog.
+// Require a single dialog on the page and a fresh descendant check.
+fn search_dialog<T>(
+    dialogs: impl Iterator<Item = T>,
+    owns_search: impl FnOnce(&T) -> bool,
+) -> Result<Option<T>, Error> {
+    match single(dialogs)? {
+        Some(dialog) if !owns_search(&dialog) => Err(conflict("Unexpected Codex dialog")),
+        dialog => Ok(dialog),
+    }
+}
+
+fn pinned_dialog(page: &Element, field: &Element) -> Result<Option<Element>, Error> {
+    search_dialog(nodes(page)?.into_iter().filter(is_dialog), |dialog| {
+        dialog.role() == "AXGroup"
+            && dialog.string("AXSubrole").as_deref() == Some("AXApplicationDialog")
+            && dialog.contains(field)
+    })
+}
+
 impl Picker<'_> {
     fn check(&self) -> Result<(), Error> {
         self.guard.check()?;
@@ -132,7 +152,12 @@ impl Picker<'_> {
             }
             let mut lists = tree.iter().filter(|n| n.role() == "AXList");
             if let Some(list) = lists.next() {
-                if lists.next().is_some() {
+                if lists.next().is_some()
+                    || self
+                        .dialog
+                        .as_ref()
+                        .is_some_and(|d| !d.contains(list) || !d.contains(field))
+                {
                     return Err(conflict("Ambiguous Codex project lists"));
                 }
                 return exact_choice(
@@ -223,6 +248,102 @@ async fn recover(menu: &impl Recovery, query: Option<&str>) -> Result<(), Error>
     Ok(())
 }
 
+#[derive(PartialEq)]
+struct OpenChoice {
+    page: Element,
+    selector: Element,
+    dialog: Element,
+    field: Element,
+    row: Element,
+    name: String,
+}
+
+fn visible_choice(
+    guard: &Guard,
+    window: &Element,
+    cwd: &Path,
+) -> Result<Option<OpenChoice>, Error> {
+    guard.check()?;
+    let Some(page) = unique(window, |n| new_page("codex", n))? else {
+        return Ok(None);
+    };
+    let Some(selector) = codex_picker_button(&page)? else {
+        return Ok(None);
+    };
+    if project_control(&selector) != Some(CodexPicker::Empty) || !local_codex_mode(&nodes(&page)?) {
+        return Ok(None);
+    }
+    let Some(field) = unique(&page, is_search)? else {
+        return Ok(None);
+    };
+    if field.string("AXValue").as_deref() != Some("") {
+        return Ok(None);
+    }
+    let Some(dialog) = pinned_dialog(&page, &field)? else {
+        return Ok(None);
+    };
+    let menu = Picker {
+        guard,
+        window,
+        page: &page,
+        selector: &selector,
+        dialog: Some(dialog.clone()),
+    };
+    menu.check()?;
+    missing_directory("codex", cwd)?;
+    let Some(name) = codex_project_state().and_then(|state| codex_sidebar_project(&state, cwd))
+    else {
+        return Ok(None);
+    };
+    let Some(row) = menu.choice(&field, &name)? else {
+        return Ok(None);
+    };
+    Ok(Some(OpenChoice {
+        page,
+        selector,
+        dialog,
+        field,
+        row,
+        name,
+    }))
+}
+
+// No typing or cleanup on a picker this operation did not open.
+pub(super) async fn resume(
+    guard: &Guard,
+    window: &Element,
+    cwd: &Path,
+    count: usize,
+) -> Result<bool, Error> {
+    let Some(choice) = visible_choice(guard, window, cwd)? else {
+        return Ok(false);
+    };
+    let Some(tool) = muster_agent::ax_recovery::creation("codex", count).await else {
+        return Ok(false);
+    };
+    guard.check()?;
+    if windows(&Element::application(guard.pid)).as_slice() != std::slice::from_ref(window)
+        || visible_choice(guard, window, cwd)?.as_ref() != Some(&choice)
+        || choice.field.string("AXValue").as_deref() != Some("")
+    {
+        return Err(conflict("Codex project picker changed during recovery"));
+    }
+    log::info!("Native creation recovery tool={tool:?} existing_picker=true");
+    guard.press(&choice.row)?;
+    until(
+        || {
+            guard.check()?;
+            Ok(
+                (unique(&choice.page, is_search)?.is_none() && !has_dialog(&nodes(window)?))
+                    .then_some(()),
+            )
+        },
+        "Codex project selection did not dismiss the picker",
+    )
+    .await?;
+    Ok(true)
+}
+
 pub(super) async fn choose(
     guard: &Guard,
     window: &Element,
@@ -268,11 +389,7 @@ pub(super) async fn choose(
         .await?;
         // Some Codex versions render the list in a web dialog. Bind only
         // the popup opened above, before writing the search or selecting.
-        menu.dialog = field.element("AXParent").filter(|parent| {
-            parent.role() == "AXGroup"
-                && parent.string("AXSubrole").as_deref() == Some("AXApplicationDialog")
-                && page.contains(parent)
-        });
+        menu.dialog = pinned_dialog(page, &field)?;
         if field.string("AXValue").as_deref() != Some("") {
             return Err(conflict("Codex project search is not empty"));
         }
@@ -315,6 +432,18 @@ pub(super) async fn choose(
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
+
+    #[test]
+    fn search_membership_survives_layout_groups_but_rejects_other_dialogs() {
+        let ancestry = ["wrapper", "picker", "page"];
+        let pin = |dialogs: Vec<&'static str>| {
+            search_dialog(dialogs.into_iter(), |n| ancestry.contains(n))
+        };
+        assert_eq!(pin(vec![]).unwrap(), None);
+        assert_eq!(pin(vec!["picker"]).unwrap(), Some("picker"));
+        assert!(pin(vec!["sheet"]).is_err());
+        assert!(pin(vec!["picker", "other"]).is_err());
+    }
 
     #[test]
     fn only_the_pinned_search_dialog_is_allowed() {
