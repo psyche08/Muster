@@ -307,6 +307,31 @@ class MeterConfig:
 
 
 @dataclass(frozen=True)
+class DesktopConfig:
+    # When the Agent SDK has no budget left for a Claude step, run that step
+    # in a Claude desktop Code session instead, created and driven through
+    # Muster's dispatch grant (muster rpc agent_dispatch). The session uses
+    # the desktop app's own Claude sign-in, so it costs nothing against
+    # budget.monthly_usd. Off: such steps wait for the next billing cycle.
+    enabled: bool = False
+    # The Muster command line, and the dispatch grant the Mac's owner gave
+    # this service, whose roots must hold state_dir/workspaces.
+    muster: str = "/Applications/Muster.app/Contents/Helpers/muster"
+    grant: str = "review-agent"
+    # The new session's model and effort as the app's picker names them,
+    # such as "Opus 5.5" and "High". Empty keeps the app's current choice.
+    model: str = ""
+    effort: str = ""
+    # Also use a desktop session when less than this is left for a task
+    # (USD). 0: only once the month's budget is spent.
+    min_allowance_usd: float = 0.0
+    # A desktop turn that has not finished after this long is interrupted and
+    # fails the step.
+    turn_timeout_s: int = 3600
+    poll_s: float = 10.0
+
+
+@dataclass(frozen=True)
 class Config:
     path: Path | None
     state_dir: Path
@@ -324,6 +349,7 @@ class Config:
     verify: VerifyConfig = field(default_factory=VerifyConfig)
     mcode: McodeConfig = field(default_factory=McodeConfig)
     meters: dict[str, MeterConfig] = field(default_factory=dict)
+    desktop: DesktopConfig = field(default_factory=DesktopConfig)
 
     def project(self, name: str) -> ProjectConfig:
         try:
@@ -487,6 +513,13 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
             raise ConfigError(f'[meters."{pattern}"] prices cannot be negative')
         meters[pattern] = meter
 
+    desktop = _build(DesktopConfig, section("desktop"), "desktop")
+    if desktop.min_allowance_usd < 0 or desktop.turn_timeout_s <= 0 or desktop.poll_s <= 0:
+        raise ConfigError("[desktop] min_allowance_usd cannot be negative; turn_timeout_s and poll_s must be positive")
+    if desktop.enabled and not desktop.grant:
+        raise ConfigError("[desktop] enabled needs grant, the name of Muster's dispatch grant")
+    desktop = replace(desktop, muster=str(_resolve_path(desktop.muster, base_dir)))
+
     state_dir = _resolve_path(raw.get("state_dir", DEFAULT_STATE_DIR), base_dir)
     model = replace(model, home=str(_resolve_path(model.home, base_dir) if model.home else state_dir / "claude"))
     codex = replace(codex, home=str(_resolve_path(codex.home, base_dir) if codex.home else state_dir / "codex"))
@@ -507,6 +540,7 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         verify=verify,
         mcode=mcode,
         meters=meters,
+        desktop=desktop,
     )
 
 

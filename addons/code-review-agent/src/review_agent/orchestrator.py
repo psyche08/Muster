@@ -49,6 +49,7 @@ from .prompts import (
     system_prompt,
 )
 from .report import Publisher, render_markdown
+from .desktop_runner import DesktopAgentRunner, FallbackRunner
 from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
 from .store import DISMISSED_STATUSES, Store, iso, local
@@ -109,20 +110,36 @@ class Orchestrator:
     def __init__(self, cfg: Config, store: Store, runner: AgentRunner, *,
                  second_runner: AgentRunner | dict[str, AgentRunner] | None = None,
                  workspaces: Workspaces | None = None, sandbox: Sandbox | None = None,
-                 publisher: Publisher | None = None) -> None:
+                 publisher: Publisher | None = None, desktop_runner: AgentRunner | None = None) -> None:
         self.cfg = cfg
         self.store = store
+        self.ledger = CreditLedger(store, cfg.budget)
+        if cfg.desktop.enabled:
+            # Claude in a desktop session when the budget runs short.
+            runner = FallbackRunner(runner, desktop_runner or DesktopAgentRunner(cfg), self._short)
         self.runner = runner                  # Claude, the lead
         # Codex, or one Codex-route reviewer per codex.models entry, when
         # review.engines includes codex.
         self.second_runner = second_runner
         self.memory = MemoryStore(store)
-        self.ledger = CreditLedger(store, cfg.budget)
         self.workspaces = workspaces or Workspaces(cfg.state_dir, cfg.projects)
         self.sandbox = sandbox or Sandbox(cfg.sandbox, cfg.projects)
         self.publisher = publisher or Publisher(cfg)
         self.knowledge_repo = knowledge_repo.from_config(cfg, store, self.memory)
         self.worker_id = f"{socket.gethostname()}:{os.getpid()}"
+
+    def _short(self) -> bool:
+        """Too little budget left for an Agent SDK step: use a desktop session."""
+        allowance = self.ledger.round_allowance()
+        return allowance is None or allowance < max(self.cfg.desktop.min_allowance_usd, 0.01)
+
+    def _allowance(self) -> float | None:
+        """The task's budget; None when it must wait for the next billing cycle.
+        With desktop sessions on, a task never waits: its Claude steps run there."""
+        allowance = self.ledger.round_allowance()
+        if allowance is None and self.cfg.desktop.enabled:
+            return 0.0
+        return allowance
 
     # ---- queue ------------------------------------------------------------------
 
@@ -456,7 +473,7 @@ class Orchestrator:
             return Outcome(event_id, "skipped", f"{key} reached max_rounds={self.cfg.review.max_rounds}",
                            review_key=key)
 
-        allowance = self.ledger.round_allowance()
+        allowance = self._allowance()
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
             return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {local(when)}",
@@ -715,7 +732,7 @@ class Orchestrator:
         if last is None:
             return Outcome(event_id, "done", "message stored; the first review round will take it into account",
                            review_key=key)
-        allowance = self.ledger.round_allowance()
+        allowance = self._allowance()
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
             return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {local(when)}",
@@ -817,7 +834,7 @@ class Orchestrator:
         finding = next((r for r in self.store.findings(key)
                         if self.store.get_meta(mcode.COMMENT_PREFIX + r["id"]) == str(root.get("id"))), None)
 
-        allowance = self.ledger.round_allowance()
+        allowance = self._allowance()
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
             return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {local(when)}",
@@ -952,7 +969,7 @@ class Orchestrator:
 
         key = review_key(project, number)
         pr_row = self._record_pr({**_pr_only(p), **{k: v for k, v in fields.items() if v}})
-        allowance = self.ledger.round_allowance()
+        allowance = self._allowance()
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
             return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {local(when)}",

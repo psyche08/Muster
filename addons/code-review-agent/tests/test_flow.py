@@ -253,3 +253,20 @@ def test_invalid_events_are_rejected(setup):
     a, created = orch.emit("requirement.review", {"requirement": "REQ-1"}, delivery_id="d-1")
     b, created_again = orch.emit("requirement.review", {"requirement": "REQ-1"}, delivery_id="d-1")
     assert a == b and created and not created_again
+
+
+async def test_budget_exhaustion_runs_on_the_desktop_when_enabled(tmp_path, repos, clock):
+    cfg = make_config(tmp_path, repos, desktop={"enabled": True})
+    store = Store(cfg.state_dir / "review-agent.db", clock=clock)
+    sdk, desktop = FakeRunner(), FakeRunner()
+    orch = Orchestrator(cfg, store, sdk, desktop_runner=desktop)
+    try:
+        orch.ledger.record(review_key=None, round_no=None, auth_mode="api_key", cost_usd=9.8)
+        head = repos["api"].commit({"server.py": "y = 1\n"}, "c", branch="feat")
+        desktop.script.append(lambda req: output(verdict="approve"))
+        out = await emit(orch, "pr.opened", {"project": "api", "pr": 9, "head_sha": head})
+        assert out.status == "done" and out.verdict == "approve"
+        assert not sdk.requests and len(desktop.requests) == 1
+        assert desktop.requests[0].resume is None
+    finally:
+        store.close()

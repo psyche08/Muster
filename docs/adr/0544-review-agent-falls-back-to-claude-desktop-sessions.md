@@ -1,0 +1,100 @@
+# ADR 0544: Review agent falls back to Claude desktop sessions when its budget runs short
+
+- Date: 2026-12-22
+- Status: Accepted; source and tests verified with a fake Muster daemon; Muster's dispatch grant, a live desktop step and installation pending
+- Related: [0542](0542-review-agent-through-a-model-gateway-in-homes-of-its-own.md) (Claude through the gateway, the monthly budget), [0199](0199-local-dispatch-grant-for-locked-use.md) (the dispatch grant), [0543](0543-review-agent-reviews-mcode-prs-through-tusk-server.md) (MCode tasks)
+
+## Context
+
+On the M4mini the review agent's Claude steps run through the Agent SDK on
+the model gateway, and every step is paid from `budget.monthly_usd`. On
+2026-12-22, $79.66 of $100 was spent, with $23.89 spent that day. When the
+budget runs out, every task waits for the next billing cycle. A task also
+fails when a step reaches its cap partway through.
+
+The owner wants the Agent SDK to stay the default. When the budget runs
+short, Claude's steps should run in a Claude desktop Code session that
+Muster starts. That session uses the desktop app's own Claude sign-in.
+
+## Decision
+
+- **`[desktop]` config**, off by default. It holds:
+  - the Muster command line;
+  - the dispatch grant's name (`review-agent`);
+  - the session's model and effort, as the app's picker names them;
+  - `min_allowance_usd`;
+  - a turn timeout and a poll interval.
+- **When a step runs on the desktop.** The orchestrator wraps the Agent SDK
+  runner in a `FallbackRunner`. A Claude step runs on the desktop in either
+  case:
+  - Before the step, too little budget is left: none, or less than
+    `min_allowance_usd`.
+  - The SDK step stops at its cap (`error_max_budget_usd`). The step then
+    runs again on the desktop, and the SDK's cost so far is still recorded.
+
+  With desktop sessions on, a task never waits for the next cycle.
+  Per-finding checks have no budget left, so they are marked unverified.
+  The Codex reviewers are paid from their own quota and run as before.
+- **One session per task.** Muster creates the session through the grant:
+  `muster rpc` `agent_dispatch.create` in the task's workspace. The task's
+  later steps (challenge, synthesis) go to the same session through
+  `agent_dispatch.send`. Its id is stored as `desktop:<id>`. A new round
+  goes back to the Agent SDK once there is budget again.
+- **No one to answer prompts.** The workspace is not a repository. Its
+  `.claude/settings.json` sets `permissions.defaultMode = "auto"`. The
+  prompt says the following:
+  - Nobody watches the session.
+  - Review Agent's own tools are missing.
+  - The session may write files only on a fix task.
+  - It must not use interactive tools.
+  - It must end its final message with one fenced JSON object that matches
+    the step's schema.
+
+  A turn that waits on a prompt for 5 minutes, or runs past
+  `turn_timeout_s`, is interrupted and fails the step.
+- **The answer.** When the session is idle again, the engine reads the
+  session's final assistant message after the one it sent, through
+  `agent_messages`. The answer is the last JSON object in that message that
+  has the schema's required keys. The step's use is recorded with model
+  `desktop/<model>`, no cost, and `budget = false`.
+
+## Alternatives
+
+- **Wait for the next cycle.** This was the behavior until now. Reviews stop
+  for up to a month.
+- **Raise the budget.** That is the owner's decision; the fallback does not
+  replace it.
+- **Run every Claude step on the desktop.** It loses the SDK's tools
+  (sandbox_exec, memory, integration), path guard, structured output and
+  cost cap. It also crowds the owner's session list.
+- **Start `claude -p` with the plan's sign-in.** That needs the plan's
+  credentials in the engine's home, which ADR 0542 keeps out.
+
+## Consequences
+
+- Tasks keep running when the budget runs out. Their Claude steps lose
+  sandbox runs and per-finding checks, and the report says what was not
+  checked.
+- Desktop sessions appear in the owner's Claude app and Muster's session
+  list, one per task that fell back.
+- The step's JSON comes from free text, so a malformed answer fails the
+  step instead of being repaired.
+- Manual prerequisites:
+  - The owner grants `review-agent` with roots holding
+    `<state_dir>/workspaces`, for at most 30 days, and renews it.
+  - Muster needs Accessibility to drive the Claude app.
+
+## Verification
+
+- Source and tests: `tests/test_desktop_runner.py`, run against a fake
+  daemon, checks:
+  - creating a session, the auto-mode settings and the prompt;
+  - continuing a session and reading only the new answer;
+  - refusals, prose answers and timeouts;
+  - which runner the fallback picks, and the cost kept after an SDK cap.
+
+  `tests/test_flow.py` checks that a round runs on the desktop instead of
+  waiting when the budget is spent. The full suite passes, except the known
+  Linux-only shell test.
+- Pending: the live grant on the M4mini, a live desktop step, and
+  installation.

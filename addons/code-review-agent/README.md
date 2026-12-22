@@ -583,6 +583,44 @@ For Codex the engine counts only the tokens the turn added, so a resumed
 reviewer thread is not charged again for its earlier turns. Uses are
 stored with each ledger row (`spend.uses`).
 
+## When the budget runs short: Claude desktop sessions
+
+The Agent SDK runs Claude's steps by default, paid from
+`budget.monthly_usd`. With `[desktop]` on, a Claude step runs in a Claude
+desktop Code session that Muster starts. This happens when too little
+budget is left for the step, or when the SDK step stops at its cap. The
+desktop session uses the desktop app's own Claude sign-in and costs nothing
+against the budget. Tasks then keep running instead of waiting for the next
+billing cycle.
+
+```toml
+[desktop]
+enabled = true
+grant = "review-agent"        # Muster's dispatch grant for this service
+model = ""                    # as the app's picker names it, e.g. "Opus 5.5"; "" keeps the app's choice
+effort = ""
+min_allowance_usd = 3.0       # also fall back when less than this is left; 0: only when the budget is spent
+turn_timeout_s = 3600
+```
+
+The Mac's owner grants the service once, for at most 30 days. The grant's
+roots must hold `<state_dir>/workspaces`:
+
+```bash
+echo '{"agent_dispatch":{"action":{"grant":{"name":"review-agent","providers":["claude"],"roots":["/path/to/state_dir/workspaces"],"ttl_seconds":2592000}}}}' | muster rpc --request -
+```
+
+One desktop session serves a task: its first step creates the session,
+and later steps continue it. The task's workspace gets a
+`.claude/settings.json` that starts the session in auto permission mode,
+because nobody answers its prompts. Review Agent's own tools (sandbox runs,
+memory, integration environments) are not available there, so the session
+reviews from the code. Per-finding checks are skipped. The session ends its
+final message with the step's JSON. A session that waits 5 minutes on a
+prompt, or runs past `turn_timeout_s`, is interrupted and the step fails. A
+new round goes back to the Agent SDK once there is budget again. Codex
+reviewers are not affected.
+
 ## Checking findings
 
 A reviewer reports its findings from one pass over the whole change, and a
