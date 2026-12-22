@@ -597,6 +597,7 @@ billing cycle.
 [desktop]
 enabled = true
 grant = "review-agent"        # Muster's dispatch grant for this service
+directory = ""                # the sessions' folder; "" is <state_dir>/workspaces
 model = ""                    # as the app's picker names it, e.g. "Opus 5.5"; "" keeps the app's choice
 effort = ""
 min_allowance_usd = 3.0       # also fall back when less than this is left; 0: only when the budget is spent
@@ -610,9 +611,14 @@ roots must hold `<state_dir>/workspaces`:
 echo '{"agent_dispatch":{"action":{"grant":{"name":"review-agent","providers":["claude"],"roots":["/path/to/state_dir/workspaces"],"ttl_seconds":2592000}}}}' | muster rpc --request -
 ```
 
+Muster never adds a folder to the Claude app. In the app, make an
+environment whose main folder is that folder (for example "Review Agent"
+on `<state_dir>/workspaces`). Every session opens there, and the prompt
+names the task's own workspace below it.
+
 One desktop session serves a task: its first step creates the session,
-and later steps continue it. The task's workspace gets a
-`.claude/settings.json` that starts the session in auto permission mode,
+and later steps continue it. That folder gets a `.claude/settings.json`
+that starts the session in auto permission mode,
 because nobody answers its prompts. Review Agent's own tools (sandbox runs,
 memory, integration environments) are not available there, so the session
 reviews from the code. Per-finding checks are skipped. The session ends its

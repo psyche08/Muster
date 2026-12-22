@@ -35,12 +35,19 @@ Muster starts. That session uses the desktop app's own Claude sign-in.
   With desktop sessions on, a task never waits for the next cycle.
   Per-finding checks have no budget left, so they are marked unverified.
   The Codex reviewers are paid from their own quota and run as before.
+- **One folder for every session.** Muster never adds a folder or an
+  environment to the Claude app (ADR 0220, ADR 0230). A new folder per task
+  would fail, as the first live try on 2026-12-22 did ("Claude offers no
+  This computer environment"). Every session therefore opens in
+  `[desktop] directory`, by default `<state_dir>/workspaces`. That folder
+  must be the main folder of one of the app's environments, and the prompt
+  names the task's workspace below it.
 - **One session per task.** Muster creates the session through the grant:
-  `muster rpc` `agent_dispatch.create` in the task's workspace. The task's
+  `muster rpc` `agent_dispatch.create` in that folder. The task's
   later steps (challenge, synthesis) go to the same session through
   `agent_dispatch.send`. Its id is stored as `desktop:<id>`. A new round
   goes back to the Agent SDK once there is budget again.
-- **No one to answer prompts.** The workspace is not a repository. Its
+- **No one to answer prompts.** That folder is not a repository. Its
   `.claude/settings.json` sets `permissions.defaultMode = "auto"`. The
   prompt says the following:
   - Nobody watches the session.
@@ -82,6 +89,7 @@ Muster starts. That session uses the desktop app's own Claude sign-in.
 - Manual prerequisites:
   - The owner grants `review-agent` with roots holding
     `<state_dir>/workspaces`, for at most 30 days, and renews it.
+  - The owner makes a Claude app environment on that folder.
   - Muster needs Accessibility to drive the Claude app.
 
 ## Verification

@@ -9,8 +9,12 @@ sends to it through the dispatch grant the Mac's owner gave this service
 (`muster rpc`, agent_dispatch create and send); the session runs on the
 desktop app's own Claude sign-in.
 
-A desktop session has none of the SDK's guards, so the prompt says what it may
-do, the working directory's project settings put it in auto permission mode
+Muster never adds a folder to the Claude app, so every session opens in one
+folder ([desktop] directory, by default the folder holding every task's
+workspace), which must be the main folder of one of the app's environments;
+the prompt names the task's own workspace. A desktop session has none of the
+SDK's guards, so the prompt says what it may do, that folder's project
+settings put it in auto permission mode
 (nobody answers a permission prompt), and the step's answer is read from the
 last ```json block of the session's final message.
 """
@@ -90,6 +94,8 @@ def parse_answer(text: str, schema: dict[str, Any]) -> dict[str, Any] | None:
 
 def instructions(req: AgentRequest, *, first: bool) -> str:
     rules = [
+        f"This task's workspace is {req.cwd}: work there, and give file paths relative to it, as the task "
+        "describes them.",
         "You are one step of Review Agent, running in a Claude Code desktop session that Muster started. "
         "Nobody watches this session: do not ask questions, and do not use browser, computer-use or other "
         "interactive tools.",
@@ -116,7 +122,7 @@ class DesktopAgentRunner:
         self.clock = clock
 
     def prepare(self, cwd: Path) -> None:
-        """Auto permission mode for sessions in cwd (a workspace, not a repository)."""
+        """Auto permission mode for sessions in cwd (the workspaces' folder, not a repository)."""
         path = cwd / ".claude" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         body = json.dumps({"permissions": {"defaultMode": "auto"}}, indent=2) + "\n"
@@ -129,12 +135,12 @@ class DesktopAgentRunner:
         session = req.resume[len(PREFIX):] if req.resume and req.resume.startswith(PREFIX) else None
         try:
             if session is None:
-                self.prepare(req.cwd)
+                self.prepare(Path(d.directory))
                 req.log("claude", "stage", f"{req.stage}: starting a Claude desktop session")
                 op = _op(await self.muster.call({"agent_dispatch": {"action": {"create": {
                     "grant": d.grant,
                     "request": {"op_id": f"review-agent-{uuid.uuid4()}", "provider": "claude",
-                                "directory": str(req.cwd), "prompt": instructions(req, first=True),
+                                "directory": d.directory, "prompt": instructions(req, first=True),
                                 "model": d.model, "effort": d.effort}}}}}))
                 baseline = None
             else:

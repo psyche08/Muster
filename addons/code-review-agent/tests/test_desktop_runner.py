@@ -57,12 +57,13 @@ class Clock:
 
 
 def _cfg(tmp_path: Path, repos, **desktop: Any):
-    return make_config(tmp_path, repos, desktop={"enabled": True, "poll_s": 0.001, **desktop})
+    return make_config(tmp_path, repos, desktop={"enabled": True, "poll_s": 0.001,
+                                                 "directory": str(tmp_path / "ws"), **desktop})
 
 
 def _req(tmp_path: Path, **kw: Any) -> AgentRequest:
-    cwd = tmp_path / "ws"
-    cwd.mkdir(exist_ok=True)
+    cwd = tmp_path / "ws" / "pr-api-1"
+    cwd.mkdir(parents=True, exist_ok=True)
     return AgentRequest(prompt="Review it.", system_prompt="You review.", cwd=cwd, tools=None,  # type: ignore[arg-type]
                         max_budget_usd=0.0, output_schema=SCHEMA, **kw)
 
@@ -86,6 +87,8 @@ async def test_a_step_creates_a_session_in_auto_mode_and_reads_its_answer(tmp_pa
     assert create["grant"] == "review-agent" and create["request"]["provider"] == "claude"
     assert create["request"]["model"] == "Opus 5.5"
     assert create["request"]["prompt"].startswith("You review.")
+    assert create["request"]["directory"] == str(tmp_path / "ws")
+    assert f"workspace is {tmp_path / 'ws' / 'pr-api-1'}" in create["request"]["prompt"]
     assert "Do not change any file" in create["request"]["prompt"]
     settings = json.loads((tmp_path / "ws" / ".claude" / "settings.json").read_text())
     assert settings == {"permissions": {"defaultMode": "auto"}}

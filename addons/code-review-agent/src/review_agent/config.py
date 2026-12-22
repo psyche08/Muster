@@ -318,6 +318,10 @@ class DesktopConfig:
     # this service, whose roots must hold state_dir/workspaces.
     muster: str = "/Applications/Muster.app/Contents/Helpers/muster"
     grant: str = "review-agent"
+    # The sessions' folder. Muster never adds a folder to the Claude app, so
+    # it must be the main folder of one of the app's environments. Empty:
+    # state_dir/workspaces, which holds every task's workspace.
+    directory: str = ""
     # The new session's model and effort as the app's picker names them,
     # such as "Opus 5.5" and "High". Empty keeps the app's current choice.
     model: str = ""
@@ -518,9 +522,10 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         raise ConfigError("[desktop] min_allowance_usd cannot be negative; turn_timeout_s and poll_s must be positive")
     if desktop.enabled and not desktop.grant:
         raise ConfigError("[desktop] enabled needs grant, the name of Muster's dispatch grant")
-    desktop = replace(desktop, muster=str(_resolve_path(desktop.muster, base_dir)))
-
     state_dir = _resolve_path(raw.get("state_dir", DEFAULT_STATE_DIR), base_dir)
+    desktop = replace(desktop, muster=str(_resolve_path(desktop.muster, base_dir)),
+                      directory=str(_resolve_path(desktop.directory, base_dir) if desktop.directory
+                                    else state_dir / "workspaces"))
     model = replace(model, home=str(_resolve_path(model.home, base_dir) if model.home else state_dir / "claude"))
     codex = replace(codex, home=str(_resolve_path(codex.home, base_dir) if codex.home else state_dir / "codex"))
     return Config(
