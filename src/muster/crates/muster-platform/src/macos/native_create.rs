@@ -901,6 +901,17 @@ struct UpgradeNotice {
     dismiss: Element,
 }
 
+// The live breadth-first walk visits Dismiss before the nested Undo.
+// Bind the elements by role and title, independently of traversal order.
+fn notice_buttons<T>(buttons: &[T], title: impl Fn(&T) -> Option<String>) -> Option<(&T, &T)> {
+    let [a, b] = buttons else { return None };
+    match (title(a).as_deref(), title(b).as_deref()) {
+        (Some("Undo"), Some("Dismiss")) => Some((a, b)),
+        (Some("Dismiss"), Some("Undo")) => Some((b, a)),
+        _ => None,
+    }
+}
+
 fn upgrade_notice(
     guard: &Guard,
     window: &Element,
@@ -921,7 +932,7 @@ fn upgrade_notice(
     let title = dialog.string("AXTitle").unwrap_or_default();
     let items = nodes(dialog)?;
     let buttons: Vec<_> = items.iter().filter(|n| n.role() == "AXButton").collect();
-    let [undo, dismiss] = buttons.as_slice() else {
+    let Some((undo, dismiss)) = notice_buttons(&buttons, |n| n.string("AXTitle")) else {
         return Ok(None);
     };
     if items.len() != 6
@@ -970,7 +981,7 @@ async fn recover_claude_notice(
         return Err(conflict("Claude model notice changed during recovery"));
     }
     guard.press(&notice.dismiss)?;
-    log::info!("Native creation recovery tool={tool:?} claude_notice_dismissed=true");
+    log::info!("Native creation recovery tool={tool:?} claude_notice_pressed=true");
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         guard.check()?;
@@ -1827,6 +1838,19 @@ pub async fn submit(
 mod route_tests {
     use super::*;
     use BackgroundRoute::*;
+
+    #[test]
+    fn dismiss_is_identified_by_title_at_either_depth() {
+        let resolve = |buttons: &[&str]| {
+            notice_buttons(buttons, |v| Some(v.to_string())).map(|(_, dismiss)| dismiss.to_string())
+        };
+        for pair in [["Undo", "Dismiss"], ["Dismiss", "Undo"]] {
+            assert_eq!(resolve(&pair).as_deref(), Some("Dismiss"));
+        }
+        assert_eq!(resolve(&["Dismiss", "Dismiss"]), None);
+        assert_eq!(resolve(&["Continue", "Dismiss"]), None);
+        assert_eq!(resolve(&["Undo", "Dismiss", "Other"]), None);
+    }
 
     #[test]
     fn forms_precede_project_buttons_then_generic_new_chat() {

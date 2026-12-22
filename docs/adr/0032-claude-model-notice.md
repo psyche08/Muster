@@ -18,7 +18,9 @@ On a failed route, request a fresh read under the original AX grant. Only
 the same informational model upgrade notice with the exact heading and
 Undo / Dismiss pair in an idle, draft-free Code window qualifies. Bind
 the window, dialog, heading and Dismiss button across reads. Only press
-Dismiss. Require the notice to disappear and resolve the normal in-app
+Dismiss. Resolve the button by its exact label in either traversal
+order. The diagnostic tree visits the nested Undo first and the live
+breadth-first traversal visits the shallower Dismiss first. Require the notice to disappear and resolve the normal in-app
 route again. Preserve all directory, draft, input and delivery checks.
 
 ## Alternatives
