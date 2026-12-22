@@ -125,6 +125,10 @@ pub enum Msg {
         seq: u64,
         result: Result<v1::ReportFiled, Error>,
     },
+    NewSessionPlaces {
+        seq: u64,
+        result: Result<Vec<app::NewSessionPlace>, Error>,
+    },
     /// A folder listing for the new-session form (ADR 0020).
     NewSessionListed {
         seq: u64,
@@ -1257,6 +1261,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             result,
         } => report::prepared(state, seq, device, result),
         Msg::ReportFiled { seq, result } => report::filed(state, seq, result),
+        Msg::NewSessionPlaces { seq, result } => new_session::refreshed(state, seq, result),
         Msg::NewSessionListed {
             seq,
             device,

@@ -134,12 +134,22 @@ internal sealed class NewSessionDialog : Form
         device.SelectedIndexChanged += (_, _) =>
         {
             if (!rendering && device.SelectedItem is Choice chosen && chosen.Id != this.form.DeviceId)
+            {
+                directory.Clear();
+                model.Clear();
+                catboss.Checked = false;
                 send(new() { NewSessionSelect = new() { DeviceId = chosen.Id } });
+            }
         };
         provider.SelectedIndexChanged += (_, _) =>
         {
             if (!rendering && provider.SelectedItem is Choice chosen && chosen.Id != this.form.Provider)
+            {
+                directory.Clear();
+                model.Clear();
+                catboss.Checked = false;
                 send(new() { NewSessionSelect = new() { DeviceId = this.form.DeviceId, Provider = chosen.Id } });
+            }
         };
         directory.TextChanged += (_, _) => { MarkPlace(); UpdateCreate(); };
         places.SelectedIndexChanged += (_, _) =>

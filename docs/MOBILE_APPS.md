@@ -64,8 +64,13 @@ start a session. Rust (`update/new_session.rs`) fills it:
 - **Devices** that offer a CLI provider or, on a Mac, a desktop app.
 - **Providers** for the chosen device, each saying whether it needs a first
   message.
-- **Places**: recent session folders, Codex projects and Claude
-  environments, read from that device (`muster_agent::places`).
+- **Places** refresh when the form opens, the device or provider changes,
+  or the user requests a refresh. Codex shows registered projects and Claude
+  shows local environments. Each CLI, standalone DSH and Orca show their own
+  recent folders. Named Orca agents share the Orca workspace list (ADR 0028).
+  The optional `places_provider` field skips folder enumeration and reads
+  only the selected app. Older hosts return a mixed listing that Rust filters.
+  Browsing requires Agent control and can run during Standing Unlock.
 - **Browse**: the `DirectoryList` member RPC lists one folder of the
   target, at most 500 entries, never hidden entries or files. The target
   must advertise `agent.directories.v1`.

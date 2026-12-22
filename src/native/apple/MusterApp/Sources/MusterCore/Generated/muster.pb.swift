@@ -2323,6 +2323,10 @@ public nonisolated struct Muster_V1_DirectoryListRequest: Sendable {
   /// also list the device's projects and environments
   public var places: Bool = false
 
+  /// With places and an empty path, return just this app's registered places.
+  /// Older hosts return the full listing. Clients filter both responses.
+  public var placesProvider: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -13115,7 +13119,7 @@ nonisolated extension Muster_V1_OrcaCreateRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Muster_V1_DirectoryListRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DirectoryListRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}path\0\u{1}places\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}path\0\u{1}places\0\u{3}places_provider\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13125,6 +13129,7 @@ nonisolated extension Muster_V1_DirectoryListRequest: SwiftProtobuf.Message, Swi
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.path) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.places) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.placesProvider) }()
       default: break
       }
     }
@@ -13137,12 +13142,16 @@ nonisolated extension Muster_V1_DirectoryListRequest: SwiftProtobuf.Message, Swi
     if self.places != false {
       try visitor.visitSingularBoolField(value: self.places, fieldNumber: 2)
     }
+    if !self.placesProvider.isEmpty {
+      try visitor.visitSingularStringField(value: self.placesProvider, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DirectoryListRequest, rhs: Muster_V1_DirectoryListRequest) -> Bool {
     if lhs.path != rhs.path {return false}
     if lhs.places != rhs.places {return false}
+    if lhs.placesProvider != rhs.placesProvider {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

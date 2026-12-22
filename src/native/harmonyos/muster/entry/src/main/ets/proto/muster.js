@@ -3083,6 +3083,7 @@ export const muster = $root.muster = (() => {
              * @interface IDirectoryListRequest
              * @property {string|null} [path] DirectoryListRequest path
              * @property {boolean|null} [places] DirectoryListRequest places
+             * @property {string|null} [placesProvider] DirectoryListRequest placesProvider
              */
 
             /**
@@ -3117,6 +3118,14 @@ export const muster = $root.muster = (() => {
             DirectoryListRequest.prototype.places = false;
 
             /**
+             * DirectoryListRequest placesProvider.
+             * @member {string} placesProvider
+             * @memberof muster.v1.DirectoryListRequest
+             * @instance
+             */
+            DirectoryListRequest.prototype.placesProvider = "";
+
+            /**
              * Creates a new DirectoryListRequest instance using the specified properties.
              * @function create
              * @memberof muster.v1.DirectoryListRequest
@@ -3148,6 +3157,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.path);
                 if (message.places != null && Object.hasOwnProperty.call(message, "places"))
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.places);
+                if (message.placesProvider != null && Object.hasOwnProperty.call(message, "placesProvider"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.placesProvider);
                 return writer;
             };
 
@@ -3191,6 +3202,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.places = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.placesProvider = reader.string();
                             break;
                         }
                     default:
@@ -57973,6 +57988,9 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [deviceId] NewSessionView deviceId
              * @property {string|null} [provider] NewSessionView provider
              * @property {Array.<muster.app.INewSessionPlace>|null} [places] NewSessionView places
+             * @property {string|null} [placeKind] NewSessionView placeKind
+             * @property {boolean|null} [placesLoading] NewSessionView placesLoading
+             * @property {string|null} [placesError] NewSessionView placesError
              * @property {Array.<string>|null} [models] NewSessionView models
              * @property {boolean|null} [canBrowse] NewSessionView canBrowse
              * @property {muster.app.INewSessionBrowser|null} [browser] NewSessionView browser
@@ -58031,6 +58049,30 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             NewSessionView.prototype.places = $util.emptyArray;
+
+            /**
+             * NewSessionView placeKind.
+             * @member {string} placeKind
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placeKind = "";
+
+            /**
+             * NewSessionView placesLoading.
+             * @member {boolean} placesLoading
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placesLoading = false;
+
+            /**
+             * NewSessionView placesError.
+             * @member {string} placesError
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placesError = "";
 
             /**
              * NewSessionView models.
@@ -58141,6 +58183,12 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 10, wireType 0 =*/80).bool(message.fixedTarget);
                 if (message.requiresUnlocked != null && Object.hasOwnProperty.call(message, "requiresUnlocked"))
                     writer.uint32(/* id 11, wireType 0 =*/88).bool(message.requiresUnlocked);
+                if (message.placeKind != null && Object.hasOwnProperty.call(message, "placeKind"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.placeKind);
+                if (message.placesLoading != null && Object.hasOwnProperty.call(message, "placesLoading"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.placesLoading);
+                if (message.placesError != null && Object.hasOwnProperty.call(message, "placesError"))
+                    writer.uint32(/* id 14, wireType 2 =*/114).string(message.placesError);
                 return writer;
             };
 
@@ -58196,6 +58244,18 @@ export const muster = $root.muster = (() => {
                             if (!(message.places && message.places.length))
                                 message.places = [];
                             message.places.push($root.muster.app.NewSessionPlace.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 12: {
+                            message.placeKind = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            message.placesLoading = reader.bool();
+                            break;
+                        }
+                    case 14: {
+                            message.placesError = reader.string();
                             break;
                         }
                     case 5: {

@@ -1179,6 +1179,9 @@ export namespace muster {
 
             /** DirectoryListRequest places */
             places?: (boolean|null);
+
+            /** DirectoryListRequest placesProvider */
+            placesProvider?: (string|null);
         }
 
         /** Represents a DirectoryListRequest. */
@@ -1195,6 +1198,9 @@ export namespace muster {
 
             /** DirectoryListRequest places. */
             public places: boolean;
+
+            /** DirectoryListRequest placesProvider. */
+            public placesProvider: string;
 
             /**
              * Creates a new DirectoryListRequest instance using the specified properties.
@@ -22550,6 +22556,15 @@ export namespace muster {
             /** NewSessionView places */
             places?: (muster.app.INewSessionPlace[]|null);
 
+            /** NewSessionView placeKind */
+            placeKind?: (string|null);
+
+            /** NewSessionView placesLoading */
+            placesLoading?: (boolean|null);
+
+            /** NewSessionView placesError */
+            placesError?: (string|null);
+
             /** NewSessionView models */
             models?: (string[]|null);
 
@@ -22592,6 +22607,15 @@ export namespace muster {
 
             /** NewSessionView places. */
             public places: muster.app.INewSessionPlace[];
+
+            /** NewSessionView placeKind. */
+            public placeKind: string;
+
+            /** NewSessionView placesLoading. */
+            public placesLoading: boolean;
+
+            /** NewSessionView placesError. */
+            public placesError: string;
 
             /** NewSessionView models. */
             public models: string[];

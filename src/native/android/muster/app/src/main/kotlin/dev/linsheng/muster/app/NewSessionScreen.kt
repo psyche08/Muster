@@ -129,7 +129,15 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                     DropdownMenuItem(
                         text = { Text(if (d.isSelf) stringResource(R.string.new_session_this_device_named, d.name) else d.name) },
                         trailingIcon = { if (d.deviceId == form.deviceId) Icon(Icons.Default.Check, selected) },
-                        onClick = { dismiss(); core.newSessionSelect(d.deviceId) },
+                        onClick = {
+                            dismiss()
+                            if (d.deviceId != form.deviceId) {
+                                directory = ""
+                                model = ""
+                                catboss = false
+                            }
+                            core.newSessionSelect(d.deviceId)
+                        },
                     )
                 }
             }
@@ -139,7 +147,15 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                         text = { Text(p.label) },
                         leadingIcon = { Icon(if (p.kind == "app") Icons.Default.Web else Icons.Default.Terminal, null) },
                         trailingIcon = { if (p.id == form.provider) Icon(Icons.Default.Check, selected) },
-                        onClick = { dismiss(); core.newSessionSelect(form.deviceId, p.id) },
+                        onClick = {
+                            dismiss()
+                            if (p.id != form.provider) {
+                                directory = ""
+                                model = ""
+                                catboss = false
+                            }
+                            core.newSessionSelect(form.deviceId, p.id)
+                        },
                     )
                 }
             }

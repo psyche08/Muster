@@ -145,20 +145,24 @@ pub fn claude_environments(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
 }
 
 /// The device's projects and environments, from the apps' own state files.
-pub fn known() -> Vec<v1::DirectoryPlace> {
+pub fn known(provider: &str) -> Vec<v1::DirectoryPlace> {
     let mut places = Vec::new();
-    if let Some(projects) = crate::codex::home()
-        .and_then(|home| crate::codex_global_state::global(&home, "local-projects"))
+    if matches!(provider, "" | "codex")
+        && let Some(projects) = crate::codex::home()
+            .and_then(|home| crate::codex_global_state::global(&home, "local-projects"))
     {
         places.extend(codex_projects(&projects));
     }
     #[cfg(target_os = "macos")]
-    if let Some(bytes) = std::env::var_os("HOME").and_then(|home| {
-        std::fs::read(
-            PathBuf::from(home).join("Library/Application Support/Claude/ccd-session-presets.json"),
-        )
-        .ok()
-    }) {
+    if matches!(provider, "" | "claude")
+        && let Some(bytes) = std::env::var_os("HOME").and_then(|home| {
+            std::fs::read(
+                PathBuf::from(home)
+                    .join("Library/Application Support/Claude/ccd-session-presets.json"),
+            )
+            .ok()
+        })
+    {
         places.extend(claude_environments(&bytes));
     }
     places

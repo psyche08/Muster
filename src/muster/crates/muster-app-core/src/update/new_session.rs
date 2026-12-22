@@ -17,8 +17,11 @@ pub struct NewSessionState {
     pub browser: app::NewSessionBrowser,
     /// The latest listing request; an older answer is dropped.
     pub browse_seq: u64,
-    /// Projects and environments each device reported.
-    pub places: HashMap<String, Vec<v1::DirectoryPlace>>,
+    /// Separate from browsing so navigating folders cannot cancel a refresh.
+    pub places_seq: u64,
+    pub places_loading: bool,
+    pub places_error: String,
+    pub places: Vec<app::NewSessionPlace>,
     /// Model names each (device, provider) offered when a session's options
     /// were read, as suggestions for the next session there.
     pub models: HashMap<(String, String), Vec<String>>,
@@ -173,46 +176,95 @@ fn can_browse(state: &State, device: &str) -> bool {
         .is_none_or(|(_, s)| s.iter().any(|x| x == muster_proto::AGENT_DIRECTORIES))
 }
 
-/// Folders sessions on `device` ran in, most recent first, then the
-/// device's projects and environments.
-fn places(state: &State, device: &str) -> Vec<app::NewSessionPlace> {
-    let mut sessions: Vec<&v1::AgentSession> = state
-        .agents
-        .sections
-        .iter()
-        .flat_map(|s| s.rows.iter().filter_map(|r| r.session.as_ref()))
-        .chain(state.agents.sessions.iter())
-        .filter(|s| s.device_id == device && !s.cwd.is_empty())
-        .collect();
+fn place_kind(provider: &str) -> &'static str {
+    match provider {
+        "codex" => "project",
+        "claude" => "environment",
+        "orca-ide" | "deepseek" => "workspace",
+        id if ORCA_TARGETS.contains(&id) => "workspace",
+        _ => "recent",
+    }
+}
+
+fn registered(provider: &str, places: Vec<v1::DirectoryPlace>) -> Vec<app::NewSessionPlace> {
+    let mut seen = std::collections::HashSet::new();
+    places
+        .into_iter()
+        .filter(|p| {
+            p.provider == provider
+                && p.kind == place_kind(provider)
+                && !p.path.is_empty()
+                && seen.insert(p.path.clone())
+        })
+        .map(|p| app::NewSessionPlace {
+            kind: p.kind,
+            name: p.name,
+            path: p.path,
+            detail: if provider == "codex" {
+                t!(new_session::CODEX_PROJECT)
+            } else {
+                t!(new_session::CLAUDE_ENVIRONMENT)
+            },
+        })
+        .collect()
+}
+
+fn recent(provider: &str, mut sessions: Vec<v1::AgentSession>) -> Vec<app::NewSessionPlace> {
     sessions.sort_by_key(|s| std::cmp::Reverse(s.updated_unix));
-    let mut out: Vec<app::NewSessionPlace> = Vec::new();
-    for s in sessions {
-        if out.len() == RECENT {
-            break;
-        }
-        if out.iter().any(|p| p.path == s.cwd) {
-            continue;
-        }
-        out.push(app::NewSessionPlace {
+    let mut seen = std::collections::HashSet::new();
+    sessions
+        .into_iter()
+        .filter(|s| {
+            s.provider == provider
+                && !s.cwd.is_empty()
+                && !(provider == "deepseek" && s.launch == "orca-dsh")
+                && seen.insert(s.cwd.clone())
+        })
+        .take(RECENT)
+        .map(|s| app::NewSessionPlace {
             kind: "recent".into(),
             name: folder_name(&s.cwd),
-            path: s.cwd.clone(),
+            path: s.cwd,
             detail: t!(new_session::RECENT),
-        });
+        })
+        .collect()
+}
+
+async fn fetch_places(client: &Client, selected: &str) -> Result<Vec<app::NewSessionPlace>, Error> {
+    if matches!(selected, "codex" | "claude") {
+        let Resp::DirectoryList(list) = unary(
+            client,
+            Req::DirectoryList(v1::DirectoryListRequest {
+                places: true,
+                places_provider: selected.into(),
+                ..Default::default()
+            }),
+        )
+        .await?
+        else {
+            return Err(unexpected());
+        };
+        return Ok(registered(selected, list.places));
     }
-    for p in state.new_session.places.get(device).into_iter().flatten() {
-        out.push(app::NewSessionPlace {
-            kind: p.kind.clone(),
-            name: p.name.clone(),
-            path: p.path.clone(),
-            detail: match (p.provider.as_str(), p.kind.as_str()) {
-                ("codex", "project") => t!(new_session::CODEX_PROJECT),
-                ("claude", "environment") => t!(new_session::CLAUDE_ENVIRONMENT),
-                (provider, kind) => format!("{provider} {kind}"),
-            },
-        });
-    }
-    out
+    // Named Orca agents can use any Orca workspace. Standalone DSH is separate.
+    let provider = if ORCA_TARGETS.contains(&selected) {
+        "orca-ide"
+    } else {
+        selected
+    };
+    let Resp::AgentSessions(page) = unary(
+        client,
+        Req::AgentList(v1::AgentListRequest {
+            provider: provider.into(),
+            limit: 100,
+            ..Default::default()
+        }),
+    )
+    .await?
+    else {
+        return Err(unexpected());
+    };
+    Ok(recent(provider, page.sessions))
 }
 
 fn folder_name(path: &str) -> String {
@@ -268,13 +320,26 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
     let devices = devices(state);
     let device_id = chosen_device(state, &devices);
     let provider = chosen_provider(state, devices.iter().find(|d| d.device_id == device_id));
-    let browser = if state.new_session.browser.device_id == device_id {
+    let current =
+        state.new_session.device_id == device_id && state.new_session.provider == provider;
+    let browser = if current && state.new_session.browser.device_id == device_id {
         state.new_session.browser.clone()
     } else {
         app::NewSessionBrowser::default()
     };
     app::NewSessionView {
-        places: places(state, &device_id),
+        place_kind: place_kind(&provider).into(),
+        places: if current {
+            state.new_session.places.clone()
+        } else {
+            Vec::new()
+        },
+        places_loading: current && state.new_session.places_loading,
+        places_error: if current {
+            state.new_session.places_error.clone()
+        } else {
+            String::new()
+        },
         fixed_target: fixed(&provider),
         requires_unlocked: fixed(&provider) || provider == "orca-ide",
         selects_orca_agent: provider == "orca-ide",
@@ -288,8 +353,7 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
     }
 }
 
-/// The form opened, or its device or provider changed. A device's folders
-/// and places are listed the first time it is shown.
+/// Open, change target or refresh. Never reuse another selection's response.
 pub(super) fn select(state: &mut State, ctx: &Ctx, s: app::NewSessionSelect) {
     if !s.device_id.is_empty() {
         state.new_session.device_id = s.device_id;
@@ -302,25 +366,59 @@ pub(super) fn select(state: &mut State, ctx: &Ctx, s: app::NewSessionSelect) {
     }
     let devices = devices(state);
     let device = chosen_device(state, &devices);
-    if device.is_empty() || !can_browse(state, &device) {
+    let provider = chosen_provider(state, devices.iter().find(|d| d.device_id == device));
+    let load = !provider.is_empty()
+        && (!matches!(provider.as_str(), "codex" | "claude") || can_browse(state, &device));
+    let form = &mut state.new_session;
+    form.device_id = device.clone();
+    form.provider = provider.clone();
+    form.browse_seq += 1;
+    form.browser = Default::default();
+    form.places_seq += 1;
+    form.places.clear();
+    form.places_error.clear();
+    form.places_loading = load;
+    if !load {
         return;
     }
-    let listed = state.new_session.browser.device_id == device
-        && (state.new_session.browser.loading || !state.new_session.browser.path.is_empty());
-    if !listed {
-        list(state, ctx, device, String::new(), true);
+    let seq = form.places_seq;
+    let self_id = state.self_id.clone();
+    let backend = ctx.backend.clone();
+    spawn(ctx, async move {
+        let result = async {
+            let client = backend.client_for(&device, &self_id).await?;
+            fetch_places(&client, &provider).await
+        }
+        .await;
+        Msg::NewSessionPlaces { seq, result }
+    });
+}
+
+pub(super) fn refreshed(
+    state: &mut State,
+    seq: u64,
+    result: Result<Vec<app::NewSessionPlace>, Error>,
+) {
+    let form = &mut state.new_session;
+    if seq != form.places_seq {
+        return;
+    }
+    form.places_loading = false;
+    match result {
+        Ok(places) => form.places = places,
+        Err(error) => form.places_error = error.shown(),
     }
 }
 
 pub(super) fn browse(state: &mut State, ctx: &Ctx, b: app::NewSessionBrowse) {
-    if !devices(state).iter().any(|d| d.device_id == b.device_id) {
+    let device = b.device_id;
+    let path = b.path;
+    if state.new_session.device_id != device
+        || !can_browse(state, &device)
+        || !devices(state).iter().any(|d| d.device_id == device)
+    {
         return;
     }
-    let places = !state.new_session.places.contains_key(&b.device_id);
-    list(state, ctx, b.device_id, b.path, places);
-}
-
-fn list(state: &mut State, ctx: &Ctx, device: String, path: String, places: bool) {
     state.new_session.browse_seq += 1;
     let seq = state.new_session.browse_seq;
     let previous = std::mem::take(&mut state.new_session.browser);
@@ -346,7 +444,10 @@ fn list(state: &mut State, ctx: &Ctx, device: String, path: String, places: bool
             let client = backend.client_for(&device, &self_id).await?;
             match unary(
                 &client,
-                Req::DirectoryList(v1::DirectoryListRequest { path, places }),
+                Req::DirectoryList(v1::DirectoryListRequest {
+                    path,
+                    ..Default::default()
+                }),
             )
             .await?
             {
@@ -375,13 +476,7 @@ pub(super) fn listed(
     let browser = &mut state.new_session.browser;
     browser.loading = false;
     match result {
-        Ok(mut list) => {
-            if !list.places.is_empty() || !state.new_session.places.contains_key(&device) {
-                state
-                    .new_session
-                    .places
-                    .insert(device.clone(), std::mem::take(&mut list.places));
-            }
+        Ok(list) => {
             state.new_session.browser = app::NewSessionBrowser {
                 device_id: device,
                 path: list.path,
@@ -467,5 +562,54 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
                 model,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_session_scopes_registered_places_and_recent_workspaces() {
+        let folder = |provider: &str, kind: &str| v1::DirectoryPlace {
+            provider: provider.into(),
+            kind: kind.into(),
+            name: provider.into(),
+            path: format!("/srv/{provider}"),
+        };
+        let all = vec![
+            folder("codex", "project"),
+            folder("claude", "environment"),
+            folder("codex", "project"),
+        ];
+        let projects = registered("codex", all.clone());
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].path, "/srv/codex");
+        assert_eq!(registered("claude", all)[0].path, "/srv/claude");
+        let row = |provider: &str, launch: &str, cwd: &str, updated_unix| v1::AgentSession {
+            provider: provider.into(),
+            launch: launch.into(),
+            cwd: cwd.into(),
+            updated_unix,
+            ..Default::default()
+        };
+        let rows = vec![
+            row("deepseek", "orca-dsh", "/work/hosted", 7),
+            row("deepseek", "", "/work/first", 1),
+            row("deepseek", "", "/work/second", 2),
+            row("deepseek", "", "/work/first", 3),
+            row("orca-ide", "orca-codex", "/work/third", 4),
+            row("codex-cli", "", "/work/cli", 8),
+        ];
+        let names = |provider| {
+            recent(provider, rows.clone())
+                .into_iter()
+                .map(|p| p.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("deepseek"), ["first", "second"]);
+        assert_eq!(names("orca-ide"), ["third"]);
+        assert_eq!(names("codex-cli"), ["cli"]);
+        assert_eq!(place_kind("orca-dsh"), "workspace");
     }
 }

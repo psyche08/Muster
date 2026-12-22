@@ -2826,10 +2826,26 @@ public nonisolated struct Muster_App_NewSessionView: @unchecked Sendable {
     set {_uniqueStorage()._provider = newValue}
   }
 
-  /// on device_id
+  /// selected device and provider
   public var places: [Muster_App_NewSessionPlace] {
     get {_storage._places}
     set {_uniqueStorage()._places = newValue}
+  }
+
+  /// project | environment | workspace | recent
+  public var placeKind: String {
+    get {_storage._placeKind}
+    set {_uniqueStorage()._placeKind = newValue}
+  }
+
+  public var placesLoading: Bool {
+    get {_storage._placesLoading}
+    set {_uniqueStorage()._placesLoading = newValue}
+  }
+
+  public var placesError: String {
+    get {_storage._placesError}
+    set {_uniqueStorage()._placesError = newValue}
   }
 
   /// suggestions for the provider; any name may be typed
@@ -12300,13 +12316,16 @@ nonisolated extension Muster_App_NewSessionBrowser: SwiftProtobuf.Message, Swift
 
 nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NewSessionView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{3}device_id\0\u{1}provider\0\u{1}places\0\u{1}models\0\u{3}can_browse\0\u{1}browser\0\u{1}creating\0\u{3}selects_orca_agent\0\u{3}fixed_target\0\u{3}requires_unlocked\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{3}device_id\0\u{1}provider\0\u{1}places\0\u{1}models\0\u{3}can_browse\0\u{1}browser\0\u{1}creating\0\u{3}selects_orca_agent\0\u{3}fixed_target\0\u{3}requires_unlocked\0\u{3}place_kind\0\u{3}places_loading\0\u{3}places_error\0")
 
   fileprivate class _StorageClass {
     var _devices: [Muster_App_NewSessionDevice] = []
     var _deviceID: String = String()
     var _provider: String = String()
     var _places: [Muster_App_NewSessionPlace] = []
+    var _placeKind: String = String()
+    var _placesLoading: Bool = false
+    var _placesError: String = String()
     var _models: [String] = []
     var _canBrowse: Bool = false
     var _browser: Muster_App_NewSessionBrowser? = nil
@@ -12328,6 +12347,9 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
       _deviceID = source._deviceID
       _provider = source._provider
       _places = source._places
+      _placeKind = source._placeKind
+      _placesLoading = source._placesLoading
+      _placesError = source._placesError
       _models = source._models
       _canBrowse = source._canBrowse
       _browser = source._browser
@@ -12364,6 +12386,9 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
         case 9: try { try decoder.decodeSingularBoolField(value: &_storage._selectsOrcaAgent) }()
         case 10: try { try decoder.decodeSingularBoolField(value: &_storage._fixedTarget) }()
         case 11: try { try decoder.decodeSingularBoolField(value: &_storage._requiresUnlocked) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._placeKind) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._placesLoading) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._placesError) }()
         default: break
         }
       }
@@ -12409,6 +12434,15 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
       if _storage._requiresUnlocked != false {
         try visitor.visitSingularBoolField(value: _storage._requiresUnlocked, fieldNumber: 11)
       }
+      if !_storage._placeKind.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._placeKind, fieldNumber: 12)
+      }
+      if _storage._placesLoading != false {
+        try visitor.visitSingularBoolField(value: _storage._placesLoading, fieldNumber: 13)
+      }
+      if !_storage._placesError.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._placesError, fieldNumber: 14)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12422,6 +12456,9 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
         if _storage._deviceID != rhs_storage._deviceID {return false}
         if _storage._provider != rhs_storage._provider {return false}
         if _storage._places != rhs_storage._places {return false}
+        if _storage._placeKind != rhs_storage._placeKind {return false}
+        if _storage._placesLoading != rhs_storage._placesLoading {return false}
+        if _storage._placesError != rhs_storage._placesError {return false}
         if _storage._models != rhs_storage._models {return false}
         if _storage._canBrowse != rhs_storage._canBrowse {return false}
         if _storage._browser != rhs_storage._browser {return false}

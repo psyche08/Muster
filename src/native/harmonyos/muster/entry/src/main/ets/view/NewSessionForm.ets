@@ -126,6 +126,11 @@ export struct NewSessionForm {
               (this.device()?.isSelf ? $r('app.string.new_session_this_device', this.device()?.name ?? '') : (this.device()?.name ?? '')))
             .width('100%').height(44).borderRadius(10).accessibilityDescription($r('app.string.new_session_device'))
             .onSelect((index: number): void => {
+              if (this.devices()[index]?.deviceId !== this.form().deviceId) {
+                this.directory = '';
+                this.model = '';
+                this.catboss = false;
+              }
               this.core.send({ newSessionSelect: { deviceId: this.devices()[index]?.deviceId ?? '' } });
             })
         }.width('100%').alignItems(HorizontalAlign.Start)
@@ -136,6 +141,11 @@ export struct NewSessionForm {
             .value(this.provider()?.label || $r('app.string.new_session_select_provider'))
             .width('100%').height(44).borderRadius(10).accessibilityDescription($r('app.string.new_session_provider'))
             .onSelect((index: number): void => {
+              if (this.providers()[index]?.id !== this.form().provider) {
+                this.directory = '';
+                this.model = '';
+                this.catboss = false;
+              }
               this.core.send({ newSessionSelect: { deviceId: this.form().deviceId ?? '',
                 provider: this.providers()[index]?.id ?? '' } });
             })

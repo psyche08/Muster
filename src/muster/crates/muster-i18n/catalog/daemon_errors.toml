@@ -868,6 +868,11 @@ en = "Unknown Multica service action"
 zh-Hans = "未知的 Multica 服务操作"
 note = "Sent as invalid."
 
+[invalid_places_request]
+en = "Invalid request for provider folders"
+zh-Hans = "读取提供方目录的请求无效"
+note = "Sent as invalid when directory browsing and provider lookup are mixed."
+
 [unknown_provider_app]
 en = "unknown provider app"
 zh-Hans = "未知的提供方应用"

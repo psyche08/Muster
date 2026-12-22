@@ -44,7 +44,12 @@ enum Access {
 
 impl Access {
     /// Requests that act on the console and so wait out a Locked Use window.
-    fn writes_console(&self) -> bool {
+    fn writes_console(&self, request: &Req) -> bool {
+        // The folder picker requires Agent control, but reads only filesystem
+        // metadata and provider registrations. It never drives the console.
+        if matches!(request, Req::DirectoryList(_)) {
+            return false;
+        }
         matches!(
             self,
             Access::AgentSession { control: true }
@@ -488,7 +493,7 @@ impl Handler for MusterHandler {
             };
             // Serialize all writes against a temporary-unlock transaction.
             // A normal request cannot slip in while its console is unlocked.
-            let _console_write = if (access.writes_console()
+            let _console_write = if (access.writes_console(&request)
                 || matches!(request, Req::DeviceSetCover(_)))
                 && !independent_session(&daemon, &request)
             {
@@ -5557,11 +5562,30 @@ mod setup_permission_tests {
 mod native_create_access_tests {
     use super::*;
     #[test]
+    fn directory_list_requires_control_without_writing_the_console() {
+        let request = Req::DirectoryList(v1::DirectoryListRequest {
+            places: true,
+            ..Default::default()
+        });
+        let access = access_for(&request);
+        assert!(matches!(
+            access,
+            Access::Need(Permission::Agent {
+                provider: None,
+                control: true
+            })
+        ));
+        assert!(!access.writes_console(&request));
+        assert!(muster_proto::locked_use::operation(&request).is_none());
+    }
+
+    #[test]
     fn desktop_creation_needs_control_of_its_provider() {
-        let access = access_for(&Req::AgentNativeCreate(v1::AgentNativeCreateRequest {
+        let request = Req::AgentNativeCreate(v1::AgentNativeCreateRequest {
             provider: "claude".into(),
             ..Default::default()
-        }));
+        });
+        let access = access_for(&request);
         assert!(matches!(
             access,
             Access::Need(Permission::Agent {
@@ -5570,7 +5594,7 @@ mod native_create_access_tests {
             }) if provider == "claude"
         ));
         // It acts on the console, so it waits out a Locked Use window.
-        assert!(access.writes_console());
+        assert!(access.writes_console(&request));
     }
 }
 
@@ -5819,7 +5843,7 @@ mod end_process_tests {
         let request = Req::AgentEndProcess(end(DESKTOP, "op"));
         let access = access_for(&request);
         assert!(matches!(access, Access::AgentSession { control: true }));
-        assert!(access.writes_console());
+        assert!(access.writes_console(&request));
         assert!(!needs_presence(&request));
         assert!(muster_proto::locked_use::operation(&request).is_none());
         assert_eq!(capability_of(&request), Some(Capability::EndProcess));

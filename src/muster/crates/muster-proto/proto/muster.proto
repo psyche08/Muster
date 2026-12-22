@@ -275,6 +275,9 @@ message OrcaCreateRequest {
 message DirectoryListRequest {
   string path = 1;   // absolute; "" is the user's home folder
   bool places = 2;   // also list the device's projects and environments
+  // With places and an empty path, return just this app's registered places.
+  // Older hosts return the full listing. Clients filter both responses.
+  string places_provider = 3; // codex | claude
 }
 message DirectoryEntry {
   string name = 1;

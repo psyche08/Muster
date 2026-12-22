@@ -4952,27 +4952,49 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
         .unwrap();
     assert_eq!(form.models, ["Model A"]);
 
-    // Places: recent folders on the device, then its projects and environments.
-    state.agents.sessions = vec![
-        v1::AgentSession {
-            device_id: "mini".into(),
-            cwd: "/srv/old".into(),
-            updated_unix: 1,
+    // Switching providers invalidates even an in-flight answer on the same host.
+    let choose = |state: &mut State, provider: &str| {
+        new_session::select(
+            state,
+            &ctx,
+            app::NewSessionSelect {
+                device_id: "mini".into(),
+                provider: provider.into(),
+            },
+        );
+        state.new_session.places_seq
+    };
+    let first = choose(&mut state, "codex");
+    let second = choose(&mut state, "claude");
+    new_session::refreshed(&mut state, first, Err(Error::Rpc("late".into())));
+    let form = new_session::view(&state);
+    assert!(form.places_loading && form.places_error.is_empty());
+    assert_eq!(form.place_kind, "environment");
+    new_session::refreshed(
+        &mut state,
+        second,
+        Ok(vec![app::NewSessionPlace {
+            path: "/srv/env".into(),
             ..Default::default()
-        },
-        v1::AgentSession {
-            device_id: "mini".into(),
-            cwd: "/srv/new/".into(),
-            updated_unix: 2,
+        }]),
+    );
+    assert_eq!(new_session::view(&state).places.len(), 1);
+    let third = choose(&mut state, "claude");
+    assert!(third > second && new_session::view(&state).places.is_empty());
+    new_session::refreshed(&mut state, third, Ok(vec![]));
+    assert!(!new_session::view(&state).places_loading);
+    assert!(new_session::view(&state).places.is_empty());
+    let fourth = choose(&mut state, "codex");
+    new_session::refreshed(
+        &mut state,
+        fourth,
+        Ok(vec![app::NewSessionPlace {
+            kind: "project".into(),
+            name: "Work".into(),
+            path: "/srv/work".into(),
             ..Default::default()
-        },
-        v1::AgentSession {
-            device_id: "peer".into(),
-            cwd: "/srv/elsewhere".into(),
-            ..Default::default()
-        },
-    ];
-    state.new_session.device_id = "mini".into();
+        }]),
+    );
     state.new_session.browse_seq = 7;
     state.new_session.browser.device_id = "mini".into();
     new_session::listed(
@@ -5005,14 +5027,7 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
         .iter()
         .map(|p| (p.kind.as_str(), p.name.as_str(), p.path.as_str()))
         .collect();
-    assert_eq!(
-        places,
-        [
-            ("recent", "new", "/srv/new/"),
-            ("recent", "old", "/srv/old"),
-            ("project", "Work", "/srv/work"),
-        ]
-    );
+    assert_eq!(places, [("project", "Work", "/srv/work"),]);
     let browser = form.browser.unwrap();
     assert_eq!(browser.path, "/home/example");
     assert!(!browser.loading && browser.entries[0].repository);
