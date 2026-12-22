@@ -264,7 +264,7 @@ fn visible_choice(
     cwd: &Path,
 ) -> Result<Option<OpenChoice>, Error> {
     guard.check()?;
-    let Some(page) = unique(window, |n| new_page("codex", n))? else {
+    let Some(page) = unique(window, |n| new_page(guard.profile.provider(), n))? else {
         return Ok(None);
     };
     let Some(selector) = codex_picker_button(&page)? else {
@@ -290,7 +290,7 @@ fn visible_choice(
         dialog: Some(dialog.clone()),
     };
     menu.check()?;
-    missing_directory("codex", cwd)?;
+    missing_directory(guard.profile.provider(), cwd)?;
     let Some(name) = codex_project_state().and_then(|state| codex_sidebar_project(&state, cwd))
     else {
         return Ok(None);
@@ -318,7 +318,8 @@ pub(super) async fn resume(
     let Some(choice) = visible_choice(guard, window, cwd)? else {
         return Ok(false);
     };
-    let Some(tool) = muster_agent::ax_recovery::creation("codex", count).await else {
+    let Some(tool) = muster_agent::ax_recovery::creation(guard.profile.provider(), count).await
+    else {
         return Ok(false);
     };
     guard.check()?;

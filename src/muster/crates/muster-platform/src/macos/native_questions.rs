@@ -467,7 +467,8 @@ impl NativeAppController {
             Some(form) => Ok((tree, Some(form))),
             None if !require_submit
                 && tool == Tool::Form
-                && self.profile.provider() == "claude"
+                && self.profile.controls().pages.code
+                    == Some(muster_agent::profile::CodePage::DesktopId)
                 && muster_agent::claude_cards::is_wrap(pending) =>
             {
                 Ok((tree, None))

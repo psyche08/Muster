@@ -7,7 +7,7 @@ use super::{
 use muster_agent::{
     Error, control_guard,
     native_runtime::{CodexPicker, CreationWindow, NativeConsole},
-    profile::App,
+    profile::{App, CodePage},
 };
 use std::{
     path::{Path, PathBuf},
@@ -664,7 +664,7 @@ async fn choose_claude_environment(
             EnvironmentStep::Wait if Instant::now() >= deadline => {
                 if !refreshed {
                     refreshed = true;
-                    if muster_agent::ax_recovery::creation("claude", items.len())
+                    if muster_agent::ax_recovery::creation(guard.profile.provider(), items.len())
                         .await
                         .is_some()
                     {
@@ -673,7 +673,9 @@ async fn choose_claude_environment(
                         if !windows(&root).contains(window) || !window.contains(environment) {
                             return Err(conflict("Environment picker changed during recovery"));
                         }
-                        if let Some(fresh) = unique(window, |n| new_page("claude", n))? {
+                        if let Some(fresh) =
+                            unique(window, |n| new_page(guard.profile.provider(), n))?
+                        {
                             root.query_renderer(&fresh);
                         }
                         deadline = Instant::now() + Duration::from_secs(1);
@@ -971,7 +973,9 @@ async fn recover_claude_notice(
     let Some(notice) = upgrade_notice(guard, window, tree)? else {
         return Ok(false);
     };
-    let Some(tool) = muster_agent::ax_recovery::creation("claude", tree.len()).await else {
+    let Some(tool) =
+        muster_agent::ax_recovery::creation(guard.profile.provider(), tree.len()).await
+    else {
         return Ok(false);
     };
     guard.check()?;
@@ -1299,7 +1303,7 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                     ));
                 };
                 let tree = nodes(window)?;
-                if provider == "claude"
+                if profile.controls().pages.code == Some(CodePage::DesktopId)
                     && has_dialog(&tree)
                     && recover_claude_notice(&guard, &root, window, &tree).await?
                 {
@@ -1312,7 +1316,7 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                     guard.shown = shown.take();
                     break (guard, root, Some(target));
                 }
-                if provider == "codex"
+                if profile.controls().pages.code == Some(CodePage::Thread)
                     && has_dialog(&tree)
                     && draft_free_window(profile, window, &tree)
                     && codex_picker::resume(&guard, window, cwd, tree.len()).await?
@@ -1721,7 +1725,8 @@ pub async fn submit(
         if !sought_help && routed.elapsed() >= Duration::from_millis(900) {
             sought_help = true;
             let tree = nodes(&window)?;
-            let heading = provider == "codex" && codex_home_heading(&tree);
+            let heading = profile.controls().pages.code == Some(CodePage::Thread)
+                && codex_home_heading(&tree);
             let selectors = tree.iter().filter(|n| project_control(n).is_some()).count();
             log::info!(
                 "Native creation stalled provider={provider} home_heading={heading} project_selectors={selectors} routed_picker={} directory_pressed={chose_directory}",
