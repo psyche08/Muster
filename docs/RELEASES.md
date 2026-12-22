@@ -25,6 +25,59 @@ pass; where a record says why, hosted Actions were disabled or the release PR
 reported no checks. Artifact digests and notarization submission IDs stay in
 the archived record that each section names.
 
+## 1.9.6 (2026-12-22)
+
+- **Ships.** Locked Use survives a stop of the daemon. A daemon that stopped
+  while it held its standing unlock was gone before its cover came down, and
+  the next one refused Locked Use until logout. It now relocks and takes the
+  cover down before it stops ([ADR 0004]). A desktop update ends the standing
+  unlock with the ordinary relock instead of being refused by it ([ADR 0021]).
+  iOS carries no other change.
+- **Built.** `54cad34e`, tag `v1.9.6`, Apple build 323, on M4mini. One Mac
+  build per destination from that commit ([ADR 0021], [ADR 0023]): the GitHub
+  build carries no default file protection policy, and the update site's
+  build carries the same owner's policy as 1.9.5. The Developer ID profiles
+  were borrowed from the installed 1.9.5 app by UUID and removed afterwards.
+  The dSYMs are kept with the release files and not published.
+- **Published.** macOS on GitHub (the policy-less build, with the host
+  sources archive and `SHA256SUMS`) and the update site (the policy build:
+  notarized Velopack portable, full package, signed feed, and the host
+  sources archive). Registered-device iOS OTA build 323. Windows stays on
+  1.9.4 (308), Android and HarmonyOS on 1.9.4, Linux on 1.8.1.
+- **Verified.**
+  - Source: `scripts/desktop-version.py --check` reports 1.9.6, and
+    `verify-release.sh` found both packaged apps built from `54cad34e`. The
+    new shutdown test fails without the fix and passes with it.
+  - Local tests: the full workspace run on M4mini had three failures.
+    `monitors_helper` fails on this Mac's unnamed display. `pair`
+    `create_invite_join_approve_call_and_remove` and `access`
+    `catalog_watch_coalesces_changes_and_invalidates_ownership_immediately`
+    also fail intermittently on the source from before this change.
+  - CI: the pull request was merged at the owner's word before its Linux and
+    macOS checks had finished. On `54cad34e` every hosted job passed except
+    macOS, which failed `concurrent_service_streams_reuse_one_peer_connection`
+    and `capture_first_output_enters_and_admit_flushes_restamped`. Both
+    passed locally in the full run and in three separate runs. The rerun of
+    that job had not finished at publication.
+  - Signing: both builds were notarized and accepted (GitHub `4511018c`,
+    site `f6106446`). Both stapled apps passed Gatekeeper ("Notarized
+    Developer ID").
+  - Publication: 14 staged files were checked by SHA-256 on the server and
+    promoted in release order, and all 19 public paths were read back with
+    `no-store`. The GitHub release was created as a draft, its digests
+    checked, then published as latest. GitHub zip SHA-256
+    `cf322b59702071fd202ffe411625f561aa8aa992bbb493e68acf06d0f01e1cfe`;
+    site full package SHA-256
+    `6356337b9bb4cc2367664cd38e66569627d5694c82d43b81e193597c7ce7dab8`;
+    host sources archive SHA-256
+    `826b5302ad4e2275af22fabd448ad9ab24f1ab2e720398e0f25f604ba83febcd`.
+  - iOS: signed with the five-device profile `fd23ed6a`; its device list
+    matches the 1.9.5 IPA. IPA SHA-256
+    `c11c41ed166309c2c992dfe6a0bd3ca9975f23cead50509966125ac589f74d09`.
+- **Open.** No Mac or phone was updated from the published files yet, and the
+  fix has not been exercised on a locked Mac. A Mac that already refuses
+  Locked Use needs one logout and login; the update does not clear it.
+
 ## 1.9.5 (2026-12-21)
 
 - **Ships.** A smaller Mac package, with nothing else changed from 1.9.4. The
