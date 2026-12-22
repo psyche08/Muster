@@ -112,6 +112,11 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
   starts the lock-screen request only after a fresh ready report from a
   live watchdog. The watchdog's stderr and exit status go to musterd's log
   (was 0308).
+- A daemon asked to stop ends the live lease first and opens no other. It
+  stays, with its plugin listener, until the owner has relocked the console
+  and released the cover, for at most 4 s (`STOP_LIMIT`): launchd kills the
+  job 5 s after asking. Only a lease that cannot end in that time, or a
+  killed or crashed daemon, leaves the record.
 
 ### 4. Leases a member opens
 
@@ -198,7 +203,9 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
   relock, then the cover comes off once the lock screen shows. A Remote
   viewer being admitted also ends it once nothing runs under it, and no
   standing unlock starts while a viewer is engaged (was 0511, 0544; see
-  [ADR 0016](0016-remote-desktop.md)).
+  [ADR 0016](0016-remote-desktop.md)). A desktop update waiting for the
+  console ends it the same way (see
+  [ADR 0021](0021-updates-and-distribution.md)).
 
 ### 8. What Locked Use does not cover
 
@@ -260,6 +267,9 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
   leases, `a_standing_unlock_holds_until_local_input_then_relocks`,
   `a_remote_viewer_ends_the_standing_unlock_with_a_relock`,
   `a_relocked_cover_waits_for_the_lock_screen_within_a_bound`,
+  `a_stopping_daemon_finishes_its_standing_unlock_first`,
+  `a_stop_waits_for_locked_use_only_until_its_deadline`,
+  `an_update_ends_the_standing_unlock_with_a_relock`,
   `a_locked_inspection_is_prepared_only_without_a_provider_queue`),
   `musterd/tests/send_status.rs`, `musterd/tests/presence.rs`,
   `musterd/tests/browser.rs`.
@@ -302,5 +312,17 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-22. A Mac whose daemon was restarted while its standing unlock
+  held stayed in quarantine: every later Locked Use, on 1.9.5 as well, was
+  refused with "log out and log in". The stop asked the owner to end only
+  near its own end and did not wait. The daemon was gone while the cover
+  still waited for the lock screen (§6), so the watchdog kept its record. The
+  stop now asks first and waits (§3). On another Mac the standing unlock held
+  the console for almost two hours and refused an update once a minute, 67
+  times, until someone touched the Mac; an update now ends it (§7). What
+  clears a quarantine is unchanged. Verified with the daemon tests named
+  above against a simulated OS; a restart and an update under a standing
+  unlock on an installed Mac are open.

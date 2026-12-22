@@ -555,7 +555,7 @@ pub(crate) fn admit(
         // The viewer sees the real lock screen, never the desktop unlocked
         // under the cover: the standing unlock ends first (ADR 0016).
         if console == Console::Standing {
-            let asked = daemon.locked_use.end_standing();
+            let asked = daemon.locked_use.end_standing("a Remote viewer");
             log::info!(
                 "Desktop viewer admitted onto the standing unlock; ending it (asked={asked})"
             );

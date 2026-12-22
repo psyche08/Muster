@@ -79,7 +79,9 @@ but stopped iTerm2 remains a distinct observation.
 - Before stopping the service, Shared Rust acquires a local-only streaming
   update lease from musterd. Its exclusive console fence waits up to 18 seconds
   for in-flight operations and protection cleanup, blocks new console writes,
-  and checks persistent orphan protection. Failure leaves the daemon running.
+  and checks persistent orphan protection. A Mac's standing unlock is ended
+  with its ordinary relock instead of being waited for
+  ([LOCKED_USE.md](LOCKED_USE.md)). Failure leaves the daemon running.
   The opaque lease remains owned by Rust through the platform stop callback;
   cancelling/abandoning the update releases it.
 - macOS stops its user launchd service before bundle replacement; on failure
@@ -365,7 +367,7 @@ then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
 source and compare them with the signed copies. A missing feed is a
 publication failure. This option never changes the service trust checks.
 
-The product label stays at 1.9.5 until the next explicit release milestone
+The product label stays at 1.9.6 until the next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
 with first-parent integrations. Build 307 is already spent. The Windows
 assembly uses the Apple `CURRENT_PROJECT_VERSION` as its fourth field.
