@@ -23,14 +23,77 @@ impl Cooldown {
     }
 }
 
-struct Native(Weak<Daemon>);
+type Admission = dyn Fn() -> bool + Send + Sync;
+
+struct Native {
+    daemon: Weak<Daemon>,
+    // Only the lease owner can mint this binding. An observer may outlive
+    // the operation and must neither retain its lease nor inherit access.
+    covered: Option<Weak<Admission>>,
+}
+
+fn same_worker(grant: &Weak<Admission>, background: bool) -> bool {
+    !background
+        && grant.upgrade().is_some_and(|admitted| {
+            muster_agent::control_guard::current_check()
+                .is_some_and(|current| Arc::ptr_eq(&current, &admitted) && current())
+        })
+}
 pub(super) fn task(
     daemon: Weak<Daemon>,
     provider: &'static str,
     session: &str,
     background: bool,
 ) -> Arc<Run> {
-    Run::new(Arc::new(Native(daemon)), provider, session, background)
+    let covered = (!background && matches!(crate::locked_use::navigation_is_covered(), Ok(true)))
+        .then(muster_agent::control_guard::current_check)
+        .flatten()
+        .map(|check| Arc::downgrade(&check));
+    Run::new(
+        Arc::new(Native { daemon, covered }),
+        provider,
+        session,
+        background,
+    )
+}
+
+/// A failed step must never become a second write. When no earlier
+/// control-specific recovery ran, the only remaining action is to refresh
+/// provider evidence. Keep the original result and the original ledger.
+pub(super) async fn guarded<T, E>(
+    daemon: &Arc<Daemon>,
+    provider: &'static str,
+    binding: &str,
+    operation: &'static str,
+    work: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    use muster_agent::ax_recovery::{Stage, current, request};
+    if current().is_some() || !matches!(provider, "codex" | "claude" | "orca-ide") {
+        return work.await;
+    }
+    let run = task(Arc::downgrade(daemon), provider, binding, false);
+    let result = run.clone().scope(work).await;
+    let mut verified = false;
+    if result.is_err()
+        && !run.used()
+        && run
+            .clone()
+            .scope(request(provider, binding, Stage::Receipt, 0))
+            .await
+            == Some(Tool::Verify)
+        && let Some(agent) = daemon.agent()
+    {
+        agent.rescan().await;
+        verified = true;
+    }
+    if run.used() || result.is_err() {
+        log::info!(
+            "ax_recovery provider={provider} operation={operation} attempted={} rescanned={verified} successful={}",
+            run.used(),
+            result.is_ok()
+        );
+    }
+    result
 }
 
 struct Session<'a>(&'a Daemon, AxAgentSession);
@@ -43,12 +106,17 @@ impl Drop for Session<'_> {
 #[async_trait::async_trait]
 impl Advisor for Native {
     async fn choose(&self, request: Request) -> Result<Tool, &'static str> {
-        let daemon = self.0.upgrade().ok_or("stopped")?;
+        let daemon = self.daemon.upgrade().ok_or("stopped")?;
         let live = || {
-            !daemon.platform().locked()
-                && !daemon.covered()
-                && daemon.platform().accessibility() == Some(true)
-                && daemon.locked_use.writes.clone().try_read_owned().is_ok()
+            if daemon.platform().locked() || daemon.platform().accessibility() != Some(true) {
+                return false;
+            }
+            if !request.background
+                && let Some(grant) = &self.covered
+            {
+                return same_worker(grant, request.background);
+            }
+            !daemon.covered() && daemon.locked_use.writes.clone().try_read_owned().is_ok()
         };
         if !live() {
             return Err("console_or_permission");
@@ -67,6 +135,9 @@ impl Advisor for Native {
                 .await
                 .map_err(|_| "gateway_unavailable")?,
         );
+        if !live() {
+            return Err("console_changed");
+        }
         let result = decide(&session.1, request).await?;
         if !live() {
             return Err("console_changed");
@@ -77,7 +148,7 @@ impl Advisor for Native {
 
 fn prompt(request: Request) -> String {
     format!(
-        "You are the AX recovery agent. Choose one allowed tool for a failed native UI step. Refresh queries the current renderer and resolves controls again. Regions re-reads the complete frame and controls with separate budgets for a large or stalled tree. Form re-reads a structured panel and checks exact grouped labels. Verify checks provider delivery evidence without replay. The normal renderer refresh has already failed. For question panels prefer Form, for scan limits prefer Regions. Receipt means submission may have succeeded and delivery is unknown. For Receipt choose Verify to read existing evidence only. Zero nodes means count unavailable. Reply with just its exact name, or Stop. Provider={} stage={:?} nodes={} background={} tools={:?}",
+        "You are the AX recovery agent. Choose one allowed tool for a failed native UI step. Refresh queries the current renderer and resolves controls again. Regions re-reads the complete frame and controls with separate budgets for a large or stalled tree. Form re-reads a structured panel and checks exact grouped labels. Verify checks provider delivery evidence without replay. The normal renderer refresh has already failed. For Creation prefer Form to re-read the empty new session and project selector. For question panels prefer Form, for scan limits prefer Regions. Receipt means submission may have succeeded and delivery is unknown. For Receipt choose Verify to read existing evidence only. Zero nodes means count unavailable. Reply with just its exact name, or Stop. Provider={} stage={:?} nodes={} background={} tools={:?}",
         request.provider,
         request.stage,
         request.nodes,
@@ -221,6 +292,35 @@ mod tests {
             assert_eq!(result.unwrap().unwrap(), expected);
         }
     }
+    #[tokio::test]
+    async fn covered_recovery_stays_with_the_original_live_worker() {
+        use muster_agent::control_guard;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let live = Arc::new(AtomicBool::new(true));
+        let flag = live.clone();
+        let check: Arc<Admission> = Arc::new(move || flag.load(Ordering::SeqCst));
+        let grant = Arc::downgrade(&check);
+        assert!(!same_worker(&grant, false));
+        control_guard::scope(check, async {
+            assert!(same_worker(&grant, false));
+            assert!(!same_worker(&grant, true));
+            control_guard::scope(Arc::new(|| true), async {
+                assert!(!same_worker(&grant, false));
+            })
+            .await;
+            let nested = grant.clone();
+            assert!(
+                control_guard::spawn_blocking(move || same_worker(&nested, false))
+                    .await
+                    .unwrap()
+            );
+            live.store(false, Ordering::SeqCst);
+            assert!(!same_worker(&grant, false));
+        })
+        .await;
+        assert!(grant.upgrade().is_none());
+    }
+
     #[test]
     fn only_exact_offered_tools() {
         let r = Request {

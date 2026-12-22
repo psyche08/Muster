@@ -1900,8 +1900,17 @@ async fn dispatch(
                         "inspect options",
                     )
                     .await?;
-                    crate::agent_bridge::inspect_chat_options(daemon.platform().as_ref(), app)
-                        .await?
+                    let inspect =
+                        crate::agent_bridge::inspect_chat_options(daemon.platform().as_ref(), app);
+                    #[cfg(target_os = "macos")]
+                    let inspect = crate::ax_recovery::guarded(
+                        daemon,
+                        app.profile().provider(),
+                        "options",
+                        "inspect_options",
+                        inspect,
+                    );
+                    inspect.await?
                 }
                 "ax-chat-mode" => {
                     // Local diagnosis: `<Claude|ChatGPT> <chat|code>`. Like
@@ -1941,8 +1950,17 @@ async fn dispatch(
                     let _app =
                         crate::agent_bridge::hold(daemon, app.profile(), kind, "switch mode")
                             .await?;
-                    crate::agent_bridge::set_chat_mode(daemon.platform().as_ref(), app, chat)
-                        .await?;
+                    let switch =
+                        crate::agent_bridge::set_chat_mode(daemon.platform().as_ref(), app, chat);
+                    #[cfg(target_os = "macos")]
+                    let switch = crate::ax_recovery::guarded(
+                        daemon,
+                        app.profile().provider(),
+                        "mode",
+                        "switch_mode",
+                        switch,
+                    );
+                    switch.await?;
                     format!(
                         "{} switched to {} mode",
                         r.arg.split_whitespace().next().unwrap_or(""),
@@ -1982,15 +2000,26 @@ async fn dispatch(
                     let _app =
                         crate::agent_bridge::hold_session(daemon, agent, &matches[0].id, "select")
                             .await?;
-                    muster_agent::native_navigation::restore::Navigation::with_window_scope(
-                        crate::agent_bridge::ensure_native(
-                            daemon,
-                            agent.clone(),
-                            &matches[0].id,
-                            false,
-                        ),
-                    )
-                    .await?;
+                    let target = &matches[0];
+                    let select =
+                        muster_agent::native_navigation::restore::Navigation::with_window_scope(
+                            crate::agent_bridge::ensure_native(
+                                daemon,
+                                agent.clone(),
+                                &target.id,
+                                false,
+                            ),
+                        );
+                    #[cfg(target_os = "macos")]
+                    let select = crate::ax_recovery::guarded(
+                        daemon,
+                        crate::agent_bridge::session_app(agent, &target.id)
+                            .map_or("", |(app, _)| app.provider()),
+                        &target.id,
+                        "select",
+                        select,
+                    );
+                    select.await?;
                     format!("AX selected {} ({})", matches[0].title, matches[0].id)
                 }
                 _ => daemon
@@ -3276,10 +3305,50 @@ async fn cloud_operation(daemon: &Arc<Daemon>, request: Req, session: &str) -> R
 /// UI reads navigate the desktop too; the Locked Use owner calls this only
 /// after its signed operation is active, on the same guarded OS worker.
 async fn chat_control(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
-    muster_agent::native_navigation::restore::Navigation::with_window_scope(chat_control_in_window(
-        daemon, request,
-    ))
-    .await
+    #[cfg(target_os = "macos")]
+    let target = match &request {
+        Req::AgentChats(r) if r.full_history => chat_app(&r.provider)
+            .ok()
+            .filter(|app| *app == muster_agent::desktop_chat::ChatApp::Claude)
+            .map(|app| {
+                (
+                    app.profile().provider(),
+                    "catalog".to_owned(),
+                    "chat_history",
+                )
+            }),
+        Req::AgentChatOpen(r) => chat_app(&r.provider).ok().map(|app| {
+            (
+                app.profile().provider(),
+                if r.chat.is_empty() {
+                    "new_chat".to_owned()
+                } else {
+                    r.chat.clone()
+                },
+                "chat_open",
+            )
+        }),
+        Req::AgentChatOptions(r) => option_target(daemon, &r.session),
+        Req::AgentChatSetOptions(r) => option_target(daemon, &r.session),
+        _ => None,
+    };
+    let work = muster_agent::native_navigation::restore::Navigation::with_window_scope(
+        chat_control_in_window(daemon, request),
+    );
+    #[cfg(target_os = "macos")]
+    if let Some((provider, binding, operation)) = target {
+        return Box::pin(crate::ax_recovery::guarded(
+            daemon, provider, &binding, operation, work,
+        ))
+        .await;
+    }
+    work.await
+}
+
+#[cfg(target_os = "macos")]
+fn option_target(daemon: &Daemon, session: &str) -> Option<(&'static str, String, &'static str)> {
+    let (app, _) = crate::agent_bridge::session_app(daemon.agent()?, session)?;
+    (!app.local_interface()).then(|| (app.provider(), session.to_owned(), "chat_options"))
 }
 
 async fn chat_control_in_window(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
@@ -3573,14 +3642,14 @@ async fn claude_ax_fallback(
         crate::locked_use::navigation_is_covered()?,
         ownership,
         Default::default(),
-        async {
+        crate::ax_recovery::guarded(daemon, app.provider(), session, "claude_fallback", async {
             // The send was held without the window check for the peer.
             crate::agent_bridge::quiet_window(daemon, app).await?;
             quiet_before_send(agent, session).await?;
             agent.require_desktop_input(session)?;
             crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
             Ok(agent.send_to(session, text).await?)
-        },
+        }),
     )
     .await
 }
@@ -4178,7 +4247,14 @@ async fn native_operation(
                         orca_fallen_back.store(true, std::sync::atomic::Ordering::Release);
                         let mark = mark?;
                         require_accessibility()?;
-                        return orca_ax_fallback(daemon, &agent, &r.session, &text, mark).await;
+                        return crate::ax_recovery::guarded(
+                            daemon,
+                            "orca-ide",
+                            &r.session,
+                            "orca_terminal",
+                            orca_ax_fallback(daemon, &agent, &r.session, &text, mark),
+                        )
+                        .await;
                     }
                     return Ok(sent?);
                 }

@@ -512,3 +512,10 @@ its original guards. The model cannot supply text, answers, coordinates
 or a different session. After possible delivery only evidence is checked.
 A diagnostic records the stage, decision and outcome without window content.
 Background observation is read-only and rate limited.
+Creation uses the ledger operation until a session exists. A stalled form
+asks for recovery while the original console grant is live. The admitted
+Locked Use worker can consult the advisor under its own cancellation and
+permission checks. An observer or external add-on cannot use that grant.
+Chat navigation and options, suggestions and idle compaction share the
+same one-turn limit and evidence-only fallback. The Orca terminal AX
+fallback can request evidence verification only (ADR 0030).

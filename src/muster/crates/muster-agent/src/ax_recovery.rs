@@ -12,6 +12,7 @@ use std::time::Duration;
 pub enum Stage {
     Frame,
     Navigation,
+    Creation,
     Composer,
     Send,
     Question,
@@ -32,7 +33,7 @@ impl Stage {
         use Tool::*;
         match self {
             Self::Receipt => &[Verify],
-            Self::Question => &[Form, Refresh],
+            Self::Question | Self::Creation => &[Form, Refresh],
             Self::Frame | Self::Observation | Self::Navigation => &[Regions, Refresh],
             Self::Composer | Self::Send | Self::Stop | Self::Approval => &[Refresh, Regions],
         }
@@ -101,6 +102,13 @@ impl Run {
     }
 }
 
+/// Creation has no session yet. Only the ledger entry that owns the
+/// current delivery may ask for help with its pinned form.
+pub async fn creation(provider: &str, nodes: usize) -> Option<Tool> {
+    let operation = control_guard::current_operation()?;
+    request(provider, &operation, Stage::Creation, nodes).await
+}
+
 pub async fn request(provider: &str, session: &str, stage: Stage, nodes: usize) -> Option<Tool> {
     let run = current()?;
     let result = choose(&run, provider, session, stage, nodes).await;
@@ -131,12 +139,16 @@ async fn choose(
     stage: Stage,
     nodes: usize,
 ) -> Result<Tool, &'static str> {
-    if !matches!(provider, "codex" | "claude")
+    if !(matches!(provider, "codex" | "claude")
+        || (provider == "orca-ide" && stage == Stage::Receipt))
         || run.provider != provider
         || run.session != session
         || session.is_empty()
     {
         return Err("binding");
+    }
+    if stage == Stage::Creation && control_guard::current_operation().as_deref() != Some(session) {
+        return Err("creation_binding");
     }
     if run.background && !matches!(stage, Stage::Observation | Stage::Frame) {
         return Err("background_read_only");
@@ -158,7 +170,12 @@ async fn choose(
         nodes,
         background: run.background,
     };
-    let tool = tokio::time::timeout(Duration::from_secs(10), run.advisor.choose(request))
+    let budget = if stage == Stage::Creation {
+        Duration::from_secs(4)
+    } else {
+        Duration::from_secs(10)
+    };
+    let tool = tokio::time::timeout(budget, run.advisor.choose(request))
         .await
         .map_err(|_| "timeout")??;
     if !stage.tools().contains(&tool) || !admitted() {
@@ -180,6 +197,28 @@ mod tests {
     fn run(tool: Tool) -> Arc<Run> {
         Run::new(Arc::new(Fake(tool)), "codex", "a", false)
     }
+    #[tokio::test]
+    async fn creation_requires_its_own_live_ledger_entry() {
+        let delivery = control_guard::Delivery::default();
+        let run = run(Tool::Form);
+        run.clone()
+            .scope(delivery.scope(async {
+                assert_eq!(creation("codex", 1).await, None);
+                delivery.set_operation("b");
+                assert_eq!(creation("codex", 1).await, None);
+                delivery.set_operation("a");
+                assert_eq!(run.observer().scope(creation("codex", 1)).await, None);
+                assert_eq!(
+                    control_guard::spawn_blocking_async(creation("codex", 1))
+                        .await
+                        .unwrap(),
+                    Some(Tool::Form)
+                );
+                assert_eq!(creation("codex", 1).await, None);
+            }))
+            .await;
+    }
+
     #[tokio::test]
     async fn one_bound_turn_including_blocking_workers() {
         run(Tool::Form)
@@ -241,6 +280,19 @@ mod tests {
             .await;
         assert!(!scan());
     }
+    #[tokio::test]
+    async fn orca_terminal_only_allows_evidence() {
+        let run = Run::new(Arc::new(Fake(Tool::Verify)), "orca-ide", "terminal", false);
+        run.scope(async {
+            assert_eq!(request("orca-ide", "terminal", Stage::Send, 0).await, None);
+            assert_eq!(
+                request("orca-ide", "terminal", Stage::Receipt, 0).await,
+                Some(Tool::Verify)
+            );
+        })
+        .await;
+    }
+
     #[tokio::test]
     async fn unknown_delivery_can_only_verify() {
         control_guard::Delivery::default()

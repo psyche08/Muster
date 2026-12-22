@@ -64,6 +64,10 @@ render the blocks and own only disclosure choices and the viewport.
   JPEG previews inline. Opening an image on Apple fetches and verifies
   the original from its session. A preview-only fallback is marked as
   truncated ([ADR 0026](adr/0026-original-conversation-images.md)).
+  To share a local image up to 512 KiB outside a session, run
+  `python3 scripts/export-session-image.py /path/to/image.png` in the
+  workspace and link the printed path. An old absolute Mac image link
+  resolves to that exported copy on updated viewers (ADR 0029).
   Apple file previews add zoom, selectable
   text and line navigation. Model fallback, handoff and provider activity
   show as information.

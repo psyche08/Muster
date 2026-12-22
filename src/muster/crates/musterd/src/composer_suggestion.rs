@@ -239,7 +239,17 @@ mod macos {
             return Err("not-visible");
         }
         gate(&facts(&daemon, &agent, &id))?;
-        match agent.complete(&id).await {
+        let probe = agent.complete(&id);
+        #[cfg(target_os = "macos")]
+        let result = match crate::agent_bridge::session_app(&agent, &id) {
+            Some((app, _)) => {
+                crate::ax_recovery::guarded(&daemon, app.provider(), &id, "suggest", probe).await
+            }
+            None => probe.await,
+        };
+        #[cfg(not(target_os = "macos"))]
+        let result = probe.await;
+        match result {
             Ok(text) if !text.trim().is_empty() => Ok(text),
             Ok(_) => Err("none"),
             Err(_) => Err("probe"),

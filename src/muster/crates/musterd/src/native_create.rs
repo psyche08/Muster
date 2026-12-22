@@ -220,7 +220,9 @@ async fn owned(
         &r.provider,
         true,
         &body,
-        async {
+        // A rejected duplicate never enters this scope. The live ledger
+        // operation binds the form until the provider assigns a session.
+        crate::ax_recovery::guarded(daemon, app.provider(), &r.op_id, "create", async {
             let before: Vec<String> = agent
                 .list(None, usize::MAX)
                 .into_iter()
@@ -263,7 +265,7 @@ async fn owned(
                 }
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
-        },
+        }),
     );
     crate::navigation_restore::run(
         daemon,

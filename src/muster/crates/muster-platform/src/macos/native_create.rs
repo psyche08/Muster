@@ -380,6 +380,23 @@ fn missing_directory(provider: &str, cwd: &Path) -> Result<(), Error> {
     muster_agent::native_runtime::require_codex_project(&state, cwd).map(|_| ())
 }
 
+// The form strategy can use the same exact label in AXTitle when
+// Chromium exposes no description. Never resolve conflicting labels.
+fn project_label(node: &Element) -> Option<String> {
+    if node.role() != "AXPopUpButton" {
+        return None;
+    }
+    let description = node.string("AXDescription");
+    let value = if muster_agent::ax_recovery::expanded()
+        && description.as_deref().is_none_or(str::is_empty)
+    {
+        node.string("AXTitle")
+    } else {
+        description
+    }?;
+    value.strip_prefix("Change project: ").map(str::to_owned)
+}
+
 fn selection_matches(
     provider: &str,
     page: &Element,
@@ -422,15 +439,7 @@ fn selection_matches(
             });
         good.then_some(Selection::Claude)
     } else {
-        let labels: Vec<_> = all
-            .iter()
-            .filter_map(|n| {
-                (n.role() == "AXPopUpButton")
-                    .then(|| n.string("AXDescription"))
-                    .flatten()
-                    .and_then(|d| d.strip_prefix("Change project: ").map(str::to_owned))
-            })
-            .collect();
+        let labels: Vec<_> = all.iter().filter_map(project_label).collect();
         if labels.len() == 1
             && (!require_codex_home || codex_home_heading(&all))
             && all
@@ -491,6 +500,9 @@ fn empty_session_marker(window: &Element) -> Result<bool, Error> {
 }
 
 fn picker(page: &Element, prefix: &str) -> Result<Option<Element>, Error> {
+    if prefix == "Change project: " {
+        return unique(page, |n| project_label(n).is_some());
+    }
     unique(page, |n| {
         n.role() == "AXPopUpButton"
             && n.string("AXDescription")
@@ -631,6 +643,7 @@ async fn choose_claude_environment(
     }
     guard.press(environment)?;
     let mut expanded = false;
+    let mut refreshed = false;
     let mut deadline = Instant::now() + Duration::from_secs(2);
     let outcome = loop {
         guard.check()?;
@@ -646,14 +659,25 @@ async fn choose_claude_environment(
                 deadline = Instant::now() + Duration::from_secs(2);
             }
             EnvironmentStep::Wait if Instant::now() >= deadline => {
-                // The menu's shape, never its names, for the next report.
-                let mut titles: Vec<&str> =
-                    items.iter().filter_map(|i| i.group.as_deref()).collect();
-                titles.dedup();
-                log::info!(
-                    "Claude environment menu: {} items, groups {titles:?}",
-                    items.len()
-                );
+                if !refreshed {
+                    refreshed = true;
+                    if muster_agent::ax_recovery::creation("claude", items.len())
+                        .await
+                        .is_some()
+                    {
+                        guard.check()?;
+                        let root = Element::application(guard.pid);
+                        if !windows(&root).contains(window) || !window.contains(environment) {
+                            return Err(conflict("Environment picker changed during recovery"));
+                        }
+                        if let Some(fresh) = unique(window, |n| new_page("claude", n))? {
+                            root.query_renderer(&fresh);
+                        }
+                        deadline = Instant::now() + Duration::from_secs(1);
+                        continue;
+                    }
+                }
+                log::info!("Claude environment menu: {} items", items.len());
                 break Err(if items.is_empty() {
                     unavailable("The environment picker did not open; nothing was submitted")
                 } else {
@@ -1495,7 +1519,10 @@ pub async fn submit(
     };
     // Keep the routed window identity while its form settles.
     stage("await_routed_form");
-    let deadline = Instant::now() + Duration::from_secs(25);
+    let routed = Instant::now();
+    let deadline = routed + Duration::from_secs(25);
+    // Reserve time inside the grant for a new read and exact verification.
+    let mut sought_help = false;
     let mut chose_directory = false;
     let mut last_form_state = None;
     let (page, composer, project) = loop {
@@ -1553,6 +1580,28 @@ pub async fn submit(
                 started.elapsed().as_millis()
             );
             last_form_state = Some(form_state);
+        }
+        if !sought_help && routed.elapsed() >= Duration::from_millis(900) {
+            sought_help = true;
+            let tree = nodes(&window)?;
+            let heading = provider == "codex" && codex_home_heading(&tree);
+            let selectors = tree.iter().filter(|n| project_label(n).is_some()).count();
+            log::info!(
+                "Native creation stalled provider={provider} home_heading={heading} project_selectors={selectors} routed_picker={} directory_pressed={chose_directory}",
+                picker_project.is_some()
+            );
+            if let Some(tool) = muster_agent::ax_recovery::creation(provider, tree.len()).await {
+                guard.check()?;
+                if !windows(&root).contains(&window) || has_dialog(&nodes(&window)?) {
+                    return Err(conflict("Native window changed during recovery"));
+                }
+                if let Some(fresh) = unique(&window, |n| new_page(provider, n))? {
+                    let refreshed = root.query_renderer(&fresh);
+                    log::info!("Native creation recovery tool={tool:?} renderer_query={refreshed}");
+                }
+                // Resolve every control again. Never repeat a navigation or selection.
+                continue;
+            }
         }
         if Instant::now() >= deadline {
             return Err(unavailable(
