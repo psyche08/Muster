@@ -137,10 +137,13 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
 
 A window may take up to 90 s (`WINDOW_STARTUP`) to show its renderer. A
 window qualifies only with no sheet or in-app dialog and exactly one empty
-composer. The only exception is the verified Codex home project dialog
-(ADR 0031). On a failed route the AX Agent can request a fresh form read.
+composer. Before navigation, AX recovery may dismiss the exact, unchanged
+Claude automatic model upgrade notice through its Dismiss button and must
+then verify the window again (ADR 0032). The only open dialog allowed
+is the verified Codex home project dialog (ADR 0031). On a failed route the AX Agent can request a fresh form read.
 An existing empty search permits only an already visible exact project
-selection, without typing, clearing or dismissing the dialog. Codex keeps one Muster-allocated window per Codex process and
+selection, without typing, clearing or dismissing the dialog. Codex keeps
+one Muster-allocated window per Codex process and
 daemon run (`CODEX_WINDOW`), matched again before every reuse. Claude
 prefers its unique main shell, found by the bundle's main-renderer URL.
 

@@ -677,6 +677,36 @@ impl CodexPicker {
     }
 }
 
+/// The update has already happened. Match the informational banner alone,
+/// never an offer to switch models or a question with a dismissal action.
+pub fn claude_upgrade_notice(title: &str, buttons: &[&str]) -> bool {
+    fn version(model: &str) -> Option<(&str, u32, u32)> {
+        let (family, number) = model.split_once(' ')?;
+        let (major, minor) = number.split_once('.')?;
+        matches!(family, "Opus" | "Sonnet" | "Haiku").then_some((
+            family,
+            major.parse().ok()?,
+            minor.parse().ok()?,
+        ))
+    }
+    if buttons != ["Undo", "Dismiss"] {
+        return false;
+    }
+    let Some((session, change)) = title
+        .strip_prefix("Switched “")
+        .and_then(|s| s.strip_suffix('.'))
+        .and_then(|s| s.rsplit_once("” to "))
+    else {
+        return false;
+    };
+    let Some((new, old)) = change.split_once(", the newer version of ") else {
+        return false;
+    };
+    !session.trim().is_empty()
+        && matches!((version(new), version(old)),
+        (Some((a,x,y)), Some((b,u,v))) if a == b && (x,y) > (u,v))
+}
+
 /// Exact registry label for the sidebar action or the new-chat project picker.
 /// The live selection is verified independently after navigation.
 pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
@@ -894,6 +924,27 @@ fn project_in_directory(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_automatic_model_upgrade_with_a_dismiss_action_matches() {
+        let title = "Switched “Example” to Opus 5.6, the newer version of Opus 5.5.";
+        let buttons = ["Undo", "Dismiss"];
+        assert!(claude_upgrade_notice(title, &buttons));
+        for other in [
+            "Switch model?",
+            "Dismiss",
+            "Approve",
+            "Switched “Example” to Opus 5.6.",
+            &title.replace("5.6", "5.4"),
+            &title.replace("Example", ""),
+            &title.replace("5.5.", "5.5?"),
+        ] {
+            assert!(!claude_upgrade_notice(other, &buttons));
+        }
+        assert!(!claude_upgrade_notice(title, &["Confirm", "Dismiss"]));
+        assert!(!claude_upgrade_notice(title, &["Undo", "Dismiss", "Allow"]));
+    }
+
     #[test]
     fn a_foreground_handoff_stops_on_input_or_an_unexpected_owner() {
         use crate::local_input::Owner;

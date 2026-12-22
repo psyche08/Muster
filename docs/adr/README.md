@@ -51,3 +51,4 @@ New records use [template.md](template.md).
 | [0029](0029-exported-image-links.md) | conversation-ui | Exported image links | [Conversation](../CONVERSATION_WORKBENCH.md) | Accepted |
 | [0030](0030-native-ax-recovery.md) | ax-control, native-sessions | Native AX recovery under the current grant | [Agent control](../AGENT_CONTROL_DESIGN.md) | Accepted |
 | [0031](0031-codex-project-dialog.md) | ax-control, native-sessions | Recover the empty Codex project picker | [Native sessions](../NATIVE_SESSIONS.md) | Accepted |
+| [0032](0032-claude-model-notice.md) | ax-control, native-sessions | Claude upgrade notice on creation | [Native sessions](../NATIVE_SESSIONS.md) | Accepted |
