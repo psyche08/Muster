@@ -11,7 +11,13 @@ use muster_agent::{
     },
     profile::{App, CodePage, Controls},
 };
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 fn unavailable(msg: &str) -> Error {
     Error::Unavailable(msg.into())
@@ -99,6 +105,7 @@ pub struct Snapshot {
     minimized: Option<bool>,
     hid: u64,
     disclosure: restore::DisclosureSlot,
+    sidebar: Arc<AtomicBool>,
     pub creation: std::sync::Arc<std::sync::Mutex<Option<CreationForm>>>,
 }
 impl Snapshot {
@@ -137,6 +144,7 @@ impl Snapshot {
             hid,
             creation: Default::default(),
             disclosure: Default::default(),
+            sidebar: Default::default(),
         })
     }
     pub fn enable_disclosure(self: &std::sync::Arc<Self>, scope: &restore::Navigation) {
@@ -152,7 +160,7 @@ impl Snapshot {
         }
         if let Some(page) = self.original.clone() {
             let snapshot = self.clone();
-            scope.enable_disclosure(self.disclosure.clone(), move || {
+            scope.enable_disclosure(self.disclosure.clone(), self.sidebar.clone(), move || {
                 snapshot.owns(&page, snapshot.front)
             });
         }
@@ -245,12 +253,14 @@ impl Snapshot {
         };
         let original = self.original.as_ref();
         let nested = self.disclosure.lock().unwrap().clone();
+        let borrowed_sidebar = self.sidebar.load(Ordering::Acquire);
         // A failed expansion may have left the original page in place.
         // Only the two pages bound to this operation can own its cleanup.
         let destination = match guard(destination, expected) {
             Ok(()) => destination,
             Err(_)
-                if nested.as_ref().is_some_and(|entry| !entry.reached_child)
+                if (nested.as_ref().is_some_and(|entry| !entry.reached_child)
+                    || borrowed_sidebar)
                     && let Some(page) = original =>
             {
                 guard(page, expected)?;
@@ -353,6 +363,36 @@ impl Snapshot {
             guard(page, owner)?;
         }
         let page = original.unwrap_or(destination);
+        // The return row is inside the borrowed sidebar. Fold it only
+        // after the original session is proven again.
+        if borrowed_sidebar {
+            use muster_agent::ax_engine::sidebar::visibility::Visibility;
+            guard(page, owner)?;
+            let window = self
+                .current_window()
+                .ok_or_else(|| unavailable("sidebar window changed"))?;
+            let observe = || native_app::sidebar_control(self.profile, &window, permit.remaining());
+            let (state, toggle) =
+                observe().ok_or_else(|| unavailable("sidebar state is unproven"))?;
+            if state == Visibility::Expanded {
+                guard(page, owner)?;
+                native_app::check_toggle(&window, &toggle)?;
+                permit.check(input::user_input_generation())?;
+                toggle
+                    .control
+                    .press()
+                    .map_err(|_| unavailable("sidebar collapse failed; not retried"))?;
+                loop {
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    guard(page, owner)?;
+                    if matches!(observe(), Some((Visibility::Collapsed, _))) {
+                        break;
+                    }
+                }
+            }
+            self.sidebar.store(false, Ordering::Release);
+            log::info!("AX navigation phase=sidebar_restored");
+        }
         if original.is_some() {
             if let Some(w) = self.window.as_ref()
                 && self.minimized == Some(true)

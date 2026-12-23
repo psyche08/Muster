@@ -810,7 +810,7 @@ pub struct EnvironmentItem {
 pub enum EnvironmentStep {
     /// Press this item: the one local environment with the name.
     Press(usize),
-    /// Show the rest of a folded list ("More N") first.
+    /// Open the environment submenu or show the rest of a folded list once.
     Expand(usize),
     /// The menu has not opened yet, or shows no such environment yet.
     Wait,
@@ -822,7 +822,9 @@ pub enum EnvironmentStep {
 /// never stand for a local preset, even one with the same name.
 fn remote_environment_group(title: &str) -> bool {
     let title = title.trim().to_lowercase();
-    ["cloud", "remote", "ssh"].iter().any(|w| title.contains(w))
+    ["cloud", "remote", "ssh", "other machines"]
+        .iter()
+        .any(|w| title.contains(w))
 }
 
 fn folded(labels: &[String]) -> bool {
@@ -850,6 +852,42 @@ pub fn claude_environment_step(
                 .is_none_or(|g| !remote_environment_group(g))
         })
         .collect();
+    // The grouped picker keeps its top level visible while Environments
+    // is open. Recent items, folder commands and other machines must never
+    // compete with a preset, including one named like a command.
+    let command =
+        |i: usize, label: &str| items[i].labels.first().is_some_and(|l| l.trim() == label);
+    let grouped = ["Folders", "Repositories"]
+        .iter()
+        .all(|name| local.iter().any(|&i| command(i, name)));
+    if grouped {
+        let mut choices = local.iter().copied().filter(|&i| {
+            command(i, "Environments") && items[i].group.as_deref() != Some("Environments")
+        });
+        let Some(open) = choices.next() else {
+            return EnvironmentStep::Wait;
+        };
+        if choices.next().is_some() {
+            return EnvironmentStep::Ambiguous;
+        }
+        let in_submenu = |i: usize| items[i].group.as_deref() == Some("Environments");
+        if !local.iter().any(|&i| in_submenu(i)) {
+            return if expanded {
+                EnvironmentStep::Wait
+            } else {
+                EnvironmentStep::Expand(open)
+            };
+        }
+        let mut matches = local
+            .iter()
+            .copied()
+            .filter(|&i| in_submenu(i) && items[i].labels.iter().any(|l| l.trim() == name));
+        return match (matches.next(), matches.next()) {
+            (Some(i), None) => EnvironmentStep::Press(i),
+            (None, _) => EnvironmentStep::Wait,
+            _ => EnvironmentStep::Ambiguous,
+        };
+    }
     let named: Vec<usize> = local
         .iter()
         .copied()
@@ -1033,6 +1071,37 @@ mod tests {
 
     /// Issue 6: the menu opened, but Muster only looked under a group titled
     /// "Local" and reported that the picker never opened (ADR 0007).
+    #[test]
+    fn grouped_environment_picker_opens_once_and_excludes_other_machines_and_recents() {
+        use EnvironmentStep::*;
+        let item = |group: &str, labels: &[&str]| EnvironmentItem {
+            group: Some(group.into()),
+            labels: labels.iter().map(|s| s.to_string()).collect(),
+        };
+        let mut menu = vec![
+            item("Recent", &["Example"]),
+            item("Environment: Current", &["Folders"]),
+            item("Environment: Current", &["Repositories"]),
+            item("Environment: Current", &["Environments"]),
+            item("Environment: Current", &["Open a folder"]),
+        ];
+        assert_eq!(claude_environment_step(&menu, "Example", false), Expand(3));
+        assert_eq!(claude_environment_step(&menu, "Example", true), Wait);
+        menu.push(item("Other machines", &["Example"]));
+        assert_eq!(claude_environment_step(&menu, "Example", true), Wait);
+        menu.push(item(
+            "Environments",
+            &["Example local path", "Example", "/srv/demo"],
+        ));
+        assert_eq!(claude_environment_step(&menu, "Example", true), Press(6));
+        assert_eq!(claude_environment_step(&menu, "Folders", true), Wait);
+        assert_eq!(claude_environment_step(&menu, "Environments", true), Wait);
+        menu.push(item("Environments", &["Example"]));
+        assert_eq!(claude_environment_step(&menu, "Example", true), Ambiguous);
+        menu.push(item("Environment: Current", &["Environments"]));
+        assert_eq!(claude_environment_step(&menu, "Example", false), Ambiguous);
+    }
+
     #[test]
     fn the_local_environment_is_found_whatever_its_group_is_called() {
         use EnvironmentStep::*;

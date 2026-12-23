@@ -72,6 +72,9 @@ pub trait Host: Send + Sync {
         None
     }
     fn sidebar(&self) -> Result<Sidebar<Self::Control>, Error>;
+    fn reveal_sidebar(&self, _permit: &ActionPermit) -> Result<bool, Error> {
+        Ok(false)
+    }
     fn nested_target(&self) -> Option<NestedSession> {
         None
     }
@@ -269,6 +272,33 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
             check()?;
         }
         Ready::Sidebar(mut sidebar) => {
+            // A collapsed Claude sidebar contains only Show sidebar, Back
+            // and Forward. Never navigate by one of those labels as a title.
+            if host.sidebar_only()
+                && sidebar.complete
+                && sidebar.navigation == 1
+                && sidebar.rows == 3
+                && sidebar.identified == 0
+                && sidebar.more.is_none()
+                && host.reveal_sidebar(&permit)?
+            {
+                let step = Step::new(
+                    "visible session list",
+                    budget.expansion.min(chain.remaining()),
+                );
+                loop {
+                    tokio::time::sleep(budget.poll.min(step.remaining())).await;
+                    check()?;
+                    step.check()?;
+                    sidebar = host.sidebar()?;
+                    check()?;
+                    step.check()?;
+                    if sidebar.complete && sidebar.navigation == 1 && sidebar.rows > 3 {
+                        break;
+                    }
+                }
+                log::info!("AX navigation phase=sidebar_revealed rows={}", sidebar.rows);
+            }
             // Not "not listed": nothing is pressed, older rows included.
             if sidebar.unnameable() {
                 return Err(Error::Unavailable(UNNAMEABLE.into()));
@@ -454,6 +484,8 @@ mod tests {
         parent_page: usize,
         expanded: AtomicBool,
         wrong_parent: bool,
+        folded: bool,
+        revealed: AtomicBool,
     }
     #[async_trait::async_trait]
     impl Host for Fixture {
@@ -495,6 +527,17 @@ mod tests {
         }
         fn sidebar(&self) -> Result<Sidebar<bool>, Error> {
             self.reads.fetch_add(1, SeqCst);
+            if self.folded && !self.revealed.load(SeqCst) {
+                return Ok(Sidebar {
+                    candidates: vec![],
+                    more: None,
+                    rows: 3,
+                    navigation: 1,
+                    complete: !self.incomplete,
+                    title_usable: true,
+                    identified: 0,
+                });
+            }
             let page = self.presses.load(SeqCst);
             if self.slow_expansion && page > 0 {
                 std::thread::sleep(Duration::from_millis(25));
@@ -508,12 +551,16 @@ mod tests {
                     vec![]
                 },
                 more: (page < self.pages).then_some(false),
-                rows: page + 1,
+                rows: page + if self.folded { 5 } else { 1 },
                 navigation: 1,
                 complete: !self.incomplete,
                 title_usable: !self.untitled,
                 identified: 0,
             })
+        }
+        fn reveal_sidebar(&self, permit: &ActionPermit) -> Result<bool, Error> {
+            permit.check(self.generation())?;
+            Ok(self.folded && !self.revealed.swap(true, SeqCst))
         }
         fn nested_target(&self) -> Option<NestedSession> {
             self.nested.then(|| NestedSession {
@@ -589,6 +636,22 @@ mod tests {
             verify: Duration::from_millis(20),
             poll: Duration::from_millis(1),
             expansions: 5,
+        }
+    }
+    #[tokio::test]
+    async fn revealing_the_sidebar_rechecks_the_list_and_requires_destination_proof() {
+        for (missing, incomplete) in [(false, false), (true, false), (false, true)] {
+            let host = Fixture {
+                folded: true,
+                background: true,
+                missing,
+                incomplete,
+                ..Default::default()
+            };
+            let result = select(&host, budget()).await;
+            assert_eq!(result.is_ok(), !missing && !incomplete);
+            assert_eq!(host.revealed.load(SeqCst), !incomplete);
+            assert_eq!(host.presses.load(SeqCst), usize::from(!incomplete));
         }
     }
     #[tokio::test]

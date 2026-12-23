@@ -148,8 +148,12 @@ replaces".
   has `target.kind` `local` and `target.cwd` equal to the directory, extra
   folders included. Otherwise it chooses "This computer" and the exact
   folder. The environment item is found by its name whatever the menu's
-  group title is. Cloud, remote and SSH groups are excluded, and a folded
-  "More" list is opened. (was 0230, 0506)
+  group title is in a flat menu. Cloud, remote, SSH and Other machines
+  groups are excluded, and a folded "More" list is opened. With Folders
+  and Repositories beside Environments, open that unique submenu once
+  and match only items in its Environments group. The Recent list and
+  top-level commands remain visible but cannot select a preset. (was
+  0230, 0506)
 - A directory the app does not list fails with `Invalid` before anything is
   submitted. Muster never opens a folder sheet or adds a project or folder.
   (was 0220)
@@ -398,3 +402,8 @@ replaces".
 
 None yet. Later changes to this decision rewrite the sections above and add a
 dated entry here: what changed, why, and how it was verified.
+- 2026-12-23. A grouped Claude picker exposed only the recent list and
+  category commands until Environments was pressed. Scope the existing
+  preset lookup to the local submenu and reject collisions. Verified the
+  two menu levels on macOS and covered a missing, remote or duplicate
+  choice and the one expansion limit in Shared Rust.
