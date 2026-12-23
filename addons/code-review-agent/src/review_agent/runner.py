@@ -70,6 +70,8 @@ class AgentRequest:
     activity: Activity | None = None
     # The PR's own project: a finding that names none belongs to it.
     primary_project: str | None = None
+    # A large change's groups of files, each to be read in full (groups.py).
+    groups: list[list[str]] = field(default_factory=list)
     # Fixing (pr.fix): Edit and Write are allowed, inside cwd only.
     writable: bool = False
 

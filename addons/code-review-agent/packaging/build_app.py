@@ -180,7 +180,8 @@ def smoke_test(root: Path, *, codex: bool) -> None:
              "pkg = resources.files('review_agent')\n"
              "assert pkg.joinpath('web/index.html').is_file()\n"
              "assert pkg.joinpath('review_kit/.claude-plugin/plugin.json').is_file()\n"
-             "assert pkg.joinpath('review_kit/skills/correctness-review/SKILL.md').is_file()\n")
+             "assert pkg.joinpath('review_kit/skills/correctness-review/SKILL.md').is_file()\n"
+             "assert pkg.joinpath('review_kit/rules/java.md').is_file()\n")
     run(root / "python" / "bin" / "python3", "-I", "-c", check, cwd=root)
 
 

@@ -28,7 +28,7 @@ where = ["src"]
 # The web UI and the review kit (skills and vendored guidance). The plugin
 # manifest sits in a dot directory, which a ** glob does not match.
 review_agent = ["web/*.html", "review_kit/*.md", "review_kit/.claude-plugin/plugin.json",
-                "review_kit/licenses/*", "review_kit/skills/**/*.md"]
+                "review_kit/licenses/*", "review_kit/skills/**/*.md", "review_kit/rules/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

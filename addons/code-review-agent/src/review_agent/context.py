@@ -115,6 +115,12 @@ class RoundContext:
     # state of the other PRs of this requirement.
     earlier_prs: list[PrContext] = field(default_factory=list)
     sibling_prs: list[PrContext] = field(default_factory=list)
+    # Rules for the types of the changed files (rules.render), and the file
+    # in the workspace that holds them for subagents.
+    rules: str = ""
+    rules_file: str = ""
+    # A large change, split into groups of files (groups.plan).
+    groups: list[list[str]] = field(default_factory=list)
 
     @property
     def primary(self) -> ProjectScope:

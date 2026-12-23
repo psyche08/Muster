@@ -18,6 +18,15 @@ The same skill files are loaded by both reviewers: by Claude as the
 
 Content is copied byte for byte; only the one file name above changed.
 
+The rules under `rules/` are not copies. `java`, `go`, `rust`, `cpp`,
+`swift`, `python`, `sql` and `config` are adapted from
+[alibaba/open-code-review](https://github.com/alibaba/open-code-review)
+`internal/config/rules/rule_docs/` at commit
+`6cce52f5a2905cf697864aef80c86d2c0986faf9` (Apache-2.0,
+`licenses/alibaba-open-code-review.LICENSE`): shortened, reworded and
+extended. Its checks for spelling, dead code and style were left out, because
+the skills cover them. `shell` and `docs` were written for this kit.
+
 What was not vendored, and why:
 
 - The rest of `code-modernization` (commands, scaffolder, migrators, test

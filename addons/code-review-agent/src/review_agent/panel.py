@@ -35,6 +35,8 @@ from .prompts import (
     build_catch_up_prompt,
     build_challenge_prompt,
     build_synthesis_prompt,
+    lead_group_plan,
+    reviewer_group_plan,
 )
 from .runner import AgentRequest, AgentResult, AgentRunner
 
@@ -93,6 +95,9 @@ class ReviewPanel:
 
     async def run(self, req: AgentRequest, *, codex_system_prompt: str = "",
                   codex_resume: str | dict[str, str] | None = None) -> PanelResult:
+        shared = req.prompt
+        if req.groups:
+            req = replace(req, prompt=shared + lead_group_plan(req.groups))
         if not self.others:
             req.log(LEAD, "stage", "reviewing")
             result = await self.lead.run(req)
@@ -105,7 +110,8 @@ class ReviewPanel:
         old_threads = decode_threads(codex_resume)
         lead_req = replace(req, max_budget_usd=req.max_budget_usd * LEAD_SHARE["review"])
         other_reqs = {name: replace(req, system_prompt=codex_system_prompt, resume=old_threads.get(name),
-                                    transcript_path=None) for name in self.others}
+                                    transcript_path=None, prompt=shared + self._share(name, req.groups))
+                      for name in self.others}
         req.log("panel", "stage", f"reviewing: {', '.join([LEAD, *self.others])} in parallel")
         results = await asyncio.gather(self.lead.run(lead_req),
                                        *(_guarded(self.others[n], other_reqs[n]) for n in self.others))
@@ -173,6 +179,13 @@ class ReviewPanel:
                                                if v["verdict"] == "refuted")}
             for c in dropped])
 
+    def _share(self, name: str, groups: list[list[str]]) -> str:
+        """The part of the prompt that gives this reviewer its groups of a large change."""
+        names = list(self.others)
+        numbers = list(range(1, len(groups) + 1))
+        mine = numbers[names.index(name)::len(names)]
+        return reviewer_group_plan(mine) if mine else ""
+
     async def _catch_up(self, req: AgentRequest, lead: AgentResult, notes: list[str]) -> AgentResult:
         """The lead's review, extended by the changed files nobody opened."""
         coverage = req.coverage
@@ -193,7 +206,8 @@ class ReviewPanel:
         coverage.start_catch_up()
         more = await _guarded(self.lead, replace(
             req, stage="catch_up", output_schema=CATCH_UP_SCHEMA, resume=lead.session_id, max_budget_usd=budget,
-            prompt=build_catch_up_prompt(missed, project=req.primary_project or "the PR", language=self.language)))
+            prompt=build_catch_up_prompt(missed, project=req.primary_project or "the PR", language=self.language,
+                                         groups=req.groups)))
         total = {"cost_usd": lead.cost_usd + more.cost_usd, "uses": lead.uses + more.uses}
         ok = more.ok and more.structured is not None
         coverage.end_catch_up(ok=ok)

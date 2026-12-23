@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import ProjectConfig
@@ -51,6 +51,8 @@ class ChangeSet:
     incremental_files: list[tuple[str, str]] | None  # since previous_head, None = first round
     rewritten: bool                          # previous head is not an ancestor (force push / rebase)
     stat: str
+    # Lines added and removed per file, base..head; 0 for a binary file.
+    lines: dict[str, int] = field(default_factory=dict)
 
     @property
     def has_new_commits(self) -> bool:
@@ -174,6 +176,15 @@ class Workspaces:
     def stat(self, project: str, a: str, b: str) -> str:
         return git("diff", "--shortstat", a, b, git_dir=self.mirror(project)).strip()
 
+    def line_counts(self, project: str, a: str, b: str) -> dict[str, int]:
+        out = git("-c", "core.quotePath=false", "diff", "--numstat", "--no-renames", a, b,
+                  git_dir=self.mirror(project))
+        counts = {}
+        for line in out.splitlines():
+            added, removed, path = line.split("\t", 2)
+            counts[path] = 0 if added == "-" else int(added) + int(removed)
+        return counts
+
     def changeset(self, project: str, *, pr: int, base_ref: str, head_sha: str,
                   previous_head: str | None) -> ChangeSet:
         base = self.merge_base(project, base_ref, head_sha)
@@ -189,7 +200,7 @@ class Workspaces:
         return ChangeSet(
             project=project, pr=pr, base_sha=base, head_sha=head_sha, previous_head=previous_head,
             files=files, incremental_files=incremental, rewritten=rewritten,
-            stat=self.stat(project, base, head_sha),
+            stat=self.stat(project, base, head_sha), lines=self.line_counts(project, base, head_sha),
         )
 
     def remove_review(self, review_key: str) -> None:

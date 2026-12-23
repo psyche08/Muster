@@ -9,6 +9,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from .rules import load_rules
+
 PROJECT_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 AUTH_MODES = ("api_key", "subscription", "gateway")
 DEFAULT_STATE_DIR = "~/.code-review-agent"
@@ -111,6 +113,12 @@ class ReviewConfig:
     max_files_in_prompt: int = 300
     # Ask Claude once more for the changed files no reviewer opened.
     catch_up: bool = True
+    # A change with more files than this (or more than groups.OVER_LINES
+    # lines) is split into groups of at most group_files files; 0 never splits.
+    group_over_files: int = 50
+    group_files: int = 20
+    # Your own rules by path (rules.py). Empty: "rules" beside the config file.
+    rules_dir: str = ""
     engines: tuple[str, ...] = ("claude",)
     # Language of everything the reviewers write (summary, findings, replies).
     language: str = "English"
@@ -424,6 +432,16 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         raise ConfigError(f"review.publish has unknown publishers {sorted(unknown)}")
     if "claude" not in review.engines or not set(review.engines) <= set(ENGINES):
         raise ConfigError(f"review.engines must include claude and only name {ENGINES}")
+    if review.group_over_files < 0 or review.group_files < 1:
+        raise ConfigError("review.group_over_files must be at least 0 and review.group_files at least 1")
+    rules_dir = _resolve_path(review.rules_dir or "rules", base_dir)
+    if review.rules_dir and not rules_dir.is_dir():
+        raise ConfigError(f"review.rules_dir {rules_dir} is not a directory")
+    review = replace(review, rules_dir=str(rules_dir))
+    try:
+        load_rules(rules_dir)
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"review.rules_dir: {exc}") from exc
 
     codex = _build(CodexConfig, _tuples(section("codex"), "models"), "codex")
     if len(set(codex.models)) != len(codex.models) or any(not m.strip() for m in codex.models):

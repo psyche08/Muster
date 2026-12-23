@@ -30,7 +30,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import knowledge, knowledge_repo, mcode, meter, verify
+from . import groups, knowledge, knowledge_repo, mcode, meter, rules, verify
 from .activity import Activity
 from . import budget as budget_mod
 from .config import REQUIREMENT_ID, Config
@@ -582,6 +582,15 @@ class Orchestrator:
             since = {path for _, path in ch.incremental_files}
             in_scope = [f for f in ch.files if f[1] in since or f[1] in again]
         tools.coverage = Coverage(primary.worktree, in_scope)
+        plan = groups.plan(tools.coverage.files, ch.lines, over_files=self.cfg.review.group_over_files,
+                           max_files=self.cfg.review.group_files)
+        matched = rules.matching(rules.load_rules(Path(self.cfg.review.rules_dir)), tools.coverage.files,
+                                 project=project)
+        rules_text = rules.render(matched)
+        (log_dir / "rules.md").write_text(rules_text)
+        if matched or plan:
+            activity("panel", "stage", f"rules: {', '.join(r.name for r, _ in matched) or 'none'}"
+                     + (f"; {len(tools.coverage.files)} files in {len(plan)} groups" if plan else ""))
         # Keep part of the budget back for checking severe findings one by one.
         verify_cfg = self.cfg.verify
         panel_budget = allowance * (1 - verify_cfg.share) if verify_cfg.enabled and verify_cfg.max_findings else allowance
@@ -600,6 +609,8 @@ class Orchestrator:
             earlier_prs=knowledge.earlier_prs(self.store, project=project, pr=number, files=changed, limit=limit),
             sibling_prs=knowledge.sibling_prs(self.store, requirement=req_id, project=project,
                                               pr=number)[:limit] if req_id else [],
+            rules=rules_text, groups=plan,
+            rules_file=str((log_dir / "rules.md").relative_to(self.workspaces.review_dir(key))),
         )
         review = self.store.get_review(key)
         resume = self.cfg.review.resume_sessions
@@ -609,6 +620,7 @@ class Orchestrator:
             cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=panel_budget,
             resume=review["session_id"] if resume else None,
             transcript_path=log_dir / "transcript.jsonl", activity=activity, primary_project=project,
+            groups=plan,
         )
         (log_dir / "prompt.md").write_text(request.prompt)
 

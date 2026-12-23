@@ -671,6 +671,17 @@ would get less than $0.15 is skipped and marked unverified. A finding that
 repeats an open or dismissed one is not checked again. Codex does not run
 checks: its sandbox is read-only, and the point is to run code.
 
+## Large changes
+
+A change with more than `review.group_over_files` files (50), or more than
+5000 changed lines, is split into groups before the review: at most
+`review.group_files` files (20) and about 3000 lines each, by directory, with
+a Maven or Gradle test beside the code it tests. Claude starts one
+`project-reviewer` subagent per group and itself looks at what crosses the
+groups. The other reviewers share the groups out: each reads its own in full
+first. A later round is split only when its own changes are that large. Set
+`group_over_files = 0` to never split.
+
 ## Files nobody opened
 
 A reviewer picks what it reads, and on a large change it skips files without
@@ -711,6 +722,31 @@ The official guidance is vendored unchanged under each skill's `references/`,
 with the licenses and the upstream commits in `review_kit/UPSTREAM.md`.
 Anthropic's code-modernization plugin is a migration workflow, not a review,
 so only its architecture critic is used.
+
+### Rules by file type
+
+`review_kit/rules/` holds a short list per file type of what often goes wrong
+in it (Java, Go, Rust, C and C++, Swift, Python, shell, SQL and MyBatis
+mappers, configuration, docs). A round's prompt gets only the lists for the
+files it changes. Most are adapted from Alibaba's open-code-review; see
+`review_kit/UPSTREAM.md`.
+
+Add your own as Markdown files in `rules/` beside the config file (or
+`review.rules_dir`):
+
+```markdown
+---
+paths: *.thrift, api/*.proto
+projects: api
+---
+- A field id is never reused or renumbered.
+```
+
+A pattern without a slash matches the file name, one with a slash the path
+from the project's root. `projects` is optional. A file with the name of a
+built-in one, such as `java.md`, replaces it; with no text after the header
+it turns it off. Changes apply from the next round. Rules in the reviewed
+repository are not read, because the PR's author controls them.
 
 ## Knowledge base
 

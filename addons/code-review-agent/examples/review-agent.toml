@@ -42,6 +42,12 @@ trigger_command = "/review"  # a PR comment containing this starts a new round
 max_files_in_prompt = 300
 # Give Claude one more turn for changed files no reviewer opened.
 catch_up = true
+# A change with more files than this is split into groups of at most
+# group_files files, each read in full by one reviewer. 0 never splits.
+group_over_files = 50
+group_files = 20
+# Your own rules by path; default: "rules" beside this file.
+# rules_dir = "rules"
 engines = ["claude"]         # add "codex" for a second, independent reviewer (needs the [codex] extra; see [codex])
 language = "English"         # the language of review comments and of replies in the app
 
