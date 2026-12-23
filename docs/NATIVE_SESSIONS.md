@@ -138,6 +138,14 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
 6. Set the model and effort (`native_options::prepare_new`), read them back,
    write the first message and send it once.
 
+On compact Codex forms the old selection can stay null. Muster pins
+the registered project before the project-specific action and checks
+the migrated local ID, unique name and single root in the app catalog.
+The same owner and account must report local execution for this project.
+The home form must show the matching project and Location together in
+the composer utility bar. These checks repeat before the draft and Send.
+A pre-existing form or URL alone cannot supply the compact-form proof.
+
 A window may take up to 90 s (`WINDOW_STARTUP`) to show its renderer. A
 window qualifies only with no sheet or in-app dialog and exactly one empty
 composer. Before navigation, AX recovery may dismiss the exact, unchanged

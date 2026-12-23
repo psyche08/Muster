@@ -42,7 +42,7 @@ fn exact_choice<T>(
 
 const SETTLE: Duration = Duration::from_secs(3);
 
-async fn until<T>(
+pub(super) async fn until<T>(
     mut probe: impl FnMut() -> Result<Option<T>, Error>,
     timeout: &'static str,
 ) -> Result<T, Error> {

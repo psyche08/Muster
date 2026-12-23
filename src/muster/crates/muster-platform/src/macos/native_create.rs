@@ -16,6 +16,8 @@ use std::{
 };
 
 mod codex_picker;
+mod codex_projects;
+use muster_agent::native_runtime::RoutedProject;
 
 /// How long a window may take to show its renderer before navigation. A new
 /// ChatGPT window renders only after its feature-flag bootstrap, which reached
@@ -324,6 +326,13 @@ async fn settled_windows(
 enum Selection {
     Claude,
     Codex(muster_agent::native_runtime::CodexProject),
+    Routed,
+}
+
+fn codex_home() -> Option<PathBuf> {
+    std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))
 }
 
 /// The app's projects and its selected project, shaped like its older
@@ -331,9 +340,7 @@ enum Selection {
 /// Codex 26.1201 keeps them in, else that JSON).
 fn codex_project_state() -> Option<Vec<u8>> {
     use muster_agent::codex_global_state::{self as state, Key, Scope};
-    let home = std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))?;
+    let home = codex_home()?;
     if !state::exists(&home) {
         return None;
     }
@@ -410,6 +417,7 @@ fn selection_matches(
     page: &Element,
     cwd: &Path,
     require_codex_home: bool,
+    routed: Option<&RoutedProject>,
 ) -> Result<Option<Selection>, Error> {
     let all = nodes(page)?;
     let proof = if provider == "claude" {
@@ -450,11 +458,22 @@ fn selection_matches(
         let labels: Vec<_> = all.iter().filter_map(project_control).collect();
         if let [CodexPicker::Selected(name)] = labels.as_slice()
             && (!require_codex_home || codex_home_heading(&all))
-            && local_codex_mode(&all)
         {
-            codex_project_state()
-                .and_then(|b| muster_agent::native_runtime::codex_project(&b, name, cwd))
-                .map(Selection::Codex)
+            if let Some(expected) = routed {
+                (name == expected.name()
+                    && codex_projects::local_form(&all)
+                    && codex_home()
+                        .and_then(|home| RoutedProject::read(&home, cwd))
+                        .as_ref()
+                        == Some(expected))
+                .then_some(Selection::Routed)
+            } else {
+                local_codex_mode(&all)
+                    .then(codex_project_state)
+                    .flatten()
+                    .and_then(|b| muster_agent::native_runtime::codex_project(&b, name, cwd))
+                    .map(Selection::Codex)
+            }
         } else {
             None
         }
@@ -817,6 +836,7 @@ enum BackgroundRoute<A> {
     Ready,
     Direct(A),
     ProjectPicker(A, String),
+    Collapsed(A, String),
 }
 
 impl<A> BackgroundRoute<A> {
@@ -825,6 +845,7 @@ impl<A> BackgroundRoute<A> {
             Self::Ready => 0,
             Self::Direct(_) => 1,
             Self::ProjectPicker(..) => 2,
+            Self::Collapsed(..) => 3,
         }
     }
 }
@@ -1027,6 +1048,7 @@ fn ready_background_window(
         .as_ref()
         .and_then(|p| p.live(guard.pid, guard.start, &live))
         .cloned();
+    let single_window = live.len() == 1;
     let project_name = (provider == "codex")
         .then(codex_project_state)
         .flatten()
@@ -1070,7 +1092,7 @@ fn ready_background_window(
         let pages: Vec<_> = tree.iter().filter(|n| new_page(provider, n)).collect();
         if let [page] = pages.as_slice()
             && (provider != "claude" || empty_session_marker(page)?)
-            && selection_matches(provider, page, cwd, true)?.is_some()
+            && selection_matches(provider, page, cwd, true, None)?.is_some()
         {
             let target = BackgroundTarget {
                 window,
@@ -1090,7 +1112,7 @@ fn ready_background_window(
                     "pages={} empty_marker={:?} project={:?} focused={}",
                     pages.len(),
                     page.map(|p| empty_session_marker(p).ok()),
-                    page.map(|p| selection_matches(provider, p, cwd, true)
+                    page.map(|p| selection_matches(provider, p, cwd, true, None)
                         .map(|m| m.is_some())
                         .ok()),
                     focused.as_ref() == Some(&window)
@@ -1123,6 +1145,15 @@ fn ready_background_window(
                 targets.push(BackgroundTarget {
                     window,
                     route: BackgroundRoute::ProjectPicker(button, project.clone()),
+                });
+            } else if found.is_empty()
+                && single_window
+                && let Some(project) = &project_name
+                && let Some(button) = codex_projects::disclosure(&tree, false)?
+            {
+                targets.push(BackgroundTarget {
+                    window,
+                    route: BackgroundRoute::Collapsed(button, project.clone()),
                 });
             } else {
                 skip(index, &format!("route buttons={}", found.len()));
@@ -1440,14 +1471,25 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
 /// for a new session, if the form is not already shown, and pins a Codex
 /// window. Returns the window, whether Codex reuses it, and whether it is
 /// Claude's main window.
-fn in_app_route(
+async fn in_app_route(
+    cwd: &Path,
     guard: &Guard,
     root: &Element,
     provider: &str,
     target: BackgroundTarget,
-    stage: &dyn Fn(&str),
-) -> Result<(Element, bool, bool), Error> {
+    stage: &(dyn Fn(&str) + Sync),
+) -> Result<(Element, bool, bool, Option<RoutedProject>), Error> {
     let window = target.window;
+    // Only a project-specific navigation performed in this operation
+    // can use the migrated proof. Existing forms and URLs cannot.
+    let routed = (guard.profile.controls().pages.code == Some(CodePage::Thread)
+        && !matches!(target.route, BackgroundRoute::Ready))
+    .then(codex_home)
+    .flatten()
+    .and_then(|home| RoutedProject::read(&home, cwd));
+    if let BackgroundRoute::Collapsed(button, name) = &target.route {
+        codex_projects::reveal_and_press(guard, root, &window, button, cwd, name).await?;
+    }
     if let BackgroundRoute::Direct(action) | BackgroundRoute::ProjectPicker(action, _) =
         &target.route
     {
@@ -1465,6 +1507,19 @@ fn in_app_route(
         } else {
             false
         };
+        if let Some(project) = &routed {
+            match &target.route {
+                BackgroundRoute::Direct(_)
+                    if codex_projects::action(&tree, project.name())?.as_ref() != Some(action) =>
+                {
+                    return Err(conflict("Codex project action changed"));
+                }
+                BackgroundRoute::ProjectPicker(_, name) if name != project.name() => {
+                    return Err(conflict("Codex project changed"));
+                }
+                _ => {}
+            }
+        }
         if home {
             stage("codex_background_existing_home");
         } else {
@@ -1487,7 +1542,7 @@ fn in_app_route(
         });
         *pin = Some(CreationWindow::new(guard.pid, guard.start, window.clone()));
     }
-    Ok((window, provider == "codex", provider == "claude"))
+    Ok((window, provider == "codex", provider == "claude", routed))
 }
 
 /// Submits the first message of a new session. A requested `model` or
@@ -1528,9 +1583,9 @@ pub async fn submit(
             _ => None,
         });
     let mut in_app = background_window.is_some();
-    let (window, reused_codex, reuses_main) = 'route: {
+    let (window, reused_codex, reuses_main, routed_project) = 'route: {
         if let Some(target) = background_window {
-            break 'route in_app_route(&guard, &root, provider, target, &stage)?;
+            break 'route in_app_route(cwd, &guard, &root, provider, target, &stage).await?;
         }
         let was_running = !launched;
         // Foreground routes bind the quiet window checked during admission.
@@ -1575,7 +1630,7 @@ pub async fn submit(
             }
             in_app = true;
             stage("foreground_in_app_route");
-            break 'route in_app_route(&guard, &root, provider, target, &stage)?;
+            break 'route in_app_route(cwd, &guard, &root, provider, target, &stage).await?;
         }
         // Claude's documented code/new route targets its main renderer. Identify
         // that shell before navigation; only its verified empty new-session form
@@ -1656,7 +1711,7 @@ pub async fn submit(
         };
         let reuses_main =
             reusable_main.as_ref() == Some(&window) && before_activation.contains(&window);
-        (window, reused_codex, reuses_main)
+        (window, reused_codex, reuses_main, None)
     };
     // Keep the routed window identity while its form settles.
     stage("await_routed_form");
@@ -1679,7 +1734,15 @@ pub async fn submit(
         if let Some(page) = page
             && (!reuses_main || empty_session_marker(&page)?)
         {
-            let project = selection_matches(provider, &page, cwd, reused_codex)?;
+            let project = selection_matches(
+                provider,
+                &page,
+                cwd,
+                reused_codex,
+                routed_project
+                    .as_ref()
+                    .filter(|_| picker_project.is_none() || chose_directory),
+            )?;
             form_state.1 = project.is_some();
             if project.is_none()
                 && let Some(name) = picker_project.as_deref()
@@ -1752,6 +1815,9 @@ pub async fn submit(
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
+    if project == Selection::Routed {
+        stage("migrated_local_project_verified");
+    }
     stage("routed_form_verified");
     let selection = || -> Result<bool, Error> {
         guard.check()?;
@@ -1764,7 +1830,9 @@ pub async fn submit(
         }
         Ok(new_page(provider, &page)
             && (!reuses_main || empty_session_marker(&page)?)
-            && selection_matches(provider, &page, cwd, reused_codex)?.as_ref() == Some(&project))
+            && selection_matches(provider, &page, cwd, reused_codex, routed_project.as_ref())?
+                .as_ref()
+                == Some(&project))
     };
     let form = || -> Result<(), Error> {
         if selection()? {
@@ -1870,6 +1938,9 @@ mod route_tests {
         let generic = || ProjectPicker((), "Project".into());
         assert_eq!(pick(vec![generic(), Direct(()), Ready], Some(0)), Some(2));
         assert_eq!(pick(vec![generic(), Direct(())], Some(0)), Some(1));
+        let folded = || Collapsed((), "Project".into());
+        assert_eq!(pick(vec![folded(), generic()], Some(0)), Some(1));
+        assert_eq!(pick(vec![folded()], None), Some(0));
         assert_eq!(pick(vec![generic()], None), Some(0));
         assert_eq!(pick(vec![generic(), generic()], None), None);
         assert_eq!(pick(vec![generic(), generic()], Some(1)), Some(1));

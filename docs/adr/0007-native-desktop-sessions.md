@@ -144,6 +144,20 @@ replaces".
   exact label, presses only a unique match and pins the picker's own dialog.
   A failed selection clears what this operation typed and closes its picker.
   (was 0066, 0297)
+- A migrated Codex desktop can leave its old selection null and put
+  Location alongside the project in the composer utility bar. Accept
+  this form only after this operation used a registered project action
+  or completed a project pick. Pin the local migration, account, local
+  execution and exact single-root catalog entry across the navigation,
+  options, draft and send. An existing label alone cannot identify a
+  project. Preserve the legacy selected-project check on older builds.
+- If no normal in-app route exists, [ADR 0030](0030-native-ax-recovery.md)
+  permits one fresh inspection of the collapsed Projects heading in a
+  unique Codex window. Recheck input, the empty window and the same
+  heading after the advisor answers. Reveal only this section, require
+  one matching action within it and restore the heading before drafting.
+  A replaced window or control, lost authority or physical input stops
+  further presses.
 - Claude picks a named local environment only when exactly one environment
   has `target.kind` `local` and `target.cwd` equal to the directory, extra
   folders included. Otherwise it chooses "This computer" and the exact
@@ -400,10 +414,13 @@ replaces".
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
 - 2026-12-23. A grouped Claude picker exposed only the recent list and
   category commands until Environments was pressed. Scope the existing
   preset lookup to the local submenu and reject collisions. Verified the
   two menu levels on macOS and covered a missing, remote or duplicate
   choice and the one expansion limit in Shared Rust.
+- 2026-12-23. Bind compact Codex forms to an explicit project route
+  and both local registries after observing a null legacy selection.
+  Support recovery of a collapsed project section when no ordinary
+  action is available. Cover owner and catalog conflicts, route priority
+  and single-use recovery with tests.

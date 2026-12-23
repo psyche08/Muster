@@ -1,5 +1,7 @@
 //! Desktop-first destination policy and native project evidence.
+mod routed_project;
 use crate::Error;
+pub use routed_project::RoutedProject;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
