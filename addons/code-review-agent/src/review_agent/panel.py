@@ -5,6 +5,8 @@ several models through Codex, one reviewer each):
 
 1. review: all review the same change in parallel, each in its own session
    for this PR;
+   Changed files that no reviewer opened then go to the lead for one more
+   turn (coverage.py), and what it finds joins its findings;
 2. challenge: each checks the other reviewers' findings against the code,
    resuming its own session so it keeps what it has read. A finding that
    more reviewers refute with evidence than confirm is dropped (and listed
@@ -27,8 +29,10 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .prompts import (
+    CATCH_UP_SCHEMA,
     CHALLENGE_SCHEMA,
     SYNTHESIS_SCHEMA,
+    build_catch_up_prompt,
     build_challenge_prompt,
     build_synthesis_prompt,
 )
@@ -37,6 +41,8 @@ from .runner import AgentRequest, AgentResult, AgentRunner
 # Share of the round's Claude budget per turn when others review too.
 LEAD_SHARE = {"review": 0.6, "challenge": 0.15, "synthesis": 0.25}
 LEAD = "claude"
+# A catch-up turn with less than this is not worth starting.
+MIN_CATCH_UP_USD = 0.25
 ID_PREFIX = {"claude": "C", "codex": "X"}
 
 
@@ -74,8 +80,9 @@ def decode_threads(value: str | dict[str, str] | None) -> dict[str, str]:
 
 class ReviewPanel:
     def __init__(self, lead: AgentRunner, others: AgentRunner | dict[str, AgentRunner] | None = None, *,
-                 language: str = "English") -> None:
+                 language: str = "English", catch_up: bool = True) -> None:
         self.lead = lead
+        self.catch_up = catch_up
         if others is None:
             others = {}
         elif not isinstance(others, dict):
@@ -89,8 +96,11 @@ class ReviewPanel:
         if not self.others:
             req.log(LEAD, "stage", "reviewing")
             result = await self.lead.run(req)
+            notes: list[str] = []
+            if result.ok and result.structured is not None:
+                result = await self._catch_up(req, result, notes)
             _set_provenance(result, LEAD)
-            return PanelResult(result)
+            return PanelResult(result, notes=notes)
 
         old_threads = decode_threads(codex_resume)
         lead_req = replace(req, max_budget_usd=req.max_budget_usd * LEAD_SHARE["review"])
@@ -100,13 +110,15 @@ class ReviewPanel:
         results = await asyncio.gather(self.lead.run(lead_req),
                                        *(_guarded(self.others[n], other_reqs[n]) for n in self.others))
         lead, others = results[0], dict(zip(self.others, results[1:], strict=True))
-        costs = [r.cost_usd for r in results]
-        uses = [u for r in results for u in r.uses]
+        notes = []
+        if lead.ok and lead.structured is not None:
+            lead = await self._catch_up(lead_req, lead, notes)
+        costs = [r.cost_usd for r in (lead, *results[1:])]
+        uses = [u for r in (lead, *results[1:]) for u in r.uses]
         threads = {n: others[n].session_id or old_threads.get(n) for n in self.others}
         if not (lead.ok and lead.structured is not None):
             return PanelResult(_total(lead, costs, uses), encode_threads(threads))
 
-        notes: list[str] = []
         for name, r in others.items():
             if not (r.ok and r.structured is not None):
                 notes.append(f"{name} did not finish its review ({'; '.join(r.errors) or r.subtype}).")
@@ -160,6 +172,39 @@ class ReviewPanel:
                          "evidence": "\n".join(v.get("evidence", "") for v in verdicts[c["_id"]]
                                                if v["verdict"] == "refuted")}
             for c in dropped])
+
+    async def _catch_up(self, req: AgentRequest, lead: AgentResult, notes: list[str]) -> AgentResult:
+        """The lead's review, extended by the changed files nobody opened."""
+        coverage = req.coverage
+        if coverage is None:
+            return lead
+        coverage.close()
+        # A lead whose tool calls are not seen may have opened them all.
+        if not coverage.watched or LEAD in coverage.unwatched:
+            return lead
+        missed = coverage.missed()
+        budget = req.max_budget_usd - lead.cost_usd
+        if not missed or not self.catch_up:
+            return lead
+        if budget < MIN_CATCH_UP_USD:
+            notes.append(f"Too little budget was left to review {len(missed)} files no reviewer opened.")
+            return lead
+        req.log("panel", "stage", f"catching up: {len(missed)} of {len(coverage.files)} files not opened yet")
+        coverage.start_catch_up()
+        more = await _guarded(self.lead, replace(
+            req, stage="catch_up", output_schema=CATCH_UP_SCHEMA, resume=lead.session_id, max_budget_usd=budget,
+            prompt=build_catch_up_prompt(missed, project=req.primary_project or "the PR", language=self.language)))
+        total = {"cost_usd": lead.cost_usd + more.cost_usd, "uses": lead.uses + more.uses}
+        ok = more.ok and more.structured is not None
+        coverage.end_catch_up(ok=ok)
+        if not ok:
+            notes.append(f"Reviewing {len(missed)} files no reviewer had opened did not finish "
+                         f"({'; '.join(more.errors) or more.subtype}).")
+            req.log("panel", "error", notes[-1])
+            return replace(lead, **total)
+        structured = {**lead.structured, "summary": more.structured["summary"], "verdict": more.structured["verdict"],
+                      "findings": [*lead.structured.get("findings", []), *more.structured["findings"]]}
+        return replace(lead, structured=structured, session_id=more.session_id or lead.session_id, **total)
 
     async def _challenge(self, req: AgentRequest, lead_req: AgentRequest, other_reqs: dict[str, AgentRequest],
                          sessions: dict[str, str | None], candidates: dict[str, list[dict[str, Any]]]):

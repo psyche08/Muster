@@ -40,6 +40,8 @@ max_rounds = 10
 publish = ["file"]           # add "github" to post each round as a PR comment via `gh`
 trigger_command = "/review"  # a PR comment containing this starts a new round
 max_files_in_prompt = 300
+# Give Claude one more turn for changed files no reviewer opened.
+catch_up = true
 engines = ["claude"]         # add "codex" for a second, independent reviewer (needs the [codex] extra; see [codex])
 language = "English"         # the language of review comments and of replies in the app
 

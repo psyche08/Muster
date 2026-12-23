@@ -14,6 +14,7 @@ from typing import Any
 
 from .config import IntegrationConfig
 from .context import ProjectScope
+from .coverage import Coverage
 from .memory import KINDS, MemoryStore
 from .sandbox import RunResult, Sandbox, SandboxError
 from .workspace import Workspaces
@@ -60,6 +61,8 @@ class ReviewTools:
         self._setup_locks: dict[str, asyncio.Lock] = {p: asyncio.Lock() for p in scopes}
         self._setup_done: dict[str, list[RunResult]] = {}
         self._exec_count = 0
+        # Set for a review round: records which changed files the reviewers open.
+        self.coverage: Coverage | None = None
         # Started integration environments: profile name -> result of `compose up`.
         self._envs: dict[str, RunResult] = {}
         self._env_locks: dict[str, asyncio.Lock] = {n: asyncio.Lock() for n in self.env_profiles}
@@ -157,6 +160,8 @@ class ReviewTools:
         path = args.get("path") or None
         diff = await asyncio.to_thread(self.workspaces.diff, scope.project, a, ch.head_sha,
                                        path=path, max_chars=max_chars)
+        if self.coverage is not None and scope.role == "primary":
+            self.coverage.showed_diff(diff)
         return _text(diff or "(empty diff)")
 
     # ---- sandbox ----------------------------------------------------------------

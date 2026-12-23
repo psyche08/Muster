@@ -368,11 +368,14 @@ sandbox steps without the model.
    useful: `project-reviewer` (deep pass over one project), `build-verifier`
    (sandbox builds and tests) and `cross-project-analyst` (contracts between
    projects). Every turn answers with a JSON schema-checked result.
+   Changed files no reviewer opened get one more turn (see
+   [Files nobody opened](#files-nobody-opened)).
 5. New blocker and major findings are checked one at a time (see
    [Checking findings](#checking-findings)); refuted ones are dropped.
    Integration environments started in the round are stopped.
 6. The result is reconciled: previous findings become resolved or stay open,
-   new findings are matched to existing ones by id or fingerprint, repeats of
+   new findings are matched to existing ones by id or fingerprint (project,
+   file, category and the words of the title, in any language), repeats of
    dismissed findings are dropped, findings about another project are left
    to that project's PR, and memory suggestions are saved. The cost goes into
    the credit ledger, the PR's context goes into the knowledge base, and a
@@ -667,6 +670,27 @@ the checks; whatever the panel left is shared by them, and a check that
 would get less than $0.15 is skipped and marked unverified. A finding that
 repeats an open or dismissed one is not checked again. Codex does not run
 checks: its sandbox is read-only, and the point is to run code.
+
+## Files nobody opened
+
+A reviewer picks what it reads, and on a large change it skips files without
+saying so. The engine therefore fixes the list of files before the round (all
+changed files, or those changed since the last round) and records from the
+reviewers' tool calls which were opened: Claude's `Read` and `get_diff`, and
+the files Codex's commands read or print a diff of. Listing or searching a
+file (`ls`, `rg`, `git diff --stat`) does not count. Deleted files, lock
+files, images and other binaries are not expected to be read.
+
+When the parallel reviews are done and files are left, Claude continues its
+session for one more turn that names them, within what its review step has
+left of the budget (at least $0.25). Its new findings join the others before
+the challenge. The report says how many files were opened, and lists the ones
+still unopened; those are in scope again in the next round. "Opened" is the
+least that can be measured: it does not prove a file was reviewed well.
+
+A Claude desktop session's file reads are not recorded, so such a round has
+no extra turn and its report says so. `review.catch_up = false` turns the
+extra turn off; the report still lists the files.
 
 ## The review kit
 

@@ -129,6 +129,10 @@ def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings
             w(f"  - sandbox {r.label}: {state} in {r.duration_s:.0f}s")
         w("")
 
+    coverage = output.get("_coverage") or {}
+    if coverage.get("files"):
+        out += _coverage_lines(coverage)
+
     used = meter.line(output.get("_usage") or [])
     if used:
         w(f"<sub>{used}</sub>")
@@ -138,6 +142,26 @@ def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings
       f"Reply `/review` to request another round; dismiss a finding with "
       f"`review-agent emit review.feedback`.</sub>")
     return "\n".join(out) + "\n"
+
+
+def _coverage_lines(c: dict[str, Any]) -> list[str]:
+    total, missed, unwatched = c["files"], c.get("missed", []), c.get("unwatched", [])
+    lines = []
+    if not c.get("observed"):
+        lines.append(f"<sub>Files opened: not recorded for this round ({total} in scope).</sub>")
+    elif missed:
+        who = "a reviewer whose tool calls are recorded" if unwatched else "any reviewer"
+        lines += ["<details><summary>" + f"{len(missed)} of {total} files in scope were not opened by {who}"
+                  + "</summary>\n", *(f"- `{f}`" for f in missed), "\n</details>\n"]
+    else:
+        caught = len(c.get("caught_up", []))
+        lines.append(f"<sub>All {total} files in scope were opened"
+                     + (f", {caught} of them in a catch-up turn" if caught else "") + ".</sub>")
+    if unwatched:
+        lines.append("<sub>Claude ran in a desktop session, whose file reads are not recorded.</sub>")
+    if c.get("excluded"):
+        lines.append(f"<sub>Not expected to be read (lock files, images, binaries): {len(c['excluded'])}.</sub>")
+    return [*lines, ""]
 
 
 def _indent(text: str) -> str:

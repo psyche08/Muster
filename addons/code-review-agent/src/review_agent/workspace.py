@@ -154,7 +154,7 @@ class Workspaces:
         return path
 
     def name_status(self, project: str, a: str, b: str) -> list[tuple[str, str]]:
-        out = git("diff", "--name-status", "--no-renames", a, b, git_dir=self.mirror(project))
+        out = git("-c", "core.quotePath=false", "diff", "--name-status", "--no-renames", a, b, git_dir=self.mirror(project))
         rows = []
         for line in out.splitlines():
             if "\t" in line:
@@ -163,7 +163,7 @@ class Workspaces:
         return rows
 
     def diff(self, project: str, a: str, b: str, *, path: str | None = None, max_chars: int = 60000) -> str:
-        args = ["diff", "--no-color", "--unified=5", a, b]
+        args = ["-c", "core.quotePath=false", "diff", "--no-color", "--unified=5", a, b]
         if path:
             args += ["--", path]
         out = git(*args, git_dir=self.mirror(project))

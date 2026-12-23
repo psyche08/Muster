@@ -155,6 +155,10 @@ class CodexRunner:
                 kind = type(item).__name__
                 if kind == "CommandExecutionThreadItem":
                     req.log(self.name, "tool", f"$ {item.command}")
+                    if req.coverage is not None:
+                        req.coverage.watch(self.name)
+                        req.coverage.ran(item.command, item.aggregated_output or "",
+                                         cwd=str(getattr(item.cwd, "root", item.cwd)))
                 elif kind == "AgentMessageThreadItem":
                     phase = getattr(item.phase, "value", item.phase)
                     if phase in (None, "final_answer"):

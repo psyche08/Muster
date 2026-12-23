@@ -132,6 +132,8 @@ class DesktopAgentRunner:
     async def run(self, req: AgentRequest) -> AgentResult:
         d = self.cfg.desktop
         started = self.clock()
+        if req.coverage is not None:  # a desktop session's tool calls are not seen here
+            req.coverage.unwatch("claude")
         session = req.resume[len(PREFIX):] if req.resume and req.resume.startswith(PREFIX) else None
         try:
             if session is None:
@@ -245,6 +247,9 @@ class FallbackRunner:
             if req.stage == "review" and not self.short():
                 return await self.sdk.run(replace(req, resume=None))
             return await self.desktop.run(req)
+        if req.stage == "catch_up":
+            # It sums up the whole review, which a new session has not seen.
+            return await self.sdk.run(req)
         if self.short():
             req.log("claude", "stage", "too little budget left; using a Claude desktop session")
             return await self.desktop.run(replace(req, resume=None))

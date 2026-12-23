@@ -109,6 +109,8 @@ class ReviewConfig:
     publish: tuple[str, ...] = ("file",)
     trigger_command: str = "/review"
     max_files_in_prompt: int = 300
+    # Ask Claude once more for the changed files no reviewer opened.
+    catch_up: bool = True
     engines: tuple[str, ...] = ("claude",)
     # Language of everything the reviewers write (summary, findings, replies).
     language: str = "English"

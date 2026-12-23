@@ -31,6 +31,7 @@ from typing import Any, Protocol
 from . import meter
 from .activity import Activity
 from .config import Config
+from .coverage import Coverage
 from .kit import KIT_DIR, REVIEW_SKILLS, claude_skill
 from .prompts import (
     BUILD_VERIFIER_PROMPT,
@@ -75,6 +76,10 @@ class AgentRequest:
     def log(self, engine: str, kind: str, text: str) -> None:
         if self.activity is not None:
             self.activity(engine, kind, text)
+
+    @property
+    def coverage(self) -> Coverage | None:
+        return getattr(self.tools, "coverage", None)
 
 
 @dataclass
@@ -247,6 +252,9 @@ class ClaudeAgentRunner:
         from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock, query
 
         options = self.build_options(req)
+        coverage = req.coverage
+        if coverage is not None:
+            coverage.watch("claude")
         result: ResultMessage | None = None
         last_text = ""
         transcript = req.transcript_path.open("a") if req.transcript_path else None
@@ -260,6 +268,8 @@ class ClaudeAgentRunner:
                             req.log("claude", "text", block.text)
                         if isinstance(block, ToolUseBlock):
                             req.log("claude", "tool", _describe_tool(block.name, block.input))
+                            if coverage is not None and block.name == "Read":
+                                coverage.opened(str(block.input.get("file_path") or ""), cwd=req.cwd)
                             if transcript:
                                 transcript.write(json.dumps({
                                     "tool": block.name, "input": block.input,

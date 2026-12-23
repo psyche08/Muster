@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from review_agent.auth import AuthError, prepare_auth
 from review_agent.budget import CreditLedger, cycle_bounds
 from review_agent.config import AuthConfig, BudgetConfig, ConfigError, load_config, parse_config
 from review_agent.memory import MemoryStore
-from review_agent.orchestrator import fingerprint
+from review_agent.store import Store, fingerprint
 from review_agent.prompts import untrusted
 
 
@@ -237,3 +238,35 @@ def test_no_cap_per_round_leaves_the_month_as_the_cap(tmp_path):
     with pytest.raises(ConfigError, match="not negative"):
         parse_config({"state_dir": str(tmp_path / "s"), "auth": {"mode": "api_key", "api_key_env": "K"},
                       "budget": {"per_round_usd": -1}}, base_dir=tmp_path)
+
+
+def test_fingerprint_keeps_words_of_every_language():
+    a = fingerprint("api", "a.py", "correctness", "缓存未失效，返回旧数据")
+    assert a == fingerprint("api", "a.py", "correctness", "缓存未失效 返回旧数据。")
+    assert a != fingerprint("api", "a.py", "correctness", "并发写入会丢数据")
+    # An English title keeps the value it had before.
+    assert fingerprint("api", "a.py", "correctness", "Null check") == \
+        hashlib.sha1(b"api|a.py|correctness|null check").hexdigest()[:16]
+
+
+def test_stored_fingerprints_are_computed_again_once(tmp_path):
+    path = tmp_path / "old.db"
+    store = Store(path)
+    store.ensure_review("pr:api#1")
+    fields = {"project": "api", "file": "a.py", "category": "correctness", "severity": "major", "line": 1,
+              "title": "缓存未失效", "detail": "", "suggestion": "", "fingerprint": "old"}
+    fid = store.insert_finding("pr:api#1", 1, fields)
+    store.set_meta("fingerprint_version", None)
+    store.close()
+    store = Store(path)
+    assert [r["id"] for r in store.findings_by_fingerprint(
+        "pr:api#1", fingerprint("api", "a.py", "correctness", "缓存未失效！"))] == [fid]
+    store.close()
+
+
+def test_evidence_is_written_before_the_verdict():
+    from review_agent.prompts import CHALLENGE_SCHEMA, VERIFY_SCHEMA
+
+    challenge = CHALLENGE_SCHEMA["properties"]["verdicts"]["items"]
+    assert list(challenge["properties"]) == challenge["required"] == ["id", "evidence", "verdict"]
+    assert list(VERIFY_SCHEMA["properties"]) == ["reproduction", "evidence", "verdict"]

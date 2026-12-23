@@ -20,7 +20,6 @@ table, publishes the report and updates the knowledge base.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -36,6 +35,7 @@ from .activity import Activity
 from . import budget as budget_mod
 from .config import REQUIREMENT_ID, Config
 from .context import CommentView, FindingView, ProjectScope, RoundContext
+from .coverage import Coverage
 from .memory import MemoryStore
 from .panel import LEAD_SHARE, ReviewPanel
 from .prompts import (
@@ -52,7 +52,7 @@ from .report import Publisher, render_markdown
 from .desktop_runner import DesktopAgentRunner, FallbackRunner
 from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
-from .store import DISMISSED_STATUSES, Store, iso, local
+from .store import DISMISSED_STATUSES, Store, fingerprint, iso, local
 from .tools import ReviewTools
 from .workspace import GitError, Workspaces, git, slug
 
@@ -574,6 +574,14 @@ class Orchestrator:
 
         language = self._language(project)
         tools = self._tools(key, scopes, integrations, log_dir, req_id, f"review-{slug(key).lower()}-{round_no}")
+        # The files this round must open; one missed in an earlier round stays on the list.
+        ch = primary.changes
+        in_scope = ch.files
+        if ch.incremental_files is not None:
+            again = set((last_output.get("_coverage") or {}).get("missed", []))
+            since = {path for _, path in ch.incremental_files}
+            in_scope = [f for f in ch.files if f[1] in since or f[1] in again]
+        tools.coverage = Coverage(primary.worktree, in_scope)
         # Keep part of the budget back for checking severe findings one by one.
         verify_cfg = self.cfg.verify
         panel_budget = allowance * (1 - verify_cfg.share) if verify_cfg.enabled and verify_cfg.max_findings else allowance
@@ -605,7 +613,7 @@ class Orchestrator:
         (log_dir / "prompt.md").write_text(request.prompt)
 
         panel = ReviewPanel(self.runner, self.second_runner if "codex" in self.cfg.review.engines else None,
-                            language=language)
+                            language=language, catch_up=self.cfg.review.catch_up)
         try:
             try:
                 outcome = await panel.run(request, codex_system_prompt=system_prompt("codex", language=language,
@@ -662,6 +670,7 @@ class Orchestrator:
         output["_usage"] = meter.total(result.uses + [u for r in checked.results for u in r.uses])
         output["_panel"] = {"engines": list(self.cfg.review.engines), "dropped": outcome.dropped + checked.dropped,
                             "notes": outcome.notes, "verified": checked.checked}
+        output["_coverage"] = tools.coverage.as_dict()
         report_md = render_markdown(
             key=key, round_no=round_no, output=output, findings=self.store.findings(key),
             scopes=scopes, runs=tools.runs, reconcile=summary, cost_usd=cost,
@@ -1158,12 +1167,6 @@ class Orchestrator:
 
 def _pr_only(p: dict[str, Any]) -> dict[str, Any]:
     return {k: p[k] for k in ("project", "pr", "head_sha", "requirement") if k in p}
-
-
-def fingerprint(project: str, file: str, category: str, title: str) -> str:
-    words = " ".join(re.findall(r"[a-z0-9]+", title.lower()))
-    raw = f"{project}|{file}|{category}|{words}"
-    return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
 def _view(row: Any) -> FindingView:

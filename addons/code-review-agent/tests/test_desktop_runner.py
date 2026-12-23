@@ -148,6 +148,9 @@ async def test_the_fallback_prefers_the_sdk_and_uses_the_desktop_when_short(tmp_
     # The next step of the same task stays in its desktop session ...
     await runner.run(_req(tmp_path, resume=f"{PREFIX}d", stage="synthesis"))
     assert desktop.requests[-1].resume == f"{PREFIX}d"
+    # ... but a catch-up turn needs the review it completes, so it stays on the SDK.
+    await runner.run(_req(tmp_path, resume="sdk-1", stage="catch_up"))
+    assert sdk.requests[-1].stage == "catch_up"
     # ... and a new round goes back to the SDK once there is budget again.
     short[0] = False
     await runner.run(_req(tmp_path, resume=f"{PREFIX}d", stage="review"))

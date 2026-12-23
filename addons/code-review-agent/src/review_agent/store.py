@@ -7,8 +7,11 @@ resumed for context, but every round's prompt is rebuilt from these tables.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sqlite3
+import unicodedata
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -239,6 +242,17 @@ def parse_iso(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
+def fingerprint(project: str, file: str, category: str, title: str) -> str:
+    """Identifies a finding across rounds: its place and the words of its title, in any language."""
+    words = " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", title).casefold()))
+    raw = f"{project}|{file}|{category}|{words}"
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+# Bump when fingerprint() changes: stored findings are then computed again.
+FINGERPRINT_VERSION = "2"
+
+
 class Store:
     def __init__(self, path: Path | str, *, clock=utcnow) -> None:
         self.path = Path(path)
@@ -259,6 +273,20 @@ class Store:
             self.has_fts = True
         except sqlite3.OperationalError:
             self.has_fts = False
+        if self.get_meta("fingerprint_version") != FINGERPRINT_VERSION:
+            self._refresh_fingerprints()
+
+    def _refresh_fingerprints(self) -> None:
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            for r in self.db.execute("SELECT id, project, file, category, title FROM findings").fetchall():
+                self.db.execute("UPDATE findings SET fingerprint=? WHERE id=?",
+                                (fingerprint(r["project"], r["file"], r["category"], r["title"]), r["id"]))
+            self.set_meta("fingerprint_version", FINGERPRINT_VERSION)
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
 
     def now(self) -> str:
         return iso(self.clock())
