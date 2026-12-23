@@ -137,7 +137,7 @@ pub(super) async fn reveal_and_press(
         return Err(conflict("Codex Projects heading changed"));
     }
     let Some(tool) =
-        muster_agent::ax_recovery::creation(guard.profile.provider(), before.len()).await
+        muster_agent::ax_recovery::project_creation(guard.profile.provider(), before.len()).await
     else {
         return Err(unavailable("Codex project action is hidden"));
     };

@@ -1853,7 +1853,8 @@ pub async fn submit(
             .is_some_and(RoutedProject::needs_location);
     if inspect_location {
         if !muster_agent::ax_recovery::expanded() {
-            let _ = muster_agent::ax_recovery::creation(provider, nodes(&window)?.len()).await;
+            let _ =
+                muster_agent::ax_recovery::project_creation(provider, nodes(&window)?.len()).await;
         }
         if !muster_agent::ax_recovery::expanded() {
             return Err(unavailable(

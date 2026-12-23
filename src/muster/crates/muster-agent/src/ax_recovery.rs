@@ -13,6 +13,7 @@ pub enum Stage {
     Frame,
     Navigation,
     Creation,
+    ProjectCreation,
     Composer,
     Send,
     Question,
@@ -33,7 +34,7 @@ impl Stage {
         use Tool::*;
         match self {
             Self::Receipt => &[Verify],
-            Self::Question | Self::Creation => &[Form, Refresh],
+            Self::Question | Self::Creation | Self::ProjectCreation => &[Form, Refresh],
             Self::Frame | Self::Observation | Self::Navigation => &[Regions, Refresh],
             Self::Composer | Self::Send | Self::Stop | Self::Approval => &[Refresh, Regions],
         }
@@ -107,6 +108,13 @@ impl Run {
 pub async fn creation(provider: &str, nodes: usize) -> Option<Tool> {
     let operation = control_guard::current_operation()?;
     request(provider, &operation, Stage::Creation, nodes).await
+}
+
+/// A registered Codex project can be re-inspected on a slow advisor.
+/// This never applies to a generic picker or a draft.
+pub async fn project_creation(provider: &str, nodes: usize) -> Option<Tool> {
+    let operation = control_guard::current_operation()?;
+    request(provider, &operation, Stage::ProjectCreation, nodes).await
 }
 
 /// Recover a missing window before a navigation has any surface to verify.
@@ -187,7 +195,9 @@ async fn choose(
     {
         return Err("binding");
     }
-    if stage == Stage::Creation && control_guard::current_operation().as_deref() != Some(session) {
+    let creating = matches!(stage, Stage::Creation | Stage::ProjectCreation);
+    let bound = || !creating || control_guard::current_operation().as_deref() == Some(session);
+    if !bound() || (stage == Stage::ProjectCreation && provider != "codex") {
         return Err("creation_binding");
     }
     if run.background && !matches!(stage, Stage::Observation | Stage::Frame) {
@@ -210,15 +220,28 @@ async fn choose(
         nodes,
         background: run.background,
     };
-    let budget = if stage == Stage::Creation {
+    let budget = if creating {
         Duration::from_secs(4)
     } else {
         Duration::from_secs(10)
     };
-    let tool = tokio::time::timeout(budget, run.advisor.choose(request))
-        .await
-        .map_err(|_| "timeout")??;
-    if !stage.tools().contains(&tool) || !admitted() {
+    let decision = tokio::time::timeout(budget, run.advisor.choose(request)).await;
+    if !bound() || !admitted() {
+        return Err("stale_or_invalid");
+    }
+    let tool = match decision {
+        Ok(result) => result?,
+        Err(_) if stage == Stage::ProjectCreation => {
+            // Only our own deadline elapsed. An explicit Stop or an
+            // advisor error above cannot authorize another inspection.
+            log::info!(
+                "ax_recovery provider=codex stage=ProjectCreation advisor_timeout=true fallback=Form"
+            );
+            Tool::Form
+        }
+        Err(_) => return Err("timeout"),
+    };
+    if !stage.tools().contains(&tool) {
         return Err("stale_or_invalid");
     }
     Ok(tool)
@@ -313,6 +336,46 @@ mod tests {
                 );
                 assert_eq!(creation("codex", 1).await, None);
             }))
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_live_project_creation_can_inspect_the_form_on_timeout() {
+        struct Slow;
+        #[async_trait::async_trait]
+        impl Advisor for Slow {
+            async fn choose(&self, _: Request) -> Result<Tool, &'static str> {
+                std::future::pending().await
+            }
+        }
+        let slow = || Run::new(Arc::new(Slow), "codex", "a", false);
+        let delivery = control_guard::Delivery::default();
+        delivery.set_operation("a");
+        delivery
+            .scope(async {
+                assert_eq!(slow().scope(creation("codex", 1)).await, None);
+                assert_eq!(
+                    slow().observer().scope(project_creation("codex", 1)).await,
+                    None
+                );
+                assert_eq!(
+                    run(Tool::Verify).scope(project_creation("codex", 1)).await,
+                    None
+                );
+                slow()
+                    .scope(async {
+                        assert_eq!(project_creation("codex", 1).await, Some(Tool::Form));
+                        assert!(expanded());
+                        assert_eq!(project_creation("codex", 1).await, None);
+                    })
+                    .await;
+                let (result, ()) =
+                    tokio::join!(slow().scope(project_creation("codex", 1)), async {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        control_guard::delivery_attempt();
+                    });
+                assert_eq!(result, None);
+            })
             .await;
     }
 

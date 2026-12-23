@@ -167,7 +167,7 @@ replaces".
 - If no normal in-app route exists, [ADR 0030](0030-native-ax-recovery.md)
   permits one fresh inspection of the collapsed Projects heading in a
   unique Codex window. Recheck input, the empty window and the same
-  heading after the advisor answers. Reveal only this section, require
+  heading after the advisor answers or its project inspection times out. Reveal only this section, require
   one matching action within it and restore the heading before drafting.
   A replaced window or control, lost authority or physical input stops
   further presses.
@@ -434,6 +434,10 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-23 — Allow a guarded project read when the advisor times out
+  before inspecting the heading or Location. See ADR 0030. Verify both
+  routes and the selected directory with the paired harness.
 
 - 2026-12-23 — Local and remote projects can expose identical new-chat
   actions. Resolve them by the enclosing project row on direct and

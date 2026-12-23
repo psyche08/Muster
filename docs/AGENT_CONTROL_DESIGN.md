@@ -535,7 +535,10 @@ When Codex has no usable project or picker action, the creation
 advisor can request a new read of a uniquely identified collapsed
 Projects section. Muster verifies the same heading before expansion,
 selects only the registered project inside it and confirms restoration
-before writing. This consumes the same single recovery turn.
+before writing. This consumes the same single recovery turn. For this
+heading and the registered project's Location inspection only, a
+four-second advisor timeout selects Form locally after the operation
+and delivery guards pass again. An advisor error or Stop ends recovery.
 
 Creation uses the ledger operation until a session exists. A stalled form
 asks for recovery while the original console grant is live. The admitted

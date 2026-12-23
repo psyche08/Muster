@@ -145,6 +145,8 @@ exact registered local name in both label fields and no remote badge.
 Every other match must have a separate host suffix and a remote globe
 badge. A missing local row, two local rows or unrecognized evidence stops
 navigation. The controller rechecks the project and action before pressing.
+A timeout during the project advisor turn permits a guarded Form read
+for the heading or Location under [ADR 0030](adr/0030-native-ax-recovery.md).
 
 On compact Codex forms the old selection can stay null. Muster pins
 the registered project before the project-specific action and checks
