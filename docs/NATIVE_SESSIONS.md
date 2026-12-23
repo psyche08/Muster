@@ -138,6 +138,14 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
 6. Set the model and effort (`native_options::prepare_new`), read them back,
    write the first message and send it once.
 
+A Codex sidebar button can have the same accessible name for a local
+project and a remote one. Both direct and collapsed-section routes read
+the parent button and its project menu. The only eligible row has the
+exact registered local name in both label fields and no remote badge.
+Every other match must have a separate host suffix and a remote globe
+badge. A missing local row, two local rows or unrecognized evidence stops
+navigation. The controller rechecks the project and action before pressing.
+
 On compact Codex forms the old selection can stay null. Muster pins
 the registered project before the project-specific action and checks
 the migrated local ID, unique name and single root in the app catalog.

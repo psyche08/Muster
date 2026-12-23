@@ -144,6 +144,12 @@ replaces".
   exact label, presses only a unique match and pins the picker's own dialog.
   A failed selection clears what this operation typed and closes its picker.
   (was 0066, 0297)
+- For a Codex sidebar creation, match the action inside its project row
+  with the corresponding project menu. Require exactly one parent whose
+  title and description equal the registered local name. Other matching
+  actions must sit under host-qualified rows with a remote globe badge.
+  Ambiguous, contradictory and remote-only results stop creation. Recheck
+  the binding before the press and verify the local form after navigation.
 - A migrated Codex desktop can leave its old selection null or on a
   previous local project and put
   Location alongside the project in the composer utility bar. Accept
@@ -428,6 +434,11 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-23 — Local and remote projects can expose identical new-chat
+  actions. Resolve them by the enclosing project row on direct and
+  recovered routes. Test both orders, duplicate locals, missing or
+  conflicting host evidence and the remote-only case.
 
 - 2026-12-23. A grouped Claude picker exposed only the recent list and
   category commands until Environments was pressed. Scope the existing

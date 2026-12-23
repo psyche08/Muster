@@ -1,4 +1,4 @@
-//! Recover the project action hidden under the collapsed Codex Projects heading.
+//! Locate the local Codex project action, including under a collapsed heading.
 use super::*;
 
 fn section(button: &Element) -> Option<Element> {
@@ -43,14 +43,58 @@ pub(super) fn disclosure(tree: &[Element], expanded: bool) -> Result<Option<Elem
 }
 
 pub(super) fn action(tree: &[Element], name: &str) -> Result<Option<Element>, Error> {
+    use muster_agent::native_runtime::{ProjectRow, local_project_action};
     let expected = format!("Start new chat in {name}");
-    single(
-        tree.iter()
-            .filter(|n| {
-                n.role() == "AXButton" && n.string("AXDescription").as_deref() == Some(&expected)
+    let actions: Vec<_> = tree
+        .iter()
+        .filter(|n| {
+            n.role() == "AXButton" && n.string("AXDescription").as_deref() == Some(&expected)
+        })
+        .collect();
+    if actions.is_empty() {
+        return Ok(None);
+    }
+    let ambiguous = || conflict("Ambiguous native control");
+    let menu = format!("Project actions for {name}");
+    let mut rows = Vec::with_capacity(actions.len());
+    for button in &actions {
+        let row = button
+            .element("AXParent")
+            .filter(|p| p.role() == "AXButton")
+            .ok_or_else(ambiguous)?;
+        let children = row.children();
+        if !children.contains(button)
+            || !children.iter().any(|n| {
+                n.role() == "AXPopUpButton" && n.string("AXDescription").as_deref() == Some(&menu)
             })
-            .cloned(),
-    )
+        {
+            return Err(ambiguous());
+        }
+        rows.push(ProjectRow {
+            title: row.string("AXTitle").ok_or_else(ambiguous)?,
+            description: row.string("AXDescription").ok_or_else(ambiguous)?,
+            image_classes: children
+                .iter()
+                .filter(|n| n.role() == "AXImage")
+                .filter_map(|n| {
+                    n.attribute("AXDOMClassList")
+                        .as_ref()
+                        .and_then(ax::value_words)
+                })
+                .collect(),
+        });
+    }
+    let index = local_project_action(name, &rows).ok_or_else(ambiguous)?;
+    if actions[index].bool("AXEnabled") != Some(true) {
+        return Err(conflict("Codex project action changed"));
+    }
+    if actions.len() > 1 {
+        log::info!(
+            "Native creation local project resolved among {} actions",
+            actions.len()
+        );
+    }
+    Ok(Some(actions[index].clone()))
 }
 
 pub(super) async fn reveal_and_press(

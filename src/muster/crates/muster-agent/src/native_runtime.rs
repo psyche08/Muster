@@ -734,6 +734,43 @@ pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
     Some(label.to_owned())
 }
 
+/// The enclosing project row of a matching new-chat action. Codex gives
+/// local and remote actions the very same accessible name.
+pub struct ProjectRow {
+    pub title: String,
+    pub description: String,
+    pub image_classes: Vec<String>,
+}
+
+/// Return the one local action in the original order. The caller has
+/// separately bound the requested directory to a single registry entry.
+/// A host suffix alone cannot establish that an extra row is remote.
+pub fn local_project_action(name: &str, rows: &[ProjectRow]) -> Option<usize> {
+    if name.trim().is_empty() {
+        return None;
+    }
+    let mut local = None;
+    for (index, row) in rows.iter().enumerate() {
+        if row.title != row.description {
+            return None;
+        }
+        let remote = row
+            .image_classes
+            .iter()
+            .flat_map(|v| v.split_whitespace())
+            .any(|class| class == "remoteGlobeBadge" || class.starts_with("remoteGlobeBadge-"));
+        if remote {
+            let host = row.title.strip_prefix(name)?.strip_prefix(' ')?;
+            if host.trim().is_empty() {
+                return None;
+            }
+        } else if row.title != name || local.replace(index).is_some() {
+            return None;
+        }
+    }
+    local
+}
+
 /// The picker can only choose a displayed name. Prove its identity before
 /// navigating, including when a form already shows that name.
 pub fn require_codex_project(state: &[u8], cwd: &Path) -> Result<String, Error> {
@@ -964,6 +1001,37 @@ fn project_in_directory(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_project_action_needs_one_local_row_and_proven_remote_peers() {
+        let row = |label: &str, badge: bool| ProjectRow {
+            title: label.into(),
+            description: label.into(),
+            image_classes: if badge {
+                vec!["icon remoteGlobeBadge-example".into()]
+            } else {
+                vec![]
+            },
+        };
+        let local = || row("Demo", false);
+        let remote = || row("Demo Test Host", true);
+        let pick = |rows: &[ProjectRow]| local_project_action("Demo", rows);
+        assert_eq!(pick(&[local()]), Some(0));
+        assert_eq!(pick(&[remote(), local()]), Some(1));
+        assert_eq!(pick(&[local(), remote(), row("Demo Other", true)]), Some(0));
+        assert_eq!(pick(&[remote()]), None);
+        assert_eq!(pick(&[local(), local()]), None);
+        assert_eq!(pick(&[local(), row("Demo Host", false)]), None);
+        assert_eq!(pick(&[row("Demo", true)]), None);
+        assert_eq!(pick(&[local(), row("Demo2 Host", true)]), None);
+        assert_eq!(
+            pick(&[ProjectRow {
+                description: "Demo Host".into(),
+                ..local()
+            }]),
+            None
+        );
+    }
 
     #[test]
     fn only_an_automatic_model_upgrade_with_a_dismiss_action_matches() {
