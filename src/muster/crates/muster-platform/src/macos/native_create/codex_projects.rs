@@ -73,6 +73,13 @@ pub(super) fn action(tree: &[Element], name: &str) -> Result<Option<Element>, Er
         rows.push(ProjectRow {
             title: row.string("AXTitle").ok_or_else(ambiguous)?,
             description: row.string("AXDescription").ok_or_else(ambiguous)?,
+            // Chromium can omit the globe when a status icon is present.
+            // Only direct text belongs to the host. The project label is nested.
+            host_labels: children
+                .iter()
+                .filter(|n| n.role() == "AXStaticText")
+                .map(|n| n.string("AXValue").ok_or_else(ambiguous))
+                .collect::<Result<_, _>>()?,
             image_classes: children
                 .iter()
                 .filter(|n| n.role() == "AXImage")

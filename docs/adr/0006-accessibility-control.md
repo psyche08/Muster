@@ -205,6 +205,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 - **Foreground windows.** Work that needs a foreground window is admitted
   after 3 s with no physical input reaching that window
   (`local_input::FOREGROUND_QUIET`, `quiet_foreground`), bounded at 30 s.
+  During covered Codex creation only, the system-wide focused app may
+  return cannot-complete or no-value. On those two errors require the
+  workspace and the app to agree on foreground ownership and the sole
+  window to be both main and focused. Recheck the same window throughout
+  the quiet wait and operation. A contrary focus report always stops it.
   Before Muster activates another app, the outgoing foreground window must
   be quiet the same way. Background controls are preferred whenever they
   work (was 0190, 0196, 0298).
@@ -474,6 +479,10 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-23 — A display cover can make system focus unavailable.
+  Accept corroborated per-app window evidence for covered Codex creation
+  only. Test changed owner, absent focus and multiple windows.
 
 - 2026-12-23 — Recognize mirrored project and recent rows after a duplicate
   prevented navigation. Replay tests cover the pair and ambiguous layouts.

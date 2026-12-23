@@ -330,10 +330,27 @@ pub fn target_input_idle(pids: &[u32]) -> Duration {
     )
 }
 
-fn focused_window() -> Option<Element> {
-    Element::system_wide()
-        .element("AXFocusedApplication")?
-        .element("AXFocusedWindow")
+fn focused_window(covered_project: Option<u32>) -> Option<Element> {
+    match Element::system_wide().element_result("AXFocusedApplication") {
+        Ok(app) => app.element("AXFocusedWindow"),
+        // kAXErrorCannotComplete or kAXErrorNoValue under the display cover.
+        Err(-25204 | -25212) => {
+            let pid = covered_project?;
+            let app = Element::application(pid);
+            let windows = Element::elements_of(&app.attribute("AXWindows")?);
+            let focused = app.element("AXFocusedWindow")?;
+            muster_agent::native_runtime::covered_project_window(
+                pid,
+                super::events::foreground_owner(),
+                app.bool("AXFrontmost") == Some(true),
+                &windows,
+                app.element("AXMainWindow").as_ref(),
+                Some(&focused),
+            )
+            .then_some(focused)
+        }
+        Err(_) => None,
+    }
 }
 
 fn window_sample(window: &Element) -> local_input::WindowSample {
@@ -355,13 +372,14 @@ fn window_sample(window: &Element) -> local_input::WindowSample {
 
 /// Bound to the actual focus window across observations and AX writes.
 pub struct QuietWindow {
+    covered_project: Option<u32>,
     window: Element,
     clock: Mutex<local_input::WindowQuiet>,
 }
 
 impl QuietWindow {
     fn observe(&self) -> Result<bool, muster_agent::Error> {
-        if focused_window().as_ref() != Some(&self.window) {
+        if focused_window(self.covered_project).as_ref() != Some(&self.window) {
             return Err(muster_agent::Error::Conflict(
                 "The foreground window changed".into(),
             ));
@@ -389,7 +407,18 @@ impl QuietWindow {
 }
 
 pub async fn quiet_foreground(expected_pid: u32) -> Result<QuietWindow, muster_agent::Error> {
-    let window = focused_window()
+    quiet_window(expected_pid, None).await
+}
+
+pub(super) async fn quiet_covered_project(pid: u32) -> Result<QuietWindow, muster_agent::Error> {
+    quiet_window(pid, Some(pid)).await
+}
+
+async fn quiet_window(
+    expected_pid: u32,
+    covered_project: Option<u32>,
+) -> Result<QuietWindow, muster_agent::Error> {
+    let window = focused_window(covered_project)
         .filter(|w| w.pid() == Some(expected_pid))
         .ok_or_else(|| {
             muster_agent::Error::Conflict("The foreground window is unavailable".into())
@@ -397,6 +426,7 @@ pub async fn quiet_foreground(expected_pid: u32) -> Result<QuietWindow, muster_a
     let first = window_sample(&window);
     let idle = idle_of(&KEY_TYPES).min(idle_of(&POINTER_TYPES));
     let watch = QuietWindow {
+        covered_project,
         window,
         clock: Mutex::new(local_input::WindowQuiet::new(first, idle)),
     };

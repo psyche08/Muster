@@ -142,8 +142,9 @@ A Codex sidebar button can have the same accessible name for a local
 project and a remote one. Both direct and collapsed-section routes read
 the parent button and its project menu. The only eligible row has the
 exact registered local name in both label fields and no remote badge.
-Every other match must have a separate host suffix and a remote globe
-badge. A missing local row, two local rows or unrecognized evidence stops
+Every other match needs a host suffix confirmed by a remote globe
+badge or a direct text child with the exact host name. If present,
+that text must be unique and agree with the suffix. A missing local row, two local rows or unrecognized evidence stops
 navigation. The controller rechecks the project and action before pressing.
 A timeout during the project advisor turn permits a guarded Form read
 for the heading or Location under [ADR 0030](adr/0030-native-ax-recovery.md).

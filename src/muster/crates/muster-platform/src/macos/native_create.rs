@@ -1256,7 +1256,12 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                 last_reason = Some(reason);
             }
             if mode.may_create() && (foreground || quiet >= Duration::from_millis(500)) {
-                let watch = if foreground {
+                let watch = if foreground
+                    && covered
+                    && profile.controls().pages.code == Some(CodePage::Thread)
+                {
+                    Some(input::quiet_covered_project(pid).await?)
+                } else if foreground {
                     Some(input::quiet_foreground(pid).await?)
                 } else {
                     None

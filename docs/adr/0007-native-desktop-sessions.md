@@ -147,7 +147,9 @@ replaces".
 - For a Codex sidebar creation, match the action inside its project row
   with the corresponding project menu. Require exactly one parent whose
   title and description equal the registered local name. Other matching
-  actions must sit under host-qualified rows with a remote globe badge.
+  actions must sit under host-qualified rows with a matching direct
+  host label or a remote globe badge. Reject duplicate or conflicting
+  host labels even when a badge is present.
   Ambiguous, contradictory and remote-only results stop creation. Recheck
   the binding before the press and verify the local form after navigation.
 - A migrated Codex desktop can leave its old selection null or on a
@@ -434,6 +436,10 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-23 — Codex sometimes renders a host label and status icon
+  without a globe. Require the exact host suffix and matching evidence.
+  Test text-only, conflicting and repeated host labels.
 
 - 2026-12-23 — Allow a guarded project read when the advisor times out
   before inspecting the heading or Location. See ADR 0030. Verify both

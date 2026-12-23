@@ -238,6 +238,11 @@ the last 20 s. Locked Use and native creation keep Mac-wide counters.
 | Activating another app | The outgoing foreground window quiet in the same way |
 | Inspection that must navigate | Local input at least 3 s old |
 
+For a covered Codex creation only, a missing system focus result
+(cannot-complete or no-value) requires matching foreground evidence from
+the workspace and the app. Its single window must remain both main and
+focused. The same quiet period and machine-wide input checks still apply.
+
 **Queues.** Desktop agent UI work on one host takes one FIFO turn
 (`desktop_tasks`) before any scheduled unlock or UI preparation. Each
 profiled app also has its own provider queue (the wait for it is 30 s) and a
