@@ -697,7 +697,7 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         permit: &muster_agent::native_navigation::ActionPermit,
     ) -> Result<bool, Error> {
         use muster_agent::ax_engine::sidebar::visibility::Visibility;
-        if self.root == self.app || self.profile.provider() != "claude" {
+        if self.root == self.app || self.profile.controls().in_window().is_none() {
             return Ok(false);
         }
         let Some((Visibility::Collapsed, toggle)) =
