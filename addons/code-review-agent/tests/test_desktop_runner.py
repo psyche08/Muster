@@ -217,6 +217,37 @@ async def test_a_step_that_hits_its_cap_continues_on_the_desktop_and_keeps_its_c
     assert result.cost_usd == 1.5 and [u["engine"] for u in result.uses] == ["sdk", "desktop"]
 
 
+async def test_always_keeps_the_task_on_the_desktop_and_checks_on_the_sdk(tmp_path):
+    sdk, desktop = Scripted("sdk"), Scripted("desktop")
+    runner = FallbackRunner(sdk, desktop, lambda: False, always=True)
+    for stage, resume in [("review", None), ("review", f"{PREFIX}old"), ("synthesis", f"{PREFIX}d"),
+                          ("answer", "sdk-old")]:
+        assert (await runner.run(_req(tmp_path, stage=stage, resume=resume))).structured == {"by": "desktop"}
+    assert desktop.requests[1].resume == f"{PREFIX}old" and desktop.requests[-1].resume is None
+    assert not sdk.requests
+    assert (await runner.run(_req(tmp_path, stage="verify"))).structured == {"by": "sdk"}
+
+
+class Refusing(Scripted):
+    def __init__(self, error: str) -> None:
+        super().__init__("sdk")
+        self.error = error
+
+    async def run(self, req: AgentRequest) -> AgentResult:
+        self.requests.append(req)
+        return AgentResult(ok=False, subtype="success", structured=None, text="", session_id=None, cost_usd=0.0,
+                           errors=[self.error])
+
+
+async def test_the_gateways_spend_cap_moves_a_step_to_the_desktop_but_another_error_does_not(tmp_path):
+    desktop = Scripted("desktop")
+    capped = Refusing("API Error: Request rejected (429) · spend cap reached: every key ...")
+    result = await FallbackRunner(capped, desktop, lambda: False, always=True).run(_req(tmp_path, stage="verify"))
+    assert result.ok and result.structured == {"by": "desktop"}
+    other = await FallbackRunner(Refusing("API Error: 500"), desktop, lambda: False).run(_req(tmp_path))
+    assert not other.ok and len(desktop.requests) == 1
+
+
 def test_desktop_config_is_checked(tmp_path, repos):
     from review_agent.config import ConfigError
     with pytest.raises(ConfigError):

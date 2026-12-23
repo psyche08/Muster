@@ -618,6 +618,7 @@ grant = "review-agent"        # Muster's dispatch grant for this service
 directory = ""                # the sessions' folder; "" is <state_dir>/workspaces
 model = ""                    # as the app's picker names it, e.g. "Opus 5.5"; "" keeps the app's choice
 effort = ""
+always = false                # true: every step but the finding checks runs on the desktop, whatever is left
 min_allowance_usd = 3.0       # also fall back when less than this is left; 0: only when the budget is spent
 turn_timeout_s = 3600
 busy_wait_s = 1800            # keep asking this long while the Claude window is busy; 0: fail at once
@@ -649,7 +650,10 @@ and later steps continue it. That folder gets a `.claude/settings.json`
 that starts the session in auto permission mode,
 because nobody answers its prompts. Review Agent's own tools (sandbox runs,
 memory, integration environments) are not available there, so the session
-reviews from the code. Per-finding checks are skipped. The session ends its
+reviews from the code. The checks of single findings do not continue it: each
+needs a fresh session, so with `always` they still run on the Agent SDK, and
+only without budget does each open a desktop session of its own. The gateway's
+own spend cap counts as no budget. The session ends its
 final message with the step's JSON. A session that waits 5 minutes on a
 prompt, or runs past `turn_timeout_s`, is interrupted and the step fails. A
 new round goes back to the Agent SDK once there is budget again. Codex

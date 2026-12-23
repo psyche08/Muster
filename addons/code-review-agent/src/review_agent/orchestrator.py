@@ -116,7 +116,8 @@ class Orchestrator:
         self.ledger = budget_mod.ledger(store, cfg)
         if cfg.desktop.enabled:
             # Claude in a desktop session when the budget runs short.
-            runner = FallbackRunner(runner, desktop_runner or DesktopAgentRunner(cfg), self._short)
+            runner = FallbackRunner(runner, desktop_runner or DesktopAgentRunner(cfg), self._short,
+                                    always=cfg.desktop.always)
         self.runner = runner                  # Claude, the lead
         # Codex, or one Codex-route reviewer per codex.models entry, when
         # review.engines includes codex.

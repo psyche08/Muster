@@ -133,3 +133,13 @@ Two causes:
 
 Someone has to clear a draft that is already in the window: Review Agent
 cannot, and Muster does not remove its own text after a failed echo.
+
+## Amendment, 2026-12-23: the task on the desktop, the checks on the SDK
+
+- The owner wants a task's own session on the desktop, not only when money
+  runs out. `[desktop] always = true` does that for every step except the
+  checks of single findings. Each check needs a fresh session that has not
+  seen the review, and on the desktop that filled the session list.
+- The gateway's own spend cap can be reached while the balance still shows
+  money. Its "spend cap reached" refusal now moves the step to the desktop,
+  as an SDK cap already did. Other API errors still fail the step.

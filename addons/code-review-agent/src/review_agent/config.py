@@ -339,6 +339,10 @@ class DesktopConfig:
     # such as "Opus 5.5" and "High". Empty keeps the app's current choice.
     model: str = ""
     effort: str = ""
+    # Run every Claude step in the task's desktop session, whatever budget is
+    # left, except the checks of single findings (verify): each needs a fresh
+    # session, so they stay on the Agent SDK while it can pay for them.
+    always: bool = False
     # Also use a desktop session when less than this is left for a task
     # (USD). 0: only once the month's budget is spent.
     min_allowance_usd: float = 0.0

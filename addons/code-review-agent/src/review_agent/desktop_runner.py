@@ -275,30 +275,50 @@ class DesktopAgentRunner:
                            uses=[self._use()])
 
 
+# CatBoss's answer once the key's own spend cap is reached. That cap can be
+# reached while the balance the budget is calibrated against still has money.
+SPEND_CAP = "spend cap reached"
+
+
+def _out_of_money(result: AgentResult) -> bool:
+    return not result.ok and (result.subtype == "error_max_budget_usd"
+                              or any(SPEND_CAP in e for e in result.errors))
+
+
 class FallbackRunner:
-    """The Agent SDK first; a desktop session when the budget runs short."""
+    """The Agent SDK first; a desktop session when the budget runs short.
+
+    With always, a task's own session is on the desktop from the start, and
+    only the checks of single findings still prefer the SDK.
+    """
 
     engine = "claude"
 
-    def __init__(self, sdk: AgentRunner, desktop: AgentRunner, short: Callable[[], bool]) -> None:
-        self.sdk, self.desktop, self.short = sdk, desktop, short
+    def __init__(self, sdk: AgentRunner, desktop: AgentRunner, short: Callable[[], bool], *,
+                 always: bool = False) -> None:
+        self.sdk, self.desktop, self.short, self.always = sdk, desktop, short, always
 
     async def run(self, req: AgentRequest) -> AgentResult:
+        always = self.always and req.stage != "verify"
         if req.resume and req.resume.startswith(PREFIX):
             # A new round goes back to the SDK when there is budget again; a
             # later step of the same task stays in its desktop session.
-            if req.stage == "review" and not self.short():
+            if req.stage == "review" and not always and not self.short():
                 return await self.sdk.run(replace(req, resume=None))
             return await self.desktop.run(req)
         if req.stage == "catch_up":
             # It sums up the whole review, which a new session has not seen.
             return await self.sdk.run(req)
+        if always:
+            return await self.desktop.run(replace(req, resume=None))
         if self.short():
             req.log("claude", "stage", "too little budget left; using a Claude desktop session")
             return await self.desktop.run(replace(req, resume=None))
         result = await self.sdk.run(req)
-        if result.subtype != "error_max_budget_usd":
+        if not _out_of_money(result):
             return result
-        req.log("claude", "stage", f"{'; '.join(result.errors)}; continuing in a Claude desktop session")
+        reason = ("the gateway's spend cap is reached" if result.subtype != "error_max_budget_usd"
+                  else "; ".join(result.errors))
+        req.log("claude", "stage", f"{reason}; continuing in a Claude desktop session")
         fallback = await self.desktop.run(replace(req, resume=None))
         return replace(fallback, cost_usd=result.cost_usd + fallback.cost_usd, uses=result.uses + fallback.uses)
