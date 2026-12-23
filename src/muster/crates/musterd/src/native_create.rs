@@ -583,11 +583,14 @@ async fn candidates(
 ) -> Vec<String> {
     agent.rescan().await;
     let mut matches = Vec::new();
+    let excluded: std::collections::HashSet<_> = exclude.iter().collect();
     for s in agent.list(None, usize::MAX) {
-        if exclude.contains(&s.id)
-            || s.provider != provider
-            || s.mode != "code"
-            || std::path::Path::new(&s.cwd) != path
+        if s.provider != provider || s.mode != "code" || excluded.contains(&s.id) {
+            continue;
+        }
+        let actual = std::path::Path::new(&s.cwd);
+        if actual != path
+            && !(provider == "codex" && agent.codex_project_worktree(path, &s.id, actual))
         {
             continue;
         }
@@ -598,8 +601,8 @@ async fn candidates(
     matches
 }
 
-/// The sessions of this provider in this directory now: none of them can be
-/// the receipt of a creation that has not been submitted yet.
+/// Exclude all existing Codex sessions, including managed worktrees whose
+/// project association may only become visible after submission.
 pub(crate) fn baseline(daemon: &Daemon, provider: &str, directory: &str) -> Vec<String> {
     let path = std::path::Path::new(directory);
     daemon
@@ -608,7 +611,10 @@ pub(crate) fn baseline(daemon: &Daemon, provider: &str, directory: &str) -> Vec<
             agent
                 .list(None, usize::MAX)
                 .into_iter()
-                .filter(|s| s.provider == provider && std::path::Path::new(&s.cwd) == path)
+                .filter(|s| {
+                    s.provider == provider
+                        && (provider == "codex" || std::path::Path::new(&s.cwd) == path)
+                })
                 .map(|s| s.id)
                 .collect()
         })

@@ -81,7 +81,12 @@ replaces".
   fresh `op_id`. One creation runs at a time per client. (was 0150)
 - The daemon ledgers one submission per `op_id` as `agent.native_create`.
   The receipt is the unique new session in the canonical directory whose
-  transcript shows the exact first message. On an unlocked Mac the daemon
+  transcript shows the exact first message. A new Codex thread may also
+  use a managed worktree under the app's home when both local membership
+  and its explicit project assignment identify the unique registered root.
+  Require reciprocal Git administrative links to that root. Exclude all
+  prior Codex sessions, retain the actual cwd and reject multiple matches.
+  On an unlocked Mac the daemon
   waits up to 15 s. (was 0150)
 - On a locked Mac the request runs as Locked Use operation
   `native_create = 15`. The challenge binds `op_id`, provider, directory and
@@ -441,6 +446,10 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-23 — Codex created a local session in its own Git worktree.
+  Check local assignment, reciprocal Git metadata and the exact initial
+  turn. Reject remote, stale, projectless and mismatched candidates.
 
 - 2026-12-23 — The current project can wrap its create action in a
   single-child group. Verify the direct and grouped shapes on a paired

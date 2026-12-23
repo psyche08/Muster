@@ -1,4 +1,5 @@
 //! Desktop-first destination policy and native project evidence.
+mod codex_worktree;
 mod routed_project;
 use crate::Error;
 pub use routed_project::RoutedProject;

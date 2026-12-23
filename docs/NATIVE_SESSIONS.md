@@ -103,7 +103,11 @@ sequenceDiagram
   chat once the Mac lists it. Rejected keeps the draft. Unknown drops the
   draft and reloads the catalog. Nothing is resubmitted.
 - Daemon: `musterd/src/native_create.rs`. On an unlocked Mac it waits up to
-  15 s for the receipt.
+  15 s for the receipt. A Codex-managed Git worktree is eligible only for
+  a new thread with the exact first message, explicit local host and
+  project membership, a unique registered root and matching Git links in
+  both directions. The session keeps its actual directory. The same
+  checks apply after the console is released. No operation is replayed.
 - Locked Mac: the request runs as Locked Use operation `native_create`.
   Validation runs before the unlock. Inside the lease the daemon looks for
   the receipt for 3 s (`scheduler::IN_LEASE_RECEIPT`). After relock,
