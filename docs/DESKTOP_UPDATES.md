@@ -376,9 +376,11 @@ then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
 source and compare them with the signed copies. A missing feed is a
 publication failure. This option never changes the service trust checks.
 
-The product label stays at 26.12.1 until the next explicit release milestone
+The product label uses year.month.day. It stays at 26.12.13 until the
+next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
-with first-parent integrations. Build 335 was published from the local
+with first-parent integrations. Build 344 was used for a local
+validation package. The first 26.12.13 integration uses 345. Build 335 was published from the local
 1.9.7 release line. The main merge resumes at 336 and increments from
 there without renumbering the tag. Build 307 is already spent. The Windows
 assembly uses the Apple `CURRENT_PROJECT_VERSION` as its fourth field.

@@ -41,8 +41,8 @@ bullets that come from them cite those numbers.
 - The first integration after a product milestone takes the selected
   product version. Historical milestones advanced the patch on subsequent
   integrations. From the 1.9.4 correction onward the product version stays
-  fixed until the next explicit milestone. Starting with 26.12.1,
-  store new labels as dotted strings so multi-digit components do
+  fixed until the next explicit milestone. Starting with 26.12.13,
+  store year.month.day labels as dotted strings so multi-digit components do
   not carry into the next component. Milestones live only in
   `scripts/desktop-version.py`. A milestone or anchor counts only when it is
   on the first-parent line of the commit being stamped; a branch whose
@@ -52,7 +52,9 @@ bullets that come from them cite those numbers.
   increases across milestones and platforms. The first-parent line that
   incorporates the separately stamped 1.9.7 release resumes at 336 on
   the integration commit. Histories without that commit retain the
-  previous calculation. (was 0402, 0403, 0407, 0453)
+  previous calculation. The first integration of 26.12.13 skips the
+  already installed validation build 344 and starts at 345.
+  (was 0402, 0403, 0407, 0453)
 - Different sources may share a marketing version. Never reuse a build
   number or a published update package version for different source.
   The updater offers only a strictly newer package version:
@@ -422,8 +424,9 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
 ## Amendments
 
 - 2026-12-23 — Preserve multi-digit components in explicit milestones.
-  Verify the transition from 1.9.7 to 26.12.1, the unchanged first-parent
-  build sequence and the generated MSI package version.
+  Verify the transition from 1.9.7 to 26.12.13 and the generated MSI
+  package version. Reserve 344 for the installed validation build and
+  continue the first-parent sequence at 345.
 
 - 2026-12-23 — An installed daemon received the hidden reopen and started
   a visible GUI. Target a new GUI instance after exit. Cover the launch

@@ -31,9 +31,9 @@ PRE_196 = "04b7192f95cf4fcb230c5e6a3eb2d1bb5fe298dc"  # Parent of the 1.9.6 inte
 PRE_197 = "253f2a9e51727dabf673014d7f2a98d7c7601a57"  # Parent of the 1.9.7 integration.
 # The 1.9.7 tag spent build 335 before the branch merged into main.
 INTEGRATION_197 = "341848edaff0e0cb29b0ad5f3ef69f46eac82e11"
-PRE_26_12_1 = "541f932921e381f3508f88943511c667bab8d32e"  # Parent of the 26.12.1 integration.
+PRE_26_12_13 = "541f932921e381f3508f88943511c667bab8d32e"  # Parent of the 26.12.13 integration.
 # Newest first. New milestones hold their product label until explicitly changed.
-MILESTONES = ((PRE_26_12_1, "26.12.1"), (PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
+MILESTONES = ((PRE_26_12_13, "26.12.13"), (PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
 HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 
@@ -60,6 +60,11 @@ def product_number(history, distance, step):
 
 
 def build_number(history, distance, step):
+    # Build 344 was installed for validation before the 26.12.13 integration.
+    if PRE_26_12_13 in history:
+        since = history.index(PRE_26_12_13) + step
+        if since > 0:
+            return 344 + since
     if INTEGRATION_197 in history:
         return 336 + history.index(INTEGRATION_197) + step
     return 139 + distance + step
