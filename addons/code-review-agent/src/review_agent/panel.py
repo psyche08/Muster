@@ -38,6 +38,7 @@ from .prompts import (
     lead_group_plan,
     reviewer_group_plan,
 )
+from .desktop_runner import PREFIX as DESKTOP
 from .runner import AgentRequest, AgentResult, AgentRunner
 
 # Share of the round's Claude budget per turn when others review too.
@@ -199,7 +200,8 @@ class ReviewPanel:
         budget = req.max_budget_usd - lead.cost_usd
         if not missed or not self.catch_up:
             return lead
-        if budget < MIN_CATCH_UP_USD:
+        # A desktop session goes on in its own sign-in, whatever is left.
+        if budget < MIN_CATCH_UP_USD and not (lead.session_id or "").startswith(DESKTOP):
             notes.append(f"Too little budget was left to review {len(missed)} files no reviewer opened.")
             return lead
         req.log("panel", "stage", f"catching up: {len(missed)} of {len(coverage.files)} files not opened yet")

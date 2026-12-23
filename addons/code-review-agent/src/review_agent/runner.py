@@ -269,7 +269,7 @@ class ClaudeAgentRunner:
                             last_text = block.text
                             req.log("claude", "text", block.text)
                         if isinstance(block, ToolUseBlock):
-                            req.log("claude", "tool", _describe_tool(block.name, block.input))
+                            req.log("claude", "tool", describe_tool(block.name, block.input))
                             if coverage is not None and block.name == "Read":
                                 coverage.opened(str(block.input.get("file_path") or ""), cwd=req.cwd)
                             if transcript:
@@ -324,7 +324,7 @@ class ClaudeAgentRunner:
         )
 
 
-def _describe_tool(name: str, tool_input: Any) -> str:
+def describe_tool(name: str, tool_input: Any) -> str:
     """One line for the app's progress view: the tool and its main argument."""
     args = tool_input if isinstance(tool_input, dict) else {}
     for key in ("file_path", "pattern", "path", "step", "command", "query", "subagent_type", "skill", "project"):

@@ -346,6 +346,9 @@ class DesktopConfig:
     # Also use a desktop session when less than this is left for a task
     # (USD). 0: only once the month's budget is spent.
     min_allowance_usd: float = 0.0
+    # Where Claude Code keeps the desktop app's session records. Each turn's
+    # tool calls, opened files and tokens are copied from there.
+    transcripts: str = "~/.claude/projects"
     # A desktop turn that has not finished after this long is interrupted and
     # fails the step.
     turn_timeout_s: int = 3600
@@ -561,7 +564,7 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if desktop.enabled and not desktop.grant:
         raise ConfigError("[desktop] enabled needs grant, the name of Muster's dispatch grant")
     state_dir = _resolve_path(raw.get("state_dir", DEFAULT_STATE_DIR), base_dir)
-    desktop = replace(desktop, muster=str(_resolve_path(desktop.muster, base_dir)),
+    desktop = replace(desktop, transcripts=str(_resolve_path(desktop.transcripts, base_dir)), muster=str(_resolve_path(desktop.muster, base_dir)),
                       directory=str(_resolve_path(desktop.directory, base_dir) if desktop.directory
                                     else state_dir / "workspaces"))
     model = replace(model, home=str(_resolve_path(model.home, base_dir) if model.home else state_dir / "claude"))

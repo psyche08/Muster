@@ -623,6 +623,7 @@ min_allowance_usd = 3.0       # also fall back when less than this is left; 0: o
 turn_timeout_s = 3600
 busy_wait_s = 1800            # keep asking this long while the Claude window is busy; 0: fail at once
 busy_retry_s = 60
+transcripts = "~/.claude/projects"   # where Claude Code keeps the app's session records
 ```
 
 Muster never types over what is in the Claude window. While the window holds a
@@ -632,6 +633,15 @@ turn started is never repeated. The step's instructions go into a file under
 the task's `.review-logs/desktop/`, and the message only names that file: the
 app can change a long prompt in its composer, and the unsent text would then
 block every later session.
+
+While a turn runs, everything it does is copied from the record Claude Code
+keeps of the session under `transcripts`: tool calls and text go to the
+progress view and the round's transcript, opened files count for coverage
+(so the catch-up turn works here too, in the same session), and tokens are
+shown per model as `desktop/<model>` without counting against the budget.
+Subagents are included. The record's format is Claude Code's own. If it
+cannot be read, the step still succeeds and the report says that the file
+reads are unknown.
 
 The Mac's owner grants the service once, for at most 30 days. The grant's
 roots must hold `<state_dir>/workspaces`:
@@ -713,8 +723,9 @@ the challenge. The report says how many files were opened, and lists the ones
 still unopened; those are in scope again in the next round. "Opened" is the
 least that can be measured: it does not prove a file was reviewed well.
 
-A Claude desktop session's file reads are not recorded, so such a round has
-no extra turn and its report says so. `review.catch_up = false` turns the
+A Claude desktop session is covered the same way, from its own record: its
+`Read` calls and shell commands count. If that record cannot be read, the
+round has no extra turn and its report says so. `review.catch_up = false` turns the
 extra turn off; the report still lists the files.
 
 ## The review kit

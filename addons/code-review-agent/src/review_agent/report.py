@@ -158,7 +158,7 @@ def _coverage_lines(c: dict[str, Any]) -> list[str]:
         lines.append(f"<sub>All {total} files in scope were opened"
                      + (f", {caught} of them in a catch-up turn" if caught else "") + ".</sub>")
     if unwatched:
-        lines.append("<sub>Claude ran in a desktop session, whose file reads are not recorded.</sub>")
+        lines.append("<sub>Claude ran in a desktop session, whose record of file reads could not be found.</sub>")
     if c.get("excluded"):
         lines.append(f"<sub>Not expected to be read (lock files, images, binaries): {len(c['excluded'])}.</sub>")
     return [*lines, ""]

@@ -16,7 +16,8 @@ the prompt names the task's own workspace. A desktop session has none of the
 SDK's guards, so the prompt says what it may do, that folder's project
 settings put it in auto permission mode
 (nobody answers a permission prompt), and the step's answer is read from the
-last ```json block of the session's final message.
+last ```json block of the session's final message. Everything else the turn
+did is copied from the session's own record (desktop_transcript.py).
 
 The step's instructions go into a file in the task's workspace, and the
 message only names it: the app can change a long prompt while it is written
@@ -36,12 +37,16 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from . import meter
 from .config import Config
+from .desktop_transcript import Mirror
 from .meter import Use
 from .runner import AgentRequest, AgentResult, AgentRunner
 
 log = logging.getLogger(__name__)
 
+# Waits before each look for a finished turn's last lines, which the app may still be writing.
+SETTLE_S = (0.0, 1.0, 2.0)
 PREFIX = "desktop:"
 APPLIED = {"APPLIED", "applied", 0, "DUPLICATE", "duplicate", 1}
 # Muster's refusals before anything was sent; only these are safe to repeat.
@@ -110,7 +115,9 @@ def instructions(req: AgentRequest, *, first: bool) -> str:
         "interactive tools.",
         "Review Agent's own tools (mcp__review__*, such as sandbox_exec, the memory tools and the integration "
         "tools) are not available here. Where the task asks for them, work from the code instead, and say what "
-        "you could not check.",
+        "you could not check. Read a diff with git, one file or a few at a time.",
+        "Where the task names a project-reviewer subagent, start a general-purpose subagent and tell it to review "
+        "only: it changes nothing, reads every file you give it and reports candidate findings to you.",
         (f"You may change files only inside {req.cwd}, as the task asks." if req.writable else
          "Do not change any file, and run only commands that read."),
     ]
@@ -159,9 +166,8 @@ class DesktopAgentRunner:
     async def run(self, req: AgentRequest) -> AgentResult:
         d = self.cfg.desktop
         began = self.clock()
-        if req.coverage is not None:  # a desktop session's tool calls are not seen here
-            req.coverage.unwatch("claude")
         session = req.resume[len(PREFIX):] if req.resume and req.resume.startswith(PREFIX) else None
+        mirror = Mirror(Path(d.transcripts), session or "")
         try:
             if session is None:
                 self.prepare(Path(d.directory))
@@ -172,6 +178,7 @@ class DesktopAgentRunner:
                 baseline = None
             else:
                 baseline = await self._last_id(session)
+                mirror.skip()
                 req.log("claude", "stage", f"{req.stage}: continuing in Claude desktop session {session[:8]}")
                 op = await self._dispatch(req, {"send": {
                     "session": session, "text": write_instructions(req, first=False)}})
@@ -181,16 +188,21 @@ class DesktopAgentRunner:
             session = session or op.get("result_id") or ""
             if not session:
                 return self._failed(req, None, "Muster created a desktop session but did not name it")
-            text, error = await self._wait(req, session, baseline, self.clock())
+            mirror.session = session
+            text, error = await self._wait(req, session, baseline, self.clock(), mirror)
+            await self._finish(req, mirror)
         except (MusterError, OSError, asyncio.TimeoutError) as exc:
-            return self._failed(req, session, f"{type(exc).__name__}: {exc}")
+            if req.coverage is not None and not mirror.seen:
+                req.coverage.unwatch("claude")
+            return self._failed(req, session, f"{type(exc).__name__}: {exc}", mirror=mirror)
         if error:
-            return self._failed(req, session, error, text=text)
+            return self._failed(req, session, error, text=text, mirror=mirror)
         structured = parse_answer(text, req.output_schema)
         return AgentResult(
             ok=structured is not None, subtype="success" if structured is not None else "error_desktop_output",
             structured=structured, text=text, session_id=PREFIX + session, cost_usd=0.0,
-            duration_ms=int((self.clock() - began) * 1000), uses=[self._use()],
+            duration_ms=int((self.clock() - began) * 1000), uses=self._uses(mirror),
+            num_turns=mirror.turns, model_usage=mirror.tokens() or None,
             errors=[] if structured is not None else
             ["the desktop session's final message had no JSON object matching the step's schema"],
         )
@@ -231,12 +243,13 @@ class DesktopAgentRunner:
         return "unknown"
 
     async def _wait(self, req: AgentRequest, session: str, baseline: str | None,
-                    started: float) -> tuple[str, str | None]:
+                    started: float, mirror: Mirror) -> tuple[str, str | None]:
         """The turn's final message once the session is idle again, or an error."""
         d = self.cfg.desktop
         waiting_since: float | None = None
         while True:
             await asyncio.sleep(d.poll_s)
+            mirror.poll(req)
             state = await self._state(session)
             if state == "waiting_approval":
                 waiting_since = waiting_since or self.clock()
@@ -259,20 +272,40 @@ class DesktopAgentRunner:
                 await self._interrupt(session)
                 return "", f"the desktop session did not finish within {d.turn_timeout_s} s"
 
+    async def _finish(self, req: AgentRequest, mirror: Mirror) -> None:
+        """Copy the turn's last lines, and say whether its tool calls were seen."""
+        for wait in SETTLE_S:
+            if wait:
+                await self.sleep(wait)
+            mirror.poll(req)
+            if mirror.settled:
+                break
+        if not mirror.seen:
+            req.log("claude", "error", f"no record of desktop session {mirror.session[:8]} under "
+                    f"{mirror.projects}; its tool calls and tokens are unknown")
+        if req.coverage is not None:
+            (req.coverage.watch if mirror.seen else req.coverage.unwatch)("claude")
+
     async def _interrupt(self, session: str) -> None:
         try:
             await self.muster.call({"agent_interrupt": {"session": session}})
         except MusterError as exc:
             log.warning("could not interrupt desktop session %s: %s", session, exc)
 
-    def _use(self) -> dict[str, Any]:
-        return Use(engine="claude", model=f"desktop/{self.cfg.desktop.model or 'app'}", budget=False).as_dict()
+    def _uses(self, mirror: Mirror | None = None) -> list[dict[str, Any]]:
+        """Tokens per model. They are on the app's own sign-in: never the budget's."""
+        tokens = mirror.tokens() if mirror else {}
+        if not tokens:
+            return [Use(engine="claude", model=f"desktop/{self.cfg.desktop.model or 'app'}", budget=False).as_dict()]
+        return [replace(meter.priced(self.cfg, engine="claude", model=f"desktop/{model}", usd=0.0, **counts),
+                        budget=False).as_dict() for model, counts in tokens.items()]
 
-    def _failed(self, req: AgentRequest, session: str | None, error: str, *, text: str = "") -> AgentResult:
+    def _failed(self, req: AgentRequest, session: str | None, error: str, *, text: str = "",
+                mirror: Mirror | None = None) -> AgentResult:
         req.log("claude", "error", error)
         return AgentResult(ok=False, subtype="error_desktop", structured=None, text=text,
                            session_id=PREFIX + session if session else None, cost_usd=0.0, errors=[error],
-                           uses=[self._use()])
+                           uses=self._uses(mirror))
 
 
 # CatBoss's answer once the key's own spend cap is reached. That cap can be
@@ -306,7 +339,7 @@ class FallbackRunner:
             if req.stage == "review" and not always and not self.short():
                 return await self.sdk.run(replace(req, resume=None))
             return await self.desktop.run(req)
-        if req.stage == "catch_up":
+        if req.stage == "catch_up":   # after a review on the SDK
             # It sums up the whole review, which a new session has not seen.
             return await self.sdk.run(req)
         if always:

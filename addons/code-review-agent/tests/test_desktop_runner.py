@@ -52,6 +52,11 @@ class FakeMuster:
         raise MusterError(f"unexpected {request}")
 
 
+@pytest.fixture(autouse=True)
+def no_settling(monkeypatch):
+    monkeypatch.setattr("review_agent.desktop_runner.SETTLE_S", (0.0,))
+
+
 class Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -63,7 +68,8 @@ class Clock:
 
 def _cfg(tmp_path: Path, repos, **desktop: Any):
     return make_config(tmp_path, repos, desktop={"enabled": True, "poll_s": 0.001,
-                                                 "directory": str(tmp_path / "ws"), **desktop})
+                                                 "directory": str(tmp_path / "ws"),
+                                                 "transcripts": str(tmp_path / "projects"), **desktop})
 
 
 def _req(tmp_path: Path, **kw: Any) -> AgentRequest:

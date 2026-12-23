@@ -143,3 +143,27 @@ cannot, and Muster does not remove its own text after a failed echo.
 - The gateway's own spend cap can be reached while the balance still shows
   money. Its "spend cap reached" refusal now moves the step to the desktop,
   as an SDK cap already did. Other API errors still fail the step.
+
+## Amendment, 2026-12-23: a desktop turn is copied back in full
+
+Only the final message of a desktop turn came back, so its tool calls, opened
+files and tokens were unknown, and a round on the desktop had no catch-up turn
+(ADR 0545).
+
+- `desktop_transcript.py` follows the session's own record under
+  `[desktop] transcripts` while the turn runs. It returns the same things as
+  the Agent SDK runner, so the rest of the engine does not care which of the
+  two ran a step.
+- Tokens are recorded per model and never count against the budget.
+- The format is Claude Code's own and may change. Unknown lines are skipped,
+  and a missing record only makes the coverage unknown.
+- Rejected: a virtual model provider that answers the Agent SDK's API calls
+  from a desktop session. The session runs its own tools, so the SDK would
+  still see only the final answer; the SDK repeats failed calls, which could
+  start a session twice; and an app sign-in would serve as an API.
+- Review Agent's own tools and its folder guard are still missing on the
+  desktop. A copy cannot add them.
+- Verified on the records of six finished desktop rounds: calls, text and
+  tokens were read from all six. In the five full-PR rounds, every changed
+  file (4 to 29 per PR) was found opened. The sixth reviewed only new commits
+  and was not compared.

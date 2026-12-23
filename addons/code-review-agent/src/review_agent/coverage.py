@@ -6,12 +6,13 @@ before the round starts, and records from the reviewers' tool calls which of
 them were opened:
 
 * Claude: Read of a file, and the files in the output of get_diff;
-* Codex: files a shell command reads, and the files in a diff it prints.
+* Codex and Claude's desktop sessions: files a shell command reads, and the files in a diff it prints.
   Commands that only name or search files (ls, git diff --stat, grep) do not
   count.
 
-"Opened" is a floor, not proof of a careful review. A Claude desktop session
-reports no tool calls, so what it opened is unknown; see `unwatched`.
+"Opened" is a floor, not proof of a careful review. When a Claude
+desktop session's own record cannot be read, what it opened is unknown; see
+`unwatched`.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ _NAMES_ONLY = {"--stat", "--shortstat", "--numstat", "--name-only", "--name-stat
 # The header every file has in a diff, empty and binary ones too. Git quotes
 # names outside ASCII, with octal escapes.
 _DIFF_FILE = re.compile(r'^diff --git (?:a/(.+) b/\1|"a/(.+)" "b/\2")$', re.MULTILINE)
+_ASSIGNED = re.compile(r"([A-Za-z_]\w*)=(.*)$", re.DOTALL)
+_VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 _OCTAL = re.compile(rb"\\([0-7]{3})")
 
 
@@ -138,7 +141,12 @@ def _commands(command: str, cwd: str) -> list[tuple[list[str], str]]:
         words = _split(words[2])
     out: list[tuple[list[str], str]] = []
     part: list[str] = []
+    known: dict[str, str] = {}   # D=src/main; cat $D/a.go
     for word in [*words, ";"]:
+        word = _VARIABLE.sub(lambda m: known.get(m[1] or m[2], m[0]), word)
+        if not part and (assigned := _ASSIGNED.match(word)):
+            known[assigned[1]] = assigned[2]
+            continue
         if word and set(word) <= set(";&|\n()"):
             if part:
                 name = PurePosixPath(part[0]).name

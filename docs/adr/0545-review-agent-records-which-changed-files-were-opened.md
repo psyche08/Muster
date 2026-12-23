@@ -36,8 +36,9 @@ showed three weaknesses here. They were measured on 57 completed rounds and
   unopened. Recording ends there: a file opened later, to check a finding,
   was not reviewed.
 - The report states how many files were opened and lists the rest.
-- A Claude desktop session's tool calls are not visible. Then the coverage
-  is reported as unknown and no turn is added.
+- A Claude desktop session's tool calls are read from its own record (ADR
+  0544, last amendment). Without that record the coverage is reported as
+  unknown and no turn is added.
 - The fingerprint keeps the words of every language (Unicode letters and
   digits, NFKC, case folded). ASCII titles keep their value. Stored findings
   are recomputed once, when the database is opened (`fingerprint_version`).

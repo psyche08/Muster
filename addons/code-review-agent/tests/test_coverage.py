@@ -119,6 +119,21 @@ async def test_the_second_turn_needs_budget_and_may_fail(tmp_path):
     assert c.missed() == ["src/b.py", "docs/使用 说明.md"] and c.caught_up == []
 
 
+async def test_a_desktop_session_catches_up_whatever_the_budget(tmp_path):
+    c = cover(tmp_path)
+    lead = FakeRunner([reads("src/a.py", **output()), reads("src/b.py", **output())])
+    original = lead.run
+
+    async def run(req):
+        result = await original(req)
+        result.session_id = f"desktop:{result.session_id}"
+        return result
+
+    lead.run = run
+    result = await ReviewPanel(lead).run(request(tmp_path, c, budget=0.0))
+    assert [r.stage for r in lead.requests][:2] == ["review", "catch_up"] and result.notes == []
+
+
 def test_report_lines():
     base = {"files": 3, "observed": True, "missed": [], "caught_up": ["b"], "excluded": ["uv.lock"], "unwatched": []}
     text = "\n".join(_coverage_lines(base))
