@@ -125,7 +125,7 @@ async fn wait_menu(
         let snapshot = snapshot(scope).await?;
         let panel = options::opened_panel(&snapshot.0, picker, kind)?;
         if let Some(panel) = panel {
-            if kind == Kind::Effort && options::power(&snapshot.0, panel).is_some() {
+            if kind == Kind::Effort && options::keyboard_power(&snapshot.0, panel).is_some() {
                 return Ok((panel, snapshot));
             }
             let entries = chat::menu_entries(&snapshot.0, panel);
@@ -401,7 +401,7 @@ async fn read_power(scope: &impl Scope) -> Result<(chat::PowerLevel, Element), E
     };
     options::panel(&tree, &picker)?
         .and_then(|panel| {
-            let (level, _) = options::power(&tree, panel)?;
+            let (level, _) = options::keyboard_power(&tree, panel)?;
             Some((level, elements[options::power_entry(&tree, panel)?].clone()))
         })
         .ok_or_else(|| options::create_unavailable("the Power panel closed"))
@@ -411,9 +411,18 @@ async fn read_power(scope: &impl Scope) -> Result<(chat::PowerLevel, Element), E
 /// focused "Power" item, reading the level the app states after each key,
 /// until it states `effort` ([`options::PowerWalk`]). Returns the app's own
 /// name for that level.
-async fn walk_power(scope: &impl Scope, effort: &str) -> Result<String, Error> {
+async fn walk_power(scope: &impl Scope, model: &str, effort: &str) -> Result<String, Error> {
     let (mut level, mut item) = read_power(scope).await?;
-    let mut walk = options::PowerWalk::new(&level, effort);
+    // With an explicit model, look for the exact full slider name first.
+    // Short labels otherwise require reading every level to disambiguate.
+    let prefix = format!("{model} ");
+    let target =
+        if !model.is_empty() && level.name.starts_with(&prefix) && !effort.starts_with(&prefix) {
+            format!("{prefix}{effort}")
+        } else {
+            effort.to_owned()
+        };
+    let mut walk = options::PowerWalk::new(&level, &target);
     while let Some(step) = walk.next(&level)? {
         focused_key(scope, &item, Key::Power(step)).await?;
         let wait = Step::new("Power level", Duration::from_secs(2));
@@ -483,7 +492,7 @@ async fn close_effort(scope: &impl Scope, power: bool) -> Result<(), Error> {
 async fn read_effort(scope: &impl Scope) -> Result<Vec<chat::ChatChoice>, Error> {
     let (menu, (tree, _)) = open(scope, Kind::Effort).await?;
     let choices = options::choices(&tree, menu, Kind::Effort);
-    let closed = close_effort(scope, options::power(&tree, menu).is_some()).await;
+    let closed = close_effort(scope, options::keyboard_power(&tree, menu).is_some()).await;
     let choices = choices?;
     closed?;
     if choices.is_empty() {
@@ -497,11 +506,11 @@ async fn read_effort(scope: &impl Scope) -> Result<Vec<chat::ChatChoice>, Error>
 /// A form's own effort picker (the ChatGPT app): its Power slider, or a
 /// menu of levels. Presses or walks to `effort`, closes the panel, and
 /// returns the name a fresh read must show for it.
-async fn press_effort(scope: &impl Scope, effort: &str) -> Result<String, Error> {
+async fn press_effort(scope: &impl Scope, model: &str, effort: &str) -> Result<String, Error> {
     let (panel, (tree, elements)) = open(scope, Kind::Effort).await?;
-    let walked = options::power(&tree, panel).is_some();
+    let walked = options::keyboard_power(&tree, panel).is_some();
     let result = if walked {
-        walk_power(scope, effort).await
+        walk_power(scope, model, effort).await
     } else {
         let pressed = options::choices(&tree, panel, Kind::Effort).and_then(|choices| {
             match options::create_choice(&choices, Kind::Effort, effort)? {
@@ -552,7 +561,7 @@ pub(in crate::macos) async fn prepare_new(
     let mut chosen = effort.to_owned();
     if !effort.is_empty() {
         if selectable_effort {
-            chosen = press_effort(scope, effort)
+            chosen = press_effort(scope, model, effort)
                 .await
                 .map_err(|error| match error {
                     // A model-only picker: asking again cannot find an effort.

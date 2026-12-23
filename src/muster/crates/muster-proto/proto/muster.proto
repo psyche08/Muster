@@ -292,6 +292,11 @@ message DirectoryPlace {
   string name = 3;
   string path = 4;
 }
+// Display suggestions only. The desktop app must still confirm each choice.
+message CreationModel {
+  string name = 1;
+  repeated string efforts = 2;
+}
 message DirectoryList {
   string path = 1;   // the folder listed, resolved
   string parent = 2; // "" at the top of its volume
@@ -299,6 +304,7 @@ message DirectoryList {
   repeated DirectoryEntry entries = 4; // folders only, by name; hidden ones left out
   bool truncated = 5;
   repeated DirectoryPlace places = 6;  // when asked for
+  repeated CreationModel creation_models = 7; // only for a scoped provider refresh
 }
 
 // A problem report (ADR 0022): the tails of this device's logs and the

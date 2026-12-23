@@ -14,6 +14,13 @@ write lock against a folder read because browsing requires Agent control.
 
 ## Decision
 
+The scoped Codex response can also carry a bounded list of display
+names and desktop effort suggestions from the target's local model
+catalog. Only visible model names and known level labels are projected.
+The list follows the same refresh sequence as places. The live menu
+still decides what can be applied. No additional desktop interaction
+is allowed during a directory read.
+
 Shared Rust refreshes the selected device and provider on open, selection and
 explicit refresh. Only the current request can populate that picker, including
 an empty answer. Show registered Codex projects, local Claude environments or
@@ -42,3 +49,8 @@ Exercise selection changes, empty and late replies, provider isolation and
 the console lock classification. Build and verify signing separately. Check
 paired browsing during Standing Unlock on an installed Mac and distinguish
 listing success from acceptance of a first message by each desktop app.
+
+## Amendments
+
+- 2026-12-23. Supply model-dependent suggestions on a cold form without
+  opening a session's menus. Test filtering and stale responses.

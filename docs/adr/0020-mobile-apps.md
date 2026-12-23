@@ -66,6 +66,11 @@ replaces".
   message; places (recent session folders, Codex projects, Claude
   environments, read from that device); folder browsing; and models. The
   form starts on the device the Agents screen shows. (was 0389)
+- A desktop creation can carry a reasoning effort alongside the model.
+  Rust supplies the choices per device, provider and model. A model
+  change clears the previous effort. Blank fields keep the desktop
+  defaults. The host must advertise native options for either choice.
+  A refused draft preserves both fields.
 - Folder browsing is the member RPC `DirectoryList`
   (`muster_agent::places`). It lists one absolute folder (or home), marks
   Git repositories, never lists hidden entries or files, returns at most
@@ -268,3 +273,6 @@ entry here: what changed, why, and how it was verified.
   reported "Unable to strip" and the APK carried a 375 MB unstripped
   `libmuster_jni.so` (428 MB in all; 1.8.1 was 89 MB). Verified by rebuilding
   the release APK and reading its library size and alignment.
+- 2026-12-23. Project reasoning levels alongside desktop models and
+  carry them through the new-session intent. Test refresh isolation,
+  draft retention and the existing host capability gate.

@@ -2372,6 +2372,21 @@ public nonisolated struct Muster_V1_DirectoryPlace: Sendable {
   public init() {}
 }
 
+/// Display suggestions only. The desktop app must still confirm each choice.
+public nonisolated struct Muster_V1_CreationModel: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var name: String = String()
+
+  public var efforts: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Muster_V1_DirectoryList: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2392,6 +2407,9 @@ public nonisolated struct Muster_V1_DirectoryList: Sendable {
 
   /// when asked for
   public var places: [Muster_V1_DirectoryPlace] = []
+
+  /// only for a scoped provider refresh
+  public var creationModels: [Muster_V1_CreationModel] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -13242,9 +13260,44 @@ nonisolated extension Muster_V1_DirectoryPlace: SwiftProtobuf.Message, SwiftProt
   }
 }
 
+nonisolated extension Muster_V1_CreationModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CreationModel"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}efforts\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.efforts) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if !self.efforts.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.efforts, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_CreationModel, rhs: Muster_V1_CreationModel) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.efforts != rhs.efforts {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_V1_DirectoryList: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DirectoryList"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}path\0\u{1}parent\0\u{1}home\0\u{1}entries\0\u{1}truncated\0\u{1}places\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}path\0\u{1}parent\0\u{1}home\0\u{1}entries\0\u{1}truncated\0\u{1}places\0\u{3}creation_models\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13258,6 +13311,7 @@ nonisolated extension Muster_V1_DirectoryList: SwiftProtobuf.Message, SwiftProto
       case 4: try { try decoder.decodeRepeatedMessageField(value: &self.entries) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.truncated) }()
       case 6: try { try decoder.decodeRepeatedMessageField(value: &self.places) }()
+      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.creationModels) }()
       default: break
       }
     }
@@ -13282,6 +13336,9 @@ nonisolated extension Muster_V1_DirectoryList: SwiftProtobuf.Message, SwiftProto
     if !self.places.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.places, fieldNumber: 6)
     }
+    if !self.creationModels.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.creationModels, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13292,6 +13349,7 @@ nonisolated extension Muster_V1_DirectoryList: SwiftProtobuf.Message, SwiftProto
     if lhs.entries != rhs.entries {return false}
     if lhs.truncated != rhs.truncated {return false}
     if lhs.places != rhs.places {return false}
+    if lhs.creationModels != rhs.creationModels {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

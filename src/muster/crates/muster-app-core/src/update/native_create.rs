@@ -66,7 +66,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
     } else {
         "agent.native_create.options.v1"
     };
-    if !input.model.trim().is_empty()
+    if (!input.model.trim().is_empty() || !input.effort.trim().is_empty())
         && crate::render::host_services(state, &input.device_id)
             .is_some_and(|(_, services)| !services.iter().any(|s| s == choice))
     {
@@ -92,7 +92,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         // Empty keeps the Mac app's current choice (ADRs 0007 and 0020).
         model,
         orca_agent,
-        ..Default::default()
+        effort: input.effort,
     };
     super::operations::op_request_from(
         state,

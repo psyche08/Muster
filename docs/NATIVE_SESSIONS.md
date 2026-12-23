@@ -198,6 +198,12 @@ Code-mode creation. `muster-acp` → `orca.create` creates CLI sessions
 
 ### Model and effort
 
+The new-session picker can offer the target's cached Codex display names
+and per-model Power levels. They are suggestions. Only the live native
+controls can confirm a requested choice. The Power item and its status
+can be siblings of the track. In this layout the keyboard path can still
+select and confirm levels, but the track is never clicked.
+
 Both are set on the verified empty form before the first message, and both
 must still be shown just before Send. Keys go to the app with a focus
 read-back and no modifiers. Claude's effort submenu opens with Right Arrow.

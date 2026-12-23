@@ -4225,6 +4225,7 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         directory: " /srv/example ".into(),
         prompt: "Synthetic first message".into(),
         model: String::new(),
+        effort: String::new(),
     };
     for invalid in [
         app::NativeCreate {
@@ -4967,34 +4968,59 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
     let first = choose(&mut state, "codex");
     let second = choose(&mut state, "claude");
     new_session::refreshed(&mut state, first, Err(Error::Rpc("late".into())));
+    new_session::refreshed(
+        &mut state,
+        first,
+        Ok(new_session::SessionPlaces {
+            choices: vec![v1::CreationModel {
+                name: "Stale".into(),
+                efforts: vec!["Extended".into()],
+            }],
+            ..Default::default()
+        }),
+    );
+    assert!(new_session::view(&state).model_choices.is_empty());
     let form = new_session::view(&state);
     assert!(form.places_loading && form.places_error.is_empty());
     assert_eq!(form.place_kind, "environment");
     new_session::refreshed(
         &mut state,
         second,
-        Ok(vec![app::NewSessionPlace {
-            path: "/srv/env".into(),
+        Ok(new_session::SessionPlaces {
+            places: vec![app::NewSessionPlace {
+                path: "/srv/env".into(),
+                ..Default::default()
+            }],
             ..Default::default()
-        }]),
+        }),
     );
     assert_eq!(new_session::view(&state).places.len(), 1);
     let third = choose(&mut state, "claude");
     assert!(third > second && new_session::view(&state).places.is_empty());
-    new_session::refreshed(&mut state, third, Ok(vec![]));
+    new_session::refreshed(&mut state, third, Ok(Default::default()));
     assert!(!new_session::view(&state).places_loading);
     assert!(new_session::view(&state).places.is_empty());
     let fourth = choose(&mut state, "codex");
     new_session::refreshed(
         &mut state,
         fourth,
-        Ok(vec![app::NewSessionPlace {
-            kind: "project".into(),
-            name: "Work".into(),
-            path: "/srv/work".into(),
-            ..Default::default()
-        }]),
+        Ok(new_session::SessionPlaces {
+            places: vec![app::NewSessionPlace {
+                kind: "project".into(),
+                name: "Work".into(),
+                path: "/srv/work".into(),
+                ..Default::default()
+            }],
+            choices: vec![v1::CreationModel {
+                name: "Example".into(),
+                efforts: vec!["Extended".into()],
+            }],
+        }),
     );
+    let form = new_session::view(&state);
+    assert_eq!(form.models, ["Example"]);
+    assert_eq!(form.efforts, ["Extended"]);
+    assert_eq!(form.model_choices[0].efforts, ["Extended"]);
     state.new_session.browse_seq = 7;
     state.new_session.browser.device_id = "mini".into();
     new_session::listed(
@@ -5042,12 +5068,16 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
         app::NewSessionCreate {
             device_id: "mini".into(),
             provider: "claude".into(),
+            model: "Example".into(),
+            effort: "High".into(),
             directory: "/srv/work".into(),
             prompt: "Synthetic first message".into(),
             ..Default::default()
         },
     );
     assert!(state.agents.native_creating && !state.agents.creating);
+    let draft = state.agents.native_create_draft.as_ref().unwrap();
+    assert_eq!((&*draft.model, &*draft.effort), ("Example", "High"));
     assert_eq!(
         state.agents.native_create_draft.as_ref().unwrap().provider,
         "claude"

@@ -22,6 +22,7 @@ pub struct NewSessionState {
     pub places_loading: bool,
     pub places_error: String,
     pub places: Vec<app::NewSessionPlace>,
+    pub choices: Vec<v1::CreationModel>,
     /// Model names each (device, provider) offered when a session's options
     /// were read, as suggestions for the next session there.
     pub models: HashMap<(String, String), Vec<String>>,
@@ -230,7 +231,13 @@ fn recent(provider: &str, mut sessions: Vec<v1::AgentSession>) -> Vec<app::NewSe
         .collect()
 }
 
-async fn fetch_places(client: &Client, selected: &str) -> Result<Vec<app::NewSessionPlace>, Error> {
+#[derive(Default)]
+pub(crate) struct SessionPlaces {
+    pub places: Vec<app::NewSessionPlace>,
+    pub choices: Vec<v1::CreationModel>,
+}
+
+async fn fetch_places(client: &Client, selected: &str) -> Result<SessionPlaces, Error> {
     if matches!(selected, "codex" | "claude") {
         let Resp::DirectoryList(list) = unary(
             client,
@@ -244,7 +251,14 @@ async fn fetch_places(client: &Client, selected: &str) -> Result<Vec<app::NewSes
         else {
             return Err(unexpected());
         };
-        return Ok(registered(selected, list.places));
+        return Ok(SessionPlaces {
+            places: registered(selected, list.places),
+            choices: if selected == "codex" {
+                list.creation_models
+            } else {
+                Vec::new()
+            },
+        });
     }
     // Named Orca agents can use any Orca workspace. Standalone DSH is separate.
     let provider = if ORCA_TARGETS.contains(&selected) {
@@ -264,7 +278,10 @@ async fn fetch_places(client: &Client, selected: &str) -> Result<Vec<app::NewSes
     else {
         return Err(unexpected());
     };
-    Ok(recent(provider, page.sessions))
+    Ok(SessionPlaces {
+        places: recent(provider, page.sessions),
+        ..Default::default()
+    })
 }
 
 fn folder_name(path: &str) -> String {
@@ -297,6 +314,26 @@ fn models(state: &State, device: &str, provider: &str) -> Vec<String> {
         .map(str::to_owned)
         .collect();
     }
+    if provider == "codex" || provider == "claude" {
+        if provider == "codex"
+            && state.new_session.device_id == device
+            && state.new_session.provider == provider
+            && !state.new_session.choices.is_empty()
+        {
+            return state
+                .new_session
+                .choices
+                .iter()
+                .map(|c| c.name.clone())
+                .collect();
+        }
+        return state
+            .new_session
+            .models
+            .get(&(device.to_owned(), provider.to_owned()))
+            .cloned()
+            .unwrap_or_default();
+    }
     let seen = state
         .new_session
         .models
@@ -314,6 +351,31 @@ fn models(state: &State, device: &str, provider: &str) -> Vec<String> {
         None if provider == "claude-cli" => CLAUDE_ALIASES.iter().map(|m| (*m).into()).collect(),
         None => Vec::new(),
     }
+}
+
+fn default_efforts(provider: &str, device: &str, state: &State) -> Vec<String> {
+    let mut names = Vec::new();
+    if provider == "codex"
+        && state.new_session.device_id == device
+        && state.new_session.provider == provider
+    {
+        for choice in &state.new_session.choices {
+            for level in &choice.efforts {
+                if !names.contains(level) {
+                    names.push(level.clone());
+                }
+            }
+        }
+    }
+    if !names.is_empty() {
+        return names;
+    }
+    let levels: &[&str] = match provider {
+        "codex" => &["Light", "Standard", "Extended", "Extra High", "Ultra"], // i18n: exact provider AX labels
+        "claude" => &["Low", "Medium", "High", "Extra", "Max"],
+        _ => &[],
+    };
+    levels.iter().map(|s| s.to_string()).collect()
 }
 
 pub(crate) fn view(state: &State) -> app::NewSessionView {
@@ -343,6 +405,12 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
         fixed_target: fixed(&provider),
         requires_unlocked: fixed(&provider) || provider == "orca-ide",
         selects_orca_agent: provider == "orca-ide",
+        model_choices: if current {
+            state.new_session.choices.clone()
+        } else {
+            Vec::new()
+        },
+        efforts: default_efforts(&provider, &device_id, state),
         models: models(state, &device_id, &provider),
         can_browse: !device_id.is_empty() && can_browse(state, &device_id),
         creating: state.agents.creating || state.agents.native_creating,
@@ -376,6 +444,7 @@ pub(super) fn select(state: &mut State, ctx: &Ctx, s: app::NewSessionSelect) {
     form.browser = Default::default();
     form.places_seq += 1;
     form.places.clear();
+    form.choices.clear();
     form.places_error.clear();
     form.places_loading = load;
     if !load {
@@ -394,18 +463,17 @@ pub(super) fn select(state: &mut State, ctx: &Ctx, s: app::NewSessionSelect) {
     });
 }
 
-pub(super) fn refreshed(
-    state: &mut State,
-    seq: u64,
-    result: Result<Vec<app::NewSessionPlace>, Error>,
-) {
+pub(super) fn refreshed(state: &mut State, seq: u64, result: Result<SessionPlaces, Error>) {
     let form = &mut state.new_session;
     if seq != form.places_seq {
         return;
     }
     form.places_loading = false;
     match result {
-        Ok(places) => form.places = places,
+        Ok(data) => {
+            form.places = data.places;
+            form.choices = data.choices;
+        }
         Err(error) => form.places_error = error.shown(),
     }
 }
@@ -529,6 +597,11 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
     state.new_session.provider = c.provider.clone();
     let directory = c.directory.trim().to_owned();
     let model = c.model.trim().to_owned();
+    let effort = c.effort.trim();
+    if !effort.is_empty() && !matches!(c.provider.as_str(), "codex" | "claude") {
+        state.toast(t!(new_session::CHOOSE_DEVICE_PROVIDER), true);
+        return;
+    }
     if provider.kind == "app" {
         let Some((target, choice)) = native_target(&c.provider, &model) else {
             state.toast(t!(new_session::CHOOSE_DEVICE_PROVIDER), true);
@@ -543,6 +616,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
                 directory,
                 prompt: c.prompt,
                 model: choice.into(),
+                effort: effort.to_owned(),
             },
         );
     } else {
