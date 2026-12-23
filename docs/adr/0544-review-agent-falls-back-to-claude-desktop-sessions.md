@@ -115,3 +115,21 @@ Muster starts. That session uses the desktop app's own Claude sign-in.
     passed. `[desktop]` was turned on with `min_allowance_usd = 3`.
 - Pending: a fallback inside a real round, once the month's budget drops
   below $3.
+
+## Amendment, 2026-12-23: a busy window and long prompts
+
+The first real rounds on the desktop all failed before anything was sent.
+Two causes:
+
+- Muster refuses to create or send while the Claude window holds a draft or a
+  dialog, and the step failed at once. A refusal that says nothing was sent is
+  now repeated every `busy_retry_s` (60 s) for up to `busy_wait_s` (30 min).
+  Every other answer still fails the step, because repeating an unknown
+  outcome could start a turn twice.
+- A full review prompt did not read back from the composer as written. Muster
+  submitted nothing and left the text there, and that draft then blocked every
+  later session. The instructions now go into a file under the task's
+  `.review-logs/desktop/`, and the message only names it.
+
+Someone has to clear a draft that is already in the window: Review Agent
+cannot, and Muster does not remove its own text after a failed echo.

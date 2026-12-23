@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,9 @@ SCHEMA = {"type": "object", "required": ["verdict", "findings"]}
 class FakeMuster:
     """The daemon: a session that answers each turn with a scripted final message."""
 
-    def __init__(self, answers: list[str], *, states: list[str] | None = None, create_status: str = "APPLIED"):
+    def __init__(self, answers: list[str], *, states: list[str] | None = None, create_status: str = "APPLIED",
+                 busy: list[str] | None = None):
+        self.busy = busy or []
         self.answers = answers
         self.states = states or []
         self.create_status = create_status
@@ -28,6 +31,8 @@ class FakeMuster:
         self.calls.append(request)
         if "agent_dispatch" in request:
             action = request["agent_dispatch"]["action"]
+            if self.busy:
+                return {"op_result": {"status": 2, "message": self.busy.pop(0)}}
             if "create" in action and self.create_status != "APPLIED":
                 return {"op_result": {"status": self.create_status, "message": "outside the grant"}}
             n = len(self.messages)
@@ -68,6 +73,10 @@ def _req(tmp_path: Path, **kw: Any) -> AgentRequest:
                         max_budget_usd=0.0, output_schema=SCHEMA, **kw)
 
 
+def _instructions(message: str) -> str:
+    return Path(re.search(r"file (\S+\.md) and", message).group(1)).read_text()  # type: ignore[union-attr]
+
+
 def test_parse_answer_takes_the_last_object_with_the_required_keys():
     text = 'Done.\n```json\n{"verdict": "x"}\n```\n```json\n{"verdict": "approve", "findings": []}\n```'
     assert parse_answer(text, SCHEMA) == {"verdict": "approve", "findings": []}
@@ -86,10 +95,14 @@ async def test_a_step_creates_a_session_in_auto_mode_and_reads_its_answer(tmp_pa
     create = muster.calls[0]["agent_dispatch"]["action"]["create"]
     assert create["grant"] == "review-agent" and create["request"]["provider"] == "claude"
     assert create["request"]["model"] == "Opus 5.5"
-    assert create["request"]["prompt"].startswith("You review.")
+    # The message only names the file: a long prompt does not survive the composer.
+    message = create["request"]["prompt"]
+    assert "\n" not in message and len(message) < 600
+    body = _instructions(message)
+    assert body.startswith("You review.")
     assert create["request"]["directory"] == str(tmp_path / "ws")
-    assert f"workspace is {tmp_path / 'ws' / 'pr-api-1'}" in create["request"]["prompt"]
-    assert "Do not change any file" in create["request"]["prompt"]
+    assert f"workspace is {tmp_path / 'ws' / 'pr-api-1'}" in body
+    assert "Do not change any file" in body
     settings = json.loads((tmp_path / "ws" / ".claude" / "settings.json").read_text())
     assert settings == {"permissions": {"defaultMode": "auto"}}
 
@@ -101,8 +114,48 @@ async def test_a_later_step_continues_the_session_and_reads_only_the_new_answer(
     second = await runner.run(_req(tmp_path, resume=first.session_id, stage="synthesis"))
 
     send = muster.calls[-3]["agent_dispatch"]["action"]["send"]
-    assert send["request"]["session"] == "sess-1" and not send["request"]["text"].startswith("You review.")
+    assert send["request"]["session"] == "sess-1" and not _instructions(send["request"]["text"]).startswith("You review.")
     assert second.structured == {"verdict": "approve", "findings": [1]}
+
+
+BUSY = "conflict: Native composer is not empty; not started, nothing was sent"
+
+
+async def test_a_busy_window_is_asked_again_until_it_is_free(tmp_path, repos):
+    waits: list[float] = []
+
+    async def sleep(s: float) -> None:
+        waits.append(s)
+
+    muster = FakeMuster(['{"verdict": "approve", "findings": []}', '{"verdict": "comment", "findings": []}'],
+                        busy=[BUSY, BUSY])
+    runner = DesktopAgentRunner(_cfg(tmp_path, repos), muster, clock=Clock(), sleep=sleep)
+    first = await runner.run(_req(tmp_path))
+    assert first.ok and waits == [60.0, 60.0]
+    ops = [c["agent_dispatch"]["action"]["create"]["request"]["op_id"] for c in muster.calls if "agent_dispatch" in c]
+    assert len(ops) == 3 and len(set(ops)) == 3
+    muster.busy = [BUSY]
+    second = await runner.run(_req(tmp_path, resume=first.session_id, stage="synthesis"))
+    assert second.structured["verdict"] == "comment" and len(waits) == 3
+
+
+@pytest.mark.parametrize("message, wait_s, tries", [
+    (BUSY, 130, 3),  # gives up after busy_wait_s (the test clock adds a second per reading)
+    (BUSY, 0, 1),
+    ("effort \"Max\" is not offered; not started, nothing was sent", 1800, 1),
+    ("Native submission has no unique receipt yet; never replay", 1800, 1),
+])
+async def test_only_a_refusal_that_sent_nothing_is_repeated_and_not_for_ever(tmp_path, repos, message, wait_s, tries):
+    clock = Clock()
+
+    async def sleep(s: float) -> None:
+        clock.now += s
+
+    muster = FakeMuster([], busy=[message] * 50)
+    result = await DesktopAgentRunner(_cfg(tmp_path, repos, busy_wait_s=wait_s), muster, clock=clock,
+                                      sleep=sleep).run(_req(tmp_path))
+    assert not result.ok and message in result.errors[0]
+    assert len(muster.calls) == tries
 
 
 async def test_a_refused_creation_or_a_missing_answer_fails_the_step(tmp_path, repos):

@@ -17,6 +17,11 @@ SDK's guards, so the prompt says what it may do, that folder's project
 settings put it in auto permission mode
 (nobody answers a permission prompt), and the step's answer is read from the
 last ```json block of the session's final message.
+
+The step's instructions go into a file in the task's workspace, and the
+message only names it: the app can change a long prompt while it is written
+into the composer, and Muster then submits nothing and leaves the text there,
+where it blocks every later session.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ import time
 import uuid
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 from .config import Config
 from .meter import Use
@@ -39,6 +44,10 @@ log = logging.getLogger(__name__)
 
 PREFIX = "desktop:"
 APPLIED = {"APPLIED", "applied", 0, "DUPLICATE", "duplicate", 1}
+# Muster's refusals before anything was sent; only these are safe to repeat.
+NOT_SENT = "nothing was sent"
+# Refusals that waiting does not change (the model or effort is not in the picker).
+PERMANENT = ("is not offered", "cannot be chosen")
 FENCE = re.compile(r"```(?:json)?\s*\n(.*?)\n```", re.S)
 
 
@@ -112,12 +121,30 @@ def instructions(req: AgentRequest, *, first: bool) -> str:
     return head + "\n".join(f"- {r}" for r in rules) + "\n\n" + req.prompt + "\n\n" + tail
 
 
+def _busy(op: dict[str, Any]) -> bool:
+    message = str(op.get("message", ""))
+    return (op.get("status") not in APPLIED and NOT_SENT in message
+            and not any(p in message for p in PERMANENT))
+
+
+def write_instructions(req: AgentRequest, *, first: bool) -> str:
+    """Put the step's instructions in a file; return the message that names it."""
+    folder = Path(req.cwd) / ".review-logs" / "desktop"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{req.stage}-{uuid.uuid4().hex[:8]}.md"
+    path.write_text(instructions(req, first=first), encoding="utf-8")
+    return (f"Read the whole file {path} and carry out the instructions in it. "
+            "They are this step's complete task, including the form of your final message.")
+
+
 class DesktopAgentRunner:
     engine = "claude"
 
     def __init__(self, cfg: Config, muster: Muster | None = None, *,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> None:
         self.cfg = cfg
+        self.sleep = sleep
         self.muster = muster or Muster(cfg.desktop.muster)
         self.clock = clock
 
@@ -131,7 +158,7 @@ class DesktopAgentRunner:
 
     async def run(self, req: AgentRequest) -> AgentResult:
         d = self.cfg.desktop
-        started = self.clock()
+        began = self.clock()
         if req.coverage is not None:  # a desktop session's tool calls are not seen here
             req.coverage.unwatch("claude")
         session = req.resume[len(PREFIX):] if req.resume and req.resume.startswith(PREFIX) else None
@@ -139,26 +166,22 @@ class DesktopAgentRunner:
             if session is None:
                 self.prepare(Path(d.directory))
                 req.log("claude", "stage", f"{req.stage}: starting a Claude desktop session")
-                op = _op(await self.muster.call({"agent_dispatch": {"action": {"create": {
-                    "grant": d.grant,
-                    "request": {"op_id": f"review-agent-{uuid.uuid4()}", "provider": "claude",
-                                "directory": d.directory, "prompt": instructions(req, first=True),
-                                "model": d.model, "effort": d.effort}}}}}))
+                op = await self._dispatch(req, {"create": {
+                    "provider": "claude", "directory": d.directory,
+                    "prompt": write_instructions(req, first=True), "model": d.model, "effort": d.effort}})
                 baseline = None
             else:
                 baseline = await self._last_id(session)
                 req.log("claude", "stage", f"{req.stage}: continuing in Claude desktop session {session[:8]}")
-                op = _op(await self.muster.call({"agent_dispatch": {"action": {"send": {
-                    "grant": d.grant,
-                    "request": {"op_id": f"review-agent-{uuid.uuid4()}", "session": session,
-                                "text": instructions(req, first=False)}}}}}))
+                op = await self._dispatch(req, {"send": {
+                    "session": session, "text": write_instructions(req, first=False)}})
             if op.get("status") not in APPLIED:
                 return self._failed(req, session, f"Muster did not {'send to' if session else 'create'} the desktop "
                                     f"session ({op.get('status')}): {op.get('message', '')}")
             session = session or op.get("result_id") or ""
             if not session:
                 return self._failed(req, None, "Muster created a desktop session but did not name it")
-            text, error = await self._wait(req, session, baseline, started)
+            text, error = await self._wait(req, session, baseline, self.clock())
         except (MusterError, OSError, asyncio.TimeoutError) as exc:
             return self._failed(req, session, f"{type(exc).__name__}: {exc}")
         if error:
@@ -167,10 +190,30 @@ class DesktopAgentRunner:
         return AgentResult(
             ok=structured is not None, subtype="success" if structured is not None else "error_desktop_output",
             structured=structured, text=text, session_id=PREFIX + session, cost_usd=0.0,
-            duration_ms=int((self.clock() - started) * 1000), uses=[self._use()],
+            duration_ms=int((self.clock() - began) * 1000), uses=[self._use()],
             errors=[] if structured is not None else
             ["the desktop session's final message had no JSON object matching the step's schema"],
         )
+
+    async def _dispatch(self, req: AgentRequest, action: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """Create or send, asking again while the Claude window is busy.
+
+        Only a refusal that says nothing was sent is repeated. Any other
+        answer, an unknown outcome above all, could start the turn twice.
+        """
+        d = self.cfg.desktop
+        (kind, request), = action.items()
+        started, told = self.clock(), ""
+        while True:
+            op = _op(await self.muster.call({"agent_dispatch": {"action": {kind: {
+                "grant": d.grant, "request": {"op_id": f"review-agent-{uuid.uuid4()}", **request}}}}}))
+            if not _busy(op) or self.clock() - started + d.busy_retry_s > d.busy_wait_s:
+                return op
+            if op.get("message") != told:
+                told = str(op.get("message"))
+                req.log("claude", "stage", f"the Claude window is busy ({told}); asking again every "
+                        f"{d.busy_retry_s:g} s for up to {d.busy_wait_s // 60} min")
+            await self.sleep(d.busy_retry_s)
 
     async def _last_id(self, session: str) -> str | None:
         messages = await self._messages(session, 5)

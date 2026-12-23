@@ -346,6 +346,11 @@ class DesktopConfig:
     # fails the step.
     turn_timeout_s: int = 3600
     poll_s: float = 10.0
+    # Muster refuses, before sending anything, while the Claude window holds
+    # a draft or a dialog or is otherwise busy. Ask again every busy_retry_s
+    # for up to busy_wait_s, then fail the step. 0: fail at once.
+    busy_wait_s: int = 1800
+    busy_retry_s: float = 60.0
 
 
 @dataclass(frozen=True)
@@ -547,6 +552,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     desktop = _build(DesktopConfig, section("desktop"), "desktop")
     if desktop.min_allowance_usd < 0 or desktop.turn_timeout_s <= 0 or desktop.poll_s <= 0:
         raise ConfigError("[desktop] min_allowance_usd cannot be negative; turn_timeout_s and poll_s must be positive")
+    if desktop.busy_wait_s < 0 or desktop.busy_retry_s <= 0:
+        raise ConfigError("[desktop] busy_wait_s cannot be negative; busy_retry_s must be positive")
     if desktop.enabled and not desktop.grant:
         raise ConfigError("[desktop] enabled needs grant, the name of Muster's dispatch grant")
     state_dir = _resolve_path(raw.get("state_dir", DEFAULT_STATE_DIR), base_dir)

@@ -620,7 +620,17 @@ model = ""                    # as the app's picker names it, e.g. "Opus 5.5"; "
 effort = ""
 min_allowance_usd = 3.0       # also fall back when less than this is left; 0: only when the budget is spent
 turn_timeout_s = 3600
+busy_wait_s = 1800            # keep asking this long while the Claude window is busy; 0: fail at once
+busy_retry_s = 60
 ```
+
+Muster never types over what is in the Claude window. While the window holds a
+draft or a dialog, it refuses and sends nothing, and the step asks again every
+`busy_retry_s` for up to `busy_wait_s`. An answer that leaves open whether the
+turn started is never repeated. The step's instructions go into a file under
+the task's `.review-logs/desktop/`, and the message only names that file: the
+app can change a long prompt in its composer, and the unsent text would then
+block every later session.
 
 The Mac's owner grants the service once, for at most 30 days. The grant's
 roots must hold `<state_dir>/workspaces`:
