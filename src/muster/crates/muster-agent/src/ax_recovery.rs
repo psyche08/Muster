@@ -109,6 +109,46 @@ pub async fn creation(provider: &str, nodes: usize) -> Option<Tool> {
     request(provider, &operation, Stage::Creation, nodes).await
 }
 
+/// Recover a missing window before a navigation has any surface to verify.
+/// A transient empty tree can outlive the first renderer wake-up. Retry
+/// metadata only, with one advisor turn and the original input fence.
+pub async fn navigation_frame<W>(
+    provider: &str,
+    session: &str,
+    check: impl Fn() -> Result<(), crate::Error>,
+    mut read: impl FnMut() -> Result<W, crate::ax_engine::frame::FrameState>,
+) -> Result<W, crate::Error> {
+    use crate::ax_engine::frame::FrameState::*;
+    let mut state = match read() {
+        Ok(window) => return Ok(window),
+        Err(state) => state,
+    };
+    for attempt in 0..=6 {
+        if !matches!(
+            state,
+            NoWindows | OnOtherSpace | WindowsUnreadable(_) | Ready
+        ) {
+            break;
+        }
+        check()?;
+        if attempt == 0 {
+            if request(provider, session, Stage::Frame, 0).await.is_none() {
+                break;
+            }
+        } else {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        check()?;
+        let result = read();
+        check()?;
+        match result {
+            Ok(window) => return Ok(window),
+            Err(next) => state = next,
+        }
+    }
+    Err(state.failure().into_error(state.message()))
+}
+
 pub async fn request(provider: &str, session: &str, stage: Stage, nodes: usize) -> Option<Tool> {
     let run = current()?;
     let result = choose(&run, provider, session, stage, nodes).await;
@@ -197,6 +237,63 @@ mod tests {
     fn run(tool: Tool) -> Arc<Run> {
         Run::new(Arc::new(Fake(tool)), "codex", "a", false)
     }
+    #[tokio::test]
+    async fn missing_frame_uses_one_turn_and_rechecks_input() {
+        use crate::ax_engine::frame::FrameState::*;
+        let recovery = run(Tool::Regions);
+        let mut reads = [Err(OnOtherSpace), Ok(17)].into_iter();
+        let window = recovery
+            .clone()
+            .scope(navigation_frame(
+                "codex",
+                "a",
+                || Ok(()),
+                || reads.next().unwrap(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(window, 17);
+        assert!(recovery.used());
+        let stale = run(Tool::Refresh);
+        let result = stale
+            .clone()
+            .scope(navigation_frame::<()>(
+                "codex",
+                "a",
+                || {
+                    if stale.used() {
+                        Err(crate::Error::Conflict("changed".into()))
+                    } else {
+                        Ok(())
+                    }
+                },
+                || Err(NoWindows),
+            ))
+            .await;
+        assert!(matches!(result, Err(crate::Error::Conflict(_))));
+        for state in [
+            ScreenLocked,
+            AccessibilityStale,
+            OnlyMinimized,
+            NoSessionWindow,
+        ] {
+            let denied = run(Tool::Regions);
+            assert!(
+                denied
+                    .clone()
+                    .scope(navigation_frame::<()>(
+                        "codex",
+                        "a",
+                        || Ok(()),
+                        || Err(state)
+                    ))
+                    .await
+                    .is_err()
+            );
+            assert!(!denied.used());
+        }
+    }
+
     #[tokio::test]
     async fn creation_requires_its_own_live_ledger_entry() {
         let delivery = control_guard::Delivery::default();

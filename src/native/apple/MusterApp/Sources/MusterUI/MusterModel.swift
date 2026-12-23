@@ -325,8 +325,9 @@ public final class MusterModel: ObservableObject {
             #if os(macOS)
             Task {
                 do {
+                    let wasActive = NSApp.isActive
                     try await DesktopUpdateLifecycle.prepare()
-                    core.answer(effect: id, ok: true)
+                    core.answer(effect: id, ok: true, text: wasActive && NSApp.isActive ? "foreground" : "background")
                 } catch { core.answer(effect: id, ok: false, error: error.localizedDescription) }
             }
             #else

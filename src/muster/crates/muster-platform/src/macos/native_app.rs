@@ -870,6 +870,35 @@ pub async fn select_session(
         let app = Element::application(pid);
         app.enable_manual_accessibility();
         let focus = super::events::foreground_owner();
+        let console = NativeConsole::observe(covered, Some(pid), focus);
+        let generation = target_input_generation(pid);
+        let root = super::session_window::for_navigation(
+            &app,
+            profile.controls(),
+            profile.provider(),
+            &session,
+            || {
+                muster_agent::control_guard::check()?;
+                if codesign::process_start(pid) != Some(start)
+                    || !super::lock::session_state()
+                        .is_some_and(|s| s.on_console && s.login_done && !s.screen_locked)
+                {
+                    return Err(Error::Unavailable(
+                        "Provider or console changed during window recovery".into(),
+                    ));
+                }
+                console.check_navigation(NativeConsole::observe(
+                    covered,
+                    Some(pid),
+                    super::events::foreground_owner(),
+                ))?;
+                muster_agent::native_navigation::check_generation(
+                    generation,
+                    target_input_generation(pid),
+                )
+            },
+        )
+        .await?;
         let host = NavigationHost {
             dispatched: false.into(),
             profile,
@@ -881,8 +910,8 @@ pub async fn select_session(
             title_is_unique,
             resolver: &resolver,
             trace: &trace,
-            console: NativeConsole::observe(covered, Some(pid), focus),
-            root: super::session_window::for_profile(&app, profile.controls())?,
+            console,
+            root,
             // A covered window is guarded by its lease, not by focus (ADR 0004).
             foreground: if !covered && focus == muster_agent::local_input::Owner::Process(pid) {
                 Some(super::input::quiet_foreground(pid).await?)

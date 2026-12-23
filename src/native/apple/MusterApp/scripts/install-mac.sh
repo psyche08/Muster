@@ -77,6 +77,15 @@ installer="$app/Contents/Resources/LockedUse/install.py"
 socket="$HOME/Library/Application Support/Muster/locked-use.sock"
 # Validate policy and signature before replacing the app.
 /usr/bin/python3 "$installer" "$plugin" "$socket" "$install_uid"
+# Keep the normal first launch. During replacement, an unknown foreground
+# owner defaults to a hidden launch, just as in install-staged-macos.py.
+set -- /Applications/Muster.app
+if [ -d /Applications/Muster.app ]; then
+  front=$(/usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.frontmostApplication.executableURL.path.js" 2>/dev/null || true)
+  if [ "$front" != /Applications/Muster.app/Contents/MacOS/Muster ]; then
+    set -- -g -j /Applications/Muster.app
+  fi
+fi
 # Stop the daemon that the previous copy registered, then replace the app.
 # pkill only asks; a SwiftUI app takes a moment to go. Deleting the bundle
 # while it is still running strands it: Launch Services loses the bundle, the
@@ -120,5 +129,5 @@ for _ in 1 2 3 4 5; do
   sleep 2
   # A CLI/developer MUSTER_DIR override means "manually managed daemon" to
   # the GUI. This installer targets the production bundle; do not leak it.
-  env -u MUSTER_DIR open /Applications/Muster.app 2>/dev/null && break
+  env -u MUSTER_DIR open "$@" 2>/dev/null && break
 done
