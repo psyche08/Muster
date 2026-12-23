@@ -15,6 +15,8 @@ mod blackout;
 pub mod browser;
 pub mod build_info;
 pub mod cloud_http;
+#[cfg(any(target_os = "macos", windows))]
+pub mod codex_login;
 mod composer_suggestion;
 #[cfg(target_os = "macos")]
 pub mod ghostty;
@@ -748,6 +750,11 @@ impl Daemon {
                     std::path::Path::new(&home),
                     std::env::var_os("MUSTER_DIR").is_some(),
                 ) {
+                    tokio::task::spawn_blocking(|| {
+                        if let Err(error) = codex_login::migrate() {
+                            log::warn!("Codex login migration skipped: {error}");
+                        }
+                    });
                     daemon
                         .plugin_setup
                         .store(1, std::sync::atomic::Ordering::Relaxed);
