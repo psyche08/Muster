@@ -240,6 +240,10 @@ toggles.
 ChatGPT, on the new Codex form: Power is walked one level per
 application-directed Left or Right Arrow on the focused `Power` item, the
 status is read after every key, and each key must move exactly one level.
+If the background app reports no focus value, require the exact focused
+window and one focused element in the entire form, the enabled Power
+menu item. Repeat the proof before dispatch. A conflicting focus or any
+other read error stops the operation.
 The form's popup names model and level (`GPT-6 Astra High`); the status names
 the slider's own words (`GPT-6 Astra Extended, 3 of 5.`), which differ from
 the popup's (`Standard` and `Extended` on the slider are `Medium` and `High`

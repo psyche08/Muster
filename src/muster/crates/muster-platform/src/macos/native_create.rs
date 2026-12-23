@@ -816,6 +816,9 @@ impl<F: Fn() -> Result<(), Error> + Sync> native_options::Scope for Form<'_, F> 
     fn check(&self) -> Result<(), Error> {
         (self.check)()
     }
+    fn is_new_form(&self) -> bool {
+        true
+    }
     fn web(&self) -> &Element {
         self.page
     }

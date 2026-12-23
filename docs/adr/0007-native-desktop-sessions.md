@@ -138,9 +138,6 @@ replaces".
 - A window may take up to 90 s (`WINDOW_STARTUP`) to show its renderer
   before navigation. Nothing is typed meanwhile and the input guard still
   applies. (was 0154)
-- The Power keyboard path requires exactly one enabled Power item and
-  one unambiguous status. It does not require a clickable track.
-  Only a verified child track qualifies for the separate center press.
 - Codex binds creation to the selected local project: the project ID, its
   exact name and a single root equal to the directory. There is no
   name-only fallback. The project picker route searches for the unique
@@ -184,6 +181,14 @@ replaces".
 
 ### 4. Model and effort at creation
 
+- The Power keyboard path requires exactly one enabled Power item and
+  one unambiguous status. It does not require a clickable track.
+  Only a verified child track qualifies for the separate center press.
+  On a new form only, if the app reports no value for its focused
+  element, require the exact window and the enabled Power item as the
+  sole focused element in a complete form walk. Repeat before each key.
+  A different element, an unsupported attribute or failed read never
+  qualifies for this path.
 - The New session form may carry a model and an effort (fields 5 and 6,
   service `agent.native_create.options.v1`). Empty keeps the app's current
   choice. Values must be short exact names. (was 0181)
@@ -442,3 +447,7 @@ replaces".
   selectors continued to name the previous project. Verify live location
   as well as the pinned catalog. Cover mismatched selectors, changed
   execution and an absent preference in routing tests.
+
+- 2026-12-23. A background Power menu supplied the exact window and
+  focused row but no application focus value. Require unique form focus
+  in that case. Cover absent, failed, conflicting and out-of-scope reads.

@@ -20,6 +20,9 @@ pub(in crate::macos) trait Scope: Sync {
     fn web(&self) -> &Element;
     /// The application element that application-directed keys go to.
     fn app(&self) -> &Element;
+    fn is_new_form(&self) -> bool {
+        false
+    }
 }
 
 /// A session's web area in a controller's window.
@@ -280,6 +283,45 @@ enum Key {
     PowerDone,
 }
 
+// A background Chromium window can supply AXFocusedWindow and AXFocused
+// but return kAXErrorNoValue for AXFocusedUIElement. Never reinterpret a
+// different focused element or a failed read as missing.
+fn application_focus(
+    result: Result<bool, ax::AXError>,
+    key: Key,
+    new_form: bool,
+    prove_power: impl FnOnce() -> bool,
+) -> bool {
+    match result {
+        Ok(same) => same,
+        Err(-25212) if new_form && matches!(key, Key::Power(_) | Key::PowerDone) => prove_power(),
+        Err(_) => false,
+    }
+}
+
+fn focused_power(web: &Element, item: &Element, window: &Element) -> bool {
+    if item.role() != "AXMenuItem"
+        || !["AXTitle", "AXDescription"]
+            .iter()
+            .any(|a| item.string(a).as_deref() == Some("Power"))
+        || item.element("AXWindow").as_ref() != Some(window)
+        || item.bool("AXEnabled") != Some(true)
+    {
+        return false;
+    }
+    let mut found = false;
+    let (_, status, _) = web.walk_report(|element| {
+        if element.bool("AXFocused") == Some(true) {
+            if found || element != item {
+                return false;
+            }
+            found = true;
+        }
+        true
+    });
+    status == "complete" && found
+}
+
 /// Focuses `item`, proves that the app's focused element and window are
 /// exactly it and the scope's window, and sends one key to the app through
 /// `app_keys::send`: application-directed input by the route ADR 0006
@@ -299,15 +341,21 @@ async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(),
     let app = scope.app();
     item.set_bool("AXFocused", true)
         .map_err(|e| Error::Unavailable(format!("Model/effort focus: {e}").into()))?;
+    let focused = || {
+        application_focus(
+            app.element_result("AXFocusedUIElement").map(|e| &e == item),
+            key,
+            scope.is_new_form(),
+            || focused_power(web, item, &window),
+        ) && app.element("AXFocusedWindow").as_ref() == Some(&window)
+            && item.bool("AXFocused") == Some(true)
+            && web.contains(item)
+    };
     let step = Step::new("focus model/effort control", Duration::from_secs(1));
     loop {
         step.check()?;
         scope.check()?;
-        if app.element("AXFocusedUIElement").as_ref() == Some(item)
-            && app.element("AXFocusedWindow").as_ref() == Some(&window)
-            && item.bool("AXFocused") == Some(true)
-            && web.contains(item)
-        {
+        if focused() {
             break;
         }
         tokio::time::sleep(ECHO_POLL).await;
@@ -320,6 +368,11 @@ async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(),
         ));
     }
     scope.check()?;
+    if !focused() {
+        return Err(Error::Conflict(
+            "Model control lost focus before its key".into(),
+        ));
+    }
     let key = match key {
         Key::OpenSubmenu | Key::Power(options::PowerStep::Higher) => native_key::Key::Right,
         Key::Power(options::PowerStep::Lower) => native_key::Key::Left,
@@ -699,5 +752,29 @@ impl NativeAppController {
             model_fixed: false,
             note_text: None, // the app's or Accessibility's own reason
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_verified_power_on_new_forms_can_use_local_focus() {
+        for key in [Key::Power(options::PowerStep::Lower), Key::PowerDone] {
+            assert!(application_focus(Ok(true), key, false, || false));
+            assert!(application_focus(Err(-25212), key, true, || true));
+            assert!(!application_focus(Err(-25212), key, true, || false));
+            assert!(!application_focus(Err(-25212), key, false, || true));
+            for failure in [Ok(false), Err(-25200), Err(-25204), Err(-25205)] {
+                assert!(!application_focus(failure, key, true, || true));
+            }
+        }
+        assert!(!application_focus(
+            Err(-25212),
+            Key::OpenSubmenu,
+            true,
+            || true
+        ));
     }
 }
