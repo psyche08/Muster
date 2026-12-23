@@ -158,7 +158,10 @@ replaces".
   this form only after this operation used a registered project action
   or completed a project pick. Pin the local migration, account, local
   execution and exact single-root catalog entry across the navigation,
-  options, draft and send. An existing label alone cannot identify a
+  options, draft and send. Require exactly one local computer entry
+  among well-formed selections for the same account and workspace.
+  Remote entries never prove a local choice.
+  An existing label alone cannot identify a
   project. Preserve the legacy selected-project check on older builds.
   When both old selectors agree on a locally executed project, pin
   that context separately from the requested project. Require the
@@ -436,6 +439,10 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-23 — A remembered remote computer blocked directory proof
+  after a successful local project press. Scope selection to the local
+  entry. Test missing and duplicate local keys and mixed accounts.
 
 - 2026-12-23 — Codex sometimes renders a host label and status icon
   without a globe. Require the exact host suffix and matching evidence.

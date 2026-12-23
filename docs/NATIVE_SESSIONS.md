@@ -152,6 +152,9 @@ for the heading or Location under [ADR 0030](adr/0030-native-ax-recovery.md).
 On compact Codex forms the old selection can stay null. Muster pins
 the registered project before the project-specific action and checks
 the migrated local ID, unique name and single root in the app catalog.
+The per-computer selections must have one local entry. Ignore other
+computers only within that account and workspace. Remote selections
+cannot supply the project or its execution mode.
 With a null selection the same owner and account must report local
 execution for this project. If the two old selectors still agree on a
 local project, pin that context and verify the selected This computer
