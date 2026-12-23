@@ -89,7 +89,10 @@ but stopped iTerm2 remains a distinct observation.
   bundle and relaunches normally only if Muster was active before and
   after service preparation. Otherwise Rust runs UpdateMac with
   `--norestart` and waits for it to exit before reopening the installed
-  app with `open -g -j`. Only a successful apply carries `--muster-updated`.
+  app with `open -n -g -j`. A new instance avoids the ordinary reopen
+  handoff via musterd, which shares the bundle ID. The staged installer
+  leaves an already running GUI alone during background recovery.
+  Only a successful apply carries `--muster-updated`.
   Local replacements, staged installs and rollback preserve the pre-stop
   foreground choice too. Unknown focus defaults to hidden. Startup re-registers musterd
   when necessary.

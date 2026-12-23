@@ -83,7 +83,7 @@ set -- /Applications/Muster.app
 if [ -d /Applications/Muster.app ]; then
   front=$(/usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.frontmostApplication.executableURL.path.js" 2>/dev/null || true)
   if [ "$front" != /Applications/Muster.app/Contents/MacOS/Muster ]; then
-    set -- -g -j /Applications/Muster.app
+    set -- -n -g -j /Applications/Muster.app
   fi
 fi
 # Stop the daemon that the previous copy registered, then replace the app.
@@ -129,5 +129,6 @@ for _ in 1 2 3 4 5; do
   sleep 2
   # A CLI/developer MUSTER_DIR override means "manually managed daemon" to
   # the GUI. This installer targets the production bundle; do not leak it.
+  if [ "$1" = -n ] && pgrep -x Muster >/dev/null; then break; fi
   env -u MUSTER_DIR open "$@" 2>/dev/null && break
 done

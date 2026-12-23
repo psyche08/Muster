@@ -5,12 +5,13 @@ use velopack::locator::VelopackLocator;
 
 // Match Velopack 1.2.158's apply arguments. Paths are positional parameters.
 // If the updater failed, reopen the installed bundle to restore the daemon
-// without claiming a successful update.
+// without claiming a successful update. After the old GUI exits, -n
+// keeps the daemon's shared bundle ID from handling an ordinary reopen.
 const APPLY: &str = r#"
 if "$1" apply --package "$2" --waitPid "$3" --norestart --root "$4" --packageDir "$5"; then
-    exec "$6" -g -j "$4" --args --muster-updated
+    exec "$6" -n -g -j "$4" --args --muster-updated
 else
-    exec "$6" -g -j "$4"
+    exec "$6" -n -g -j "$4"
 fi
 "#;
 
@@ -39,13 +40,18 @@ fn background_install_waits_for_apply_and_never_activates() {
     use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir().unwrap();
     let stub = temp.path().join("fake updater");
-    std::fs::write(&stub, "#!/bin/sh\nprintf '<%s>' \"$@\"\nexit \"$status\"\n").unwrap();
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\nprintf '<%s>' \"$@\"\nif [ \"$1\" = apply ]; then exit \"$status\"; fi\n",
+    )
+    .unwrap();
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
-    for (status, suffix) in [("0", " --args --muster-updated"), ("1", "")] {
+    for (status, suffix) in [("0", "<--args><--muster-updated>"), ("1", "")] {
         let output = Command::new("/bin/sh")
             .args(["-c", APPLY, "test"])
             .arg(&stub)
-            .args(["one file", "15", "/Apps/My App.app", "a dir", "/bin/echo"])
+            .args(["one file", "15", "/Apps/My App.app", "a dir"])
+            .arg(&stub)
             .env("status", status)
             .output()
             .unwrap();
@@ -53,7 +59,7 @@ fn background_install_waits_for_apply_and_never_activates() {
         assert_eq!(
             String::from_utf8(output.stdout).unwrap(),
             format!(
-                "<apply><--package><one file><--waitPid><15><--norestart><--root></Apps/My App.app><--packageDir><a dir>-g -j /Apps/My App.app{suffix}\n"
+                "<apply><--package><one file><--waitPid><15><--norestart><--root></Apps/My App.app><--packageDir><a dir><-n><-g><-j></Apps/My App.app>{suffix}"
             )
         );
     }

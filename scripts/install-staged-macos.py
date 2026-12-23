@@ -102,8 +102,10 @@ def gui_is_frontmost():
 def reopen(foreground):
     if foreground:
         run("open", APP)
-    else:
-        run("open", "-g", "-j", APP)
+    elif not processes(GUI):
+        # musterd has the same bundle ID. Its ordinary reopen handoff
+        # starts the GUI in front and loses the hidden launch options.
+        run("open", "-n", "-g", "-j", APP)
 
 
 def start(deadline, target, sha, foreground):
