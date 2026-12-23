@@ -692,6 +692,36 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
             identified: scan.identified,
         })
     }
+    fn reveal_sidebar(
+        &self,
+        permit: &muster_agent::native_navigation::ActionPermit,
+    ) -> Result<bool, Error> {
+        use muster_agent::ax_engine::sidebar::visibility::Visibility;
+        if self.root == self.app || self.profile.provider() != "claude" {
+            return Ok(false);
+        }
+        let Some((Visibility::Collapsed, toggle)) =
+            sidebar_control(self.profile, &self.root, permit.remaining())
+        else {
+            return Ok(false);
+        };
+        muster_agent::native_navigation::restore::Navigation::reveal_sidebar(
+            || {
+                self.dispatched
+                    .store(true, std::sync::atomic::Ordering::Release);
+                toggle
+                    .control
+                    .press()
+                    .map_err(|_| Error::Unavailable("sidebar press failed; not retried".into()))
+            },
+            || {
+                self.check()?;
+                self.check_navigation()?;
+                check_toggle(&self.root, &toggle)?;
+                permit.check(self.generation())
+            },
+        )
+    }
     fn nested_target(&self) -> Option<muster_agent::ax_engine::sidebar::nested::NestedSession> {
         if self.app == self.root {
             return None;
@@ -907,6 +937,30 @@ pub async fn select_session(
     .map_err(|e| Error::Unavailable(format!("AX selection worker failed: {e}").into()))?
 }
 
+pub(super) fn sidebar_control(
+    profile: &'static AppProfile,
+    window: &Element,
+    remaining: Duration,
+) -> Option<(
+    muster_agent::ax_engine::sidebar::visibility::Visibility,
+    muster_agent::ax_engine::sidebar::nested::Toggle<Element>,
+)> {
+    use muster_agent::ax_engine::sidebar::{nested::Toggle, visibility};
+    let mut host = super::ax_capture::LiveHost::new(window.clone());
+    let (state, toggle) = visibility::observe(
+        &mut host,
+        profile.controls(),
+        remaining.min(ax::WALK_BUDGET),
+    )?;
+    Some((
+        state,
+        Toggle {
+            control: host.element(toggle.control)?.clone(),
+            name: toggle.name,
+        },
+    ))
+}
+
 pub(super) fn check_toggle(
     window: &Element,
     toggle: &muster_agent::ax_engine::sidebar::nested::Toggle<Element>,
@@ -914,7 +968,7 @@ pub(super) fn check_toggle(
     if !window.contains(&toggle.control)
         || toggle.control.string("AXTitle").as_deref() != Some(toggle.name.as_str())
     {
-        return Err(Error::Conflict("parent disclosure changed".into()));
+        return Err(Error::Conflict("sidebar control changed".into()));
     }
     Ok(())
 }

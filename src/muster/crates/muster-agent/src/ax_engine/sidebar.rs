@@ -9,6 +9,7 @@
 //! candidates by name; `list`, the whole look as a flow on a host (D8),
 //! keeps those the app says can be pressed.
 pub mod nested;
+pub mod visibility;
 
 use std::time::Duration;
 

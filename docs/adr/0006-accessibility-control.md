@@ -145,6 +145,13 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   only a locator; the destination's id is verified after the press. A
   provider's "temporarily unavailable" alert is reported, never retried
   (was 0201, 0205).
+- **Collapsed Claude sidebar.** A bound Code window may expose only
+  Show sidebar, Back and Forward. On an explicit operation with an owned
+  original page, record the borrowed sidebar before one press. Read the
+  expanded list afresh before normal session selection. Restore the original
+  page first and collapse only a proven expanded sidebar under the same
+  ownership checks. A matching button label alone proves neither state.
+  A passive inspection never borrows the sidebar.
 - **Sidebar grammar.** Claude row names may carry status words: bare
   `Open`, `Merged`, `Merge conflicts`, `SSH`, `Forked from <title>`. A row
   matches when its status-free name or its full visual-order name equals
@@ -483,3 +490,9 @@ entry here: what changed, why, and how it was verified.
   RPC could repeat a submission. Periodic reads share a cooldown. Verify
   control recovery, changed input, incomplete trees, rate limiting and
   delayed receipts separately from installed paired acceptance.
+- 2026-12-23. A complete three-button Claude sidebar concealed all sessions.
+  Refreshing the renderer left it collapsed. Both states exposed the same
+  button name on a Mac. Verify the surrounding controls, the current session
+  and the window before operating the toggle. Replay tests cover both
+  states and ambiguous layouts. Navigation tests cover cancellation, one
+  dispatch and destination verification. Paired writes are checked separately.

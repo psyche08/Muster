@@ -178,6 +178,15 @@ the destination's id is verified after the press. A provider's "temporarily
 unavailable" alert is reported, not retried. Attachment receives an opaque
 verified-surface token, which is not write authority.
 
+**Collapsed Claude sidebar.** On an owned Code page, the complete
+three-button list (Show sidebar, Back, Forward) can be expanded once for
+explicit navigation. The operation records it before the press and waits
+within the expansion budget for a fresh list. A complete list with more
+rows and the Mode selector proves expansion for cleanup. The control may
+still say Show sidebar. A failed press is never repeated. After returning
+to the original page the operation rechecks input, ownership and window
+before collapsing its borrowed sidebar. Unknown layouts are left alone.
+
 **Claude sidebar rows.** Row names may carry status words: bare `Open`,
 `Merged`, `Merge conflicts`, `SSH`, and the prefix `Forked from <title>`. A
 row matches when its status-free name or its full name in visual order
