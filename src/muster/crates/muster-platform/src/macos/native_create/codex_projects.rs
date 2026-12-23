@@ -58,12 +58,19 @@ pub(super) fn action(tree: &[Element], name: &str) -> Result<Option<Element>, Er
     let menu = format!("Project actions for {name}");
     let mut rows = Vec::with_capacity(actions.len());
     for button in &actions {
-        let row = button
-            .element("AXParent")
-            .filter(|p| p.role() == "AXButton")
-            .ok_or_else(ambiguous)?;
+        // On the current project Codex wraps the create button in a
+        // single-child group. Never walk through arbitrary ancestors.
+        let parent = button.element("AXParent").ok_or_else(ambiguous)?;
+        let (row, direct_child) = if parent.role() == "AXGroup"
+            && parent.children().as_slice() == std::slice::from_ref(*button)
+        {
+            (parent.element("AXParent").ok_or_else(ambiguous)?, &parent)
+        } else {
+            (parent.clone(), *button)
+        };
         let children = row.children();
-        if !children.contains(button)
+        if row.role() != "AXButton"
+            || !children.contains(direct_child)
             || !children.iter().any(|n| {
                 n.role() == "AXPopUpButton" && n.string("AXDescription").as_deref() == Some(&menu)
             })

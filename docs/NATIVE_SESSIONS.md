@@ -140,7 +140,8 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
 
 A Codex sidebar button can have the same accessible name for a local
 project and a remote one. Both direct and collapsed-section routes read
-the parent button and its project menu. The only eligible row has the
+the enclosing project row and its menu. The create action must be a
+direct child or the sole child of one intervening group. The only eligible row has the
 exact registered local name in both label fields and no remote badge.
 Every other match needs a host suffix confirmed by a remote globe
 badge or a direct text child with the exact host name. If present,

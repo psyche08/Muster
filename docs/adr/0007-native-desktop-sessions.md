@@ -145,7 +145,9 @@ replaces".
   A failed selection clears what this operation typed and closes its picker.
   (was 0066, 0297)
 - For a Codex sidebar creation, match the action inside its project row
-  with the corresponding project menu. Require exactly one parent whose
+  with the corresponding project menu. Accept a direct action or the
+  sole child of one group, checking both directions of each edge.
+  Require exactly one row whose
   title and description equal the registered local name. Other matching
   actions must sit under host-qualified rows with a matching direct
   host label or a remote globe badge. Reject duplicate or conflicting
@@ -439,6 +441,10 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-23 — The current project can wrap its create action in a
+  single-child group. Verify the direct and grouped shapes on a paired
+  installation without accepting an arbitrary ancestor.
 
 - 2026-12-23 — A remembered remote computer blocked directory proof
   after a successful local project press. Scope selection to the local
