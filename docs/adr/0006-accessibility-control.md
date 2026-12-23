@@ -145,6 +145,12 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   only a locator; the destination's id is verified after the press. A
   provider's "temporarily unavailable" alert is reported, never retried
   (was 0201, 0205).
+- **Repeated thread rows.** On a region recovery pass in a single window,
+  a complete sidebar may list a catalog-unique thread in both Projects
+  and Recents. Only two pressable URL-free buttons with the exact title
+  under these sibling sections qualify. Use Recents as the locator and
+  require the normal destination ID proof before writing. Other ambiguity
+  still stops the operation.
 - **Collapsed Claude sidebar.** A bound Code window may expose only
   Show sidebar, Back and Forward. On an explicit operation with an owned
   original page, record the borrowed sidebar before one press. Read the
@@ -468,6 +474,9 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-23 — Recognize mirrored project and recent rows after a duplicate
+  prevented navigation. Replay tests cover the pair and ambiguous layouts.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.

@@ -86,7 +86,13 @@ but stopped iTerm2 remains a distinct observation.
   cancelling/abandoning the update releases it.
 - macOS stops its user launchd service before bundle replacement; on failure
   it restores the service. Velopack waits for the UI to exit, replaces the
-  bundle and relaunches. Startup re-registers musterd when necessary.
+  bundle and relaunches normally only if Muster was active before and
+  after service preparation. Otherwise Rust runs UpdateMac with
+  `--norestart` and waits for it to exit before reopening the installed
+  app with `open -g -j`. Only a successful apply carries `--muster-updated`.
+  Local replacements, staged installs and rollback preserve the pre-stop
+  foreground choice too. Unknown focus defaults to hidden. Startup re-registers musterd
+  when necessary.
 - A failed check, download, install start or install is shown in Settings
   and also written to `app.log` as one warning line, so the hourly
   unattended checks leave a record.

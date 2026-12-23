@@ -25,6 +25,13 @@ all window, input, identity, project and delivery checks in the controller.
 A possible submission permits only receipt verification. Log the attempt
 and outcome without a path, draft, UI text or credentials.
 
+Before a session window binds, an empty or transiently unreadable frame
+may spend the operation's advisor turn on fresh window metadata. An
+application object returned as its own window is no window. Recheck
+the process, console, input and operation across the wait. Never switch
+Spaces or activate the app. Stop for lost permission, a lock, dialogs
+or minimized windows. Keep the original binding once established.
+
 ## Alternatives and consequences
 
 Waiting for the final error loses the live grant. Replaying an RPC can
@@ -62,6 +69,10 @@ operation and no replay. Check creation, session operations and gateway
 outcomes separately on a paired installation.
 
 ## Amendments
+
+- 2026-12-23 — Handle window loss before selection so recovery can look
+  for the frame before receipt verification. Tested recovery, changed
+  input and non-retryable frame states.
 
 - 2026-12-23. Move the recovery decision before navigation for a hidden
   project action. A final receipt scan cannot reveal a missing route.

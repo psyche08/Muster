@@ -177,7 +177,7 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                         tokio::task::spawn_blocking(move || {
                             prepared
                                 .ok_or_else(|| t!(shell::NO_VERIFIED_UPDATE))
-                                .and_then(|p| p.apply())
+                                .and_then(|p| p.apply(result.text == "foreground"))
                         })
                         .await
                         .unwrap_or_else(|e| Err(e.to_string()))

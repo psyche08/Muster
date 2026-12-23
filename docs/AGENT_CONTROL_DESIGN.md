@@ -187,6 +187,16 @@ still say Show sidebar. A failed press is never repeated. After returning
 to the original page the operation rechecks input, ownership and window
 before collapsing its borrowed sidebar. Unknown layouts are left alone.
 
+**Window and sidebar recovery.** A session selection with no usable frame
+can request one Frame turn before navigation. For a missing or unreadable
+window, refresh immediately and up to six more times at 150 ms intervals.
+Check ownership, process lifetime, input and the live grant throughout.
+No activation, window change or submission retry is allowed. During a
+Regions rescan in one Codex window, a complete single sidebar can repeat
+one catalog-unique title as two pressable buttons without URLs in sibling
+Projects and Recents sections. Use the exact Recents row for navigation
+only. The opened thread ID still has to match before drafting.
+
 **Claude sidebar rows.** Row names may carry status words: bare `Open`,
 `Merged`, `Merge conflicts`, `SSH`, and the prefix `Forked from <title>`. A
 row matches when its status-free name or its full name in visual order

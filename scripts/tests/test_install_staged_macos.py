@@ -13,6 +13,14 @@ spec.loader.exec_module(installer)
 
 
 class StagedInstallTest(unittest.TestCase):
+    def test_reopen_preserves_focus_and_defaults_to_hidden(self):
+        for path, flags in [(str(installer.GUI), ()), ("/another/app", ("-g", "-j"))]:
+            with patch.object(installer, "run", return_value=subprocess.CompletedProcess([], 0, path + "\n")) as run:
+                installer.reopen(installer.gui_is_frontmost())
+                run.assert_called_with("open", *flags, installer.APP)
+        with patch.object(installer, "run", side_effect=subprocess.TimeoutExpired("probe", 2)):
+            self.assertFalse(installer.gui_is_frontmost())
+
     def test_job_and_old_process_must_both_disappear(self):
         probes = []
         def probe(fn, deadline, description):
