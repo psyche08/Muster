@@ -1179,6 +1179,9 @@ export namespace muster {
 
             /** DirectoryListRequest places */
             places?: (boolean|null);
+
+            /** DirectoryListRequest placesProvider */
+            placesProvider?: (string|null);
         }
 
         /** Represents a DirectoryListRequest. */
@@ -1195,6 +1198,9 @@ export namespace muster {
 
             /** DirectoryListRequest places. */
             public places: boolean;
+
+            /** DirectoryListRequest placesProvider. */
+            public placesProvider: string;
 
             /**
              * Creates a new DirectoryListRequest instance using the specified properties.
@@ -11379,6 +11385,9 @@ export namespace muster {
             /** AgentMessage questions */
             questions?: (muster.v1.IInteractionQuestion[]|null);
 
+            /** AgentMessage imageSha256 */
+            imageSha256?: (Uint8Array[]|null);
+
             /** AgentMessage previewJpegs */
             previewJpegs?: (Uint8Array[]|null);
 
@@ -11430,6 +11439,9 @@ export namespace muster {
 
             /** AgentMessage questions. */
             public questions: muster.v1.IInteractionQuestion[];
+
+            /** AgentMessage imageSha256. */
+            public imageSha256: Uint8Array[];
 
             /** AgentMessage previewJpegs. */
             public previewJpegs: Uint8Array[];
@@ -11897,8 +11909,81 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a TranscriptImage. */
+        interface ITranscriptImage {
+
+            /** TranscriptImage messageId */
+            messageId?: (string|null);
+
+            /** TranscriptImage index */
+            index?: (number|null);
+
+            /** TranscriptImage sha256 */
+            sha256?: (Uint8Array|null);
+
+            /** TranscriptImage offset */
+            offset?: (number|null);
+        }
+
+        /** Represents a TranscriptImage. */
+        class TranscriptImage implements ITranscriptImage {
+
+            /**
+             * Constructs a new TranscriptImage.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ITranscriptImage);
+
+            /** TranscriptImage messageId. */
+            public messageId: string;
+
+            /** TranscriptImage index. */
+            public index: number;
+
+            /** TranscriptImage sha256. */
+            public sha256: Uint8Array;
+
+            /** TranscriptImage offset. */
+            public offset: number;
+
+            /**
+             * Creates a new TranscriptImage instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns TranscriptImage instance
+             */
+            public static create(properties?: muster.v1.ITranscriptImage): muster.v1.TranscriptImage;
+
+            /**
+             * Encodes the specified TranscriptImage message. Does not implicitly {@link muster.v1.TranscriptImage.verify|verify} messages.
+             * @param message TranscriptImage message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ITranscriptImage, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a TranscriptImage message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns TranscriptImage
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.TranscriptImage;
+
+            /**
+             * Gets the default type url for TranscriptImage
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of an AgentMessagesRequest. */
         interface IAgentMessagesRequest {
+
+            /** AgentMessagesRequest image */
+            image?: (muster.v1.ITranscriptImage|null);
 
             /** AgentMessagesRequest session */
             session?: (string|null);
@@ -11939,6 +12024,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.v1.IAgentMessagesRequest);
+
+            /** AgentMessagesRequest image. */
+            public image?: (muster.v1.ITranscriptImage|null);
 
             /** AgentMessagesRequest session. */
             public session: string;
@@ -22468,6 +22556,15 @@ export namespace muster {
             /** NewSessionView places */
             places?: (muster.app.INewSessionPlace[]|null);
 
+            /** NewSessionView placeKind */
+            placeKind?: (string|null);
+
+            /** NewSessionView placesLoading */
+            placesLoading?: (boolean|null);
+
+            /** NewSessionView placesError */
+            placesError?: (string|null);
+
             /** NewSessionView models */
             models?: (string[]|null);
 
@@ -22479,6 +22576,12 @@ export namespace muster {
 
             /** NewSessionView creating */
             creating?: (boolean|null);
+
+            /** NewSessionView fixedTarget */
+            fixedTarget?: (boolean|null);
+
+            /** NewSessionView requiresUnlocked */
+            requiresUnlocked?: (boolean|null);
 
             /** NewSessionView selectsOrcaAgent */
             selectsOrcaAgent?: (boolean|null);
@@ -22505,6 +22608,15 @@ export namespace muster {
             /** NewSessionView places. */
             public places: muster.app.INewSessionPlace[];
 
+            /** NewSessionView placeKind. */
+            public placeKind: string;
+
+            /** NewSessionView placesLoading. */
+            public placesLoading: boolean;
+
+            /** NewSessionView placesError. */
+            public placesError: string;
+
             /** NewSessionView models. */
             public models: string[];
 
@@ -22516,6 +22628,12 @@ export namespace muster {
 
             /** NewSessionView creating. */
             public creating: boolean;
+
+            /** NewSessionView fixedTarget. */
+            public fixedTarget: boolean;
+
+            /** NewSessionView requiresUnlocked. */
+            public requiresUnlocked: boolean;
 
             /** NewSessionView selectsOrcaAgent. */
             public selectsOrcaAgent: boolean;
@@ -25183,6 +25301,12 @@ export namespace muster {
         /** Properties of an OpenFile. */
         interface IOpenFile {
 
+            /** OpenFile image */
+            image?: (muster.v1.ITranscriptImage|null);
+
+            /** OpenFile preview */
+            preview?: (Uint8Array|null);
+
             /** OpenFile path */
             path?: (string|null);
         }
@@ -25195,6 +25319,12 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.app.IOpenFile);
+
+            /** OpenFile image. */
+            public image?: (muster.v1.ITranscriptImage|null);
+
+            /** OpenFile preview. */
+            public preview: Uint8Array;
 
             /** OpenFile path. */
             public path: string;
@@ -30970,6 +31100,9 @@ export namespace muster {
         /** Properties of a FileView. */
         interface IFileView {
 
+            /** FileView transcriptImage */
+            transcriptImage?: (boolean|null);
+
             /** FileView deviceId */
             deviceId?: (string|null);
 
@@ -31006,6 +31139,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.app.IFileView);
+
+            /** FileView transcriptImage. */
+            public transcriptImage: boolean;
 
             /** FileView deviceId. */
             public deviceId: string;

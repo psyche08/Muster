@@ -28,6 +28,7 @@ tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }
 log.workspace = true
 hex.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 url = "2"
 percent-encoding = "2"
@@ -40,7 +41,6 @@ libc.workspace = true
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 velopack = { version = "=1.2.158", features = ["public-utils"] }
 p256.workspace = true
-sha2.workspace = true
 # The signed Windows Installer feed (ADR 0021).
 serde.workspace = true
 

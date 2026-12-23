@@ -650,6 +650,63 @@ fn selected_codex_project(json: &serde_json::Value) -> Option<&serde_json::Value
     }
 }
 
+/// An empty Codex home can navigate to a project but cannot prove one.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CodexPicker {
+    Empty,
+    Selected(String),
+}
+
+impl CodexPicker {
+    pub fn from_label(value: &str) -> Option<Self> {
+        match value {
+            "Choose project" => Some(Self::Empty),
+            _ => value
+                .strip_prefix("Change project: ")
+                .filter(|name| !name.trim().is_empty())
+                .map(|name| Self::Selected(name.to_owned())),
+        }
+    }
+
+    pub fn home_heading(value: &str, has_empty_picker: impl FnOnce() -> bool) -> bool {
+        match value.trim() {
+            "What should we build in" | "What should we work on in" => true,
+            "What should we build?" => has_empty_picker(),
+            _ => false,
+        }
+    }
+}
+
+/// The update has already happened. Match the informational banner alone,
+/// never an offer to switch models or a question with a dismissal action.
+pub fn claude_upgrade_notice(title: &str, buttons: &[&str]) -> bool {
+    fn version(model: &str) -> Option<(&str, u32, u32)> {
+        let (family, number) = model.split_once(' ')?;
+        let (major, minor) = number.split_once('.')?;
+        matches!(family, "Opus" | "Sonnet" | "Haiku").then_some((
+            family,
+            major.parse().ok()?,
+            minor.parse().ok()?,
+        ))
+    }
+    if buttons != ["Undo", "Dismiss"] {
+        return false;
+    }
+    let Some((session, change)) = title
+        .strip_prefix("Switched “")
+        .and_then(|s| s.strip_suffix('.'))
+        .and_then(|s| s.rsplit_once("” to "))
+    else {
+        return false;
+    };
+    let Some((new, old)) = change.split_once(", the newer version of ") else {
+        return false;
+    };
+    !session.trim().is_empty()
+        && matches!((version(new), version(old)),
+        (Some((a,x,y)), Some((b,u,v))) if a == b && (x,y) > (u,v))
+}
+
 /// Exact registry label for the sidebar action or the new-chat project picker.
 /// The live selection is verified independently after navigation.
 pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
@@ -867,6 +924,27 @@ fn project_in_directory(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_automatic_model_upgrade_with_a_dismiss_action_matches() {
+        let title = "Switched “Example” to Opus 5.6, the newer version of Opus 5.5.";
+        let buttons = ["Undo", "Dismiss"];
+        assert!(claude_upgrade_notice(title, &buttons));
+        for other in [
+            "Switch model?",
+            "Dismiss",
+            "Approve",
+            "Switched “Example” to Opus 5.6.",
+            &title.replace("5.6", "5.4"),
+            &title.replace("Example", ""),
+            &title.replace("5.5.", "5.5?"),
+        ] {
+            assert!(!claude_upgrade_notice(other, &buttons));
+        }
+        assert!(!claude_upgrade_notice(title, &["Confirm", "Dismiss"]));
+        assert!(!claude_upgrade_notice(title, &["Undo", "Dismiss", "Allow"]));
+    }
+
     #[test]
     fn a_foreground_handoff_stops_on_input_or_an_unexpected_owner() {
         use crate::local_input::Owner;
@@ -881,6 +959,28 @@ mod tests {
             assert!(handoff_arrived(1, 2, front, true).is_err());
         }
         assert!(handoff_arrived(1, 2, Owner::Process(3), false).is_err());
+    }
+
+    #[test]
+    fn codex_picker_distinguishes_navigation_from_destination_evidence() {
+        assert!(CodexPicker::home_heading("What should we build?", || true));
+        assert!(!CodexPicker::home_heading("What should we build?", || {
+            false
+        }));
+        assert!(!CodexPicker::home_heading("Build?", || true));
+        assert!(CodexPicker::home_heading("What should we build in", || {
+            false
+        }));
+        assert_eq!(
+            CodexPicker::from_label("Choose project"),
+            Some(CodexPicker::Empty)
+        );
+        assert_eq!(
+            CodexPicker::from_label("Change project: Example"),
+            Some(CodexPicker::Selected("Example".into()))
+        );
+        assert_eq!(CodexPicker::from_label("Change project: "), None);
+        assert_eq!(CodexPicker::from_label("Choose project Example"), None);
     }
 
     #[test]

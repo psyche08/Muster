@@ -9,6 +9,8 @@ mod agent_end_process;
 mod authorized_keys;
 mod ax_agent;
 mod ax_gateway;
+#[cfg(target_os = "macos")]
+mod ax_recovery;
 mod blackout;
 pub mod browser;
 pub mod build_info;
@@ -577,6 +579,7 @@ impl Daemon {
             }
             agent.side_chat_db = Some(config.dir.join("side-chats.sqlite"));
             agent.history_cache = Some(config.dir.join("history-index"));
+            agent.attachment_root = Some(config.dir.join("attachments"));
             agent.muster_archive = Some(config.dir.join("session-archive.json"));
             // Where a look at a desktop app that ended without an answer
             // keeps its shape, content-free and bounded (archived ADR 0343 D9).
@@ -788,6 +791,7 @@ impl Daemon {
             && daemon.platform.accessibility().is_some()
         {
             let bridge = tokio::spawn(agent_bridge::native_apps(
+                Arc::downgrade(&daemon),
                 agent.clone(),
                 daemon.agent_operations.clone(),
             ));

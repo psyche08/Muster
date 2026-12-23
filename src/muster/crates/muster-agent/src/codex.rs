@@ -472,7 +472,11 @@ impl Hooks for CodexHooks {
         crate::questions::input_requests(bytes, session)
     }
 
-    fn image(&self, block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+    fn image(
+        &self,
+        block: &Value,
+        _attachment_home: Option<&Path>,
+    ) -> Option<crate::model::Preview> {
         crate::inline_image::codex(block, None)
     }
 

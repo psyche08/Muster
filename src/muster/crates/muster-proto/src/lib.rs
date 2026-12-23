@@ -66,6 +66,8 @@ pub const ORCA_IDE_CONTROL: &str = "agent.orca-ide.control.v1";
 /// session form offers an Orca chat here (ADR 0011). Clients offer Orca only
 /// on a host that advertises it; Claude and Codex are offered on every Mac.
 pub const ORCA_IDE_CREATE: &str = "agent.native_create.orca-ide.v1";
+pub const ORCA_AGENT_CREATE: &str = "agent.native_create.orca_agent.v1";
+pub const DSH_CREATE: &str = "agent.native_create.deepseek.v1";
 /// DeviceInfo capability: the host resumes an ordinary session whose app or
 /// worker process exited, and starts a side chat on it, instead of refusing
 /// both as ended (ADR 0007). A client keeps the older read-only gate for a

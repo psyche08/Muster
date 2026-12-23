@@ -2,6 +2,8 @@
 use crate::v1::AgentAttachment;
 
 pub const MAX_BYTES: usize = 6 * 1024 * 1024;
+pub const IMAGE_LIMIT: usize = 12 * 1024 * 1024;
+pub const IMAGE_CHUNK: usize = 1024 * 1024;
 pub const MAX_COUNT: usize = 8;
 
 pub fn validate(text: &str, attachments: &[AgentAttachment]) -> Result<(), String> {

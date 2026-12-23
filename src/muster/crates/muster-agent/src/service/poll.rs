@@ -157,7 +157,14 @@ impl AgentService {
             // No await occurs while the viewer is leased out: cancellation
             // cannot strand it. Metadata and cached history remain readable.
             let result = viewer.changed_stamp(prior).and_then(|change| match change {
-                Some(stat) => viewer.poll().map(|polled| (stat, Some(polled))),
+                Some(stat) => viewer.poll().map(|mut polled| {
+                    attachments::project(
+                        self.config.attachment_root.as_deref(),
+                        &id,
+                        &mut polled.messages,
+                    );
+                    (stat, Some(polled))
+                }),
                 None => Ok((prior, None)),
             });
             let time = if result.as_ref().is_ok_and(|(_, p)| p.is_some()) {

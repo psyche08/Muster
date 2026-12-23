@@ -275,6 +275,9 @@ message OrcaCreateRequest {
 message DirectoryListRequest {
   string path = 1;   // absolute; "" is the user's home folder
   bool places = 2;   // also list the device's projects and environments
+  // With places and an empty path, return just this app's registered places.
+  // Older hosts return the full listing. Clients filter both responses.
+  string places_provider = 3; // codex | claude
 }
 message DirectoryEntry {
   string name = 1;
@@ -1742,6 +1745,7 @@ message AgentMessage {
   string tool_call_id = 9; // provider identity for correlating a call and its output
   string tool_status = 10; // provider-recorded running | completed | failed | interrupted; empty if unknown
   repeated InteractionQuestion questions = 13; // Recorded prompts. Only a matching pending interaction can receive an answer.
+  repeated bytes image_sha256 = 14; // source identities aligned with preview_jpegs
   repeated bytes preview_jpegs = 12; // bounded thumbnails in provider order
   AgentWorkSpan work = 11; // kind "work": a completed turn's collapsed work (ADR 0010)
   DisplayText text_text = 20; // `text` as catalog text, when Muster wrote it: a Claude card body (ADR 0018)
@@ -1805,7 +1809,15 @@ message TurnFileChange {
   string open_path = 9; // confined relative path, empty when not previewable
 }
 
+message TranscriptImage {
+  string message_id = 1;
+  uint32 index = 2;
+  bytes sha256 = 3;
+  uint32 offset = 4;
+}
 message AgentMessagesRequest {
+  TranscriptImage image = 11; // when present returns a FileContent chunk, never a page
+
   string session = 1;
   uint32 tail = 2;       // last N; 0 = 50
   string before_id = 3;  // exclusive upper bound, also for validated cached pages

@@ -59,7 +59,11 @@ pub trait Hooks: Send + Sync {
         false
     }
     /// The bytes of an image block, for its preview.
-    fn image(&self, _block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+    fn image(
+        &self,
+        _block: &Value,
+        _attachment_home: Option<&Path>,
+    ) -> Option<crate::model::Preview> {
         None
     }
     /// Whether tool calls and their results may be the app's own cards

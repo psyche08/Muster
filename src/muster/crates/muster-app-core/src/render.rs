@@ -198,6 +198,15 @@ fn session_timeline(
         for b in blocks {
             if let Some(m) = &mut b.message {
                 crate::daemon_text::message(m);
+                // Older hosts return the full upload instructions. Match
+                // the host projection without reading a remote file locally.
+                if m.role == "user"
+                    && m.kind == "text"
+                    && let std::borrow::Cow::Owned(visible) =
+                        muster_agent::attachments::display(&m.text)
+                {
+                    m.text = visible;
+                }
                 b.parts = muster_terminal::commands::parts(m, allowed);
             }
             decorate(&mut b.children, allowed);
@@ -356,7 +365,11 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         embedded: state.embedded,
         require_locked_use_auth: state.locked_use_auth.as_ref().is_some_and(|p| p.required()),
         files: state.files.clone(),
-        file: state.file.clone(),
+        file: state
+            .file
+            .as_ref()
+            .filter(|f| !f.transcript_image || state.screen == app::Screen::File)
+            .cloned(),
         git: state.git.clone(),
         device_access: state
             .network

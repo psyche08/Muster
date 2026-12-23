@@ -2323,6 +2323,10 @@ public nonisolated struct Muster_V1_DirectoryListRequest: Sendable {
   /// also list the device's projects and environments
   public var places: Bool = false
 
+  /// With places and an empty path, return just this app's registered places.
+  /// Older hosts return the full listing. Clients filter both responses.
+  public var placesProvider: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -7386,6 +7390,12 @@ public nonisolated struct Muster_V1_AgentMessage: @unchecked Sendable {
     set {_uniqueStorage()._questions = newValue}
   }
 
+  /// source identities aligned with preview_jpegs
+  public var imageSha256: [Data] {
+    get {_storage._imageSha256}
+    set {_uniqueStorage()._imageSha256 = newValue}
+  }
+
   /// bounded thumbnails in provider order
   public var previewJpegs: [Data] {
     get {_storage._previewJpegs}
@@ -7629,10 +7639,38 @@ public nonisolated struct Muster_V1_TurnFileChange: Sendable {
   public init() {}
 }
 
+public nonisolated struct Muster_V1_TranscriptImage: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var messageID: String = String()
+
+  public var index: UInt32 = 0
+
+  public var sha256: Data = Data()
+
+  public var offset: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Muster_V1_AgentMessagesRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  /// when present returns a FileContent chunk, never a page
+  public var image: Muster_V1_TranscriptImage {
+    get {_image ?? Muster_V1_TranscriptImage()}
+    set {_image = newValue}
+  }
+  /// Returns true if `image` has been explicitly set.
+  public var hasImage: Bool {self._image != nil}
+  /// Clears the value of `image`. Subsequent reads from it will return its default value.
+  public mutating func clearImage() {self._image = nil}
 
   public var session: String = String()
 
@@ -7666,6 +7704,8 @@ public nonisolated struct Muster_V1_AgentMessagesRequest: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _image: Muster_V1_TranscriptImage? = nil
 }
 
 public nonisolated struct Muster_V1_AgentMessagePage: Sendable {
@@ -13079,7 +13119,7 @@ nonisolated extension Muster_V1_OrcaCreateRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Muster_V1_DirectoryListRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DirectoryListRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}path\0\u{1}places\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}path\0\u{1}places\0\u{3}places_provider\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13089,6 +13129,7 @@ nonisolated extension Muster_V1_DirectoryListRequest: SwiftProtobuf.Message, Swi
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.path) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.places) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.placesProvider) }()
       default: break
       }
     }
@@ -13101,12 +13142,16 @@ nonisolated extension Muster_V1_DirectoryListRequest: SwiftProtobuf.Message, Swi
     if self.places != false {
       try visitor.visitSingularBoolField(value: self.places, fieldNumber: 2)
     }
+    if !self.placesProvider.isEmpty {
+      try visitor.visitSingularStringField(value: self.placesProvider, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DirectoryListRequest, rhs: Muster_V1_DirectoryListRequest) -> Bool {
     if lhs.path != rhs.path {return false}
     if lhs.places != rhs.places {return false}
+    if lhs.placesProvider != rhs.placesProvider {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -21464,7 +21509,7 @@ nonisolated extension Muster_V1_AgentWatchRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}role\0\u{1}text\0\u{3}ts_unix\0\u{1}kind\0\u{1}usage\0\u{1}phase\0\u{3}tool_name\0\u{3}tool_call_id\0\u{3}tool_status\0\u{1}work\0\u{3}preview_jpegs\0\u{1}questions\0\u{4}\u{7}text_text\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}role\0\u{1}text\0\u{3}ts_unix\0\u{1}kind\0\u{1}usage\0\u{1}phase\0\u{3}tool_name\0\u{3}tool_call_id\0\u{3}tool_status\0\u{1}work\0\u{3}preview_jpegs\0\u{1}questions\0\u{3}image_sha256\0\u{4}\u{6}text_text\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -21478,6 +21523,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
     var _toolCallID: String = String()
     var _toolStatus: String = String()
     var _questions: [Muster_V1_InteractionQuestion] = []
+    var _imageSha256: [Data] = []
     var _previewJpegs: [Data] = []
     var _work: Muster_V1_AgentWorkSpan? = nil
     var _textText: Muster_V1_DisplayText? = nil
@@ -21502,6 +21548,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
       _toolCallID = source._toolCallID
       _toolStatus = source._toolStatus
       _questions = source._questions
+      _imageSha256 = source._imageSha256
       _previewJpegs = source._previewJpegs
       _work = source._work
       _textText = source._textText
@@ -21536,6 +21583,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
         case 11: try { try decoder.decodeSingularMessageField(value: &_storage._work) }()
         case 12: try { try decoder.decodeRepeatedBytesField(value: &_storage._previewJpegs) }()
         case 13: try { try decoder.decodeRepeatedMessageField(value: &_storage._questions) }()
+        case 14: try { try decoder.decodeRepeatedBytesField(value: &_storage._imageSha256) }()
         case 20: try { try decoder.decodeSingularMessageField(value: &_storage._textText) }()
         default: break
         }
@@ -21588,6 +21636,9 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
       if !_storage._questions.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._questions, fieldNumber: 13)
       }
+      if !_storage._imageSha256.isEmpty {
+        try visitor.visitRepeatedBytesField(value: _storage._imageSha256, fieldNumber: 14)
+      }
       try { if let v = _storage._textText {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
       } }()
@@ -21611,6 +21662,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
         if _storage._toolCallID != rhs_storage._toolCallID {return false}
         if _storage._toolStatus != rhs_storage._toolStatus {return false}
         if _storage._questions != rhs_storage._questions {return false}
+        if _storage._imageSha256 != rhs_storage._imageSha256 {return false}
         if _storage._previewJpegs != rhs_storage._previewJpegs {return false}
         if _storage._work != rhs_storage._work {return false}
         if _storage._textText != rhs_storage._textText {return false}
@@ -22001,9 +22053,54 @@ nonisolated extension Muster_V1_TurnFileChange: SwiftProtobuf.Message, SwiftProt
   }
 }
 
+nonisolated extension Muster_V1_TranscriptImage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TranscriptImage"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}message_id\0\u{1}index\0\u{1}sha256\0\u{1}offset\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.messageID) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.index) }()
+      case 3: try { try decoder.decodeSingularBytesField(value: &self.sha256) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.offset) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.messageID.isEmpty {
+      try visitor.visitSingularStringField(value: self.messageID, fieldNumber: 1)
+    }
+    if self.index != 0 {
+      try visitor.visitSingularUInt32Field(value: self.index, fieldNumber: 2)
+    }
+    if !self.sha256.isEmpty {
+      try visitor.visitSingularBytesField(value: self.sha256, fieldNumber: 3)
+    }
+    if self.offset != 0 {
+      try visitor.visitSingularUInt32Field(value: self.offset, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_TranscriptImage, rhs: Muster_V1_TranscriptImage) -> Bool {
+    if lhs.messageID != rhs.messageID {return false}
+    if lhs.index != rhs.index {return false}
+    if lhs.sha256 != rhs.sha256 {return false}
+    if lhs.offset != rhs.offset {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_V1_AgentMessagesRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentMessagesRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}tail\0\u{3}before_id\0\u{3}after_id\0\u{3}first_id\0\u{3}prefix_hash\0\u{3}diagnostic_id\0\u{1}turns\0\u{3}work_id\0\u{3}work_hash\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}tail\0\u{3}before_id\0\u{3}after_id\0\u{3}first_id\0\u{3}prefix_hash\0\u{3}diagnostic_id\0\u{1}turns\0\u{3}work_id\0\u{3}work_hash\0\u{1}image\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22021,12 +22118,17 @@ nonisolated extension Muster_V1_AgentMessagesRequest: SwiftProtobuf.Message, Swi
       case 8: try { try decoder.decodeSingularUInt32Field(value: &self.turns) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.workID) }()
       case 10: try { try decoder.decodeSingularBytesField(value: &self.workHash) }()
+      case 11: try { try decoder.decodeSingularMessageField(value: &self._image) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.session.isEmpty {
       try visitor.visitSingularStringField(value: self.session, fieldNumber: 1)
     }
@@ -22057,10 +22159,14 @@ nonisolated extension Muster_V1_AgentMessagesRequest: SwiftProtobuf.Message, Swi
     if !self.workHash.isEmpty {
       try visitor.visitSingularBytesField(value: self.workHash, fieldNumber: 10)
     }
+    try { if let v = self._image {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_AgentMessagesRequest, rhs: Muster_V1_AgentMessagesRequest) -> Bool {
+    if lhs._image != rhs._image {return false}
     if lhs.session != rhs.session {return false}
     if lhs.tail != rhs.tail {return false}
     if lhs.beforeID != rhs.beforeID {return false}

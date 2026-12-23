@@ -3083,6 +3083,7 @@ export const muster = $root.muster = (() => {
              * @interface IDirectoryListRequest
              * @property {string|null} [path] DirectoryListRequest path
              * @property {boolean|null} [places] DirectoryListRequest places
+             * @property {string|null} [placesProvider] DirectoryListRequest placesProvider
              */
 
             /**
@@ -3117,6 +3118,14 @@ export const muster = $root.muster = (() => {
             DirectoryListRequest.prototype.places = false;
 
             /**
+             * DirectoryListRequest placesProvider.
+             * @member {string} placesProvider
+             * @memberof muster.v1.DirectoryListRequest
+             * @instance
+             */
+            DirectoryListRequest.prototype.placesProvider = "";
+
+            /**
              * Creates a new DirectoryListRequest instance using the specified properties.
              * @function create
              * @memberof muster.v1.DirectoryListRequest
@@ -3148,6 +3157,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.path);
                 if (message.places != null && Object.hasOwnProperty.call(message, "places"))
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.places);
+                if (message.placesProvider != null && Object.hasOwnProperty.call(message, "placesProvider"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.placesProvider);
                 return writer;
             };
 
@@ -3191,6 +3202,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.places = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.placesProvider = reader.string();
                             break;
                         }
                     default:
@@ -29305,6 +29320,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [toolCallId] AgentMessage toolCallId
              * @property {string|null} [toolStatus] AgentMessage toolStatus
              * @property {Array.<muster.v1.IInteractionQuestion>|null} [questions] AgentMessage questions
+             * @property {Array.<Uint8Array>|null} [imageSha256] AgentMessage imageSha256
              * @property {Array.<Uint8Array>|null} [previewJpegs] AgentMessage previewJpegs
              * @property {muster.v1.IAgentWorkSpan|null} [work] AgentMessage work
              * @property {muster.v1.IDisplayText|null} [textText] AgentMessage textText
@@ -29320,6 +29336,7 @@ export const muster = $root.muster = (() => {
              */
             function AgentMessage(properties) {
                 this.questions = [];
+                this.imageSha256 = [];
                 this.previewJpegs = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
@@ -29416,6 +29433,14 @@ export const muster = $root.muster = (() => {
             AgentMessage.prototype.questions = $util.emptyArray;
 
             /**
+             * AgentMessage imageSha256.
+             * @member {Array.<Uint8Array>} imageSha256
+             * @memberof muster.v1.AgentMessage
+             * @instance
+             */
+            AgentMessage.prototype.imageSha256 = $util.emptyArray;
+
+            /**
              * AgentMessage previewJpegs.
              * @member {Array.<Uint8Array>} previewJpegs
              * @memberof muster.v1.AgentMessage
@@ -29495,6 +29520,9 @@ export const muster = $root.muster = (() => {
                 if (message.questions != null && message.questions.length)
                     for (let i = 0; i < message.questions.length; ++i)
                         $root.muster.v1.InteractionQuestion.encode(message.questions[i], writer.uint32(/* id 13, wireType 2 =*/106).fork(), q + 1).ldelim();
+                if (message.imageSha256 != null && message.imageSha256.length)
+                    for (let i = 0; i < message.imageSha256.length; ++i)
+                        writer.uint32(/* id 14, wireType 2 =*/114).bytes(message.imageSha256[i]);
                 if (message.textText != null && Object.hasOwnProperty.call(message, "textText"))
                     $root.muster.v1.DisplayText.encode(message.textText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
@@ -29578,6 +29606,12 @@ export const muster = $root.muster = (() => {
                             if (!(message.questions && message.questions.length))
                                 message.questions = [];
                             message.questions.push($root.muster.v1.InteractionQuestion.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 14: {
+                            if (!(message.imageSha256 && message.imageSha256.length))
+                                message.imageSha256 = [];
+                            message.imageSha256.push(reader.bytes());
                             break;
                         }
                     case 12: {
@@ -30705,12 +30739,192 @@ export const muster = $root.muster = (() => {
             return TurnFileChange;
         })();
 
+        v1.TranscriptImage = (function() {
+
+            /**
+             * Properties of a TranscriptImage.
+             * @memberof muster.v1
+             * @interface ITranscriptImage
+             * @property {string|null} [messageId] TranscriptImage messageId
+             * @property {number|null} [index] TranscriptImage index
+             * @property {Uint8Array|null} [sha256] TranscriptImage sha256
+             * @property {number|null} [offset] TranscriptImage offset
+             */
+
+            /**
+             * Constructs a new TranscriptImage.
+             * @memberof muster.v1
+             * @classdesc Represents a TranscriptImage.
+             * @implements ITranscriptImage
+             * @constructor
+             * @param {muster.v1.ITranscriptImage=} [properties] Properties to set
+             */
+            function TranscriptImage(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * TranscriptImage messageId.
+             * @member {string} messageId
+             * @memberof muster.v1.TranscriptImage
+             * @instance
+             */
+            TranscriptImage.prototype.messageId = "";
+
+            /**
+             * TranscriptImage index.
+             * @member {number} index
+             * @memberof muster.v1.TranscriptImage
+             * @instance
+             */
+            TranscriptImage.prototype.index = 0;
+
+            /**
+             * TranscriptImage sha256.
+             * @member {Uint8Array} sha256
+             * @memberof muster.v1.TranscriptImage
+             * @instance
+             */
+            TranscriptImage.prototype.sha256 = $util.newBuffer([]);
+
+            /**
+             * TranscriptImage offset.
+             * @member {number} offset
+             * @memberof muster.v1.TranscriptImage
+             * @instance
+             */
+            TranscriptImage.prototype.offset = 0;
+
+            /**
+             * Creates a new TranscriptImage instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.TranscriptImage
+             * @static
+             * @param {muster.v1.ITranscriptImage=} [properties] Properties to set
+             * @returns {muster.v1.TranscriptImage} TranscriptImage instance
+             */
+            TranscriptImage.create = function create(properties) {
+                return new TranscriptImage(properties);
+            };
+
+            /**
+             * Encodes the specified TranscriptImage message. Does not implicitly {@link muster.v1.TranscriptImage.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.TranscriptImage
+             * @static
+             * @param {muster.v1.ITranscriptImage} message TranscriptImage message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            TranscriptImage.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.messageId != null && Object.hasOwnProperty.call(message, "messageId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.messageId);
+                if (message.index != null && Object.hasOwnProperty.call(message, "index"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint32(message.index);
+                if (message.sha256 != null && Object.hasOwnProperty.call(message, "sha256"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).bytes(message.sha256);
+                if (message.offset != null && Object.hasOwnProperty.call(message, "offset"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint32(message.offset);
+                return writer;
+            };
+
+            /**
+             * Decodes a TranscriptImage message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.TranscriptImage
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.TranscriptImage} TranscriptImage
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            TranscriptImage.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.TranscriptImage();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.messageId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.index = reader.uint32();
+                            break;
+                        }
+                    case 3: {
+                            message.sha256 = reader.bytes();
+                            break;
+                        }
+                    case 4: {
+                            message.offset = reader.uint32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for TranscriptImage
+             * @function getTypeUrl
+             * @memberof muster.v1.TranscriptImage
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            TranscriptImage.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.TranscriptImage";
+            };
+
+            return TranscriptImage;
+        })();
+
         v1.AgentMessagesRequest = (function() {
 
             /**
              * Properties of an AgentMessagesRequest.
              * @memberof muster.v1
              * @interface IAgentMessagesRequest
+             * @property {muster.v1.ITranscriptImage|null} [image] AgentMessagesRequest image
              * @property {string|null} [session] AgentMessagesRequest session
              * @property {number|null} [tail] AgentMessagesRequest tail
              * @property {string|null} [beforeId] AgentMessagesRequest beforeId
@@ -30737,6 +30951,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * AgentMessagesRequest image.
+             * @member {muster.v1.ITranscriptImage|null|undefined} image
+             * @memberof muster.v1.AgentMessagesRequest
+             * @instance
+             */
+            AgentMessagesRequest.prototype.image = null;
 
             /**
              * AgentMessagesRequest session.
@@ -30866,6 +31088,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 9, wireType 2 =*/74).string(message.workId);
                 if (message.workHash != null && Object.hasOwnProperty.call(message, "workHash"))
                     writer.uint32(/* id 10, wireType 2 =*/82).bytes(message.workHash);
+                if (message.image != null && Object.hasOwnProperty.call(message, "image"))
+                    $root.muster.v1.TranscriptImage.encode(message.image, writer.uint32(/* id 11, wireType 2 =*/90).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -30903,6 +31127,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 11: {
+                            message.image = $root.muster.v1.TranscriptImage.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     case 1: {
                             message.session = reader.string();
                             break;
@@ -57760,10 +57988,15 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [deviceId] NewSessionView deviceId
              * @property {string|null} [provider] NewSessionView provider
              * @property {Array.<muster.app.INewSessionPlace>|null} [places] NewSessionView places
+             * @property {string|null} [placeKind] NewSessionView placeKind
+             * @property {boolean|null} [placesLoading] NewSessionView placesLoading
+             * @property {string|null} [placesError] NewSessionView placesError
              * @property {Array.<string>|null} [models] NewSessionView models
              * @property {boolean|null} [canBrowse] NewSessionView canBrowse
              * @property {muster.app.INewSessionBrowser|null} [browser] NewSessionView browser
              * @property {boolean|null} [creating] NewSessionView creating
+             * @property {boolean|null} [fixedTarget] NewSessionView fixedTarget
+             * @property {boolean|null} [requiresUnlocked] NewSessionView requiresUnlocked
              * @property {boolean|null} [selectsOrcaAgent] NewSessionView selectsOrcaAgent
              */
 
@@ -57818,6 +58051,30 @@ export const muster = $root.muster = (() => {
             NewSessionView.prototype.places = $util.emptyArray;
 
             /**
+             * NewSessionView placeKind.
+             * @member {string} placeKind
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placeKind = "";
+
+            /**
+             * NewSessionView placesLoading.
+             * @member {boolean} placesLoading
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placesLoading = false;
+
+            /**
+             * NewSessionView placesError.
+             * @member {string} placesError
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placesError = "";
+
+            /**
              * NewSessionView models.
              * @member {Array.<string>} models
              * @memberof muster.app.NewSessionView
@@ -57848,6 +58105,22 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             NewSessionView.prototype.creating = false;
+
+            /**
+             * NewSessionView fixedTarget.
+             * @member {boolean} fixedTarget
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.fixedTarget = false;
+
+            /**
+             * NewSessionView requiresUnlocked.
+             * @member {boolean} requiresUnlocked
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.requiresUnlocked = false;
 
             /**
              * NewSessionView selectsOrcaAgent.
@@ -57906,6 +58179,16 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 8, wireType 0 =*/64).bool(message.creating);
                 if (message.selectsOrcaAgent != null && Object.hasOwnProperty.call(message, "selectsOrcaAgent"))
                     writer.uint32(/* id 9, wireType 0 =*/72).bool(message.selectsOrcaAgent);
+                if (message.fixedTarget != null && Object.hasOwnProperty.call(message, "fixedTarget"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.fixedTarget);
+                if (message.requiresUnlocked != null && Object.hasOwnProperty.call(message, "requiresUnlocked"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).bool(message.requiresUnlocked);
+                if (message.placeKind != null && Object.hasOwnProperty.call(message, "placeKind"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.placeKind);
+                if (message.placesLoading != null && Object.hasOwnProperty.call(message, "placesLoading"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.placesLoading);
+                if (message.placesError != null && Object.hasOwnProperty.call(message, "placesError"))
+                    writer.uint32(/* id 14, wireType 2 =*/114).string(message.placesError);
                 return writer;
             };
 
@@ -57963,6 +58246,18 @@ export const muster = $root.muster = (() => {
                             message.places.push($root.muster.app.NewSessionPlace.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
+                    case 12: {
+                            message.placeKind = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            message.placesLoading = reader.bool();
+                            break;
+                        }
+                    case 14: {
+                            message.placesError = reader.string();
+                            break;
+                        }
                     case 5: {
                             if (!(message.models && message.models.length))
                                 message.models = [];
@@ -57979,6 +58274,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 8: {
                             message.creating = reader.bool();
+                            break;
+                        }
+                    case 10: {
+                            message.fixedTarget = reader.bool();
+                            break;
+                        }
+                    case 11: {
+                            message.requiresUnlocked = reader.bool();
                             break;
                         }
                     case 9: {
@@ -64765,6 +65068,8 @@ export const muster = $root.muster = (() => {
              * Properties of an OpenFile.
              * @memberof muster.app
              * @interface IOpenFile
+             * @property {muster.v1.ITranscriptImage|null} [image] OpenFile image
+             * @property {Uint8Array|null} [preview] OpenFile preview
              * @property {string|null} [path] OpenFile path
              */
 
@@ -64782,6 +65087,22 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * OpenFile image.
+             * @member {muster.v1.ITranscriptImage|null|undefined} image
+             * @memberof muster.app.OpenFile
+             * @instance
+             */
+            OpenFile.prototype.image = null;
+
+            /**
+             * OpenFile preview.
+             * @member {Uint8Array} preview
+             * @memberof muster.app.OpenFile
+             * @instance
+             */
+            OpenFile.prototype.preview = $util.newBuffer([]);
 
             /**
              * OpenFile path.
@@ -64821,6 +65142,10 @@ export const muster = $root.muster = (() => {
                     throw Error("max depth exceeded");
                 if (message.path != null && Object.hasOwnProperty.call(message, "path"))
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.path);
+                if (message.image != null && Object.hasOwnProperty.call(message, "image"))
+                    $root.muster.v1.TranscriptImage.encode(message.image, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.preview != null && Object.hasOwnProperty.call(message, "preview"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).bytes(message.preview);
                 return writer;
             };
 
@@ -64858,6 +65183,14 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 2: {
+                            message.image = $root.muster.v1.TranscriptImage.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 3: {
+                            message.preview = reader.bytes();
+                            break;
+                        }
                     case 1: {
                             message.path = reader.string();
                             break;
@@ -79689,6 +80022,7 @@ export const muster = $root.muster = (() => {
              * Properties of a FileView.
              * @memberof muster.app
              * @interface IFileView
+             * @property {boolean|null} [transcriptImage] FileView transcriptImage
              * @property {string|null} [deviceId] FileView deviceId
              * @property {string|null} [session] FileView session
              * @property {string|null} [path] FileView path
@@ -79714,6 +80048,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * FileView transcriptImage.
+             * @member {boolean} transcriptImage
+             * @memberof muster.app.FileView
+             * @instance
+             */
+            FileView.prototype.transcriptImage = false;
 
             /**
              * FileView deviceId.
@@ -79833,6 +80175,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message.currentPath);
                 if (message.error != null && Object.hasOwnProperty.call(message, "error"))
                     writer.uint32(/* id 9, wireType 2 =*/74).string(message.error);
+                if (message.transcriptImage != null && Object.hasOwnProperty.call(message, "transcriptImage"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.transcriptImage);
                 return writer;
             };
 
@@ -79870,6 +80214,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 13: {
+                            message.transcriptImage = reader.bool();
+                            break;
+                        }
                     case 1: {
                             message.deviceId = reader.string();
                             break;

@@ -188,6 +188,7 @@ where
     let permit = queue.as_ref().map(WorkQueue::enter);
     let check = CHECK.try_with(Clone::clone).ok();
     let delivery = current_delivery();
+    let recovery = crate::ax_recovery::current();
     let navigation = crate::native_navigation::restore::NAVIGATION
         .try_with(Clone::clone)
         .ok();
@@ -195,6 +196,10 @@ where
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let _navigation_worker = navigation_worker;
+        let work = || match recovery {
+            Some(run) => crate::ax_recovery::CURRENT.sync_scope(run, work),
+            None => work(),
+        };
         let checked = || match check {
             Some(check) => CHECK.sync_scope(check, work),
             None => work(),

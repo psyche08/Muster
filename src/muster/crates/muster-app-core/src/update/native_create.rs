@@ -15,11 +15,17 @@ pub(crate) fn apps() -> Vec<&'static str> {
 /// The apps offered on the Mac `device`: Orca only where the Mac says Orca
 /// keeps its data there, since most Macs have no Orca (ADR 0011).
 pub(crate) fn apps_on(state: &State, device: &str) -> Vec<&'static str> {
-    let orca = crate::render::host_services(state, device)
-        .is_some_and(|(_, s)| s.iter().any(|x| x == muster_proto::ORCA_IDE_CREATE));
+    let offers = |service: &str| {
+        crate::render::host_services(state, device)
+            .is_some_and(|(_, s)| s.iter().any(|x| x == service))
+    };
     apps()
         .into_iter()
-        .filter(|app| *app != "orca-ide" || orca)
+        .filter(|app| match *app {
+            "orca-ide" => offers(muster_proto::ORCA_IDE_CREATE),
+            "deepseek" => offers(muster_proto::DSH_CREATE),
+            _ => true,
+        })
         .collect()
 }
 
@@ -56,7 +62,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
     // A Mac that cannot choose would ignore the model (for Orca, the agent)
     // and use its own.
     let choice = if input.provider == "orca-ide" {
-        "agent.native_create.orca_agent.v1"
+        muster_proto::ORCA_AGENT_CREATE
     } else {
         "agent.native_create.options.v1"
     };

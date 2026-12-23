@@ -179,6 +179,13 @@ impl MessageKind {
     }
 }
 
+/// Only the small projection travels in a normal history page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preview {
+    pub jpeg: Vec<u8>,
+    pub sha256: [u8; 32],
+}
+
 /// One transcript message. `id` is stable across reads: the byte offset of
 /// the record in its file, so paging by id survives restarts.
 #[derive(Clone, Debug, PartialEq)]
@@ -196,7 +203,7 @@ pub struct Message {
     /// record does not say.
     pub tool_status: String,
     pub questions: Vec<muster_proto::v1::InteractionQuestion>,
-    pub preview_jpegs: Vec<Vec<u8>>,
+    pub preview_jpegs: Vec<Preview>,
     /// `text` as catalog text, when Muster wrote it (a Claude card body):
     /// the client renders it in its own language (ADR 0018).
     pub text_text: Option<muster_proto::v1::DisplayText>,
@@ -216,7 +223,12 @@ impl Message {
             tool_call_id: self.tool_call_id.clone(),
             tool_status: self.tool_status.clone(),
             questions: self.questions.clone(),
-            preview_jpegs: self.preview_jpegs.clone(),
+            preview_jpegs: self.preview_jpegs.iter().map(|p| p.jpeg.clone()).collect(),
+            image_sha256: self
+                .preview_jpegs
+                .iter()
+                .map(|p| p.sha256.to_vec())
+                .collect(),
             work: None,
             text_text: self.text_text.clone(),
         }

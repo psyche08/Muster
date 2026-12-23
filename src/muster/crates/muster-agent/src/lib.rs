@@ -9,6 +9,7 @@ mod app_rpc;
 pub mod attachments;
 pub mod ax_agent;
 pub mod ax_engine;
+pub mod ax_recovery;
 mod cache;
 pub mod catalog;
 mod changes;

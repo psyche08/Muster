@@ -12,6 +12,16 @@ use crate::profile::Controls;
 /// refused as incomplete, never sampled (ADR 0009, ADR 0006).
 pub const NODE_LIMIT: usize = 4096;
 
+/// Frame, controls and form remain separate, complete captures. A model
+/// turn may spend a larger bounded budget, never sample an incomplete tree.
+pub fn capture_budget(budget: std::time::Duration) -> (usize, std::time::Duration) {
+    if crate::ax_recovery::expanded() && budget == std::time::Duration::from_secs(2) {
+        (NODE_LIMIT * 3, budget * 2)
+    } else {
+        (NODE_LIMIT, budget)
+    }
+}
+
 /// Whether `index` sits inside a landmark region, not counting itself.
 fn in_region(tree: &AxTree, index: usize) -> bool {
     tree.ancestors(index)

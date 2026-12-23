@@ -6,8 +6,8 @@ use super::{
 };
 use muster_agent::{
     Error, control_guard,
-    native_runtime::{CreationWindow, NativeConsole},
-    profile::App,
+    native_runtime::{CodexPicker, CreationWindow, NativeConsole},
+    profile::{App, CodePage},
 };
 use std::{
     path::{Path, PathBuf},
@@ -380,6 +380,31 @@ fn missing_directory(provider: &str, cwd: &Path) -> Result<(), Error> {
     muster_agent::native_runtime::require_codex_project(&state, cwd).map(|_| ())
 }
 
+// The form strategy can use the same exact label in AXTitle when
+// Chromium exposes no description. Never resolve conflicting labels.
+fn project_control(node: &Element) -> Option<CodexPicker> {
+    if node.role() != "AXPopUpButton" {
+        return None;
+    }
+    let description = node.string("AXDescription");
+    let value = if muster_agent::ax_recovery::expanded()
+        && description.as_deref().is_none_or(str::is_empty)
+    {
+        node.string("AXTitle")
+    } else {
+        description
+    }?;
+    CodexPicker::from_label(&value)
+}
+
+fn local_codex_mode(all: &[Element]) -> bool {
+    all.iter()
+        .any(|n| label(n, "Switch mode, current mode: Codex"))
+        && all.iter().any(|n| {
+            n.role() == "AXStaticText" && n.string("AXValue").as_deref() == Some("This computer")
+        })
+}
+
 fn selection_matches(
     provider: &str,
     page: &Element,
@@ -422,27 +447,13 @@ fn selection_matches(
             });
         good.then_some(Selection::Claude)
     } else {
-        let labels: Vec<_> = all
-            .iter()
-            .filter_map(|n| {
-                (n.role() == "AXPopUpButton")
-                    .then(|| n.string("AXDescription"))
-                    .flatten()
-                    .and_then(|d| d.strip_prefix("Change project: ").map(str::to_owned))
-            })
-            .collect();
-        if labels.len() == 1
+        let labels: Vec<_> = all.iter().filter_map(project_control).collect();
+        if let [CodexPicker::Selected(name)] = labels.as_slice()
             && (!require_codex_home || codex_home_heading(&all))
-            && all
-                .iter()
-                .any(|n| label(n, "Switch mode, current mode: Codex"))
-            && all.iter().any(|n| {
-                n.role() == "AXStaticText"
-                    && n.string("AXValue").as_deref() == Some("This computer")
-            })
+            && local_codex_mode(&all)
         {
             codex_project_state()
-                .and_then(|b| muster_agent::native_runtime::codex_project(&b, &labels[0], cwd))
+                .and_then(|b| muster_agent::native_runtime::codex_project(&b, name, cwd))
                 .map(Selection::Codex)
         } else {
             None
@@ -471,15 +482,15 @@ fn new_page(provider: &str, page: &Element) -> bool {
 }
 
 fn codex_home_heading(all: &[Element]) -> bool {
-    // The Codex home hero exposes the literal static prefix followed
-    // by the project picker. An existing thread can have an empty editor.
+    // On an unconfigured home the question is complete. Pair it with the
+    // empty picker on this same page so a conversation cannot stand in.
     all.iter().any(|n| {
         n.role() == "AXStaticText"
             && n.string("AXValue").is_some_and(|v| {
-                matches!(
-                    v.trim(),
-                    "What should we build in" | "What should we work on in"
-                )
+                CodexPicker::home_heading(&v, || {
+                    all.iter()
+                        .any(|node| project_control(node) == Some(CodexPicker::Empty))
+                })
             })
     })
 }
@@ -488,6 +499,10 @@ fn empty_session_marker(window: &Element) -> Result<bool, Error> {
     Ok(nodes(window)?.iter().any(|n| {
         n.role() == "AXStaticText" && n.string("AXValue").as_deref() == Some("New session")
     }))
+}
+
+fn codex_picker_button(page: &Element) -> Result<Option<Element>, Error> {
+    unique(page, |n| project_control(n).is_some())
 }
 
 fn picker(page: &Element, prefix: &str) -> Result<Option<Element>, Error> {
@@ -631,6 +646,7 @@ async fn choose_claude_environment(
     }
     guard.press(environment)?;
     let mut expanded = false;
+    let mut refreshed = false;
     let mut deadline = Instant::now() + Duration::from_secs(2);
     let outcome = loop {
         guard.check()?;
@@ -646,14 +662,27 @@ async fn choose_claude_environment(
                 deadline = Instant::now() + Duration::from_secs(2);
             }
             EnvironmentStep::Wait if Instant::now() >= deadline => {
-                // The menu's shape, never its names, for the next report.
-                let mut titles: Vec<&str> =
-                    items.iter().filter_map(|i| i.group.as_deref()).collect();
-                titles.dedup();
-                log::info!(
-                    "Claude environment menu: {} items, groups {titles:?}",
-                    items.len()
-                );
+                if !refreshed {
+                    refreshed = true;
+                    if muster_agent::ax_recovery::creation(guard.profile.provider(), items.len())
+                        .await
+                        .is_some()
+                    {
+                        guard.check()?;
+                        let root = Element::application(guard.pid);
+                        if !windows(&root).contains(window) || !window.contains(environment) {
+                            return Err(conflict("Environment picker changed during recovery"));
+                        }
+                        if let Some(fresh) =
+                            unique(window, |n| new_page(guard.profile.provider(), n))?
+                        {
+                            root.query_renderer(&fresh);
+                        }
+                        deadline = Instant::now() + Duration::from_secs(1);
+                        continue;
+                    }
+                }
+                log::info!("Claude environment menu: {} items", items.len());
                 break Err(if items.is_empty() {
                     unavailable("The environment picker did not open; nothing was submitted")
                 } else {
@@ -865,6 +894,113 @@ fn claude_code_window(tree: &[Element]) -> bool {
     }) || tree
         .iter()
         .any(|n| new_page("claude", n) && empty_session_marker(n).unwrap_or(false))
+}
+
+#[derive(PartialEq)]
+struct UpgradeNotice {
+    dialog: Element,
+    title: String,
+    dismiss: Element,
+}
+
+// The live breadth-first walk visits Dismiss before the nested Undo.
+// Bind the elements by role and title, independently of traversal order.
+fn notice_buttons<T>(buttons: &[T], title: impl Fn(&T) -> Option<String>) -> Option<(&T, &T)> {
+    let [a, b] = buttons else { return None };
+    match (title(a).as_deref(), title(b).as_deref()) {
+        (Some("Undo"), Some("Dismiss")) => Some((a, b)),
+        (Some("Dismiss"), Some("Undo")) => Some((b, a)),
+        _ => None,
+    }
+}
+
+fn upgrade_notice(
+    guard: &Guard,
+    window: &Element,
+    tree: &[Element],
+) -> Result<Option<UpgradeNotice>, Error> {
+    use muster_agent::desktop_chat::ChatApp;
+    if !draft_free_window(guard.profile, window, tree) || !claude_code_window(tree) {
+        return Ok(None);
+    }
+    let Some(dialog) = single(tree.iter().filter(|n| is_dialog(n)))? else {
+        return Ok(None);
+    };
+    if dialog.role() != "AXGroup"
+        || dialog.string("AXSubrole").as_deref() != Some("AXApplicationDialog")
+    {
+        return Ok(None);
+    }
+    let title = dialog.string("AXTitle").unwrap_or_default();
+    let items = nodes(dialog)?;
+    let buttons: Vec<_> = items.iter().filter(|n| n.role() == "AXButton").collect();
+    let Some((undo, dismiss)) = notice_buttons(&buttons, |n| n.string("AXTitle")) else {
+        return Ok(None);
+    };
+    if items.len() != 6
+        || !items
+            .iter()
+            .any(|n| n.role() == "AXHeading" && n.string("AXTitle").as_ref() == Some(&title))
+        || !items
+            .iter()
+            .any(|n| n.role() == "AXStaticText" && n.string("AXValue").as_ref() == Some(&title))
+        || items.iter().filter(|n| n.role() == "AXGroup").count() != 2
+        || !muster_agent::native_runtime::claude_upgrade_notice(
+            &title,
+            &[
+                &undo.string("AXTitle").unwrap_or_default(),
+                &dismiss.string("AXTitle").unwrap_or_default(),
+            ],
+        )
+        || !ChatApp::Claude.controls().close_dialog.matches(*dismiss)
+        || dismiss.bool("AXEnabled") != Some(true)
+    {
+        return Ok(None);
+    }
+    Ok(Some(UpgradeNotice {
+        dialog: dialog.clone(),
+        title,
+        dismiss: (*dismiss).clone(),
+    }))
+}
+
+async fn recover_claude_notice(
+    guard: &Guard,
+    root: &Element,
+    window: &Element,
+    tree: &[Element],
+) -> Result<bool, Error> {
+    let Some(notice) = upgrade_notice(guard, window, tree)? else {
+        return Ok(false);
+    };
+    let Some(tool) =
+        muster_agent::ax_recovery::creation(guard.profile.provider(), tree.len()).await
+    else {
+        return Ok(false);
+    };
+    guard.check()?;
+    if windows(root).as_slice() != std::slice::from_ref(window)
+        || upgrade_notice(guard, window, &nodes(window)?)?.as_ref() != Some(&notice)
+    {
+        return Err(conflict("Claude model notice changed during recovery"));
+    }
+    guard.press(&notice.dismiss)?;
+    log::info!("Native creation recovery tool={tool:?} claude_notice_pressed=true");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        guard.check()?;
+        if windows(root).as_slice() != std::slice::from_ref(window) {
+            return Err(conflict("Claude window changed during recovery"));
+        }
+        let fresh = nodes(window)?;
+        if !has_dialog(&fresh) {
+            return Ok(true);
+        }
+        if Instant::now() >= deadline || !fresh.contains(&notice.dialog) {
+            return Err(conflict("Claude window still has a dialog"));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// A window whose empty form already shows the directory, or else the
@@ -1167,6 +1303,35 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                     ));
                 };
                 let tree = nodes(window)?;
+                if profile.controls().pages.code == Some(CodePage::DesktopId)
+                    && has_dialog(&tree)
+                    && recover_claude_notice(&guard, &root, window, &tree).await?
+                {
+                    let target = ready_background_window(&root, &guard, provider, cwd, true)?
+                        .filter(|t| &t.window == window)
+                        .ok_or_else(|| {
+                            conflict("Claude form unavailable after dismissing notice")
+                        })?;
+                    guard.check()?;
+                    guard.shown = shown.take();
+                    break (guard, root, Some(target));
+                }
+                if profile.controls().pages.code == Some(CodePage::Thread)
+                    && has_dialog(&tree)
+                    && draft_free_window(profile, window, &tree)
+                    && codex_picker::resume(&guard, window, cwd, tree.len()).await?
+                {
+                    guard.check()?;
+                    guard.shown = shown.take();
+                    break (
+                        guard,
+                        root,
+                        Some(BackgroundTarget {
+                            window: window.clone(),
+                            route: BackgroundRoute::Ready,
+                        }),
+                    );
+                }
                 if !safe_to_navigate(profile, window, &tree) {
                     return Err(conflict(
                         "Native window has a draft, dialog or ambiguous composer",
@@ -1296,7 +1461,7 @@ fn in_app_route(
         }
         let use_picker = matches!(target.route, BackgroundRoute::ProjectPicker(..));
         let home = if use_picker && let Some(page) = unique(&window, |n| new_page("codex", n))? {
-            verified_empty_form("codex", &page) && picker(&page, "Change project: ")?.is_some()
+            verified_empty_form("codex", &page) && codex_picker_button(&page)?.is_some()
         } else {
             false
         };
@@ -1495,7 +1660,10 @@ pub async fn submit(
     };
     // Keep the routed window identity while its form settles.
     stage("await_routed_form");
-    let deadline = Instant::now() + Duration::from_secs(25);
+    let routed = Instant::now();
+    let deadline = routed + Duration::from_secs(25);
+    // Reserve time inside the grant for a new read and exact verification.
+    let mut sought_help = false;
     let mut chose_directory = false;
     let mut last_form_state = None;
     let (page, composer, project) = loop {
@@ -1517,7 +1685,7 @@ pub async fn submit(
                 && let Some(name) = picker_project.as_deref()
                 && !chose_directory
                 && verified_empty_form("codex", &page)
-                && let Some(selector) = picker(&page, "Change project: ")?
+                && let Some(selector) = codex_picker_button(&page)?
             {
                 stage("codex_background_project_picker");
                 codex_picker::choose(&guard, &window, &page, &selector, cwd, name).await?;
@@ -1553,6 +1721,29 @@ pub async fn submit(
                 started.elapsed().as_millis()
             );
             last_form_state = Some(form_state);
+        }
+        if !sought_help && routed.elapsed() >= Duration::from_millis(900) {
+            sought_help = true;
+            let tree = nodes(&window)?;
+            let heading = profile.controls().pages.code == Some(CodePage::Thread)
+                && codex_home_heading(&tree);
+            let selectors = tree.iter().filter(|n| project_control(n).is_some()).count();
+            log::info!(
+                "Native creation stalled provider={provider} home_heading={heading} project_selectors={selectors} routed_picker={} directory_pressed={chose_directory}",
+                picker_project.is_some()
+            );
+            if let Some(tool) = muster_agent::ax_recovery::creation(provider, tree.len()).await {
+                guard.check()?;
+                if !windows(&root).contains(&window) || has_dialog(&nodes(&window)?) {
+                    return Err(conflict("Native window changed during recovery"));
+                }
+                if let Some(fresh) = unique(&window, |n| new_page(provider, n))? {
+                    let refreshed = root.query_renderer(&fresh);
+                    log::info!("Native creation recovery tool={tool:?} renderer_query={refreshed}");
+                }
+                // Resolve every control again. Never repeat a navigation or selection.
+                continue;
+            }
         }
         if Instant::now() >= deadline {
             return Err(unavailable(
@@ -1652,6 +1843,19 @@ pub async fn submit(
 mod route_tests {
     use super::*;
     use BackgroundRoute::*;
+
+    #[test]
+    fn dismiss_is_identified_by_title_at_either_depth() {
+        let resolve = |buttons: &[&str]| {
+            notice_buttons(buttons, |v| Some(v.to_string())).map(|(_, dismiss)| dismiss.to_string())
+        };
+        for pair in [["Undo", "Dismiss"], ["Dismiss", "Undo"]] {
+            assert_eq!(resolve(&pair).as_deref(), Some("Dismiss"));
+        }
+        assert_eq!(resolve(&["Dismiss", "Dismiss"]), None);
+        assert_eq!(resolve(&["Continue", "Dismiss"]), None);
+        assert_eq!(resolve(&["Undo", "Dismiss", "Other"]), None);
+    }
 
     #[test]
     fn forms_precede_project_buttons_then_generic_new_chat() {

@@ -475,3 +475,11 @@ entry here: what changed, why, and how it was verified.
   constants are `ATTRIBUTE_UNSUPPORTED` and `ACTION_UNSUPPORTED`. Verified
   by the `failure` unit tests in `muster-agent`, which also pin both values
   to the header's.
+- 2026-12-22. A question panel lookup expired in both providers, and
+  repeated frame scans exhausted their node budget. The AX agent may
+  choose a bounded recovery tool inside the original native task. The
+  controller retains the target, form, user choice, write guard and delivery
+  record. A possible delivery permits evidence checks only. Replaying the
+  RPC could repeat a submission. Periodic reads share a cooldown. Verify
+  control recovery, changed input, incomplete trees, rate limiting and
+  delayed receipts separately from installed paired acceptance.

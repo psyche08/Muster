@@ -9,7 +9,7 @@ use core_foundation::base::CFType;
 use muster_agent::ax_engine::capture::{self, Capture, Descent, Facts, NodeRef};
 use muster_agent::ax_engine::failure::{AxFailure, Kind};
 use muster_agent::ax_engine::host::{AxHost, Enabled, Reading};
-use muster_agent::ax_engine::plan::NODE_LIMIT;
+use muster_agent::ax_engine::plan::capture_budget;
 use muster_agent::desktop_chat::{AxNode, AxTree};
 use muster_agent::native_scan::{ScanStop, ViewPlace};
 
@@ -203,11 +203,12 @@ fn walk(
         started: Instant::now(),
         read,
     };
+    let (limit, budget) = capture_budget(budget);
     let capture::Walked { capture, nodes } = capture::walk(
         &mut live,
         root.clone(),
         next_epoch(),
-        NODE_LIMIT,
+        limit,
         budget,
         descent,
     );

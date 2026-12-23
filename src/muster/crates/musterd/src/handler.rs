@@ -44,7 +44,12 @@ enum Access {
 
 impl Access {
     /// Requests that act on the console and so wait out a Locked Use window.
-    fn writes_console(&self) -> bool {
+    fn writes_console(&self, request: &Req) -> bool {
+        // The folder picker requires Agent control, but reads only filesystem
+        // metadata and provider registrations. It never drives the console.
+        if matches!(request, Req::DirectoryList(_)) {
+            return false;
+        }
         matches!(
             self,
             Access::AgentSession { control: true }
@@ -488,7 +493,7 @@ impl Handler for MusterHandler {
             };
             // Serialize all writes against a temporary-unlock transaction.
             // A normal request cannot slip in while its console is unlocked.
-            let _console_write = if (access.writes_console()
+            let _console_write = if (access.writes_console(&request)
                 || matches!(request, Req::DeviceSetCover(_)))
                 && !independent_session(&daemon, &request)
             {
@@ -1895,8 +1900,17 @@ async fn dispatch(
                         "inspect options",
                     )
                     .await?;
-                    crate::agent_bridge::inspect_chat_options(daemon.platform().as_ref(), app)
-                        .await?
+                    let inspect =
+                        crate::agent_bridge::inspect_chat_options(daemon.platform().as_ref(), app);
+                    #[cfg(target_os = "macos")]
+                    let inspect = crate::ax_recovery::guarded(
+                        daemon,
+                        app.profile().provider(),
+                        "options",
+                        "inspect_options",
+                        inspect,
+                    );
+                    inspect.await?
                 }
                 "ax-chat-mode" => {
                     // Local diagnosis: `<Claude|ChatGPT> <chat|code>`. Like
@@ -1936,8 +1950,17 @@ async fn dispatch(
                     let _app =
                         crate::agent_bridge::hold(daemon, app.profile(), kind, "switch mode")
                             .await?;
-                    crate::agent_bridge::set_chat_mode(daemon.platform().as_ref(), app, chat)
-                        .await?;
+                    let switch =
+                        crate::agent_bridge::set_chat_mode(daemon.platform().as_ref(), app, chat);
+                    #[cfg(target_os = "macos")]
+                    let switch = crate::ax_recovery::guarded(
+                        daemon,
+                        app.profile().provider(),
+                        "mode",
+                        "switch_mode",
+                        switch,
+                    );
+                    switch.await?;
                     format!(
                         "{} switched to {} mode",
                         r.arg.split_whitespace().next().unwrap_or(""),
@@ -1977,15 +2000,26 @@ async fn dispatch(
                     let _app =
                         crate::agent_bridge::hold_session(daemon, agent, &matches[0].id, "select")
                             .await?;
-                    muster_agent::native_navigation::restore::Navigation::with_window_scope(
-                        crate::agent_bridge::ensure_native(
-                            daemon,
-                            agent.clone(),
-                            &matches[0].id,
-                            false,
-                        ),
-                    )
-                    .await?;
+                    let target = &matches[0];
+                    let select =
+                        muster_agent::native_navigation::restore::Navigation::with_window_scope(
+                            crate::agent_bridge::ensure_native(
+                                daemon,
+                                agent.clone(),
+                                &target.id,
+                                false,
+                            ),
+                        );
+                    #[cfg(target_os = "macos")]
+                    let select = crate::ax_recovery::guarded(
+                        daemon,
+                        crate::agent_bridge::session_app(agent, &target.id)
+                            .map_or("", |(app, _)| app.provider()),
+                        &target.id,
+                        "select",
+                        select,
+                    );
+                    select.await?;
                     format!("AX selected {} ({})", matches[0].title, matches[0].id)
                 }
                 _ => daemon
@@ -2937,7 +2971,14 @@ async fn dispatch(
             }
         }
         Req::AgentHandoff(r) => Resp::AgentHandoff(crate::handoff::exchange(daemon, ctx, r)?),
-        Req::AgentMessages(r) => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+        Req::AgentMessages(r) => match &r.image {
+            Some(image) => Resp::FileContent(
+                agent_of(daemon)?
+                    .transcript_image(&r.session, image)
+                    .await?,
+            ),
+            None => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+        },
         // End process (ADR 0008): no window and no Locked Use; a CLI
         // session also skipped the console reservation (independent).
         // Boxed for the same reason as the organize arm below.
@@ -3264,10 +3305,50 @@ async fn cloud_operation(daemon: &Arc<Daemon>, request: Req, session: &str) -> R
 /// UI reads navigate the desktop too; the Locked Use owner calls this only
 /// after its signed operation is active, on the same guarded OS worker.
 async fn chat_control(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
-    muster_agent::native_navigation::restore::Navigation::with_window_scope(chat_control_in_window(
-        daemon, request,
-    ))
-    .await
+    #[cfg(target_os = "macos")]
+    let target = match &request {
+        Req::AgentChats(r) if r.full_history => chat_app(&r.provider)
+            .ok()
+            .filter(|app| *app == muster_agent::desktop_chat::ChatApp::Claude)
+            .map(|app| {
+                (
+                    app.profile().provider(),
+                    "catalog".to_owned(),
+                    "chat_history",
+                )
+            }),
+        Req::AgentChatOpen(r) => chat_app(&r.provider).ok().map(|app| {
+            (
+                app.profile().provider(),
+                if r.chat.is_empty() {
+                    "new_chat".to_owned()
+                } else {
+                    r.chat.clone()
+                },
+                "chat_open",
+            )
+        }),
+        Req::AgentChatOptions(r) => option_target(daemon, &r.session),
+        Req::AgentChatSetOptions(r) => option_target(daemon, &r.session),
+        _ => None,
+    };
+    let work = muster_agent::native_navigation::restore::Navigation::with_window_scope(
+        chat_control_in_window(daemon, request),
+    );
+    #[cfg(target_os = "macos")]
+    if let Some((provider, binding, operation)) = target {
+        return Box::pin(crate::ax_recovery::guarded(
+            daemon, provider, &binding, operation, work,
+        ))
+        .await;
+    }
+    work.await
+}
+
+#[cfg(target_os = "macos")]
+fn option_target(daemon: &Daemon, session: &str) -> Option<(&'static str, String, &'static str)> {
+    let (app, _) = crate::agent_bridge::session_app(daemon.agent()?, session)?;
+    (!app.local_interface()).then(|| (app.provider(), session.to_owned(), "chat_options"))
 }
 
 async fn chat_control_in_window(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
@@ -3561,14 +3642,14 @@ async fn claude_ax_fallback(
         crate::locked_use::navigation_is_covered()?,
         ownership,
         Default::default(),
-        async {
+        crate::ax_recovery::guarded(daemon, app.provider(), session, "claude_fallback", async {
             // The send was held without the window check for the peer.
             crate::agent_bridge::quiet_window(daemon, app).await?;
             quiet_before_send(agent, session).await?;
             agent.require_desktop_input(session)?;
             crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
             Ok(agent.send_to(session, text).await?)
-        },
+        }),
     )
     .await
 }
@@ -4131,8 +4212,14 @@ async fn native_operation(
             #[cfg(target_os = "macos")]
             let orca_fallen_back = orca_fallback.clone();
             let response = Box::pin(prepared_send(daemon, r, prepare, |r| async move {
+                let upload_session = r.session.clone();
                 let text = tokio::task::spawn_blocking(move || {
-                    muster_agent::attachments::prepare(&root, &r.text, &r.attachments)
+                    muster_agent::attachments::prepare_for_session(
+                        &root,
+                        &upload_session,
+                        &r.text,
+                        &r.attachments,
+                    )
                 })
                 .await
                 .map_err(|e| Error::Unavailable(e.to_string().into()))??;
@@ -4160,7 +4247,14 @@ async fn native_operation(
                         orca_fallen_back.store(true, std::sync::atomic::Ordering::Release);
                         let mark = mark?;
                         require_accessibility()?;
-                        return orca_ax_fallback(daemon, &agent, &r.session, &text, mark).await;
+                        return crate::ax_recovery::guarded(
+                            daemon,
+                            "orca-ide",
+                            &r.session,
+                            "orca_terminal",
+                            orca_ax_fallback(daemon, &agent, &r.session, &text, mark),
+                        )
+                        .await;
                     }
                     return Ok(sent?);
                 }
@@ -4353,7 +4447,9 @@ async fn native_operation(
     };
     #[cfg(target_os = "macos")]
     if let Some(app) = app {
-        return crate::navigation_restore::run(
+        let run =
+            crate::ax_recovery::task(Arc::downgrade(daemon), app.provider(), &destination, false);
+        let result = crate::navigation_restore::run(
             daemon,
             app,
             Some(&destination),
@@ -4364,9 +4460,51 @@ async fn native_operation(
             } else {
                 Default::default()
             },
-            operation,
+            run.clone().scope(operation),
         )
         .await;
+        let status = match &result {
+            Ok(Resp::OpResult(r)) => {
+                Status::try_from(r.status).map_or("unknown", |s| s.as_str_name())
+            }
+            Ok(_) => "ok",
+            Err(_) => "error",
+        };
+        let failed = match &result {
+            Ok(Resp::OpResult(r)) => matches!(
+                Status::try_from(r.status),
+                Ok(Status::Rejected | Status::Unknown)
+            ),
+            Ok(_) => false,
+            Err(_) => true,
+        };
+        if failed && !run.used() {
+            // No safe, more specific tool applied. Check the original
+            // operation only. Never resubmit from a terminal error.
+            use muster_agent::ax_recovery::{Stage, Tool, request};
+            if run
+                .clone()
+                .scope(request(app.provider(), &destination, Stage::Receipt, 0))
+                .await
+                == Some(Tool::Verify)
+            {
+                if what == "send" {
+                    let guard = agent.desktop_write_guard(&destination);
+                    guard.reconcile();
+                    log::info!("ax_recovery verify send_pending={}", guard.is_unconfirmed());
+                } else {
+                    let observed = agent.refresh_interactions(&destination).await.is_ok();
+                    log::info!("ax_recovery verify observation={observed}");
+                }
+            }
+        }
+        if run.used() || failed {
+            log::info!(
+                "ax_recovery operation={what} op={op_id:?} attempted={} outcome={status}",
+                run.used()
+            );
+        }
+        return result;
     }
     operation.await
 }
@@ -5500,11 +5638,30 @@ mod setup_permission_tests {
 mod native_create_access_tests {
     use super::*;
     #[test]
+    fn directory_list_requires_control_without_writing_the_console() {
+        let request = Req::DirectoryList(v1::DirectoryListRequest {
+            places: true,
+            ..Default::default()
+        });
+        let access = access_for(&request);
+        assert!(matches!(
+            access,
+            Access::Need(Permission::Agent {
+                provider: None,
+                control: true
+            })
+        ));
+        assert!(!access.writes_console(&request));
+        assert!(muster_proto::locked_use::operation(&request).is_none());
+    }
+
+    #[test]
     fn desktop_creation_needs_control_of_its_provider() {
-        let access = access_for(&Req::AgentNativeCreate(v1::AgentNativeCreateRequest {
+        let request = Req::AgentNativeCreate(v1::AgentNativeCreateRequest {
             provider: "claude".into(),
             ..Default::default()
-        }));
+        });
+        let access = access_for(&request);
         assert!(matches!(
             access,
             Access::Need(Permission::Agent {
@@ -5513,7 +5670,7 @@ mod native_create_access_tests {
             }) if provider == "claude"
         ));
         // It acts on the console, so it waits out a Locked Use window.
-        assert!(access.writes_console());
+        assert!(access.writes_console(&request));
     }
 }
 
@@ -5762,7 +5919,7 @@ mod end_process_tests {
         let request = Req::AgentEndProcess(end(DESKTOP, "op"));
         let access = access_for(&request);
         assert!(matches!(access, Access::AgentSession { control: true }));
-        assert!(access.writes_console());
+        assert!(access.writes_console(&request));
         assert!(!needs_presence(&request));
         assert!(muster_proto::locked_use::operation(&request).is_none());
         assert_eq!(capability_of(&request), Some(Capability::EndProcess));

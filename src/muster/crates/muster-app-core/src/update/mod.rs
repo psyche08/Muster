@@ -125,6 +125,10 @@ pub enum Msg {
         seq: u64,
         result: Result<v1::ReportFiled, Error>,
     },
+    NewSessionPlaces {
+        seq: u64,
+        result: Result<Vec<app::NewSessionPlace>, Error>,
+    },
     /// A folder listing for the new-session form (ADR 0020).
     NewSessionListed {
         seq: u64,
@@ -391,7 +395,7 @@ pub enum Msg {
         token: CancellationToken,
         device: String,
         session: String,
-        event: v1::agent_event::Ev,
+        event: Box<v1::agent_event::Ev>,
     },
     WatchEnded {
         what: &'static str,
@@ -683,7 +687,10 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::TerminalCreate(c) => terminals::intent_terminal_create(state, ctx, c),
         It::TerminalResize(r) => terminals::intent_terminal_resize(state, ctx, r),
         It::OpenFiles(o) => open_files(state, ctx, o.path),
-        It::OpenFile(o) => open_file(state, ctx, o.path),
+        It::OpenFile(o) => match o.image {
+            Some(image) => files::open_image(state, ctx, image, o.preview),
+            None => open_file(state, ctx, o.path),
+        },
         It::OpenChange(o) => open_change(state, o),
         It::OpenFileLink(o) => files::intent_open_file_link(state, ctx, o),
         It::OpenGit(o) => open_git(state, ctx, o.diff_commit),
@@ -1236,7 +1243,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             session,
             event,
-        } => agents::msg_agent_event(state, ctx, token, device, session, event),
+        } => agents::msg_agent_event(state, ctx, token, device, session, *event),
         Msg::WatchEnded {
             what,
             device,
@@ -1254,6 +1261,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             result,
         } => report::prepared(state, seq, device, result),
         Msg::ReportFiled { seq, result } => report::filed(state, seq, result),
+        Msg::NewSessionPlaces { seq, result } => new_session::refreshed(state, seq, result),
         Msg::NewSessionListed {
             seq,
             device,

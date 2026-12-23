@@ -33,10 +33,9 @@ pub const O_TRUNC: i32 = 0x400;
 /// A process's code-signing flags (`<kern/cs_blobs.h>`). A signing
 /// identity counts only while the signature is valid, the process is
 /// signed and no debugger has changed its code. Outside Apple's platform it
-/// also needs the hardened runtime with library validation in force, so no
-/// other team's library runs under it, and neither `get-task-allow` nor an
-/// invalid-page allowance, so no other process may drive it through its
-/// task port (see `signature_trusted`).
+/// also needs the hardened runtime and neither `get-task-allow` nor an
+/// invalid-page allowance. Library validation is required for an ancestor
+/// to confer access by signature (ADR 0023).
 pub const CS_VALID: u32 = 0x0000_0001;
 pub const CS_GET_TASK_ALLOW: u32 = 0x0000_0004;
 pub const CS_FORCED_LV: u32 = 0x0000_0010;
@@ -865,7 +864,7 @@ impl CompiledRule {
                 {
                     return false;
                 }
-                let trusted = signature_trusted(ancestor);
+                let trusted = ancestor_signature_trusted(ancestor);
                 if stops
                     .allowed
                     .iter()
@@ -929,23 +928,22 @@ fn claims(listed: &Allowed, process: &Process) -> bool {
     }
 }
 
-/// Whether the process's signing identity (team, signing identifier,
-/// cdhash, platform) may be believed. Code of another team runs under a
-/// process's identity when it loads that team's library, which library
-/// validation prevents (`com.apple.security.cs.disable-library-validation`
-/// keeps the hardened runtime but clears `CS_FORCED_LV`), or when another
-/// process drives it through its task port, which the hardened runtime
-/// without `get-task-allow` prevents. Such a process matches only a path
-/// exception. Apple's platform binaries are trusted while valid and not
-/// debugged.
+/// Direct access trusts the signed executable, including any plug-ins it
+/// loads. Disabling library validation need not disable hardened runtime.
 fn signature_trusted(process: &Process) -> bool {
     let flags = process.codesigning_flags;
     let valid =
         flags & (CS_VALID | CS_SIGNED) == (CS_VALID | CS_SIGNED) && flags & CS_DEBUGGED == 0;
-    let sealed = flags & CS_RUNTIME != 0
-        && flags & (CS_REQUIRE_LV | CS_FORCED_LV) != 0
-        && flags & (CS_GET_TASK_ALLOW | CS_INVALID_ALLOWED) == 0;
-    valid && (process.platform_binary || sealed)
+    let hardened = flags & CS_RUNTIME != 0 && flags & (CS_GET_TASK_ALLOW | CS_INVALID_ALLOWED) == 0;
+    valid && (process.platform_binary || hardened)
+}
+
+/// A non-platform host that can load another team's libraries cannot
+/// vouch for a different executable through a `tree:` signature entry.
+fn ancestor_signature_trusted(process: &Process) -> bool {
+    signature_trusted(process)
+        && (process.platform_binary
+            || process.codesigning_flags & (CS_REQUIRE_LV | CS_FORCED_LV) != 0)
 }
 
 /// Another name for a mount point, a mounted directory or a new root,
@@ -2095,6 +2093,60 @@ mod tests {
     }
 
     #[test]
+    fn a_hardened_accessor_can_match_each_signature_without_library_validation() {
+        let accessor = Process {
+            codesigning_flags: 0x2201_0301,
+            cdhash: Some(&[0x11; 20]),
+            ..tool()
+        };
+        let policy = |allowed: &str, refused: &[&str]| {
+            compile(vec![Rule {
+                allowed: vec![allowed.parse().unwrap()],
+                refused: refused.iter().map(|entry| entry.parse().unwrap()).collect(),
+                ..rule(
+                    "agents",
+                    "/Users/example/.claude",
+                    Scope::Subtree,
+                    &[Operation::Read],
+                )
+            }])
+        };
+        for (entry, mismatch) in [
+            (
+                "team:ABCDE12345",
+                Process {
+                    team_id: b"ZZZZZ99999",
+                    ..accessor
+                },
+            ),
+            (
+                "signing:ABCDE12345:com.example.tool",
+                Process {
+                    signing_id: b"com.example.other",
+                    ..accessor
+                },
+            ),
+            (
+                "cdhash:1111111111111111111111111111111111111111",
+                Process {
+                    cdhash: Some(&[0x22; 20]),
+                    ..accessor
+                },
+            ),
+        ] {
+            let rules = policy(entry, &[]);
+            let read = |process| read_with(&rules, process, Ancestry::Unknown).decision;
+            assert_eq!(read(accessor), Decision::Allow, "{entry}");
+            assert_eq!(read(mismatch), Decision::Deny, "{entry}");
+        }
+        let blocked = policy("team:ABCDE12345", &["signing:ABCDE12345:com.example.tool"]);
+        assert_eq!(
+            read_with(&blocked, accessor, Ancestry::Unknown).decision,
+            Decision::Deny
+        );
+    }
+
+    #[test]
     fn signature_exceptions_need_a_hardened_process() {
         let mut protected = rule(
             "r1",
@@ -2121,16 +2173,22 @@ mod tests {
         // with library validation forced or required.
         assert_eq!(with(0x2201_0311), Decision::Allow);
         assert_eq!(with(0x2201_7B01), Decision::Allow);
-        // Valid and signed, but anyone may inject a library into it.
+        // A valid signature alone does not establish hardened runtime.
         assert_eq!(with(CS_VALID | CS_SIGNED), Decision::Deny);
         assert_eq!(
             with(CS_VALID | CS_SIGNED | CS_HARD | CS_KILL),
             Decision::Deny
         );
-        // Hardened runtime with disable-library-validation keeps
-        // CS_RUNTIME, CS_HARD and CS_KILL but loads any team's library.
-        assert_eq!(with(0x2201_1301), Decision::Deny);
-        assert_eq!(with(0x2201_0301), Decision::Deny);
+        // No library validation. All other signature checks still apply.
+        assert_eq!(with(0x2201_1301), Decision::Allow);
+        let flags = 0x2201_0301;
+        assert_eq!(with(flags), Decision::Allow);
+        for required in [CS_VALID, CS_SIGNED, CS_RUNTIME] {
+            assert_eq!(with(flags & !required), Decision::Deny);
+        }
+        for forbidden in [CS_DEBUGGED, CS_GET_TASK_ALLOW, CS_INVALID_ALLOWED] {
+            assert_eq!(with(flags | forbidden), Decision::Deny);
+        }
         // Library validation without the hardened runtime can be debugged.
         assert_eq!(with(0x2200_2201), Decision::Deny);
         // get-task-allow (a Debug build) lets another process drive it.
@@ -3038,9 +3096,13 @@ mod tests {
         // A terminal of the allowed team without library validation could
         // run another team's code: it does not vouch for its children.
         let loose = Process {
-            codesigning_flags: CS_VALID | CS_SIGNED | CS_RUNTIME,
+            codesigning_flags: 0x2201_0301,
             ..terminal()
         };
+        assert_eq!(
+            read_with(&rules, loose, Ancestry::Unknown).decision,
+            Decision::Allow
+        );
         let ancestors = [loose, launchd()];
         assert_eq!(
             read_with(&rules, shell_rm(), Ancestry::Known(&ancestors)).decision,

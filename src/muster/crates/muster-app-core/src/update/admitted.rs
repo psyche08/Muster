@@ -31,15 +31,18 @@ fn counts(chat: &Chat, texts: &[String]) -> Vec<(usize, usize)> {
         if message.role != "user" || message.kind != "text" {
             continue;
         }
-        let recorded = muster_agent::queue::normalize(&message.text);
+        let visible = muster_agent::attachments::display(&message.text);
+        let recorded = muster_agent::queue::normalize(&visible);
+        let boundary = muster_agent::attachments::codex_boundary_spaces(&recorded);
         for (index, text) in texts.iter().enumerate() {
             if text == &recorded
                 || (chat.session.provider == "codex"
-                    && muster_agent::receipt::text_matches(
-                        muster_agent::codex::PROVIDER,
-                        text,
-                        &recorded,
-                    ))
+                    && (text == boundary
+                        || muster_agent::receipt::text_matches(
+                            muster_agent::codex::PROVIDER,
+                            text,
+                            &recorded,
+                        )))
             {
                 found[index].0 += 1;
             }

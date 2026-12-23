@@ -126,7 +126,9 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
      or Claude's sidebar "New" button in a Code window;
    - Codex only: the home form's project picker
      (`native_create/codex_picker.rs`), which searches for the exact
-     project label and presses only a unique match;
+     project label and presses only a unique match. An empty home page
+     may offer Choose project before any project is selected. That popup
+     alone cannot establish the destination (ADR 0030);
    - the directory route (below), after a focus check.
 5. Prove the form: the exact new-session page, local mode, the selected
    project or environment, the full directory and an empty composer.
@@ -135,7 +137,13 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
 
 A window may take up to 90 s (`WINDOW_STARTUP`) to show its renderer. A
 window qualifies only with no sheet or in-app dialog and exactly one empty
-composer. Codex keeps one Muster-allocated window per Codex process and
+composer. Before navigation, AX recovery may dismiss the exact, unchanged
+Claude automatic model upgrade notice through its Dismiss button and must
+then verify the window again (ADR 0032). The only open dialog allowed
+is the verified Codex home project dialog (ADR 0031). On a failed route the AX Agent can request a fresh form read.
+An existing empty search permits only an already visible exact project
+selection, without typing, clearing or dismissing the dialog. Codex keeps
+one Muster-allocated window per Codex process and
 daemon run (`CODEX_WINDOW`), matched again before every reuse. Claude
 prefers its unique main shell, found by the bundle's main-renderer URL.
 

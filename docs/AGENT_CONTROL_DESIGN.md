@@ -426,7 +426,13 @@ Internal notifications and sidechain records do not retire human questions.
 A complete transcript rewrite retires stale cards; a temporarily unreadable
 source keeps them and blocks writes that cannot be revalidated.
 
-**Submitting an option** needs an unchanged source interaction, a verified
+**Closing replies.** If Form recovery sees a complete tree with one
+composer and no closing question or choices, a selected plain wrap-up
+reply may use the same guarded composer. Only the selected label is sent.
+The operation must still be unsubmitted. Native actions and ambiguous
+cards require their own controls ([ADR 0025](adr/0025-reply-and-upload-display.md)).
+
+**Submitting an option on a card** needs an unchanged source interaction, a verified
 session, and enabled, unique controls. The adapter handles separate question
 text and the combined recap-plus-question node. It refuses ambiguous cards
 and controls outside the card. An action name never runs a shell command.
@@ -497,3 +503,19 @@ keeps profile strings and replaces other text, and are kept as fixtures in
 - Never submit a test answer to a real work conversation. A combined
   option-and-Other answer from a phone has been confirmed on a live card;
   multi-page Claude and Codex cards still need a live unanswered card.
+
+## Native AX agent recovery
+
+A native Codex or Claude operation may ask the configured AX agent for
+one recovery tool. The native controller re-reads the target and enforces
+its original guards. The model cannot supply text, answers, coordinates
+or a different session. After possible delivery only evidence is checked.
+A diagnostic records the stage, decision and outcome without window content.
+Background observation is read-only and rate limited.
+Creation uses the ledger operation until a session exists. A stalled form
+asks for recovery while the original console grant is live. The admitted
+Locked Use worker can consult the advisor under its own cancellation and
+permission checks. An observer or external add-on cannot use that grant.
+Chat navigation and options, suggestions and idle compaction share the
+same one-turn limit and evidence-only fallback. The Orca terminal AX
+fallback can request evidence verification only (ADR 0030).

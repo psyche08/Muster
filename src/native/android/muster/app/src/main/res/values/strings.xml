@@ -203,6 +203,7 @@
     <string name="new_session_catboss_hint">The session runs through the CatBoss gateway on that device with this model.</string>
     <string name="new_session_model_hint">Leave empty for the provider\'s own default. The list shows models this provider offered before.</string>
     <string name="new_session_first_message">First message</string>
+    <string name="new_session_unlocked">Unlock the Mac before creating this session. The app must be ready to receive the first message.</string>
     <string name="new_session_first_message_hint">Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.</string>
     <string name="new_session_folders">Folders</string>
     <string name="new_session_up_to">Up to %1$s</string>

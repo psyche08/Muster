@@ -672,6 +672,80 @@ impl<E> Tree<E> {
                         && self.command(form, cards.next).is_some())))
     }
 
+    /// A recovered, complete capture can prove the entire closing card is
+    /// absent. An incomplete or ambiguous card cannot authorize a reply.
+    pub fn missing_wrap_reply<'a>(
+        &self,
+        pending: &PendingInteraction,
+        plan: &'a AnswerPlan,
+        cards: &Questions,
+    ) -> Option<&'a str> {
+        if !crate::claude_cards::is_wrap(pending)
+            || pending.kind != "question"
+            || pending.questions[0] != plan.question
+            || !plan.question.allow_text
+            || plan.question.multi_select
+            || !plan.text.is_empty()
+            || self.nodes.iter().filter(|n| n.composer).count() != 1
+        {
+            return None;
+        }
+        let [label] = plan.labels.as_slice() else {
+            return None;
+        };
+        let mut selected = plan
+            .question
+            .options
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| &o.label == label);
+        let (index, option) = selected.next()?;
+        if selected.next().is_some()
+            || option.id != index.to_string()
+            || label.trim().is_empty()
+            || !crate::claude_cards::reply_text(label)
+            || label.chars().any(char::is_control)
+        {
+            return None;
+        }
+        let prompt = normalized(&plan.question.prompt);
+        let options = option_names(&plan.question, cards);
+        if prompt.is_empty()
+            || self.nodes.iter().enumerate().any(|(i, n)| {
+                n.labels.iter().any(|l| {
+                    !l.is_empty()
+                        && (l.contains(&prompt)
+                            || (l.chars().count() >= 8 && prompt.contains(l))
+                            || plan.question.options.iter().any(|o| l == &o.label))
+                }) || (self.control(i, false) && options.iter().any(|o| self.choice_named(i, o)))
+            })
+        {
+            return None;
+        }
+        Some(label)
+    }
+
+    /// The AX agent's form tool can additionally prove a prompt split
+    /// across sibling static texts. Keep the same choice, recap, unique
+    /// form, composer boundary and submit requirements.
+    pub fn recovered_form(
+        &self,
+        pending: &PendingInteraction,
+        question: &InteractionQuestion,
+        cards: &Questions,
+        require_submit: bool,
+    ) -> Option<Form> {
+        let labels = self.prompt_labels(pending, question);
+        let form = self.form_labels(
+            question,
+            cards,
+            &labels,
+            crate::claude_cards::is_wrap(pending).then_some(pending.prompt.as_str()),
+            true,
+        )?;
+        (!require_submit || self.command(&form, cards.submit).is_some()).then_some(form)
+    }
+
     pub fn ready_form(
         &self,
         pending: &PendingInteraction,
@@ -812,6 +886,37 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn ax_recovery_resolves_only_complete_split_questions() {
+        let q = question("0", "Continue now?");
+        let pending = PendingInteraction {
+            questions: vec![q.clone()],
+            ..Default::default()
+        };
+        let mut tree = Tree {
+            nodes: vec![
+                node(None, "AXGroup", ""),
+                node(Some(0), "AXGroup", ""),
+                node(Some(1), "AXStaticText", "Continue"),
+                node(Some(1), "AXStaticText", "now?"),
+                node(Some(0), "AXButton", "Yes"),
+            ],
+        };
+        assert!(tree.ready_form(&pending, &q, claude(), false).is_none());
+        assert_eq!(
+            tree.recovered_form(&pending, &q, claude(), false)
+                .unwrap()
+                .choices,
+            [4]
+        );
+        assert!(tree.recovered_form(&pending, &q, claude(), true).is_none());
+        tree.nodes.push(node(Some(1), "AXStaticText", "more"));
+        assert!(tree.recovered_form(&pending, &q, claude(), false).is_none());
+        tree.nodes.pop();
+        tree.nodes.push(node(Some(0), "AXButton", "Yes"));
+        assert!(tree.recovered_form(&pending, &q, claude(), false).is_none());
+    }
+
     fn collapsed_question(label: &str) -> (Tree, PendingInteraction) {
         // Reduced structure from the installed frontend's question wrapper:
         // question text and an Answer question button reopen its reply panel.
@@ -1528,6 +1633,42 @@ mod tests {
         twice.nodes[8] = node(Some(1), "AXButton", "Next");
         let form = twice.form_for(&pending, &first, cards).unwrap();
         assert_eq!(twice.command(&form, cards.next), None);
+    }
+
+    #[test]
+    fn missing_wrap_reply_requires_a_plain_choice_and_an_absent_card() {
+        let mut p = crate::claude_cards::wrap_up(&serde_json::json!({"recap":"Checked.","ask":"Continue the example?","actions":[{"label":"Proceed","message":"Longer provider text"},{"label":"Wait"}]}),"w","s").unwrap();
+        let mut tree = Tree {
+            nodes: vec![
+                node(None, "AXWebArea", ""),
+                node(Some(0), "AXTextArea", "Prompt"),
+            ],
+        };
+        tree.nodes[1].composer = true;
+        let plan = |p: &PendingInteraction| AnswerPlan {
+            question: p.questions[0].clone(),
+            labels: vec![p.questions[0].options[0].label.clone()],
+            text: String::new(),
+        };
+        assert_eq!(
+            tree.missing_wrap_reply(&p, &plan(&p), claude()),
+            Some("Proceed")
+        );
+        for text in ["Continue the example?", "Continue the", "Wait"] {
+            tree.nodes.push(node(Some(0), "AXStaticText", text));
+            assert!(tree.missing_wrap_reply(&p, &plan(&p), claude()).is_none());
+            tree.nodes.pop();
+        }
+        let original = plan(&p);
+        p.questions[0].options[0].id = "action:commit".into();
+        assert!(tree.missing_wrap_reply(&p, &original, claude()).is_none());
+        assert!(tree.missing_wrap_reply(&p, &plan(&p), claude()).is_none());
+        p.questions[0].options[0].id = "0".into();
+        p.questions[0].options[0].label = "/command".into();
+        assert!(tree.missing_wrap_reply(&p, &plan(&p), claude()).is_none());
+        p.questions[0].options[0].label = "Proceed".into();
+        tree.nodes[1].composer = false;
+        assert!(tree.missing_wrap_reply(&p, &plan(&p), claude()).is_none());
     }
 
     #[test]

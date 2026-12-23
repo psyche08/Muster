@@ -119,7 +119,7 @@ fn normalized_reply(s: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-fn reply_text(v: &str) -> bool {
+pub(crate) fn reply_text(v: &str) -> bool {
     static INVISIBLE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\p{Default_Ignorable_Code_Point}").unwrap()
     });

@@ -938,6 +938,9 @@
   <data name="new_session_places" xml:space="preserve">
     <value>最近、项目与环境</value>
   </data>
+  <data name="new_session_unlocked" xml:space="preserve">
+    <value>请先解锁目标 Mac，并确保应用可以接收首条消息。</value>
+  </data>
   <data name="new_session_prompt_help" xml:space="preserve">
     <value>在那台 Mac 上的应用中打开新会话并发送这条消息。若那台 Mac 已锁定，Muster 会检查你的锁屏操作权限。</value>
   </data>

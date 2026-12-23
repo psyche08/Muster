@@ -965,7 +965,7 @@ fn watch_agent_traced(
                                 token: token.clone(),
                                 device: device.clone(),
                                 session: session_id.clone(),
-                                event,
+                                event: Box::new(event),
                             }));
                         }
                         event => queued.push_back(event),
@@ -1108,7 +1108,7 @@ fn watch_agent_traced(
                             token: token.clone(),
                             device: device.clone(),
                             session: session_id.clone(),
-                            event,
+                            event: Box::new(event),
                         }));
                     }
                     next = match queued.pop_front() {
@@ -1376,7 +1376,8 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
     if !request.release_unconfirmed.is_empty() {
         super::admitted::release(state);
     }
-    super::admitted::admit(state, &request.op_id, &request.text);
+    let caption = muster_agent::attachments::caption(&request.text, &request.attachments);
+    super::admitted::admit(state, &request.op_id, &caption);
     diagnostic.event("validated");
     op_request(state, ctx, "send", device, Req::AgentSend(request));
 }

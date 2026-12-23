@@ -18,6 +18,8 @@ struct NewSessionSheet: View {
     @State private var catboss = false
     @State private var browsing = false
     @State private var restored = false
+    @State private var restoringTarget = false
+    @State private var search = ""
 
     private var device: Muster_App_NewSessionDevice? { form.devices.first { $0.deviceID == form.deviceID } }
     private var provider: Muster_App_NewSessionProvider? { device?.providers.first { $0.id == form.provider } }
@@ -29,6 +31,77 @@ struct NewSessionSheet: View {
         return !folder.isEmpty && (!provider.needsPrompt || !typed.isEmpty) && (!catboss || !model.isEmpty)
     }
 
+    private var placesTitle: LocalizedStringKey {
+        switch form.placeKind {
+        case "project": "Codex projects"
+        case "environment": "Claude environments"
+        case "workspace": "Recent workspaces"
+        default: "Recent folders"
+        }
+    }
+
+    private var matches: [Muster_App_NewSessionPlace] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty ? form.places : form.places.filter {
+            $0.name.localizedStandardContains(query) || $0.path.localizedStandardContains(query)
+        }
+    }
+
+    @ViewBuilder private func choices(_ items: [Muster_App_NewSessionProvider]) -> some View {
+        ForEach(items, id: \.id) { item in
+            Button {
+                core.newSessionSelect(device: form.deviceID, provider: item.id)
+            } label: {
+                Label(item.label, systemImage: item.id == form.provider ? "checkmark" :
+                        item.kind == "app" ? "macwindow" : "terminal")
+            }
+        }
+    }
+
+    private var placePicker: some View {
+        Section {
+            HStack {
+                Text(placesTitle).font(.headline)
+                Spacer()
+                if form.placesLoading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button {
+                        if form.places.contains(where: { $0.path == directory }) { directory = "" }
+                        search = ""
+                        core.newSessionSelect(device: form.deviceID, provider: form.provider)
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise").labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("new-session-refresh")
+                }
+            }
+            if !form.placesError.isEmpty {
+                Label(form.placesError, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            } else if !form.placesLoading {
+                if form.places.isEmpty {
+                    Text("No saved locations for this provider").foregroundStyle(.secondary)
+                } else {
+                    if form.places.count > 5 || !search.isEmpty {
+                        HStack {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            TextField("Search names or paths", text: $search).autocorrectionDisabled()
+                        }
+                    }
+                    let visible = matches
+                    if visible.isEmpty { Text("No matches").foregroundStyle(.secondary) }
+                    ForEach(visible, id: \.path) { place in
+                        Button { directory = place.path } label: {
+                            PlaceRow(place: place, chosen: directory == place.path)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -38,12 +111,20 @@ struct NewSessionSheet: View {
                             Text(d.isSelf ? String(localized: "\(d.name) (this device)") : d.name).tag(d.deviceID)
                         }
                     }
-                    Picker("Provider", selection: Binding(get: { form.provider }, set: { core.newSessionSelect(device: form.deviceID, provider: $0) })) {
-                        ForEach(device?.providers ?? [], id: \.id) { p in
-                            Label(p.label, systemImage: p.kind == "app" ? "macwindow" : "terminal").tag(p.id)
+                    LabeledContent("Provider") {
+                        Menu {
+                            let items = device?.providers ?? []
+                            let apps = items.filter { $0.kind == "app" }
+                            let cli = items.filter { $0.kind == "cli" }
+                            if !apps.isEmpty { Section("Desktop apps") { choices(apps) } }
+                            if !cli.isEmpty { Section("Command line") { choices(cli) } }
+                        } label: {
+                            Label(provider?.label ?? "–", systemImage: isCLI ? "terminal" : "macwindow")
                         }
+                        .accessibilityIdentifier("new-session-provider")
                     }
                 }
+                if provider != nil { placePicker }
                 Section {
                     TextField("Absolute folder on \(device?.name ?? String(localized: "the device"))", text: $directory)
                         .font(.system(.body, design: .monospaced))
@@ -60,42 +141,36 @@ struct NewSessionSheet: View {
                 } header: {
                     Text("Folder")
                 }
-                if !form.places.isEmpty {
-                    Section("Recent, projects and environments") {
-                        ForEach(Array(form.places.enumerated()), id: \.offset) { _, place in
-                            Button { directory = place.path } label: { PlaceRow(place: place, chosen: directory == place.path) }
-                                .buttonStyle(.plain)
-                        }
-                    }
-                }
-                Section {
-                    HStack {
-                        TextField(form.selectsOrcaAgent ? "Orca Agent ID" : catboss ? "CatBoss model ID" : "Model (provider default)", text: $model)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                            #endif
-                        if !form.models.isEmpty && !catboss {
-                            Menu {
-                                Button("Provider default") { model = "" }
-                                ForEach(form.models, id: \.self) { name in Button(name) { model = name } }
-                            } label: {
-                                Image(systemName: "chevron.up.chevron.down")
+                if !form.fixedTarget {
+                    Section {
+                        HStack {
+                            TextField(form.selectsOrcaAgent ? "Orca Agent ID" : catboss ? "CatBoss model ID" : "Model (provider default)", text: $model)
+                                .autocorrectionDisabled()
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                #endif
+                            if !form.models.isEmpty && !catboss {
+                                Menu {
+                                    Button("Provider default") { model = "" }
+                                    ForEach(form.models, id: \.self) { name in Button(name) { model = name } }
+                                } label: {
+                                    Image(systemName: "chevron.up.chevron.down")
+                                }
+                                .accessibilityLabel(form.selectsOrcaAgent ? "Choose an Orca agent" : "Choose a model")
                             }
-                            .accessibilityLabel(form.selectsOrcaAgent ? "Choose an Orca agent" : "Choose a model")
                         }
+                        if isCLI {
+                            Toggle("Use the CatBoss gateway", isOn: $catboss)
+                        }
+                    } header: {
+                        Text(form.selectsOrcaAgent ? "Orca Agent" : "Model")
+                    } footer: {
+                        Text(form.selectsOrcaAgent
+                             ? "Enter an installed agent ID, such as dsh, or leave blank for the Orca default. The Mac checks availability before creating the chat."
+                             : catboss
+                             ? "The session runs through the CatBoss gateway on that device with this model."
+                             : "Leave empty for the provider's own default. The list shows models this provider offered before.")
                     }
-                    if isCLI {
-                        Toggle("Use the CatBoss gateway", isOn: $catboss)
-                    }
-                } header: {
-                    Text(form.selectsOrcaAgent ? "Orca Agent" : "Model")
-                } footer: {
-                    Text(form.selectsOrcaAgent
-                         ? "Enter an installed agent ID, such as dsh, or leave blank for the Orca default. The Mac checks availability before creating the chat."
-                         : catboss
-                         ? "The session runs through the CatBoss gateway on that device with this model."
-                         : "Leave empty for the provider's own default. The list shows models this provider offered before.")
                 }
                 if provider?.needsPrompt == true {
                     Section {
@@ -103,7 +178,11 @@ struct NewSessionSheet: View {
                     } header: {
                         Text("First message")
                     } footer: {
-                        Text("Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.")
+                        if form.requiresUnlocked {
+                            Text("Unlock the Mac before creating this session. The app must be ready to receive the first message.")
+                        } else {
+                            Text("Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.")
+                        }
                     }
                 }
             }
@@ -131,21 +210,30 @@ struct NewSessionSheet: View {
                 }
             }
             .onAppear {
-                if !restored, let draft {
-                    restored = true
+                guard !restored else { return }
+                restored = true
+                if let draft, form.devices.contains(where: { d in
+                    d.deviceID == draft.deviceID && d.providers.contains { $0.id == draft.provider }
+                }) {
+                    restoringTarget = draft.deviceID != form.deviceID || draft.provider != form.provider
                     directory = draft.directory; prompt = draft.prompt; model = draft.model
                     core.newSessionSelect(device: draft.deviceID, provider: draft.provider)
                 } else {
                     core.newSessionSelect()
                 }
             }
-            .onChange(of: form.provider) { _, next in
-                if !isCLI { catboss = false }
-                if next != draft?.provider { model = "" }
+            .onChange(of: [form.deviceID, form.provider]) { _, _ in
+                search = ""
+                catboss = false
+                browsing = false
+                defer { restoringTarget = false }
+                if restoringTarget, draft?.deviceID == form.deviceID, draft?.provider == form.provider { return }
+                directory = ""
+                model = ""
             }
         }
         #if os(macOS)
-        .frame(minWidth: 440, minHeight: 520)
+        .frame(minWidth: 480, minHeight: 560)
         #endif
     }
 }
@@ -155,13 +243,10 @@ private struct PlaceRow: View {
     let chosen: Bool
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: place.kind == "recent" ? "clock" : place.kind == "project" ? "shippingbox" : "square.stack.3d.up")
-                .frame(width: 20).foregroundStyle(.secondary)
+            Image(systemName: place.kind == "recent" ? "clock" : place.kind == "project" ? "folder" : "square.stack.3d.up")
+                .frame(width: 20).foregroundStyle(chosen ? Color.accentColor : Color.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(place.name).lineLimit(1)
-                    Text(place.detail).font(.caption2).foregroundStyle(.secondary)
-                }
+                Text(place.name).fontWeight(chosen ? .semibold : .regular).lineLimit(1)
                 Text(place.path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
