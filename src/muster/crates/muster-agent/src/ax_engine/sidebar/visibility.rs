@@ -52,13 +52,11 @@ pub fn observe<H: AxHost + ?Sized>(
         return None;
     }
     let nodes = &area.tree.nodes;
-    let mut buttons = nodes
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| n.role == "AXButton" && n.label() == "Show sidebar");
+    let mut buttons = nodes.iter().enumerate().filter(|(_, n)| {
+        n.role == "AXButton" && matches!(n.label(), "Show sidebar" | "Hide sidebar")
+    });
     let (i, button) = buttons.next()?;
     if buttons.next().is_some()
-        || button.title != "Show sidebar"
         || button.description != button.title
         || !button.url.is_empty()
         || area.facts[i].enabled != Some(true)
@@ -81,9 +79,10 @@ pub fn observe<H: AxHost + ?Sized>(
         .any(|n| n.role == "AXRadioGroup" && n.label() == "Mode");
     let state = match (rows.next(), mode) {
         (None, false)
-            if nodes
-                .iter()
-                .all(|n| matches!(n.role.as_str(), "AXGroup" | "AXButton")) =>
+            if button.title == "Show sidebar"
+                && nodes
+                    .iter()
+                    .all(|n| matches!(n.role.as_str(), "AXGroup" | "AXButton")) =>
         {
             Visibility::Collapsed
         }
@@ -124,6 +123,11 @@ mod tests {
         let full =
             format!("{RAIL}\n      AXRadioGroup title=\"Mode\"\n      AXLink title=\"Example\"");
         assert_eq!(state(&full), Some(Visibility::Expanded));
+        assert_eq!(
+            state(&full.replace("Show sidebar", "Hide sidebar")),
+            Some(Visibility::Expanded)
+        );
+        assert_eq!(state(&RAIL.replace("Show sidebar", "Hide sidebar")), None);
         assert_eq!(state(&full.replace("Mode", "Other")), None);
         assert_eq!(
             state(&full.replace(

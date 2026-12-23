@@ -63,6 +63,9 @@ The app must already list the directory:
 - Codex: a local project whose single root is the directory.
 - Claude: a local environment whose main folder (`target.cwd`) is the
   directory, or the folder in the form's recent list under "This computer".
+  When the picker groups Folders, Repositories and Environments, open
+  Environments once and require a unique local preset inside that group.
+  Recent entries and Other machines are not local preset choices.
 
 Muster never opens a folder sheet or adds a project. An unlisted directory
 fails with `Invalid` and nothing is submitted.
