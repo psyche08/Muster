@@ -369,7 +369,9 @@ publication failure. This option never changes the service trust checks.
 
 The product label stays at 1.9.7 until the next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
-with first-parent integrations. Build 307 is already spent. The Windows
+with first-parent integrations. Build 335 was published from the local
+1.9.7 release line. The main merge resumes at 336 and increments from
+there without renumbering the tag. Build 307 is already spent. The Windows
 assembly uses the Apple `CURRENT_PROJECT_VERSION` as its fourth field.
 The desktop displays `version (build)`.
 `scripts/desktop-version.py --stamp-next` stamps both projects. Check

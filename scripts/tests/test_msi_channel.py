@@ -68,6 +68,13 @@ class MsiAuthoringTests(unittest.TestCase):
         return [e for e in root.iter(tag)
                 if all(e.get(k) == v for k, v in attributes.items())]
 
+    def test_builds_after_the_local_197_release(self):
+        self.assertEqual(desktop.build_number(['tag', desktop.PRE_197], 196, 0), 335)
+        main = [desktop.INTEGRATION_197, desktop.PRE_197]
+        self.assertEqual(desktop.build_number(main, 186, 0), 336)
+        self.assertEqual(desktop.build_number(main, 186, 1), 337)
+        self.assertEqual(desktop.build_number(['next', *main], 187, 0), 337)
+
     def test_shared_build_advances_msi_without_changing_product_label(self):
         history = [desktop.PRE_194_RESTAMP, 'old', desktop.PRE_194]
         self.assertEqual(desktop.product_number(history, 167, 0), 195)
