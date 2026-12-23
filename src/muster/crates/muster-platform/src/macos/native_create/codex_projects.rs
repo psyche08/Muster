@@ -7,6 +7,10 @@ fn section(button: &Element) -> Option<Element> {
     (heading.role() == "AXHeading" && group.role() == "AXGroup").then_some(group)
 }
 
+fn projects_heading(title: Option<&str>, description: Option<&str>) -> bool {
+    title == Some("Projects") && matches!(description, None | Some("" | "Projects"))
+}
+
 pub(super) fn disclosure(tree: &[Element], expanded: bool) -> Result<Option<Element>, Error> {
     let Some(mode) =
         single(tree.iter().filter(|n| {
@@ -26,8 +30,10 @@ pub(super) fn disclosure(tree: &[Element], expanded: bool) -> Result<Option<Elem
         tree.iter()
             .filter(|n| {
                 n.role() == "AXButton"
-                    && n.string("AXTitle").as_deref() == Some("Projects")
-                    && n.string("AXDescription").as_deref() == Some("Projects")
+                    && projects_heading(
+                        n.string("AXTitle").as_deref(),
+                        n.string("AXDescription").as_deref(),
+                    )
                     && n.bool("AXEnabled") == Some(true)
                     && n.bool("AXExpanded") == Some(expanded)
                     && section(n).is_some_and(|group| nav.contains(&group))
@@ -147,4 +153,19 @@ pub(super) fn local_form(tree: &[Element]) -> bool {
         && location
             .element("AXParent")
             .is_some_and(|bar| label(&bar, "Composer utility bar") && bar.contains(project))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chromium_projects_heading_has_a_title_but_can_omit_the_description() {
+        for description in [None, Some(""), Some("Projects")] {
+            assert!(projects_heading(Some("Projects"), description));
+        }
+        assert!(!projects_heading(Some("Projects"), Some("Pinned")));
+        assert!(!projects_heading(None, Some("Projects")));
+        assert!(!projects_heading(Some("New chat in Projects"), None));
+    }
 }
