@@ -141,7 +141,11 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
 On compact Codex forms the old selection can stay null. Muster pins
 the registered project before the project-specific action and checks
 the migrated local ID, unique name and single root in the app catalog.
-The same owner and account must report local execution for this project.
+With a null selection the same owner and account must report local
+execution for this project. If the two old selectors still agree on a
+local project, pin that context and verify the selected This computer
+row of the live Location picker during Form recovery. Recheck after
+option changes. A conflicting execution record always stops creation.
 The home form must show the matching project and Location together in
 the composer utility bar. These checks repeat before the draft and Send.
 A pre-existing form or URL alone cannot supply the compact-form proof.

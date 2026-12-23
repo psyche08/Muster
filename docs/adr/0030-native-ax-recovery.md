@@ -49,6 +49,12 @@ press that disclosure once, use one exact registered project action
 inside the section and restore the disclosure before any draft. The
 advisor cannot choose a project, press Send or restart the operation.
 
+The same creation turn can inspect a compact form whose old project
+selectors retain a local selection (ADR 0007). Open only its Location
+control and read the selected row from its own list. Close the same
+dialog without pressing any option. No recovery is allowed after a new
+input, a conflicting location, or a change of route.
+
 ## Verification
 
 Test task binding, cancellation, background isolation, one turn per
@@ -61,3 +67,7 @@ outcomes separately on a paired installation.
   project action. A final receipt scan cannot reveal a missing route.
   Check a visible action and a collapsed section separately on device,
   including the number of provider turns.
+
+- 2026-12-23. Use the existing Form inspection to confirm live execution
+  when Codex retains a prior local selection. Verify on the paired host
+  before claiming acceptance.

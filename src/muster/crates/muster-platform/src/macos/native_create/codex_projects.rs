@@ -213,6 +213,91 @@ pub(super) fn local_form(tree: &[Element]) -> bool {
             .is_some_and(|bar| label(&bar, "Composer utility bar") && bar.contains(project))
 }
 
+/// A missing execution preference cannot authorize the new form. Read
+/// the live listbox in this window. Never press a row or change location.
+pub(super) async fn verify_location(
+    guard: &Guard,
+    window: &Element,
+    page: &Element,
+) -> Result<(), Error> {
+    let trigger = unique(page, |n| {
+        n.role() == "AXPopUpButton" && label(n, "Location")
+    })?
+    .ok_or_else(|| conflict("Missing project location"))?;
+    let live = || {
+        guard.check()?;
+        if !window.contains(page) || !page.contains(&trigger) || !label(&trigger, "Location") {
+            return Err(conflict("Codex location control changed"));
+        }
+        nodes(window)
+    };
+    if !safe_to_navigate(guard.profile, window, &live()?)
+        || trigger.bool("AXExpanded") != Some(false)
+    {
+        return Err(conflict("Codex location is not ready"));
+    }
+    guard.press(&trigger)?;
+    let (dialog, list) = codex_picker::until(
+        || {
+            let tree = live()?;
+            let Some(dialog) = single(tree.iter().filter(|n| is_dialog(n)))? else {
+                return Ok(None);
+            };
+            if dialog.string("AXSubrole").as_deref() != Some("AXApplicationDialog")
+                || trigger.bool("AXExpanded") != Some(true)
+            {
+                return Ok(None);
+            }
+            let search = unique(dialog, |n| {
+                n.role() == "AXComboBox" && label(n, "Search locations")
+            })?;
+            let list = unique(dialog, |n| n.role() == "AXList" && label(n, "Suggestions"))?;
+            Ok(search.and_then(|_| list.map(|list| (dialog.clone(), list))))
+        },
+        "Codex location dialog did not appear",
+    )
+    .await?;
+    let selected = || {
+        let rows = list.children();
+        let mut marked = rows
+            .iter()
+            .filter(|row| row.bool("AXSelected") == Some(true));
+        let row = marked.next()?;
+        (marked.next().is_none()
+            && row.role() == "AXStaticText"
+            && row.bool("AXEnabled") == Some(true)
+            && row.string("AXValue").as_deref() == Some("This computer")
+            && rows
+                .iter()
+                .filter(|r| r.string("AXValue").as_deref() == Some("This computer"))
+                .count()
+                == 1)
+            .then_some(row.clone())
+    };
+    let local = selected();
+    let tree = live()?;
+    if single(tree.iter().filter(|n| is_dialog(n)))? != Some(&dialog)
+        || !dialog.contains(&list)
+        || trigger.bool("AXExpanded") != Some(true)
+    {
+        return Err(conflict("Codex location dialog changed"));
+    }
+    let confirmed = local.is_some() && selected() == local;
+    guard.press(&trigger)?;
+    codex_picker::until(
+        || {
+            let tree = live()?;
+            Ok((!has_dialog(&tree) && trigger.bool("AXExpanded") == Some(false)).then_some(()))
+        },
+        "Codex location dialog did not close",
+    )
+    .await?;
+    if !confirmed {
+        return Err(conflict("Codex did not select this computer"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

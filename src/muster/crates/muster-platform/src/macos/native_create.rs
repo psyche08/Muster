@@ -1855,8 +1855,30 @@ pub async fn submit(
         page: &page,
         app: &root,
     };
+    let inspect_location = project == Selection::Routed
+        && routed_project
+            .as_ref()
+            .is_some_and(RoutedProject::needs_location);
+    if inspect_location {
+        if !muster_agent::ax_recovery::expanded() {
+            let _ = muster_agent::ax_recovery::creation(provider, nodes(&window)?.len()).await;
+        }
+        if !muster_agent::ax_recovery::expanded() {
+            return Err(unavailable(
+                "Cannot verify the local Codex execution setting",
+            ));
+        }
+        form()?;
+        codex_projects::verify_location(&guard, &window, &page).await?;
+        form()?;
+        stage("live_local_execution_verified");
+    }
     stage("prepare_options");
     let shown = native_options::prepare_new(&options, model, effort).await?;
+    if inspect_location && shown.is_some() {
+        form()?;
+        codex_projects::verify_location(&guard, &window, &page).await?;
+    }
     // Opening and closing the pickers must not have typed anything.
     if composer
         .string("AXValue")

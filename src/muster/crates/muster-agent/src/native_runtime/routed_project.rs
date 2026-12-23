@@ -1,5 +1,5 @@
 //! Codex desktop can route a local project directly while its old selection
-//! stays null. The route and live form are still required (ADR 0007).
+//! stays null or points at the previous local project. The route and live form are still required (ADR 0007).
 use super::codex_sidebar_project;
 use crate::codex_global_state::{self as state, Key, Scope};
 use rusqlite::{Connection, OpenFlags};
@@ -16,13 +16,26 @@ const EXECUTION: &str = "new-task-execution-by-account-project";
 #[derive(Clone, PartialEq, Eq)]
 pub struct RoutedProject {
     owner: String,
-    account: [String; 2],
+    context: Context,
     legacy: String,
     id: String,
     name: String,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct Context {
+    account: [String; 2],
+    previous: Option<String>,
+    local_execution: bool,
+}
+
 impl RoutedProject {
+    /// A previous selection or absent preference never proves execution.
+    /// Inspect the live location in the routed window before any write.
+    pub fn needs_location(&self) -> bool {
+        self.context.previous.is_some() || !self.context.local_execution
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -47,7 +60,6 @@ impl RoutedProject {
         let (owner, selected) = owners.next()?;
         if owners.next().is_some()
             || owner.is_empty()
-            || !selected.is_null()
             || global.get("selected-project").is_some_and(|s| !s.is_null())
         {
             return None;
@@ -78,7 +90,12 @@ impl RoutedProject {
             &[Key::Exact(COMPUTER), Key::Exact(EXECUTION)],
         )
         .ok()?;
-        let account = local_account(atoms.get(COMPUTER)?, atoms.get(EXECUTION)?, legacy)?;
+        let context = local_context(
+            selected,
+            atoms.get(COMPUTER)?,
+            atoms.get(EXECUTION)?,
+            legacy,
+        )?;
         // The migrated catalog is authoritative. A stale mapping, second
         // root, or another project with this name cannot certify a route.
         let db = Connection::open_with_flags(
@@ -100,7 +117,7 @@ impl RoutedProject {
             .ok()?;
         valid.then(|| Self {
             owner: owner.to_owned(),
-            account,
+            context,
             legacy: legacy.to_owned(),
             id: id.to_owned(),
             name,
@@ -108,18 +125,52 @@ impl RoutedProject {
     }
 }
 
-fn local_account(computers: &Value, execution: &Value, legacy: &str) -> Option<[String; 2]> {
+fn local_context(
+    selected: &Value,
+    computers: &Value,
+    execution: &Value,
+    legacy: &str,
+) -> Option<Context> {
     let mut choices = computers.as_object()?.iter();
     let (key, selection) = choices.next()?;
-    if choices.next().is_some() || !selection.is_null() {
+    if choices.next().is_some() {
         return None;
     }
     let [account, workspace, host]: [String; 3] = serde_json::from_str(key).ok()?;
     if account.is_empty() || workspace.is_empty() || host != "local" {
         return None;
     }
-    let key = serde_json::to_string(&[&account, &workspace, legacy]).ok()?;
-    (execution.get(key)?["kind"] == "local").then_some([account, workspace])
+    let execution = execution.as_object()?;
+    let local = |project: &str| {
+        let key = serde_json::to_string(&[&account, &workspace, project]).ok()?;
+        match execution.get(&key) {
+            Some(target) if target["kind"] == "local" => Some(true),
+            None => Some(false),
+            _ => None,
+        }
+    };
+    let previous = if selected.is_null() && selection.is_null() {
+        None
+    } else {
+        let id = selection.as_str()?;
+        if id.is_empty()
+            || selected["type"] != "local"
+            || selected["projectId"] != id
+            || !local(id)?
+        {
+            return None;
+        }
+        Some(id.to_owned())
+    };
+    let local_execution = local(legacy)?;
+    if previous.is_none() && !local_execution {
+        return None;
+    }
+    Some(Context {
+        account: [account, workspace],
+        previous,
+        local_execution,
+    })
 }
 
 #[cfg(test)]
@@ -198,6 +249,35 @@ mod tests {
             s["electron-owner-atoms:owner"][field] = value;
             assert!(read(&s).is_none());
         }
+    }
+
+    #[test]
+    fn previous_local_selection_requires_live_location_and_is_pinned() {
+        let (home, mut state) = fixture();
+        let read = |s: &Value| {
+            write_sqlite(home.path(), s);
+            RoutedProject::read(home.path(), Path::new("/srv/example"))
+        };
+        let current = read(&state).unwrap();
+        assert!(!current.needs_location());
+        let owner = "electron-owner-atoms:owner";
+        let selected = "electron-owner-value:selected-project:owner";
+        state[selected] = json!({"type":"local","projectId":"previous"});
+        assert!(read(&state).is_none());
+        state[owner][COMPUTER] = json!({r#"["user","space","local"]"#:"previous"});
+        state[owner][EXECUTION] = json!({r#"["user","space","previous"]"#:{"kind":"local"}});
+        let stale = read(&state).unwrap();
+        assert!(stale.needs_location() && stale != current);
+        let key = r#"["user","space","old"]"#;
+        state[owner][EXECUTION][key] = json!({"kind":"local"});
+        assert!(read(&state).unwrap() != stale);
+        for kind in ["ssh", "cloud", "worktree"] {
+            state[owner][EXECUTION][key] = json!({"kind":kind});
+            assert!(read(&state).is_none());
+        }
+        state[owner][EXECUTION][key] = json!({"kind":"local"});
+        state[selected]["type"] = json!("remote");
+        assert!(read(&state).is_none());
     }
 
     #[test]
