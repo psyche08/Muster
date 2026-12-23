@@ -61,13 +61,21 @@ pub(super) async fn reveal_and_press(
     cwd: &Path,
     name: &str,
 ) -> Result<(), Error> {
-    let checked = || {
+    let live = || {
         guard.check()?;
         let tree = nodes(window)?;
         if windows(root).as_slice() != std::slice::from_ref(window)
-            || !safe_to_navigate(guard.profile, window, &tree)
+            || has_dialog(&tree)
+            || window.bool("AXMinimized") == Some(true)
         {
             return Err(conflict("Codex project window changed"));
+        }
+        Ok(tree)
+    };
+    let checked = || {
+        let tree = live()?;
+        if !draft_free_window(guard.profile, window, &tree) {
+            return Err(conflict("Codex project composer is not uniquely empty"));
         }
         Ok(tree)
     };
@@ -119,14 +127,34 @@ pub(super) async fn reveal_and_press(
         "Codex project action did not appear",
     )
     .await;
+    // The old editor disappears during navigation. Wait for the new page
+    // without pressing anything, including the disclosure, during that gap.
+    let tree = if result.is_ok() {
+        log::info!("Native creation recovery project_pressed=true");
+        codex_picker::until(
+            || {
+                let tree = live()?;
+                if !home_ready(&tree, guard.profile, name)? {
+                    return Ok(None);
+                }
+                if !draft_free_window(guard.profile, window, &tree) {
+                    return Err(conflict("Codex new project composer is not empty"));
+                }
+                Ok(Some(tree))
+            },
+            "Codex project form did not settle",
+        )
+        .await?
+    } else {
+        checked()?
+    };
     // No second project press. Only fold the exact disclosure we opened,
     // and only while the input watcher and the empty window still agree.
-    let tree = checked()?;
     if disclosure(&tree, true)?.as_ref() == Some(button) {
         guard.press(button)?;
     }
     codex_picker::until(
-        || Ok((disclosure(&checked()?, false)?.as_ref() == Some(button)).then_some(())),
+        || Ok((disclosure(&live()?, false)?.as_ref() == Some(button)).then_some(())),
         "Codex Projects heading was not restored",
     )
     .await?;
@@ -135,6 +163,36 @@ pub(super) async fn reveal_and_press(
         result.is_ok()
     );
     result
+}
+
+fn home_ready(tree: &[Element], profile: &App, name: &str) -> Result<bool, Error> {
+    let Some(page) = single(tree.iter().filter(|n| new_page(profile.provider(), n)))? else {
+        return Ok(false);
+    };
+    let form = nodes(page)?;
+    let Some(editor) = single(form.iter().filter(|n| session_composer(profile, n)))? else {
+        return Ok(false);
+    };
+    // The nested read can be newer than the window snapshot. Only use
+    // an editor seen in both and with a readable value.
+    ready_project(
+        codex_home_heading(&form),
+        form.iter().filter_map(project_control),
+        tree.contains(editor) && editor.string("AXValue").is_some(),
+        name,
+    )
+}
+
+fn ready_project(
+    home: bool,
+    projects: impl Iterator<Item = CodexPicker>,
+    editor: bool,
+    name: &str,
+) -> Result<bool, Error> {
+    if !home || !editor {
+        return Ok(false);
+    }
+    Ok(single(projects)? == Some(CodexPicker::Selected(name.to_owned())))
 }
 
 pub(super) fn local_form(tree: &[Element]) -> bool {
@@ -158,6 +216,26 @@ pub(super) fn local_form(tree: &[Element]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restoration_waits_for_the_selected_home_and_its_new_editor() {
+        let check = |home, editor, projects: Vec<&str>| {
+            ready_project(
+                home,
+                projects
+                    .into_iter()
+                    .map(|n| CodexPicker::Selected(n.to_owned())),
+                editor,
+                "Example",
+            )
+        };
+        assert!(!check(false, true, vec!["Example"]).unwrap());
+        assert!(!check(true, false, vec!["Example"]).unwrap());
+        assert!(!check(true, true, vec!["Previous"]).unwrap());
+        assert!(!check(true, true, vec![]).unwrap());
+        assert!(check(true, true, vec!["Example", "Example"]).is_err());
+        assert!(check(true, true, vec!["Example"]).unwrap());
+    }
 
     #[test]
     fn chromium_projects_heading_has_a_title_but_can_omit_the_description() {
