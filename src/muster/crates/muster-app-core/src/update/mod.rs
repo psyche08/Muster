@@ -127,7 +127,7 @@ pub enum Msg {
     },
     NewSessionPlaces {
         seq: u64,
-        result: Result<Vec<app::NewSessionPlace>, Error>,
+        result: Result<new_session::SessionPlaces, Error>,
     },
     /// A folder listing for the new-session form (ADR 0020).
     NewSessionListed {

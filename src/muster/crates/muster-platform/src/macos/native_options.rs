@@ -20,6 +20,9 @@ pub(in crate::macos) trait Scope: Sync {
     fn web(&self) -> &Element;
     /// The application element that application-directed keys go to.
     fn app(&self) -> &Element;
+    fn is_new_form(&self) -> bool {
+        false
+    }
 }
 
 /// A session's web area in a controller's window.
@@ -125,7 +128,7 @@ async fn wait_menu(
         let snapshot = snapshot(scope).await?;
         let panel = options::opened_panel(&snapshot.0, picker, kind)?;
         if let Some(panel) = panel {
-            if kind == Kind::Effort && options::power(&snapshot.0, panel).is_some() {
+            if kind == Kind::Effort && options::keyboard_power(&snapshot.0, panel).is_some() {
                 return Ok((panel, snapshot));
             }
             let entries = chat::menu_entries(&snapshot.0, panel);
@@ -280,6 +283,45 @@ enum Key {
     PowerDone,
 }
 
+// A background Chromium window can supply AXFocusedWindow and AXFocused
+// but return kAXErrorNoValue for AXFocusedUIElement. Never reinterpret a
+// different focused element or a failed read as missing.
+fn application_focus(
+    result: Result<bool, ax::AXError>,
+    key: Key,
+    new_form: bool,
+    prove_power: impl FnOnce() -> bool,
+) -> bool {
+    match result {
+        Ok(same) => same,
+        Err(-25212) if new_form && matches!(key, Key::Power(_) | Key::PowerDone) => prove_power(),
+        Err(_) => false,
+    }
+}
+
+fn focused_power(web: &Element, item: &Element, window: &Element) -> bool {
+    if item.role() != "AXMenuItem"
+        || !["AXTitle", "AXDescription"]
+            .iter()
+            .any(|a| item.string(a).as_deref() == Some("Power"))
+        || item.element("AXWindow").as_ref() != Some(window)
+        || item.bool("AXEnabled") != Some(true)
+    {
+        return false;
+    }
+    let mut found = false;
+    let (_, status, _) = web.walk_report(|element| {
+        if element.bool("AXFocused") == Some(true) {
+            if found || element != item {
+                return false;
+            }
+            found = true;
+        }
+        true
+    });
+    status == "complete" && found
+}
+
 /// Focuses `item`, proves that the app's focused element and window are
 /// exactly it and the scope's window, and sends one key to the app through
 /// `app_keys::send`: application-directed input by the route ADR 0006
@@ -299,15 +341,21 @@ async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(),
     let app = scope.app();
     item.set_bool("AXFocused", true)
         .map_err(|e| Error::Unavailable(format!("Model/effort focus: {e}").into()))?;
+    let focused = || {
+        application_focus(
+            app.element_result("AXFocusedUIElement").map(|e| &e == item),
+            key,
+            scope.is_new_form(),
+            || focused_power(web, item, &window),
+        ) && app.element("AXFocusedWindow").as_ref() == Some(&window)
+            && item.bool("AXFocused") == Some(true)
+            && web.contains(item)
+    };
     let step = Step::new("focus model/effort control", Duration::from_secs(1));
     loop {
         step.check()?;
         scope.check()?;
-        if app.element("AXFocusedUIElement").as_ref() == Some(item)
-            && app.element("AXFocusedWindow").as_ref() == Some(&window)
-            && item.bool("AXFocused") == Some(true)
-            && web.contains(item)
-        {
+        if focused() {
             break;
         }
         tokio::time::sleep(ECHO_POLL).await;
@@ -320,6 +368,11 @@ async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(),
         ));
     }
     scope.check()?;
+    if !focused() {
+        return Err(Error::Conflict(
+            "Model control lost focus before its key".into(),
+        ));
+    }
     let key = match key {
         Key::OpenSubmenu | Key::Power(options::PowerStep::Higher) => native_key::Key::Right,
         Key::Power(options::PowerStep::Lower) => native_key::Key::Left,
@@ -401,7 +454,7 @@ async fn read_power(scope: &impl Scope) -> Result<(chat::PowerLevel, Element), E
     };
     options::panel(&tree, &picker)?
         .and_then(|panel| {
-            let (level, _) = options::power(&tree, panel)?;
+            let (level, _) = options::keyboard_power(&tree, panel)?;
             Some((level, elements[options::power_entry(&tree, panel)?].clone()))
         })
         .ok_or_else(|| options::create_unavailable("the Power panel closed"))
@@ -411,9 +464,18 @@ async fn read_power(scope: &impl Scope) -> Result<(chat::PowerLevel, Element), E
 /// focused "Power" item, reading the level the app states after each key,
 /// until it states `effort` ([`options::PowerWalk`]). Returns the app's own
 /// name for that level.
-async fn walk_power(scope: &impl Scope, effort: &str) -> Result<String, Error> {
+async fn walk_power(scope: &impl Scope, model: &str, effort: &str) -> Result<String, Error> {
     let (mut level, mut item) = read_power(scope).await?;
-    let mut walk = options::PowerWalk::new(&level, effort);
+    // With an explicit model, look for the exact full slider name first.
+    // Short labels otherwise require reading every level to disambiguate.
+    let prefix = format!("{model} ");
+    let target =
+        if !model.is_empty() && level.name.starts_with(&prefix) && !effort.starts_with(&prefix) {
+            format!("{prefix}{effort}")
+        } else {
+            effort.to_owned()
+        };
+    let mut walk = options::PowerWalk::new(&level, &target);
     while let Some(step) = walk.next(&level)? {
         focused_key(scope, &item, Key::Power(step)).await?;
         let wait = Step::new("Power level", Duration::from_secs(2));
@@ -483,7 +545,7 @@ async fn close_effort(scope: &impl Scope, power: bool) -> Result<(), Error> {
 async fn read_effort(scope: &impl Scope) -> Result<Vec<chat::ChatChoice>, Error> {
     let (menu, (tree, _)) = open(scope, Kind::Effort).await?;
     let choices = options::choices(&tree, menu, Kind::Effort);
-    let closed = close_effort(scope, options::power(&tree, menu).is_some()).await;
+    let closed = close_effort(scope, options::keyboard_power(&tree, menu).is_some()).await;
     let choices = choices?;
     closed?;
     if choices.is_empty() {
@@ -497,11 +559,11 @@ async fn read_effort(scope: &impl Scope) -> Result<Vec<chat::ChatChoice>, Error>
 /// A form's own effort picker (the ChatGPT app): its Power slider, or a
 /// menu of levels. Presses or walks to `effort`, closes the panel, and
 /// returns the name a fresh read must show for it.
-async fn press_effort(scope: &impl Scope, effort: &str) -> Result<String, Error> {
+async fn press_effort(scope: &impl Scope, model: &str, effort: &str) -> Result<String, Error> {
     let (panel, (tree, elements)) = open(scope, Kind::Effort).await?;
-    let walked = options::power(&tree, panel).is_some();
+    let walked = options::keyboard_power(&tree, panel).is_some();
     let result = if walked {
-        walk_power(scope, effort).await
+        walk_power(scope, model, effort).await
     } else {
         let pressed = options::choices(&tree, panel, Kind::Effort).and_then(|choices| {
             match options::create_choice(&choices, Kind::Effort, effort)? {
@@ -552,7 +614,7 @@ pub(in crate::macos) async fn prepare_new(
     let mut chosen = effort.to_owned();
     if !effort.is_empty() {
         if selectable_effort {
-            chosen = press_effort(scope, effort)
+            chosen = press_effort(scope, model, effort)
                 .await
                 .map_err(|error| match error {
                     // A model-only picker: asking again cannot find an effort.
@@ -690,5 +752,29 @@ impl NativeAppController {
             model_fixed: false,
             note_text: None, // the app's or Accessibility's own reason
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_verified_power_on_new_forms_can_use_local_focus() {
+        for key in [Key::Power(options::PowerStep::Lower), Key::PowerDone] {
+            assert!(application_focus(Ok(true), key, false, || false));
+            assert!(application_focus(Err(-25212), key, true, || true));
+            assert!(!application_focus(Err(-25212), key, true, || false));
+            assert!(!application_focus(Err(-25212), key, false, || true));
+            for failure in [Ok(false), Err(-25200), Err(-25204), Err(-25205)] {
+                assert!(!application_focus(failure, key, true, || true));
+            }
+        }
+        assert!(!application_focus(
+            Err(-25212),
+            Key::OpenSubmenu,
+            true,
+            || true
+        ));
     }
 }

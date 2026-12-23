@@ -1369,6 +1369,64 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a CreationModel. */
+        interface ICreationModel {
+
+            /** CreationModel name */
+            name?: (string|null);
+
+            /** CreationModel efforts */
+            efforts?: (string[]|null);
+        }
+
+        /** Represents a CreationModel. */
+        class CreationModel implements ICreationModel {
+
+            /**
+             * Constructs a new CreationModel.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ICreationModel);
+
+            /** CreationModel name. */
+            public name: string;
+
+            /** CreationModel efforts. */
+            public efforts: string[];
+
+            /**
+             * Creates a new CreationModel instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns CreationModel instance
+             */
+            public static create(properties?: muster.v1.ICreationModel): muster.v1.CreationModel;
+
+            /**
+             * Encodes the specified CreationModel message. Does not implicitly {@link muster.v1.CreationModel.verify|verify} messages.
+             * @param message CreationModel message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ICreationModel, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a CreationModel message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns CreationModel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.CreationModel;
+
+            /**
+             * Gets the default type url for CreationModel
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of a DirectoryList. */
         interface IDirectoryList {
 
@@ -1389,6 +1447,9 @@ export namespace muster {
 
             /** DirectoryList places */
             places?: (muster.v1.IDirectoryPlace[]|null);
+
+            /** DirectoryList creationModels */
+            creationModels?: (muster.v1.ICreationModel[]|null);
         }
 
         /** Represents a DirectoryList. */
@@ -1417,6 +1478,9 @@ export namespace muster {
 
             /** DirectoryList places. */
             public places: muster.v1.IDirectoryPlace[];
+
+            /** DirectoryList creationModels. */
+            public creationModels: muster.v1.ICreationModel[];
 
             /**
              * Creates a new DirectoryList instance using the specified properties.
@@ -22176,6 +22240,9 @@ export namespace muster {
             /** NativeCreate prompt */
             prompt?: (string|null);
 
+            /** NativeCreate effort */
+            effort?: (string|null);
+
             /** NativeCreate model */
             model?: (string|null);
         }
@@ -22200,6 +22267,9 @@ export namespace muster {
 
             /** NativeCreate prompt. */
             public prompt: string;
+
+            /** NativeCreate effort. */
+            public effort: string;
 
             /** NativeCreate model. */
             public model: string;
@@ -22583,6 +22653,12 @@ export namespace muster {
             /** NewSessionView requiresUnlocked */
             requiresUnlocked?: (boolean|null);
 
+            /** NewSessionView modelChoices */
+            modelChoices?: (muster.v1.ICreationModel[]|null);
+
+            /** NewSessionView efforts */
+            efforts?: (string[]|null);
+
             /** NewSessionView selectsOrcaAgent */
             selectsOrcaAgent?: (boolean|null);
         }
@@ -22634,6 +22710,12 @@ export namespace muster {
 
             /** NewSessionView requiresUnlocked. */
             public requiresUnlocked: boolean;
+
+            /** NewSessionView modelChoices. */
+            public modelChoices: muster.v1.ICreationModel[];
+
+            /** NewSessionView efforts. */
+            public efforts: string[];
 
             /** NewSessionView selectsOrcaAgent. */
             public selectsOrcaAgent: boolean;
@@ -22805,6 +22887,9 @@ export namespace muster {
             /** NewSessionCreate prompt */
             prompt?: (string|null);
 
+            /** NewSessionCreate effort */
+            effort?: (string|null);
+
             /** NewSessionCreate catboss */
             catboss?: (boolean|null);
         }
@@ -22832,6 +22917,9 @@ export namespace muster {
 
             /** NewSessionCreate prompt. */
             public prompt: string;
+
+            /** NewSessionCreate effort. */
+            public effort: string;
 
             /** NewSessionCreate catboss. */
             public catboss: boolean;

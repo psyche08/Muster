@@ -138,6 +138,18 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
 6. Set the model and effort (`native_options::prepare_new`), read them back,
    write the first message and send it once.
 
+On compact Codex forms the old selection can stay null. Muster pins
+the registered project before the project-specific action and checks
+the migrated local ID, unique name and single root in the app catalog.
+With a null selection the same owner and account must report local
+execution for this project. If the two old selectors still agree on a
+local project, pin that context and verify the selected This computer
+row of the live Location picker during Form recovery. Recheck after
+option changes. A conflicting execution record always stops creation.
+The home form must show the matching project and Location together in
+the composer utility bar. These checks repeat before the draft and Send.
+A pre-existing form or URL alone cannot supply the compact-form proof.
+
 A window may take up to 90 s (`WINDOW_STARTUP`) to show its renderer. A
 window qualifies only with no sheet or in-app dialog and exactly one empty
 composer. Before navigation, AX recovery may dismiss the exact, unchanged
@@ -190,6 +202,12 @@ Code-mode creation. `muster-acp` → `orca.create` creates CLI sessions
 
 ### Model and effort
 
+The new-session picker can offer the target's cached Codex display names
+and per-model Power levels. They are suggestions. Only the live native
+controls can confirm a requested choice. The Power item and its status
+can be siblings of the track. In this layout the keyboard path can still
+select and confirm levels, but the track is never clicked.
+
 Both are set on the verified empty form before the first message, and both
 must still be shown just before Send. Keys go to the app with a focus
 read-back and no modifiers. Claude's effort submenu opens with Right Arrow.
@@ -222,6 +240,10 @@ toggles.
 ChatGPT, on the new Codex form: Power is walked one level per
 application-directed Left or Right Arrow on the focused `Power` item, the
 status is read after every key, and each key must move exactly one level.
+If the background app reports no focus value, require the exact focused
+window and one focused element in the entire form, the enabled Power
+menu item. Repeat the proof before dispatch. A conflicting focus or any
+other read error stops the operation.
 The form's popup names model and level (`GPT-6 Astra High`); the status names
 the slider's own words (`GPT-6 Astra Extended, 3 of 5.`), which differ from
 the popup's (`Standard` and `Extended` on the slider are `Medium` and `High`

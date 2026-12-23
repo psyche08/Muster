@@ -15,6 +15,7 @@ pub async fn list(r: v1::DirectoryListRequest) -> Result<v1::DirectoryList, Erro
             }
             return Ok(v1::DirectoryList {
                 places: muster_agent::places::known(&r.places_provider),
+                creation_models: muster_agent::places::creation_models(&r.places_provider),
                 ..Default::default()
             });
         }

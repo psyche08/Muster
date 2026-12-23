@@ -144,6 +144,27 @@ replaces".
   exact label, presses only a unique match and pins the picker's own dialog.
   A failed selection clears what this operation typed and closes its picker.
   (was 0066, 0297)
+- A migrated Codex desktop can leave its old selection null or on a
+  previous local project and put
+  Location alongside the project in the composer utility bar. Accept
+  this form only after this operation used a registered project action
+  or completed a project pick. Pin the local migration, account, local
+  execution and exact single-root catalog entry across the navigation,
+  options, draft and send. An existing label alone cannot identify a
+  project. Preserve the legacy selected-project check on older builds.
+  When both old selectors agree on a locally executed project, pin
+  that context separately from the requested project. Require the
+  recovery inspection of the live Location list before drafting and
+  again after option changes. Only the unique selected This computer
+  row qualifies. Reject conflicting execution preferences, a changed
+  account or a changed dialog. Never change location to recover.
+- If no normal in-app route exists, [ADR 0030](0030-native-ax-recovery.md)
+  permits one fresh inspection of the collapsed Projects heading in a
+  unique Codex window. Recheck input, the empty window and the same
+  heading after the advisor answers. Reveal only this section, require
+  one matching action within it and restore the heading before drafting.
+  A replaced window or control, lost authority or physical input stops
+  further presses.
 - Claude picks a named local environment only when exactly one environment
   has `target.kind` `local` and `target.cwd` equal to the directory, extra
   folders included. Otherwise it chooses "This computer" and the exact
@@ -160,6 +181,14 @@ replaces".
 
 ### 4. Model and effort at creation
 
+- The Power keyboard path requires exactly one enabled Power item and
+  one unambiguous status. It does not require a clickable track.
+  Only a verified child track qualifies for the separate center press.
+  On a new form only, if the app reports no value for its focused
+  element, require the exact window and the enabled Power item as the
+  sole focused element in a complete form walk. Repeat before each key.
+  A different element, an unsupported attribute or failed read never
+  qualifies for this path.
 - The New session form may carry a model and an effort (fields 5 and 6,
   service `agent.native_create.options.v1`). Empty keeps the app's current
   choice. Values must be short exact names. (was 0181)
@@ -400,10 +429,25 @@ replaces".
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
 - 2026-12-23. A grouped Claude picker exposed only the recent list and
   category commands until Environments was pressed. Scope the existing
   preset lookup to the local submenu and reject collisions. Verified the
   two menu levels on macOS and covered a missing, remote or duplicate
   choice and the one expansion limit in Shared Rust.
+- 2026-12-23. Bind compact Codex forms to an explicit project route
+  and both local registries after observing a null legacy selection.
+  Support recovery of a collapsed project section when no ordinary
+  action is available. Cover owner and catalog conflicts, route priority
+  and single-use recovery with tests.
+- 2026-12-23. Accept a Power track rendered beside its keyboard item.
+  Verify the live status and retain the original click restrictions.
+  Exercise the sibling layout in a synthetic replay.
+
+- 2026-12-23. The migrated project control moved while the two older
+  selectors continued to name the previous project. Verify live location
+  as well as the pinned catalog. Cover mismatched selectors, changed
+  execution and an absent preference in routing tests.
+
+- 2026-12-23. A background Power menu supplied the exact window and
+  focused row but no application focus value. Require unique form focus
+  in that case. Cover absent, failed, conflicting and out-of-scope reads.

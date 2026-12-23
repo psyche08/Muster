@@ -74,7 +74,11 @@ start a session. Rust (`update/new_session.rs`) fills it:
 - **Browse**: the `DirectoryList` member RPC lists one folder of the
   target, at most 500 entries, never hidden entries or files. The target
   must advertise `agent.directories.v1`.
-- **Models**: the provider's last reported models, Claude aliases as
+- **Models and reasoning effort**. A scoped Codex project refresh also
+  supplies visible model names and suggested Power levels. A model
+  change resets the effort. The target verifies both choices in its
+  native form before sending. A refused draft retains both names.
+  Other model sources include the provider's last reported models, Claude aliases as
   suggestions, or any typed value. A CLI model needs
   `agent.cli.create.model.v1` on the host.
 

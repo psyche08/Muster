@@ -14,6 +14,7 @@ struct NewSessionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var directory = ""
     @State private var model = ""
+    @State private var effort = ""
     @State private var prompt = ""
     @State private var catboss = false
     @State private var browsing = false
@@ -29,6 +30,17 @@ struct NewSessionSheet: View {
         let folder = directory.trimmingCharacters(in: .whitespaces)
         let typed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         return !folder.isEmpty && (!provider.needsPrompt || !typed.isEmpty) && (!catboss || !model.isEmpty)
+    }
+
+    private var modelInput: Binding<String> {
+        Binding(get: { model }, set: { choice in
+            if choice != model { effort = "" }
+            model = choice
+        })
+    }
+
+    private var effortChoices: [String] {
+        form.modelChoices.first { $0.name == model }?.efforts ?? form.efforts
     }
 
     private var placesTitle: LocalizedStringKey {
@@ -144,19 +156,35 @@ struct NewSessionSheet: View {
                 if !form.fixedTarget {
                     Section {
                         HStack {
-                            TextField(form.selectsOrcaAgent ? "Orca Agent ID" : catboss ? "CatBoss model ID" : "Model (provider default)", text: $model)
+                            TextField(form.selectsOrcaAgent ? "Orca Agent ID" : catboss ? "CatBoss model ID" : "Model (provider default)", text: modelInput)
                                 .autocorrectionDisabled()
                                 #if os(iOS)
                                 .textInputAutocapitalization(.never)
                                 #endif
                             if !form.models.isEmpty && !catboss {
                                 Menu {
-                                    Button("Provider default") { model = "" }
-                                    ForEach(form.models, id: \.self) { name in Button(name) { model = name } }
+                                    Button("Provider default") { modelInput.wrappedValue = "" }
+                                    ForEach(form.models, id: \.self) { name in Button(name) { modelInput.wrappedValue = name } }
                                 } label: {
-                                    Image(systemName: "chevron.up.chevron.down")
+                                    Label(form.selectsOrcaAgent ? "Orca Agent" : "Model", systemImage: "chevron.up.chevron.down")
+                                        .labelStyle(.titleAndIcon)
                                 }
+                                .accessibilityIdentifier("new-session-model")
                                 .accessibilityLabel(form.selectsOrcaAgent ? "Choose an Orca agent" : "Choose a model")
+                            }
+                        }
+                        if !form.efforts.isEmpty {
+                            Picker("Effort", selection: $effort) {
+                                Text("Provider default").tag("")
+                                ForEach(effortChoices, id: \.self) { level in
+                                    Text(verbatim: level).tag(level)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .accessibilityIdentifier("new-session-effort")
+                            .disabled(effortChoices.isEmpty)
+                            .onChange(of: effortChoices) { _, levels in
+                                if !levels.contains(effort) { effort = "" }
                             }
                         }
                         if isCLI {
@@ -204,7 +232,7 @@ struct NewSessionSheet: View {
                         core.createSession(device: form.deviceID, provider: form.provider,
                                            directory: directory.trimmingCharacters(in: .whitespaces),
                                            model: model.trimmingCharacters(in: .whitespaces),
-                                           prompt: prompt, catboss: isCLI && catboss)
+                                           effort: effort, prompt: prompt, catboss: isCLI && catboss)
                         dismiss()
                     }.disabled(!ready)
                 }
@@ -216,7 +244,7 @@ struct NewSessionSheet: View {
                     d.deviceID == draft.deviceID && d.providers.contains { $0.id == draft.provider }
                 }) {
                     restoringTarget = draft.deviceID != form.deviceID || draft.provider != form.provider
-                    directory = draft.directory; prompt = draft.prompt; model = draft.model
+                    directory = draft.directory; prompt = draft.prompt; model = draft.model; effort = draft.effort
                     core.newSessionSelect(device: draft.deviceID, provider: draft.provider)
                 } else {
                     core.newSessionSelect()
@@ -230,6 +258,7 @@ struct NewSessionSheet: View {
                 if restoringTarget, draft?.deviceID == form.deviceID, draft?.provider == form.provider { return }
                 directory = ""
                 model = ""
+                effort = ""
             }
         }
         #if os(macOS)

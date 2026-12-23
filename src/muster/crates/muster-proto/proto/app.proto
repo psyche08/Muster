@@ -340,6 +340,7 @@ message NativeCreate {
   string provider = 2;  // codex | claude
   string directory = 3; // absolute, on that Mac
   string prompt = 4;    // the session's first message
+  string effort = 6;    // optional new desktop reasoning level
   string model = 5;     // as the app's picker names it; empty keeps its choice (ADR 0020)
 }
 
@@ -387,6 +388,8 @@ message NewSessionView {
   bool creating = 8;
   bool fixed_target = 10; // no model or agent field
   bool requires_unlocked = 11;
+  repeated muster.v1.CreationModel model_choices = 15;
+  repeated string efforts = 16; // choices when keeping the current model
   bool selects_orca_agent = 9; // The optional text field selects an agent instead of a model.
 }
 message NewSessionSelect { string device_id = 1; string provider = 2; }
@@ -397,6 +400,7 @@ message NewSessionCreate {
   string directory = 3; // absolute, on that device
   string model = 4;     // empty keeps the provider's default
   string prompt = 5;    // the first message; required for an app session
+  string effort = 7; // keep empty to use the provider default
   bool catboss = 6;     // CLI only: `model` is a CatBoss gateway model ID (ADR 0008)
 }
 // A problem report (ADR 0022): a device's log tails and chosen sessions,

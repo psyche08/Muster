@@ -3582,6 +3582,159 @@ export const muster = $root.muster = (() => {
             return DirectoryPlace;
         })();
 
+        v1.CreationModel = (function() {
+
+            /**
+             * Properties of a CreationModel.
+             * @memberof muster.v1
+             * @interface ICreationModel
+             * @property {string|null} [name] CreationModel name
+             * @property {Array.<string>|null} [efforts] CreationModel efforts
+             */
+
+            /**
+             * Constructs a new CreationModel.
+             * @memberof muster.v1
+             * @classdesc Represents a CreationModel.
+             * @implements ICreationModel
+             * @constructor
+             * @param {muster.v1.ICreationModel=} [properties] Properties to set
+             */
+            function CreationModel(properties) {
+                this.efforts = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * CreationModel name.
+             * @member {string} name
+             * @memberof muster.v1.CreationModel
+             * @instance
+             */
+            CreationModel.prototype.name = "";
+
+            /**
+             * CreationModel efforts.
+             * @member {Array.<string>} efforts
+             * @memberof muster.v1.CreationModel
+             * @instance
+             */
+            CreationModel.prototype.efforts = $util.emptyArray;
+
+            /**
+             * Creates a new CreationModel instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.CreationModel
+             * @static
+             * @param {muster.v1.ICreationModel=} [properties] Properties to set
+             * @returns {muster.v1.CreationModel} CreationModel instance
+             */
+            CreationModel.create = function create(properties) {
+                return new CreationModel(properties);
+            };
+
+            /**
+             * Encodes the specified CreationModel message. Does not implicitly {@link muster.v1.CreationModel.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.CreationModel
+             * @static
+             * @param {muster.v1.ICreationModel} message CreationModel message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            CreationModel.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.name);
+                if (message.efforts != null && message.efforts.length)
+                    for (let i = 0; i < message.efforts.length; ++i)
+                        writer.uint32(/* id 2, wireType 2 =*/18).string(message.efforts[i]);
+                return writer;
+            };
+
+            /**
+             * Decodes a CreationModel message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.CreationModel
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.CreationModel} CreationModel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            CreationModel.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.CreationModel();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            if (!(message.efforts && message.efforts.length))
+                                message.efforts = [];
+                            message.efforts.push(reader.string());
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for CreationModel
+             * @function getTypeUrl
+             * @memberof muster.v1.CreationModel
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            CreationModel.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.CreationModel";
+            };
+
+            return CreationModel;
+        })();
+
         v1.DirectoryList = (function() {
 
             /**
@@ -3594,6 +3747,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.IDirectoryEntry>|null} [entries] DirectoryList entries
              * @property {boolean|null} [truncated] DirectoryList truncated
              * @property {Array.<muster.v1.IDirectoryPlace>|null} [places] DirectoryList places
+             * @property {Array.<muster.v1.ICreationModel>|null} [creationModels] DirectoryList creationModels
              */
 
             /**
@@ -3607,6 +3761,7 @@ export const muster = $root.muster = (() => {
             function DirectoryList(properties) {
                 this.entries = [];
                 this.places = [];
+                this.creationModels = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -3662,6 +3817,14 @@ export const muster = $root.muster = (() => {
             DirectoryList.prototype.places = $util.emptyArray;
 
             /**
+             * DirectoryList creationModels.
+             * @member {Array.<muster.v1.ICreationModel>} creationModels
+             * @memberof muster.v1.DirectoryList
+             * @instance
+             */
+            DirectoryList.prototype.creationModels = $util.emptyArray;
+
+            /**
              * Creates a new DirectoryList instance using the specified properties.
              * @function create
              * @memberof muster.v1.DirectoryList
@@ -3703,6 +3866,9 @@ export const muster = $root.muster = (() => {
                 if (message.places != null && message.places.length)
                     for (let i = 0; i < message.places.length; ++i)
                         $root.muster.v1.DirectoryPlace.encode(message.places[i], writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
+                if (message.creationModels != null && message.creationModels.length)
+                    for (let i = 0; i < message.creationModels.length; ++i)
+                        $root.muster.v1.CreationModel.encode(message.creationModels[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -3766,6 +3932,12 @@ export const muster = $root.muster = (() => {
                             if (!(message.places && message.places.length))
                                 message.places = [];
                             message.places.push($root.muster.v1.DirectoryPlace.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.creationModels && message.creationModels.length))
+                                message.creationModels = [];
+                            message.creationModels.push($root.muster.v1.CreationModel.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     default:
@@ -57010,6 +57182,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [provider] NativeCreate provider
              * @property {string|null} [directory] NativeCreate directory
              * @property {string|null} [prompt] NativeCreate prompt
+             * @property {string|null} [effort] NativeCreate effort
              * @property {string|null} [model] NativeCreate model
              */
 
@@ -57061,6 +57234,14 @@ export const muster = $root.muster = (() => {
             NativeCreate.prototype.prompt = "";
 
             /**
+             * NativeCreate effort.
+             * @member {string} effort
+             * @memberof muster.app.NativeCreate
+             * @instance
+             */
+            NativeCreate.prototype.effort = "";
+
+            /**
              * NativeCreate model.
              * @member {string} model
              * @memberof muster.app.NativeCreate
@@ -57106,6 +57287,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.prompt);
                 if (message.model != null && Object.hasOwnProperty.call(message, "model"))
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
+                if (message.effort != null && Object.hasOwnProperty.call(message, "effort"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.effort);
                 return writer;
             };
 
@@ -57157,6 +57340,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 4: {
                             message.prompt = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.effort = reader.string();
                             break;
                         }
                     case 5: {
@@ -57997,6 +58184,8 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [creating] NewSessionView creating
              * @property {boolean|null} [fixedTarget] NewSessionView fixedTarget
              * @property {boolean|null} [requiresUnlocked] NewSessionView requiresUnlocked
+             * @property {Array.<muster.v1.ICreationModel>|null} [modelChoices] NewSessionView modelChoices
+             * @property {Array.<string>|null} [efforts] NewSessionView efforts
              * @property {boolean|null} [selectsOrcaAgent] NewSessionView selectsOrcaAgent
              */
 
@@ -58012,6 +58201,8 @@ export const muster = $root.muster = (() => {
                 this.devices = [];
                 this.places = [];
                 this.models = [];
+                this.modelChoices = [];
+                this.efforts = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -58123,6 +58314,22 @@ export const muster = $root.muster = (() => {
             NewSessionView.prototype.requiresUnlocked = false;
 
             /**
+             * NewSessionView modelChoices.
+             * @member {Array.<muster.v1.ICreationModel>} modelChoices
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.modelChoices = $util.emptyArray;
+
+            /**
+             * NewSessionView efforts.
+             * @member {Array.<string>} efforts
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.efforts = $util.emptyArray;
+
+            /**
              * NewSessionView selectsOrcaAgent.
              * @member {boolean} selectsOrcaAgent
              * @memberof muster.app.NewSessionView
@@ -58189,6 +58396,12 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 13, wireType 0 =*/104).bool(message.placesLoading);
                 if (message.placesError != null && Object.hasOwnProperty.call(message, "placesError"))
                     writer.uint32(/* id 14, wireType 2 =*/114).string(message.placesError);
+                if (message.modelChoices != null && message.modelChoices.length)
+                    for (let i = 0; i < message.modelChoices.length; ++i)
+                        $root.muster.v1.CreationModel.encode(message.modelChoices[i], writer.uint32(/* id 15, wireType 2 =*/122).fork(), q + 1).ldelim();
+                if (message.efforts != null && message.efforts.length)
+                    for (let i = 0; i < message.efforts.length; ++i)
+                        writer.uint32(/* id 16, wireType 2 =*/130).string(message.efforts[i]);
                 return writer;
             };
 
@@ -58282,6 +58495,18 @@ export const muster = $root.muster = (() => {
                         }
                     case 11: {
                             message.requiresUnlocked = reader.bool();
+                            break;
+                        }
+                    case 15: {
+                            if (!(message.modelChoices && message.modelChoices.length))
+                                message.modelChoices = [];
+                            message.modelChoices.push($root.muster.v1.CreationModel.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 16: {
+                            if (!(message.efforts && message.efforts.length))
+                                message.efforts = [];
+                            message.efforts.push(reader.string());
                             break;
                         }
                     case 9: {
@@ -58628,6 +58853,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [directory] NewSessionCreate directory
              * @property {string|null} [model] NewSessionCreate model
              * @property {string|null} [prompt] NewSessionCreate prompt
+             * @property {string|null} [effort] NewSessionCreate effort
              * @property {boolean|null} [catboss] NewSessionCreate catboss
              */
 
@@ -58687,6 +58913,14 @@ export const muster = $root.muster = (() => {
             NewSessionCreate.prototype.prompt = "";
 
             /**
+             * NewSessionCreate effort.
+             * @member {string} effort
+             * @memberof muster.app.NewSessionCreate
+             * @instance
+             */
+            NewSessionCreate.prototype.effort = "";
+
+            /**
              * NewSessionCreate catboss.
              * @member {boolean} catboss
              * @memberof muster.app.NewSessionCreate
@@ -58734,6 +58968,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.prompt);
                 if (message.catboss != null && Object.hasOwnProperty.call(message, "catboss"))
                     writer.uint32(/* id 6, wireType 0 =*/48).bool(message.catboss);
+                if (message.effort != null && Object.hasOwnProperty.call(message, "effort"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.effort);
                 return writer;
             };
 
@@ -58789,6 +59025,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 5: {
                             message.prompt = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.effort = reader.string();
                             break;
                         }
                     case 6: {
