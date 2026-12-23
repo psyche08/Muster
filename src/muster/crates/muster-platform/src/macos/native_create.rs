@@ -1056,9 +1056,6 @@ fn ready_background_window(
         .then(codex_project_state)
         .flatten()
         .and_then(|b| muster_agent::native_runtime::codex_sidebar_project(&b, cwd));
-    let project_action = project_name
-        .as_ref()
-        .map(|name| format!("Start new chat in {name}"));
     let mut targets = Vec::new();
     let focused = root.element("AXFocusedWindow");
     if explain {
@@ -1066,7 +1063,7 @@ fn ready_background_window(
             "Native creation in-app route: windows={} pinned={} project_button={}",
             live.len(),
             pin.is_some(),
-            project_action.is_some()
+            project_name.is_some()
         );
     }
     for (index, window) in live.into_iter().enumerate() {
@@ -1122,48 +1119,34 @@ fn ready_background_window(
                 ),
             );
         }
-        let action = match provider {
-            "codex" => project_action
-                .as_deref()
-                .map(|name| ("AXDescription", name)),
-            _ if claude_code_window(&tree) => Some(("AXTitle", "New")),
-            _ => None,
-        };
-        if let Some((attribute, name)) = action {
+        let route = if let Some(name) = &project_name {
+            if let Some(button) = codex_projects::action(&tree, name)? {
+                BackgroundRoute::Direct(button)
+            } else if let Some(button) = codex_picker::new_chat(&tree)? {
+                BackgroundRoute::ProjectPicker(button, name.clone())
+            } else if single_window && let Some(button) = codex_projects::disclosure(&tree, false)?
+            {
+                BackgroundRoute::Collapsed(button, name.clone())
+            } else {
+                skip(index, "no project control");
+                continue;
+            }
+        } else if provider != "codex" && claude_code_window(&tree) {
             let found: Vec<_> = tree
                 .iter()
-                .filter(|n| n.role() == "AXButton" && n.string(attribute).as_deref() == Some(name))
+                .filter(|n| n.role() == "AXButton" && n.string("AXTitle").as_deref() == Some("New"))
                 .take(2)
                 .collect();
-            if let [button] = found.as_slice() {
-                targets.push(BackgroundTarget {
-                    window,
-                    route: BackgroundRoute::Direct((*button).clone()),
-                });
-            } else if found.is_empty()
-                && provider == "codex"
-                && let Some(project) = &project_name
-                && let Some(button) = codex_picker::new_chat(&tree)?
-            {
-                targets.push(BackgroundTarget {
-                    window,
-                    route: BackgroundRoute::ProjectPicker(button, project.clone()),
-                });
-            } else if found.is_empty()
-                && single_window
-                && let Some(project) = &project_name
-                && let Some(button) = codex_projects::disclosure(&tree, false)?
-            {
-                targets.push(BackgroundTarget {
-                    window,
-                    route: BackgroundRoute::Collapsed(button, project.clone()),
-                });
-            } else {
+            let [button] = found.as_slice() else {
                 skip(index, &format!("route buttons={}", found.len()));
-            }
+                continue;
+            };
+            BackgroundRoute::Direct((*button).clone())
         } else {
             skip(index, "no route control");
-        }
+            continue;
+        };
+        targets.push(BackgroundTarget { window, route });
     }
     Ok(preferred_target(targets, focused.as_ref()))
 }
@@ -1273,7 +1256,12 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                 last_reason = Some(reason);
             }
             if mode.may_create() && (foreground || quiet >= Duration::from_millis(500)) {
-                let watch = if foreground {
+                let watch = if foreground
+                    && covered
+                    && profile.controls().pages.code == Some(CodePage::Thread)
+                {
+                    Some(input::quiet_covered_project(pid).await?)
+                } else if foreground {
                     Some(input::quiet_foreground(pid).await?)
                 } else {
                     None
@@ -1510,18 +1498,24 @@ async fn in_app_route(
         } else {
             false
         };
-        if let Some(project) = &routed {
-            match &target.route {
-                BackgroundRoute::Direct(_)
-                    if codex_projects::action(&tree, project.name())?.as_ref() != Some(action) =>
-                {
-                    return Err(conflict("Codex project action changed"));
-                }
-                BackgroundRoute::ProjectPicker(_, name) if name != project.name() => {
-                    return Err(conflict("Codex project changed"));
-                }
-                _ => {}
+        if provider == "codex" && !use_picker {
+            // Re-resolve the same local row even on older forms that lack
+            // a migrated RoutedProject. The remote row may still be live.
+            let name = codex_project_state()
+                .and_then(|s| muster_agent::native_runtime::codex_sidebar_project(&s, cwd))
+                .ok_or_else(|| conflict("Codex project changed"))?;
+            if routed
+                .as_ref()
+                .is_some_and(|project| project.name() != name)
+                || codex_projects::action(&tree, &name)?.as_ref() != Some(action)
+            {
+                return Err(conflict("Codex project action changed"));
             }
+        } else if let (Some(project), BackgroundRoute::ProjectPicker(_, name)) =
+            (&routed, &target.route)
+            && name != project.name()
+        {
+            return Err(conflict("Codex project changed"));
         }
         if home {
             stage("codex_background_existing_home");
@@ -1864,7 +1858,8 @@ pub async fn submit(
             .is_some_and(RoutedProject::needs_location);
     if inspect_location {
         if !muster_agent::ax_recovery::expanded() {
-            let _ = muster_agent::ax_recovery::creation(provider, nodes(&window)?.len()).await;
+            let _ =
+                muster_agent::ax_recovery::project_creation(provider, nodes(&window)?.len()).await;
         }
         if !muster_agent::ax_recovery::expanded() {
             return Err(unavailable(

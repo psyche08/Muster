@@ -1,4 +1,5 @@
 //! Desktop-first destination policy and native project evidence.
+mod codex_worktree;
 mod routed_project;
 use crate::Error;
 pub use routed_project::RoutedProject;
@@ -392,6 +393,25 @@ impl NativeConsole {
     }
 }
 
+/// Secondary evidence for a covered Codex creation if the system-wide
+/// focus query is unavailable. A reported different owner never qualifies.
+pub fn covered_project_window<W: PartialEq>(
+    expected: u32,
+    owner: crate::local_input::Owner,
+    frontmost: bool,
+    windows: &[W],
+    main: Option<&W>,
+    focused: Option<&W>,
+) -> bool {
+    let [only] = windows else {
+        return false;
+    };
+    frontmost
+        && owner == crate::local_input::Owner::Process(expected)
+        && main == Some(only)
+        && focused == Some(only)
+}
+
 /// Only a window allocated by this daemon in this provider process can be
 /// reclaimed for another creation. Window order and focus are not identities.
 pub struct CreationWindow<T> {
@@ -734,6 +754,47 @@ pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
     Some(label.to_owned())
 }
 
+/// The enclosing project row of a matching new-chat action. Codex gives
+/// local and remote actions the very same accessible name.
+pub struct ProjectRow {
+    pub title: String,
+    pub description: String,
+    pub image_classes: Vec<String>,
+    pub host_labels: Vec<String>,
+}
+
+/// Return the one local action in the original order. The caller has
+/// separately bound the requested directory to a single registry entry.
+/// A host suffix alone cannot establish that an extra row is remote.
+pub fn local_project_action(name: &str, rows: &[ProjectRow]) -> Option<usize> {
+    if name.trim().is_empty() {
+        return None;
+    }
+    let mut local = None;
+    for (index, row) in rows.iter().enumerate() {
+        if row.title != row.description {
+            return None;
+        }
+        let remote = row
+            .image_classes
+            .iter()
+            .flat_map(|v| v.split_whitespace())
+            .any(|class| class == "remoteGlobeBadge" || class.starts_with("remoteGlobeBadge-"));
+        if remote || !row.host_labels.is_empty() {
+            let host = row.title.strip_prefix(name)?.strip_prefix(' ')?;
+            if host.trim().is_empty()
+                || row.host_labels.len() > 1
+                || row.host_labels.first().is_some_and(|label| label != host)
+            {
+                return None;
+            }
+        } else if row.title != name || local.replace(index).is_some() {
+            return None;
+        }
+    }
+    local
+}
+
 /// The picker can only choose a displayed name. Prove its identity before
 /// navigating, including when a form already shows that name.
 pub fn require_codex_project(state: &[u8], cwd: &Path) -> Result<String, Error> {
@@ -966,6 +1027,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn local_project_action_needs_one_local_row_and_proven_remote_peers() {
+        let row = |label: &str, badge: bool| ProjectRow {
+            title: label.into(),
+            description: label.into(),
+            host_labels: Vec::new(),
+            image_classes: if badge {
+                vec!["icon remoteGlobeBadge-example".into()]
+            } else {
+                vec![]
+            },
+        };
+        let local = || row("Demo", false);
+        let remote = || row("Demo Test Host", true);
+        let pick = |rows: &[ProjectRow]| local_project_action("Demo", rows);
+        assert_eq!(pick(&[local()]), Some(0));
+        assert_eq!(pick(&[remote(), local()]), Some(1));
+        assert_eq!(pick(&[local(), remote(), row("Demo Other", true)]), Some(0));
+        let host_text = |host: &str| ProjectRow {
+            host_labels: vec![host.into()],
+            ..row("Demo Test Host", false)
+        };
+        assert_eq!(pick(&[host_text("Test Host"), local()]), Some(1));
+        assert_eq!(pick(&[local(), host_text("Other")]), None);
+        assert_eq!(
+            pick(&[
+                local(),
+                ProjectRow {
+                    host_labels: vec!["Test Host".into(), "Test Host".into()],
+                    ..remote()
+                }
+            ]),
+            None
+        );
+        assert_eq!(
+            pick(&[ProjectRow {
+                host_labels: vec!["Test Host".into()],
+                ..local()
+            }]),
+            None
+        );
+        assert_eq!(pick(&[remote()]), None);
+        assert_eq!(pick(&[local(), local()]), None);
+        assert_eq!(pick(&[local(), row("Demo Host", false)]), None);
+        assert_eq!(pick(&[row("Demo", true)]), None);
+        assert_eq!(pick(&[local(), row("Demo2 Host", true)]), None);
+        assert_eq!(
+            pick(&[ProjectRow {
+                description: "Demo Host".into(),
+                ..local()
+            }]),
+            None
+        );
+    }
+
+    #[test]
     fn only_an_automatic_model_upgrade_with_a_dismiss_action_matches() {
         let title = "Switched “Example” to Opus 5.6, the newer version of Opus 5.5.";
         let buttons = ["Undo", "Dismiss"];
@@ -1039,6 +1155,22 @@ mod tests {
             Err(Error::Invalid(_))
         ));
     }
+    #[test]
+    fn covered_project_focus_requires_the_unique_frontmost_main_window() {
+        use crate::local_input::Owner::*;
+        let valid = |owner, front, windows: &[u8], focus| {
+            covered_project_window(7, owner, front, windows, Some(&1), focus)
+        };
+        assert!(valid(Process(7), true, &[1], Some(&1)));
+        assert!(!valid(Process(8), true, &[1], Some(&1)));
+        assert!(!valid(Unknown, true, &[1], Some(&1)));
+        assert!(!valid(Process(7), false, &[1], Some(&1)));
+        assert!(!valid(Process(7), true, &[1, 2], Some(&1)));
+        assert!(!valid(Process(7), true, &[1], None));
+        assert!(!valid(Process(7), true, &[1], Some(&2)));
+        assert!(!valid(Process(7), true, &[2], Some(&2)));
+    }
+
     #[test]
     fn covered_codex_keeps_lease_input_scope_and_the_background_owner() {
         use crate::local_input::Owner;

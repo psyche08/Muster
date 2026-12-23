@@ -103,7 +103,11 @@ sequenceDiagram
   chat once the Mac lists it. Rejected keeps the draft. Unknown drops the
   draft and reloads the catalog. Nothing is resubmitted.
 - Daemon: `musterd/src/native_create.rs`. On an unlocked Mac it waits up to
-  15 s for the receipt.
+  15 s for the receipt. A Codex-managed Git worktree is eligible only for
+  a new thread with the exact first message, explicit local host and
+  project membership, a unique registered root and matching Git links in
+  both directions. The session keeps its actual directory. The same
+  checks apply after the console is released. No operation is replayed.
 - Locked Mac: the request runs as Locked Use operation `native_create`.
   Validation runs before the unlock. Inside the lease the daemon looks for
   the receipt for 3 s (`scheduler::IN_LEASE_RECEIPT`). After relock,
@@ -138,9 +142,24 @@ content-free stage names (`Native creation stage: <name> elapsed_ms=…`).
 6. Set the model and effort (`native_options::prepare_new`), read them back,
    write the first message and send it once.
 
+A Codex sidebar button can have the same accessible name for a local
+project and a remote one. Both direct and collapsed-section routes read
+the enclosing project row and its menu. The create action must be a
+direct child or the sole child of one intervening group. The only eligible row has the
+exact registered local name in both label fields and no remote badge.
+Every other match needs a host suffix confirmed by a remote globe
+badge or a direct text child with the exact host name. If present,
+that text must be unique and agree with the suffix. A missing local row, two local rows or unrecognized evidence stops
+navigation. The controller rechecks the project and action before pressing.
+A timeout during the project advisor turn permits a guarded Form read
+for the heading or Location under [ADR 0030](adr/0030-native-ax-recovery.md).
+
 On compact Codex forms the old selection can stay null. Muster pins
 the registered project before the project-specific action and checks
 the migrated local ID, unique name and single root in the app catalog.
+The per-computer selections must have one local entry. Ignore other
+computers only within that account and workspace. Remote selections
+cannot supply the project or its execution mode.
 With a null selection the same owner and account must report local
 execution for this project. If the two old selectors still agree on a
 local project, pin that context and verify the selected This computer

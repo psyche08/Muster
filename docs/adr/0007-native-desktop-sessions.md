@@ -81,7 +81,12 @@ replaces".
   fresh `op_id`. One creation runs at a time per client. (was 0150)
 - The daemon ledgers one submission per `op_id` as `agent.native_create`.
   The receipt is the unique new session in the canonical directory whose
-  transcript shows the exact first message. On an unlocked Mac the daemon
+  transcript shows the exact first message. A new Codex thread may also
+  use a managed worktree under the app's home when both local membership
+  and its explicit project assignment identify the unique registered root.
+  Require reciprocal Git administrative links to that root. Exclude all
+  prior Codex sessions, retain the actual cwd and reject multiple matches.
+  On an unlocked Mac the daemon
   waits up to 15 s. (was 0150)
 - On a locked Mac the request runs as Locked Use operation
   `native_create = 15`. The challenge binds `op_id`, provider, directory and
@@ -144,13 +149,26 @@ replaces".
   exact label, presses only a unique match and pins the picker's own dialog.
   A failed selection clears what this operation typed and closes its picker.
   (was 0066, 0297)
+- For a Codex sidebar creation, match the action inside its project row
+  with the corresponding project menu. Accept a direct action or the
+  sole child of one group, checking both directions of each edge.
+  Require exactly one row whose
+  title and description equal the registered local name. Other matching
+  actions must sit under host-qualified rows with a matching direct
+  host label or a remote globe badge. Reject duplicate or conflicting
+  host labels even when a badge is present.
+  Ambiguous, contradictory and remote-only results stop creation. Recheck
+  the binding before the press and verify the local form after navigation.
 - A migrated Codex desktop can leave its old selection null or on a
   previous local project and put
   Location alongside the project in the composer utility bar. Accept
   this form only after this operation used a registered project action
   or completed a project pick. Pin the local migration, account, local
   execution and exact single-root catalog entry across the navigation,
-  options, draft and send. An existing label alone cannot identify a
+  options, draft and send. Require exactly one local computer entry
+  among well-formed selections for the same account and workspace.
+  Remote entries never prove a local choice.
+  An existing label alone cannot identify a
   project. Preserve the legacy selected-project check on older builds.
   When both old selectors agree on a locally executed project, pin
   that context separately from the requested project. Require the
@@ -161,7 +179,7 @@ replaces".
 - If no normal in-app route exists, [ADR 0030](0030-native-ax-recovery.md)
   permits one fresh inspection of the collapsed Projects heading in a
   unique Codex window. Recheck input, the empty window and the same
-  heading after the advisor answers. Reveal only this section, require
+  heading after the advisor answers or its project inspection times out. Reveal only this section, require
   one matching action within it and restore the heading before drafting.
   A replaced window or control, lost authority or physical input stops
   further presses.
@@ -428,6 +446,31 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-23 — Codex created a local session in its own Git worktree.
+  Check local assignment, reciprocal Git metadata and the exact initial
+  turn. Reject remote, stale, projectless and mismatched candidates.
+
+- 2026-12-23 — The current project can wrap its create action in a
+  single-child group. Verify the direct and grouped shapes on a paired
+  installation without accepting an arbitrary ancestor.
+
+- 2026-12-23 — A remembered remote computer blocked directory proof
+  after a successful local project press. Scope selection to the local
+  entry. Test missing and duplicate local keys and mixed accounts.
+
+- 2026-12-23 — Codex sometimes renders a host label and status icon
+  without a globe. Require the exact host suffix and matching evidence.
+  Test text-only, conflicting and repeated host labels.
+
+- 2026-12-23 — Allow a guarded project read when the advisor times out
+  before inspecting the heading or Location. See ADR 0030. Verify both
+  routes and the selected directory with the paired harness.
+
+- 2026-12-23 — Local and remote projects can expose identical new-chat
+  actions. Resolve them by the enclosing project row on direct and
+  recovered routes. Test both orders, duplicate locals, missing or
+  conflicting host evidence and the remote-only case.
 
 - 2026-12-23. A grouped Claude picker exposed only the recent list and
   category commands until Environments was pressed. Scope the existing

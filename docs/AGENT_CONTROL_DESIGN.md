@@ -238,6 +238,11 @@ the last 20 s. Locked Use and native creation keep Mac-wide counters.
 | Activating another app | The outgoing foreground window quiet in the same way |
 | Inspection that must navigate | Local input at least 3 s old |
 
+For a covered Codex creation only, a missing system focus result
+(cannot-complete or no-value) requires matching foreground evidence from
+the workspace and the app. Its single window must remain both main and
+focused. The same quiet period and machine-wide input checks still apply.
+
 **Queues.** Desktop agent UI work on one host takes one FIFO turn
 (`desktop_tasks`) before any scheduled unlock or UI preparation. Each
 profiled app also has its own provider queue (the wait for it is 30 s) and a
@@ -535,7 +540,10 @@ When Codex has no usable project or picker action, the creation
 advisor can request a new read of a uniquely identified collapsed
 Projects section. Muster verifies the same heading before expansion,
 selects only the registered project inside it and confirms restoration
-before writing. This consumes the same single recovery turn.
+before writing. This consumes the same single recovery turn. For this
+heading and the registered project's Location inspection only, a
+four-second advisor timeout selects Form locally after the operation
+and delivery guards pass again. An advisor error or Stop ends recovery.
 
 Creation uses the ledger operation until a session exists. A stalled form
 asks for recovery while the original console grant is live. The admitted

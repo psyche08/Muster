@@ -62,6 +62,13 @@ control and read the selected row from its own list. Close the same
 dialog without pressing any option. No recovery is allowed after a new
 input, a conflicting location, or a change of route.
 
+On the registered Codex project route only, if the four-second advisor
+deadline expires during the disclosure or Location inspection, use Form
+for that same turn. Recheck the live operation, console, input and
+pre-submission state. The controller still has to prove the entire
+project binding. A returned refusal, error or invalid tool stops recovery.
+Record the timeout separately from a model-selected tool.
+
 ## Verification
 
 Test task binding, cancellation, background isolation, one turn per
@@ -69,6 +76,11 @@ operation and no replay. Check creation, session operations and gateway
 outcomes separately on a paired installation.
 
 ## Amendments
+
+- 2026-12-23 — Repeated advisor timeouts prevented even reading the
+  project list. Keep the same deadline and restrict the local Form
+  decision to project creation. Test the deadline, delivery changes,
+  untrusted tools and the single-turn limit.
 
 - 2026-12-23 — Handle window loss before selection so recovery can look
   for the frame before receipt verification. Tested recovery, changed

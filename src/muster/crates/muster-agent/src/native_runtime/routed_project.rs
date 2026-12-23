@@ -131,15 +131,26 @@ fn local_context(
     execution: &Value,
     legacy: &str,
 ) -> Option<Context> {
-    let mut choices = computers.as_object()?.iter();
-    let (key, selection) = choices.next()?;
-    if choices.next().is_some() {
-        return None;
+    // Codex remembers a separate selection for each connected computer.
+    // Never infer the local entry from map order, project name or project id.
+    let mut identity = None;
+    let mut local_selection = None;
+    for (key, value) in computers.as_object()? {
+        let [account, workspace, host]: [String; 3] = serde_json::from_str(key).ok()?;
+        if account.is_empty() || workspace.is_empty() || host.trim().is_empty() {
+            return None;
+        }
+        let pair = [account, workspace];
+        if identity.as_ref().is_some_and(|first| first != &pair) {
+            return None;
+        }
+        identity = Some(pair);
+        if host == "local" && local_selection.replace(value).is_some() {
+            return None;
+        }
     }
-    let [account, workspace, host]: [String; 3] = serde_json::from_str(key).ok()?;
-    if account.is_empty() || workspace.is_empty() || host != "local" {
-        return None;
-    }
+    let [account, workspace] = identity?;
+    let selection = local_selection?;
     let execution = execution.as_object()?;
     let local = |project: &str| {
         let key = serde_json::to_string(&[&account, &workspace, project]).ok()?;
@@ -249,6 +260,44 @@ mod tests {
             s["electron-owner-atoms:owner"][field] = value;
             assert!(read(&s).is_none());
         }
+    }
+
+    #[test]
+    fn remote_computer_selections_cannot_choose_or_displace_the_local_project() {
+        let (home, mut state) = fixture();
+        let read = |s: &Value| {
+            write_sqlite(home.path(), s);
+            RoutedProject::read(home.path(), Path::new("/srv/example"))
+        };
+        let owner = "electron-owner-atoms:owner";
+        let selected = "electron-owner-value:selected-project:owner";
+        let local = r#"["user","space","local"]"#;
+        let remote = r#"["user","space","another"]"#;
+        let original = read(&state).unwrap();
+        state[owner][COMPUTER][remote] = json!("remote-project");
+        state[owner][EXECUTION][r#"["user","space","remote-project"]"#] = json!({"kind":"remote"});
+        assert!(read(&state).unwrap() == original);
+        state[owner][COMPUTER][local] = json!("old");
+        state[selected] = json!({"type":"local","projectId":"old"});
+        assert!(read(&state).unwrap().needs_location());
+        for key in [
+            r#"["other","space","remote"]"#,
+            r#"["user","other","remote"]"#,
+            r#"["user","space",""]"#,
+            r#"["user", "space", "local"]"#,
+        ] {
+            let mut ambiguous = state.clone();
+            ambiguous[owner][COMPUTER][key] = json!("old");
+            assert!(read(&ambiguous).is_none());
+        }
+        state[owner][COMPUTER][remote] = json!("old");
+        state[owner][COMPUTER][local] = json!("different");
+        assert!(read(&state).is_none());
+        state[owner][COMPUTER]
+            .as_object_mut()
+            .unwrap()
+            .remove(local);
+        assert!(read(&state).is_none());
     }
 
     #[test]
