@@ -459,19 +459,20 @@ impl Surface {
         }
         self.copied_link(&tree, native_code_send::url_kind(url))
     }
-    fn wait_menu(&self, names: &[&str], parent: &[&str]) -> Result<Element, Error> {
+    fn wait_menu(&self, names: &[&str], parent: &[&str]) -> Result<Option<Element>, Error> {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             let tree = self.tree()?;
-            if let [one] = tree.find(&["AXMenuItem"], names, |n| {
+            let items = tree.find(&["AXMenuItem"], names, |n| {
                 n.role == "AXMenu" && parent.contains(&n.title.as_str())
-            })[..]
+            });
+            if let [one] = items[..]
                 && tree.shown(one)
             {
-                return Ok(tree.elements[one].clone());
+                return Ok(Some(tree.elements[one].clone()));
             }
             if Instant::now() >= deadline {
-                return Err(Stage::ThreadLink.fail("a menu item did not appear within 3 s"));
+                return Ok(None);
             }
             thread::sleep(Duration::from_millis(80));
         }
@@ -519,6 +520,7 @@ impl Surface {
                 return Err(stop);
             }
             Err(LinkStop::Failed(_)) => {
+                self.check()?;
                 return Err(Error::Unavailable(
                     "Close any open Codex menu and retry when the chat is idle".into(),
                 )
@@ -526,21 +528,37 @@ impl Surface {
             }
         };
         let result = (|| {
-            let item = self.wait_menu(&copy, &[title]).map_err(|_| {
-                Error::Unavailable("Codex did not expose Copy in Chat actions".into())
-            })?;
+            let Some(item) = self.wait_menu(&copy, &[title])? else {
+                self.check()?;
+                // If Codex replaced the header before exposing Copy, restart
+                // only the bounded link read. No clipboard action has run.
+                let state = unsafe { opened.CurrentExpandCollapseState() };
+                if state
+                    .as_ref()
+                    .is_ok_and(|s| *s == ExpandCollapseState_Collapsed)
+                    || state.as_ref().is_err_and(gone)
+                {
+                    return Err(LinkStop::Changing(
+                        Stage::ThreadLink
+                            .missing("the title menu disappeared before Copy appeared"),
+                    ));
+                }
+                return Err(
+                    Error::Unavailable("Codex did not expose Copy in Chat actions".into()).into(),
+                );
+            };
             self.expand(Stage::ThreadLink, &item)?;
             let link = self
-                .wait_menu(&["Copy deeplink", "复制深层链接", "复制深度链接"], &copy)
-                .map_err(|_| {
+                .wait_menu(&["Copy deeplink", "复制深层链接", "复制深度链接"], &copy)?
+                .ok_or_else(|| {
                     Error::Unavailable(
                         "Codex did not expose the conversation deeplink action".into(),
                     )
                 })?;
-            link_clipboard::copied(self.identity.pid, || {
+            Ok(link_clipboard::copied(self.identity.pid, || {
                 self.check()?;
                 link.press().map_err(uia)
-            })
+            })?)
         })();
         if result.is_err() && self.check().is_ok() {
             unsafe {
@@ -555,7 +573,7 @@ impl Surface {
         {
             thread::sleep(Duration::from_millis(50));
         }
-        Ok(result?)
+        result
     }
 }
 /// Dispatch only to the verified desktop package, while the caller's

@@ -165,6 +165,10 @@ operation ledger.
 
 ### 7. Preconditions shared by every route
 
+- The macOS Code and desktop Chat composers check the original 64 KiB
+  byte limit before folding CRLF to LF for ordinary prompts. Draft checks
+  and receipt matching use the same text. Structured replies stay exact.
+  Other controls except tabs and line feeds still stop before any input.
 - The foreground-window check runs only once the send is known to drive the
   app through AX. A peer, IPC or app-server child delivery needs none (was
   0509).
@@ -190,6 +194,10 @@ operation ledger.
   existing draft (it needs a blank composer), and stops on a changed target
   or local input. Only ordinary text in a Code session takes this path (was
   0281, 0398).
+- In the chat toolbar a marked conversation title identifies the menu
+  even if another action expands. Multiple marked titles are ambiguous.
+  Only a missing or collapsed menu before Copy can restart this lookup
+  within the existing settling window. A title never proves thread identity.
 - Windows offers a prompt for desktop app sessions, and for a Codex thread
   also the answers to its question cards (`request_user_input`). It does not
   advertise `agent.app.control.v1`; it advertises `agent.app.questions.v1`,
@@ -381,3 +389,10 @@ entry here: what changed, why, and how it was verified.
   agent routes and withdraws IPC approval cards, on macOS only. Verified
   with the `codex_approvals` and `host_adapter` tests on macOS, and a
   check-only build for Windows and Linux.
+
+- 2026-12-23: A second expandable toolbar action made the Codex thread
+  menu ambiguous. Prefer its title marker and preserve input interruptions
+  while waiting for Copy (§8). Accept pasted CRLF in plain composer messages
+  without relaxing control checks on replies (§7). Verified menu structure
+  on Windows and tested synthetic toolbar and message cases. Paired sends
+  on the changed build remain open.

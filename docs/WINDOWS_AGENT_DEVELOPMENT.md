@@ -733,6 +733,9 @@ empty composer reads as one line break. Window titles may repeat, and the
 current Codex build's document URL points only to the app's home page.
 Windows checks the registered Codex package and the thread link, which it
 reads through the title bar's **Chat actions → Copy → Copy deeplink**. On newer builds the chat title itself opens this menu. Check for one thread menu candidate even if the legacy button count is zero.
+When another toolbar action expands, inspect the title button's UIA ClassName
+for the exact token `text-conversation-title`. The Copy item must belong
+to the matching menu. Check the resulting thread link independently.
 
 After opening the thread, the adapter waits up to 4 s for Codex to finish
 drawing it. Each retry logs an INFO line,

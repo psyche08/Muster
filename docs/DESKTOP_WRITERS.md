@@ -65,6 +65,14 @@ Rules that hold across the table:
   step. A different draft is never overwritten, and the refusal never turns
   into an automatic press, a retry or a longer deadline.
 
+## Composer text
+
+For macOS Code and native Chat, `native_send::composer_text` checks the
+original UTF-8 byte count (1 through 65,536), then folds CRLF to LF in
+ordinary prompts before comparing a draft, writing or matching receipts.
+A lone carriage return and controls other than tabs and line feeds are
+rejected. Structured answers receive no line-ending conversion.
+
 ## Delivery ledger and receipts
 
 - **Pending before dispatch.** The ledger row opens before preparation. A
@@ -272,6 +280,14 @@ declining before the action when it cannot restore it. It waits up to 4 s
 for the selected thread to open, never overwrites an existing draft, and
 stops on a changed target or local input. Only ordinary text takes this
 path.
+
+On builds with two expandable toolbar actions, the adapter looks for one
+enabled, expandable `text-conversation-title` button in the chat toolbar.
+If a marked title is unavailable it never substitutes the adjacent action.
+Without a marker the legacy Chat actions and unique dynamic menu checks
+still apply. If the title menu disappears before Copy appears, the link
+read can restart within the existing settling window. Local input or a
+changed target stops the operation. This never retries a submission.
 
 Windows offers a prompt for desktop app sessions, and for a Codex thread
 also the answers to its question cards. It does not advertise the

@@ -1,6 +1,35 @@
 //! Bounded readiness after a single draft write. This never authorizes a
 //! submission; the adapter must still check its live guard and exact surface.
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
+
+/// Apply the byte limit to the original input. Only plain prompts may fold
+/// pasted Windows line endings. A structured reply must match its plan.
+pub fn composer_text(text: &str, structured_reply: bool) -> Result<Cow<'_, str>, crate::Error> {
+    if text.is_empty() {
+        return Err(crate::Error::Invalid(crate::display!(
+            agent_errors::EMPTY_MESSAGE
+        )));
+    }
+    if text.len() > 64 * 1024 {
+        return Err(crate::Error::Invalid(crate::display!(
+            agent_errors::NATIVE_COMPOSER_TOO_LONG
+        )));
+    }
+    let text = if !structured_reply && text.contains("\r\n") {
+        Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(text)
+    };
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err(crate::Error::Invalid(crate::display!(
+            agent_errors::NATIVE_COMPOSER_CONTROL
+        )));
+    }
+    Ok(text)
+}
 
 /// The selected composer's controls from one complete, session-bound scan.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1222,6 +1251,22 @@ impl ClearWait {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_prompt_folds_only_paired_line_endings_and_preserves_the_byte_limit() {
+        let plain = "α\n\tbeta\n";
+        assert!(matches!(composer_text(plain, false), Ok(Cow::Borrowed(_))));
+        assert_eq!(composer_text("α\r\n\tbeta\n", false).unwrap(), plain);
+        assert!(composer_text("a\r\nb", true).is_err());
+        assert!(composer_text("", false).is_err());
+        assert!(composer_text(&"α".repeat(32768), false).is_ok());
+        let long = composer_text(&("a".repeat(65535) + "\r\n"), false).unwrap_err();
+        for bad in ["\r", "\0", "\u{1b}", "\r\r\n", "\u{85}"] {
+            let error = composer_text(&format!("private{bad}"), false).unwrap_err();
+            assert_ne!(error.to_string(), long.to_string());
+            assert!(!error.to_string().contains("private"));
+        }
+    }
+
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
