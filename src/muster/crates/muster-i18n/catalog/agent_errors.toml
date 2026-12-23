@@ -604,6 +604,16 @@ en = "This effort is not offered for the model"
 zh-Hans = "该模型不提供这个推理强度"
 note = "Sent as invalid."
 
+[native_composer_too_long]
+en = "Desktop messages cannot exceed 64 KiB."
+zh-Hans = "桌面消息不能超过 64 KiB。"
+note = "Rejected before writing to the desktop composer."
+
+[native_composer_control]
+en = "Remove unsupported control characters from the desktop message."
+zh-Hans = "请移除桌面消息中不支持的控制字符。"
+note = "Do not echo the rejected message."
+
 [empty_message]
 en = "empty message"
 zh-Hans = "消息为空"

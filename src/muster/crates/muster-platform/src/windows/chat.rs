@@ -327,6 +327,7 @@ fn read(root: &Element, stats: &mut Read) -> WinResult<(AxTree, Vec<Element>)> {
             UIA_AriaRolePropertyId,
             UIA_AriaPropertiesPropertyId,
             UIA_NamePropertyId,
+            UIA_ClassNamePropertyId,
             UIA_HelpTextPropertyId,
             UIA_AutomationIdPropertyId,
             UIA_IsEnabledPropertyId,
@@ -407,6 +408,11 @@ fn read(root: &Element, stats: &mut Read) -> WinResult<(AxTree, Vec<Element>)> {
                 value,
                 url,
                 identifier: n.CachedAutomationId()?.to_string(),
+                classes: if matches!(role, "AXButton" | "AXPopUpButton") {
+                    cached_string(&n, UIA_ClassNamePropertyId)
+                } else {
+                    String::new()
+                },
                 placeholder: properties
                     .split(';')
                     .find_map(|v| v.strip_prefix("placeholder="))

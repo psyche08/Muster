@@ -18,11 +18,9 @@ pub fn thread_headers(
 ) -> Vec<usize> {
     let mut legacy = Vec::new();
     let mut titles = Vec::new();
+    let mut marked = Vec::new();
     for (i, node) in tree.nodes.iter().enumerate() {
-        if !node.enabled
-            || node.title.trim().is_empty()
-            || !matches!(node.role.as_str(), "AXButton" | "AXPopUpButton")
-        {
+        if !matches!(node.role.as_str(), "AXButton" | "AXPopUpButton") {
             continue;
         }
         let Some(bar) = tree
@@ -32,14 +30,36 @@ pub fn thread_headers(
         else {
             continue;
         };
-        if CHAT_ACTIONS.contains(&node.title.as_str()) {
-            legacy.push(i);
-        } else if matches!(
+        let chat = matches!(
             bar.title.as_str(),
             "Chat toolbar" | "聊天工具栏" | "对话工具栏" // i18n: Codex toolbar labels
-        ) {
-            titles.push(i);
+        );
+        if chat
+            && node
+                .classes
+                .split_ascii_whitespace()
+                .any(|c| c == "text-conversation-title")
+        {
+            marked.push(i);
         }
+        if node.enabled && !node.title.trim().is_empty() {
+            if CHAT_ACTIONS.contains(&node.title.as_str()) {
+                legacy.push(i);
+            } else if chat {
+                titles.push(i);
+            }
+        }
+    }
+    // A second expandable toolbar action can sit alongside the title.
+    // Never substitute that action while the marked title is re-rendering.
+    if !marked.is_empty() {
+        if let [i] = marked.as_slice() {
+            let node = &tree.nodes[*i];
+            if !node.enabled || node.title.trim().is_empty() || !expandable(*i) {
+                return Vec::new();
+            }
+        }
+        return marked;
     }
     if !legacy.is_empty() {
         return legacy;
@@ -454,6 +474,41 @@ mod tests {
             thread_headers(&tree, |_| panic!("legacy needs no probe")),
             vec![5]
         );
+    }
+
+    #[test]
+    fn marked_title_is_the_only_dynamic_thread_menu_even_when_another_action_expands() {
+        use crate::desktop_chat::{AxNode, AxTree};
+        let button = |title: &str, classes: &str| AxNode {
+            role: "AXPopUpButton".into(),
+            title: title.into(),
+            classes: classes.into(),
+            enabled: true,
+            parent: Some(0),
+            ..Default::default()
+        };
+        let mut tree = AxTree {
+            complete: true,
+            nodes: vec![
+                AxNode {
+                    role: "AXToolbar".into(),
+                    title: "Chat toolbar".into(),
+                    ..Default::default()
+                },
+                button("Example", "text-default text-conversation-title max-w-full"),
+                button("Share", "text-sm"),
+                button("Example", "text-conversation-title-extra"),
+            ],
+        };
+        assert_eq!(thread_headers(&tree, |i| i != 2), vec![1]);
+        assert!(thread_headers(&tree, |i| i == 3).is_empty());
+        tree.nodes[1].enabled = false;
+        assert!(thread_headers(&tree, |_| true).is_empty());
+        tree.nodes[1].enabled = true;
+        tree.nodes[3].classes = "text-conversation-title".into();
+        assert_eq!(thread_headers(&tree, |_| true), vec![1, 3]);
+        tree.nodes[0].title = "Other toolbar".into();
+        assert!(thread_headers(&tree, |_| true).is_empty());
     }
 
     struct Fixture {

@@ -2473,16 +2473,8 @@ impl NativeAppController {
                 "Input changed before the question reply".into(),
             ));
         }
-        if text.is_empty()
-            || text.len() > 64 * 1024
-            || text
-                .chars()
-                .any(|c| c.is_control() && c != '\n' && c != '\t')
-        {
-            return Err(Error::Invalid(
-                "text must be 1 byte to 64 KiB without control characters".into(),
-            ));
-        }
+        let normalized = muster_agent::native_send::composer_text(text, expected.is_some())?;
+        let text = normalized.as_ref();
         let initial = self.input_generation();
         if let Err(error) = self.check_identity()
             && self.recover_view(Stage::Frame, initial, 0).await.is_none()

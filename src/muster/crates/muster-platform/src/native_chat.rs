@@ -1457,16 +1457,8 @@ impl ChatDriver {
             .write
             .try_lock()
             .map_err(|_| Error::Conflict("Another native operation is in progress".into()))?;
-        if text.is_empty()
-            || text.len() > 64 * 1024
-            || text
-                .chars()
-                .any(|c| c.is_control() && c != '\n' && c != '\t')
-        {
-            return Err(Error::Invalid(
-                "text must be 1 byte to 64 KiB without control characters".into(),
-            ));
-        }
+        let normalized = muster_agent::native_send::composer_text(text, false)?;
+        let text = normalized.as_ref();
         if self.state.lock().unwrap().unknown.contains(session) {
             // Refused before any input: this request is definitely not sent.
             return Err(Error::Conflict(
