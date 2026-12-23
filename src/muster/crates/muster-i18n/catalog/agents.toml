@@ -157,6 +157,10 @@ zh-Hans = "Codex 尚未加载此 thread，IPC 暂不可用"
 en = "The desktop launch arguments are unrecognized"
 zh-Hans = "无法识别桌面启动参数"
 
+[ipc_native_desktop]
+en = "Kept native desktop transport for ChatGPT tools and Remote"
+zh-Hans = "为兼容 ChatGPT 原生工具和 Remote，保留了桌面原生连接"
+
 [ipc_listener]
 en = "The bundled Codex listener did not start"
 zh-Hans = "内置 Codex 监听服务启动失败"

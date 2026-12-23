@@ -93,13 +93,23 @@ operation ledger.
   sets `CODEX_CLI_PATH` so the desktop's app-server listens on the private
   socket; macOS keeps it with a user LaunchAgent, Windows with a user
   environment variable. It recognizes only the observed Code runtime
-  commands, including the compact macOS launch, and passes the rest through
-  (was 0491, 0495).
-- Each recognized launch checks the bundled CLI first (handshake and a
+  commands and passes the rest through (was 0491, 0495).
+- A Mac launch requesting the bundled app tools or explicit Remote control
+  always keeps native stdio, including the compact command. The helper execs
+  the bundled CLI in place. No private listener, Remote setting changes or
+  alternate identity checks. Existing verified managed IPC remains eligible
+  for its loaded threads. A stdio-only app uses AX for prompts and approvals.
+- The installed default Mac daemon retires the byte-exact legacy per-user
+  login job and its matching override. A new helper requires explicit opt-in.
+  Refuse symlinks and unknown jobs, preserve foreign environment values, and
+  change only the graphical login domain. A background shell can see a
+  different value from the desktop.
+- Each eligible relay launch checks the bundled CLI first (handshake and a
   loaded-thread list); a failed check restores the ordinary stdio launch
   before any desktop input is read (was 0496).
 - Discovery reasons are `NoSocket`, `Connection`, `Identity`, `Handshake`,
-  `Initialize`, `Timeout`, `Thread` and `NotLoaded`. The ledger row opens
+  `Initialize`, `Timeout`, `Thread` and `NotLoaded`. The launcher records
+  `NativeDesktop` separately for intentional native startup. The ledger row opens
   before preparation, so a preparation failure is a durable rejection, not
   an unknown (was 0496, 0494).
 
@@ -349,6 +359,13 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
 
+- 2026-12-23: Preserve native startup for app tools and Remote and retire
+  the obsolete Mac login path. A private listener passed its IPC probe while
+  the desktop rejected the native tools peer and Remote stayed disabled.
+  A normal launch after removing the old override restored the tools and
+  access to the same remote thread. Verification covers legacy migration,
+  rollback, foreign jobs, launch arguments, socket probes and approvals.
+  Repeat the paired thread check after desktop updates.
 - 2026-12-20: A Windows host answers a Codex desktop thread's question cards
   (§8). Before, a Windows host offered only a prompt, so a paired client hid
   the card's choices and the user had to answer it at the PC. The host now

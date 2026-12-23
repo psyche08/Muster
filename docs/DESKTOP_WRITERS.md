@@ -113,10 +113,18 @@ A desktop already connected to a compatible managed local daemon needs no
 launcher. Some desktop builds use a private stdio child even when a managed
 daemon is running. The optional Muster relay forwards the desktop arguments
 to the bundled CLI and shares that exact child over a private local Unix
-socket (AF_UNIX with a peer process check on Windows too). It recognizes
-only the observed Code runtime commands, including the compact macOS
-launch. Other commands and policy probes pass through. There is no TCP
-listener.
+socket (AF_UNIX with a peer process check on Windows too). Only compatible
+Code runtime commands qualify. Other commands and policy probes pass through.
+There is no TCP listener.
+
+On macOS, a launch requesting bundled Codex app tools (including the compact
+command) or explicit Remote control keeps native stdio. The helper replaces
+itself with the bundled CLI before touching desktop input. Replacing stdio
+with a private listener can leave Remote offline and the desktop can reject
+the tools connection. Muster never changes Remote settings or signature
+checks. For these launches use the desktop's existing verified managed
+socket if it serves the loaded thread, or the ordinary Accessibility route.
+A stdio-only desktop exposes no second IPC writer or IPC approval channel.
 
 ### Approvals over the same socket (macOS)
 
@@ -172,7 +180,7 @@ final install location, under the ordinary desktop user. On macOS this
 requires ChatGPT in Applications. On Windows it requires the registered
 Codex Store package and its signed bundled CLI.
 
-On macOS run
+On macOS run from a Terminal in the graphical login session
 
 ```sh
 /Applications/Muster.app/Contents/Helpers/muster-codex-desktop --muster-ipc enable
@@ -193,6 +201,14 @@ LaunchAgent at login. Windows stores a user environment variable and
 notifies the shell. Its ZIP updater follows an existing override only when
 it points to the helper beside the previous version's shortcut target.
 
+On macOS the installed daemon with the default profile retires the exact
+legacy login job pointing into the user's Application Support/Muster/Helpers
+directory and clears only that legacy override. This restores native startup.
+To opt in again, run `enable` explicitly. It can replace a recognized legacy
+job directly. `disable` recognizes both locations. Unknown jobs and unrelated
+overrides are preserved. A background SSH session has a different launch
+environment, so `status` identifies its domain and mutations require Aqua.
+
 No command restarts ChatGPT or changes a running conversation. Quit the
 desktop normally when idle and reopen it from the Dock or Start menu.
 If its parent still has the previous environment, sign out and back in.
@@ -207,13 +223,16 @@ open -n --env "CODEX_CLI_PATH=/Applications/Muster.app/Contents/Helpers/muster-c
 
 ### Verify the route
 
-Each recognized macOS launch checks the current bundled CLI before
+Each eligible macOS relay launch checks the current bundled CLI before
 reading desktop input. A separate, verified connection must initialize
 and return a loaded-thread list. An empty list is healthy. A failed
 startup check restores the ordinary stdio launch before any desktop input
 is read. Once forwarding begins, a disconnect ends that connection without
 retry. The helper's `--muster-ipc status` reports the last recorded launch
-and separately probes the live private listener. The private diagnostic
+and separately probes the relay or managed endpoint used for discovery.
+Neither a past check nor a live listener proves Remote availability. Verify
+Remote by reading the original thread from another device and check the
+desktop tool startup separately. The private diagnostic
 file holds a reason code or a successful check, with no arguments, thread
 IDs or messages. Check this command after a desktop update. If the bundled
 executable moved, disable the override before relaunching and update the
