@@ -25,6 +25,47 @@ pass; where a record says why, hosted Actions were disabled or the release PR
 reported no checks. Artifact digests and notarization submission IDs stay in
 the archived record that each section names.
 
+## 1.9.7 (2026-12-23)
+
+- **Ships.** File Protection recognizes configured signed applications
+  without requiring library validation ([ADR 0023]). AX recovery runs
+  inside the admitted operation and verifies uncertain delivery without
+  replay. Session creation refreshes provider locations, supports named
+  Orca agents and DeepSeek Harness, and recovers the Codex project picker
+  and Claude model upgrade notice. Apple viewers can fetch original images
+  and open explicitly exported workspace previews.
+- **Built.** Tag `v1.9.7`, commit `054b4381`, Apple build 335. The
+  [source PR](https://github.com/psyche08/Muster/pull/545) also contains
+  two later changes for Rust compatibility, event storage and profile
+  lookups. They are outside the tagged binaries.
+- **Published.** [GitHub](https://github.com/psyche08/Muster/releases/tag/v1.9.7)
+  carries the Mac portable without a default policy, host sources and
+  checksums. The [site](https://linsheng.dev:8443/muster/) carries the
+  policy build, its full update, signed feed, host sources and iOS OTA for
+  five registered devices. Other platforms retained their versions.
+- **Verified.**
+  - Source and CI. Image regressions passed locally. All nine PR checks
+    passed on `94f2d0ed` after hosted Mac capacity retries. One local
+    logging test failed with a shell log filter and passed three times
+    with the default filter.
+  - Apple accepted both Mac submissions (site `d561fcaa`, GitHub
+    `1432efe7`). Both stapled bundles passed Gatekeeper. For each build
+    the signed executables match the corresponding full package.
+  - Delivery. Checked all three GitHub asset digests and the published tag.
+    Read back all 19 site files and six download routes over HTTPS,
+    checked the feed signature and matched the iOS provisioning profile
+    to 1.9.6. The IPA SHA-256 is
+    `49079a716d9bfcab62c9d7bac3379baee04141f84cf5ea69fdb3876ea12b117c`.
+    The site full package SHA-256 is
+    `a2520fdf64de0e8f286f1176eea32cc64c1975389a4160255bccae125afeda9e`.
+  - Installation. A paired Mac confirmed the site upgrade from validation
+    build 334 to 335, including the GUI, daemon and updater. Paired reads
+    verified three original PNGs and the two providers' test histories.
+    Creation, switching and reply isolation were exercised on build 334.
+- **Open.** No physical iOS installation was performed. The Mac retained
+  its enabled build 326 File Protection extension. Standing Unlock recovered
+  automatically after a watchdog relock. Long-term stability remains open.
+
 ## 1.9.6 (2026-12-22)
 
 - **Ships.** Locked Use survives a stop of the daemon. A daemon that stopped

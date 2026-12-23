@@ -29,6 +29,8 @@ PRE_194_RESTAMP = "a44b01b4a77c260e281e0ccd02bc587ec62148bc"
 PRE_195 = "b4dd6da4e63b81c86f6959ff2383b2da817c7bd2"  # Parent of the 1.9.5 version stamp.
 PRE_196 = "04b7192f95cf4fcb230c5e6a3eb2d1bb5fe298dc"  # Parent of the 1.9.6 integration.
 PRE_197 = "253f2a9e51727dabf673014d7f2a98d7c7601a57"  # Parent of the 1.9.7 integration.
+# The 1.9.7 tag spent build 335 before the branch merged into main.
+INTEGRATION_197 = "341848edaff0e0cb29b0ad5f3ef69f46eac82e11"
 # Newest first. New milestones hold their product label until explicitly changed.
 MILESTONES = ((PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
 HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
@@ -53,6 +55,12 @@ def product_number(history, distance, step):
     return 120 + distance + step
 
 
+def build_number(history, distance, step):
+    if INTEGRATION_197 in history:
+        return 336 + history.index(INTEGRATION_197) + step
+    return 139 + distance + step
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -73,7 +81,7 @@ def main():
     else:
         parser.error("no integrated desktop release anchor in this history")
     step = int(args.stamp_next)
-    build = 139 + distance + step
+    build = build_number(history, distance, step)
     version = version_string(product_number(history, distance, step))
     if args.stamp_next or args.check:
         fields = {
