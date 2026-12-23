@@ -376,7 +376,7 @@ then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
 source and compare them with the signed copies. A missing feed is a
 publication failure. This option never changes the service trust checks.
 
-The product label stays at 1.9.7 until the next explicit release milestone
+The product label stays at 26.12.1 until the next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
 with first-parent integrations. Build 335 was published from the local
 1.9.7 release line. The main merge resumes at 336 and increments from

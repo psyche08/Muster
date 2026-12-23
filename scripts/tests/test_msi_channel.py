@@ -68,6 +68,19 @@ class MsiAuthoringTests(unittest.TestCase):
         return [e for e in root.iter(tag)
                 if all(e.get(k) == v for k, v in attributes.items())]
 
+    def test_explicit_version_preserves_two_digit_minor_and_build_sequence(self):
+        history = [desktop.PRE_26_12_1, 'a', 'b', 'c', 'd', 'e', 'f',
+                   desktop.INTEGRATION_197, desktop.PRE_197]
+        def label(step):
+            return desktop.version_string(desktop.product_number(history, 0, step))
+        self.assertEqual(label(0), '1.9.7')
+        self.assertEqual(label(1), '26.12.1')
+        history.insert(0, 'integration')
+        self.assertEqual(label(0), '26.12.1')
+        self.assertEqual(label(1), '26.12.1')
+        self.assertEqual(desktop.build_number(history, 0, 0), 344)
+        self.assertEqual(build.installer_version(label(0), 344), '26.12.344')
+
     def test_builds_after_the_local_197_release(self):
         self.assertEqual(desktop.build_number(['tag', desktop.PRE_197], 196, 0), 335)
         main = [desktop.INTEGRATION_197, desktop.PRE_197]
