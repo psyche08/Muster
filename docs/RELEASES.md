@@ -24,7 +24,16 @@ installation is not acceptance. Each entry reports the hosted CI results
 available at publication. Older releases may link to archived records for
 artifact digests and notarization submission IDs.
 
-## 26.12.24 (2026-12-24)
+## 26.12.24 (2026-12-24, withdrawn)
+
+- **Withdrawn on December 24.** The GitHub release and its assets were
+  deleted. The site and update feeds returned to 26.12.13 (345) for
+  macOS and iOS and 1.9.4 for Android and HarmonyOS. The site Mac zip was
+  restored from the original 26.12.13 full update with the original
+  signed executables and notarization ticket. Its archive checksum and
+  the signature over the original feed were regenerated. Old iOS install
+  links now resolve to the restored manifest. Installed copies were
+  left in place.
 
 - **Ships.** Separate gateway and model choices for AX Agent, translation,
   speech recognition and speech synthesis. Codex and Claude conversations
@@ -32,13 +41,12 @@ artifact digests and notarization submission IDs.
   with it off. Claude Desktop sends through the native composer and can
   recover missing controls through AX Agent. Working and Worked each have
   six styles. A new reader sees the latest step and a one-line summary.
-- **Built.** Tag `v26.12.24` at `0b86f87d`, the clean merge of
+- **Built.** Released as `v26.12.24` from `0b86f87d`, the clean merge of
   [PR #561](https://github.com/psyche08/Muster/pull/561). Apple build 355,
   Android version code 12 and HarmonyOS version code 59.
-- **Published.** [GitHub](https://github.com/psyche08/Muster/releases/tag/v26.12.24)
-  carries the Apple silicon portable without a default policy, matching
-  host sources, APK, HAP and checksums. The [download page](https://linsheng.dev:8443/muster/)
-  carries the Mac build with site policy, signed update feed and full
+- **Original distribution.** GitHub carried the Apple silicon portable
+  without a default policy, matching host sources, APK, HAP and checksums.
+  The site carried the Mac build with site policy, signed update feed and full
   package, host sources, registered-device iOS OTA, APK and HarmonyOS
   designated-device installation. Windows and Linux retained their downloads.
 - **Verified.**
@@ -55,6 +63,7 @@ artifact digests and notarization submission IDs.
     matched 22 files and seven routes and verified the desktop signature.
     The HarmonyOS installer host returned the signed descriptor and icon,
     correct file lengths and HTTP 206 for descriptor and HAP ranges.
+    The full download and all 205 reassembled ranges matched the signed HAP.
   - A registered HarmonyOS phone upgraded from 1.6.1 with the same signing
     certificate through hdc and launched the release. An Android 15 emulator
     retained its identity across the signed upgrade from 1.9.4. The APK
