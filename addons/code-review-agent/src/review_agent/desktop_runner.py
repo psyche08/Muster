@@ -467,6 +467,10 @@ def _out_of_money(result: AgentResult) -> bool:
                               or any(SPEND_CAP in e for e in result.errors))
 
 
+# The first step of a task; the others go on with what an earlier step did.
+STARTS = ("review", "answer", "thread", "fix", "verify")
+
+
 class FallbackRunner:
     """The Agent SDK first; a desktop session when the budget runs short.
 
@@ -482,12 +486,14 @@ class FallbackRunner:
 
     async def run(self, req: AgentRequest) -> AgentResult:
         always = self.always and req.stage != "verify"
-        if req.resume and req.resume.startswith(PREFIX):
-            # A new round goes back to the SDK when there is budget again; a
+        # The pull request's desktop session, continued if this step needs one.
+        earlier = req.resume if req.resume and req.resume.startswith(PREFIX) else None
+        if earlier:
+            # A new task goes back to the SDK when there is budget again; a
             # later step of the same task stays in its desktop session.
-            if req.stage == "review" and not always and not self.short():
-                return await self.sdk.run(replace(req, resume=None))
-            return await self.desktop.run(req)
+            if req.stage not in STARTS or always or self.short():
+                return await self.desktop.run(req)
+            req = replace(req, resume=None)
         if req.stage == "catch_up":   # after a review on the SDK
             # It sums up the whole review, which a new session has not seen.
             return await self.sdk.run(req)
@@ -502,5 +508,5 @@ class FallbackRunner:
         reason = ("the gateway's spend cap is reached" if result.subtype != "error_max_budget_usd"
                   else "; ".join(result.errors))
         req.log("claude", "stage", f"{reason}; continuing in a Claude desktop session")
-        fallback = await self.desktop.run(replace(req, resume=None))
+        fallback = await self.desktop.run(replace(req, resume=earlier))
         return replace(fallback, cost_usd=result.cost_usd + fallback.cost_usd, uses=result.uses + fallback.uses)

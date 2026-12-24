@@ -24,7 +24,8 @@ contains it.
 - **Generate, then verify**: each new blocker or major finding is then
   checked on its own, in a fresh session that tries to reproduce it by
   running code. Findings the check refutes are dropped; the others are
-  published with the evidence and the reproduction.
+  published with the evidence and the reproduction. Or models of your choice
+  check every finding, and all of them debate the contested ones.
 - **Review kit**: both reviewers load the same skills, built on Anthropic's
   official code-review, code-simplifier and architecture guidance and
   OpenAI's Codex review rubric and security guide. Beyond bugs, they look at
@@ -658,7 +659,9 @@ on `<state_dir>/workspaces`). Every session opens there, and the prompt
 names the task's own workspace below it.
 
 One desktop session serves a task: its first step creates the session,
-and later steps continue it. The first message asks for a title that names
+and later steps continue it. A new round tries the Agent SDK first, and when
+the budget is used up it continues the pull request's desktop session. The
+first message asks for a title that names
 the pull request, such as "api PR 12 review" (or "fix"), so the session can
 be found in the app's list. That folder gets a `.claude/settings.json`
 that starts the session in auto permission mode,
@@ -702,8 +705,35 @@ The checkouts are reset before each check, so files one check writes do not
 reach the next. `verify.share` (0.35) of the round's budget is kept back for
 the checks; whatever the panel left is shared by them, and a check that
 would get less than $0.15 is skipped and marked unverified. A finding that
-repeats an open or dismissed one is not checked again. Codex does not run
-checks: its sandbox is read-only, and the point is to run code.
+repeats an open or dismissed one is not checked again.
+
+### Checking with other models
+
+```toml
+[codex]
+models = ["vendor/model-a"]                    # reviews beside Claude
+
+[verify]
+models = ["vendor/glm-5", "vendor/model-b"]    # check, and do not review
+```
+
+With `verify.models`, these models take the place of the checks above, and
+the other `verify` options except `enabled` do not apply:
+
+1. **Review**: Claude and the reviewers in `[codex] models`, as before.
+2. **Check**: each checker, in a fresh Codex session, judges every finding of
+   every severity against the code. It knows the change, not the review.
+3. **Debate**: the reviewers see the checkers' evidence. Each judges the
+   others' findings again and answers for its own that a checker contests;
+   the checkers go over the findings they disagree on. The last word of each
+   counts. A finding is dropped when more refute it than confirm it; its
+   author can withdraw it, but not save it with its own word.
+4. **Synthesis**: Claude merges the rest, and the engine publishes the result.
+
+The checkers run in Codex's read-only sandbox, so they judge by reading and
+reproduce nothing; findings carry no reproduction. They leave Claude's budget
+alone. A checker that fails is named in the report and the others go on;
+without any finding none runs.
 
 ## Large changes
 

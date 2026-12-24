@@ -39,6 +39,7 @@ from .coverage import Coverage
 from .memory import MemoryStore
 from .panel import LEAD_SHARE, ReviewPanel
 from .prompts import (
+    change_block,
     ANSWER_SCHEMA,
     FIX_SCHEMA,
     THREAD_SCHEMA,
@@ -109,6 +110,7 @@ def parse_review_key(key: str) -> tuple[str, int]:
 class Orchestrator:
     def __init__(self, cfg: Config, store: Store, runner: AgentRunner, *,
                  second_runner: AgentRunner | dict[str, AgentRunner] | None = None,
+                 checkers: dict[str, AgentRunner] | None = None,
                  workspaces: Workspaces | None = None, sandbox: Sandbox | None = None,
                  publisher: Publisher | None = None, desktop_runner: AgentRunner | None = None) -> None:
         self.cfg = cfg
@@ -122,6 +124,8 @@ class Orchestrator:
         # Codex, or one Codex-route reviewer per codex.models entry, when
         # review.engines includes codex.
         self.second_runner = second_runner
+        # One Codex-route checker per verify.models entry.
+        self.checkers = checkers or {}
         self.memory = MemoryStore(store)
         self.workspaces = workspaces or Workspaces(cfg.state_dir, cfg.projects)
         self.sandbox = sandbox or Sandbox(cfg.sandbox, cfg.projects)
@@ -597,9 +601,11 @@ class Orchestrator:
         if matched or plan:
             activity("panel", "stage", f"rules: {', '.join(r.name for r, _ in matched) or 'none'}"
                      + (f"; {len(tools.coverage.files)} files in {len(plan)} groups" if plan else ""))
-        # Keep part of the budget back for checking severe findings one by one.
+        # Keep part of the budget back for checking severe findings one by one,
+        # unless the panel has checkers for that.
         verify_cfg = self.cfg.verify
-        panel_budget = allowance * (1 - verify_cfg.share) if verify_cfg.enabled and verify_cfg.max_findings else allowance
+        one_by_one = verify_cfg.enabled and verify_cfg.max_findings and not self.checkers
+        panel_budget = allowance * (1 - verify_cfg.share) if one_by_one else allowance
         ctx = RoundContext(
             review_key=key, round_no=round_no, trigger=trigger, trigger_comment=trigger_comment,
             requirement_id=req_id,
@@ -631,7 +637,8 @@ class Orchestrator:
         (log_dir / "prompt.md").write_text(request.prompt)
 
         panel = ReviewPanel(self.runner, self.second_runner if "codex" in self.cfg.review.engines else None,
-                            language=language, catch_up=self.cfg.review.catch_up)
+                            language=language, catch_up=self.cfg.review.catch_up, checkers=self.checkers,
+                            change=change_block(primary))
         try:
             try:
                 outcome = await panel.run(request, codex_system_prompt=system_prompt("codex", language=language,
@@ -667,8 +674,11 @@ class Orchestrator:
                 return Outcome(event_id, "failed", f"round {round_no} did not finish: {error}", review_key=key,
                                round=round_no, cost_usd=result.cost_usd)
 
-            checked = await self._verify(key, scopes, result.structured, request,
-                                         budget=max(0.0, allowance - result.cost_usd))
+            if self.checkers:
+                checked = verify.VerifyOutcome(findings=result.structured.get("findings", []))
+            else:
+                checked = await self._verify(key, scopes, result.structured, request,
+                                             budget=max(0.0, allowance - result.cost_usd))
         finally:
             await tools.close()
         for r in checked.results:
@@ -687,7 +697,7 @@ class Orchestrator:
         output["_reconcile"] = summary
         output["_usage"] = meter.total(result.uses + [u for r in checked.results for u in r.uses])
         output["_panel"] = {"engines": list(self.cfg.review.engines), "dropped": outcome.dropped + checked.dropped,
-                            "notes": outcome.notes, "verified": checked.checked}
+                            "notes": outcome.notes, "verified": checked.checked, "checkers": list(self.checkers)}
         output["_coverage"] = tools.coverage.as_dict()
         report_md = render_markdown(
             key=key, round_no=round_no, output=output, findings=self.store.findings(key),

@@ -155,6 +155,10 @@ class VerifyConfig:
     # After the panel, each new finding of these severities is checked on its
     # own, in a fresh session that tries to reproduce it (see verify.py).
     enabled: bool = True
+    # Models that check every finding of the panel through Codex instead, each
+    # in a fresh session, and then debate the contested ones with the
+    # reviewers (panel.py). The options below apply only without them.
+    models: tuple[str, ...] = ()
     severities: tuple[str, ...] = ("blocker", "major")
     max_findings: int = 6
     # Share of the round's budget kept back for these checks.
@@ -339,8 +343,9 @@ class DesktopConfig:
     # such as "Opus 5.5" and "High". Empty keeps the app's current choice.
     model: str = ""
     effort: str = ""
-    # Run every Claude step in the task's desktop session, whatever budget is
-    # left, except the checks of single findings (verify): each needs a fresh
+    # False: the Agent SDK, and the desktop only when the budget or the
+    # gateway's spend cap is used up. True: run every Claude step in the
+    # task's desktop session, whatever budget is left, except the checks of single findings (verify): each needs a fresh
     # session, so they stay on the Agent SDK while it can pay for them.
     always: bool = False
     # Also use a desktop session when less than this is left for a task
@@ -475,11 +480,17 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if knowledge.sync_interval_min < 1:
         raise ConfigError("knowledge.sync_interval_min must be at least 1")
 
-    verify = _build(VerifyConfig, _tuples(section("verify"), "severities"), "verify")
+    verify = _build(VerifyConfig, _tuples(section("verify"), "severities", "models"), "verify")
     if not set(verify.severities) <= set(SEVERITIES):
         raise ConfigError(f"verify.severities must name only {SEVERITIES}")
     if not 0 <= verify.share <= 0.8 or verify.max_findings < 0:
         raise ConfigError("verify.share must be between 0 and 0.8 and verify.max_findings at least 0")
+    if verify.models:
+        named = (*(codex.models or (codex.model,)), *verify.models)
+        if len(set(named)) != len(named) or any(not m.strip() for m in verify.models):
+            raise ConfigError("verify.models must name each model once, and none that reviews")
+        if "codex" not in review.engines:
+            raise ConfigError("verify.models run through Codex and need it in review.engines")
 
     sandbox = _build(SandboxConfig, _tuples(section("sandbox"), "env_passthrough"), "sandbox")
     if sandbox.backend not in SANDBOX_BACKENDS:
@@ -642,12 +653,23 @@ def reviewer_names(codex: CodexConfig) -> dict[str, str]:
     short name per model, its last path segment up to the first "-"
     ("vendor/gemini-4-neon" is "gemini"), or the whole segment when two
     would share a name."""
-    if not codex.models:
-        return {"codex": codex.model}
-    segments = [m.rsplit("/", 1)[-1].lower() for m in codex.models]
+    return _short_names(codex.models) if codex.models else {"codex": codex.model}
+
+
+def checker_names(codex: CodexConfig, verify: VerifyConfig) -> dict[str, str]:
+    """The checkers by name (verify.models), named like the reviewers and
+    apart from them."""
+    if not verify.enabled or not verify.models:
+        return {}
+    names = _short_names((*codex.models, *verify.models))
+    return {name: model for name, model in names.items() if model in verify.models}
+
+
+def _short_names(models: tuple[str, ...]) -> dict[str, str]:
+    segments = [m.rsplit("/", 1)[-1].lower() for m in models]
     shorts = [seg.split("-", 1)[0] or seg for seg in segments]
     names: dict[str, str] = {}
-    for model, seg, short in zip(codex.models, segments, shorts, strict=True):
+    for model, seg, short in zip(models, segments, shorts, strict=True):
         name = short if shorts.count(short) == 1 and short not in ("claude", "codex") else seg
         while name in names or name == "claude":
             name += "_"
