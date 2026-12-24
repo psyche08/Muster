@@ -114,6 +114,12 @@ the decisions in force and why.
   Desktop control also requires the app's bundle in the local policy,
   even on an unlocked host. This defaults to all registered desktop apps.
   Disabling control leaves separately authorized history reads available.
+- A controller can request gateway availability, checked draft translation,
+  Chinese display translation, speech recognition or speech synthesis on
+  the host with Agent control for the named Codex or Claude provider
+  (desktop or CLI). Each call checks the current grant. These operations
+  do not write the console or admit a send. Reading, replacing and
+  clearing gateway settings stay local. See [ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation).
 - Each receiving device stores its own incoming rules locally, by stable
   member ID: Agents by provider, Terminals by view or control, Network as a
   whole or, in Advanced, by protocol and port. Each service can be off, open
@@ -315,6 +321,11 @@ the decisions in force and why.
 | [0519](archive/0519-attach-presence-enrollment-only-with-a-proof.md) | Attach the Presence enrollment only to calls with a presence proof | In force: §2 |
 
 ## Amendments
+
+- 2026-12-25. Require provider control for fixed host gateway operations.
+  Keep configuration local so a controller cannot select or inspect the
+  upstream service. Verify the action allowlist and provider binding in
+  the daemon access tests.
 
 - 2026-12-24. Expose the registered Agents by name to make the full default
   selection and individual restrictions visible. Verify with the join

@@ -2,13 +2,8 @@
 import MusterCore
 import SwiftUI
 
-/// Voice input for the composer's microphone (ADR 0010), on the
-/// Mac and the phone alike: this device's own speech recognizer, which is
-/// the default and needs nothing set up, or the owner's own speech-to-text
-/// service. Presets come from Shared Rust and fill the fields; the key field
-/// is write-only, and Shared Rust validates, stores and tests. The key stays
-/// on this device: in musterd's own keychain item on a Mac, in this app's
-/// keychain on an iPhone or iPad.
+/// Rust offers the device recognizer on iOS and additional service
+/// presets on Mac. Host gateway credentials never reach this editor.
 struct VoiceInputSettings: View {
     let core: MusterCore
     let status: Muster_V1_VoiceInputStatus

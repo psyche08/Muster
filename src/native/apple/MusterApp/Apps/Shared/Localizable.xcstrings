@@ -17,18 +17,18 @@
         }
       }
     },
-    "Choose a translation gateway and model in Settings → LLM API." : {
+    "Choose the translation gateway and model on the host computer in Settings → LLM API." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a translation gateway and model in Settings → LLM API."
+            "value" : "Choose the translation gateway and model on the host computer in Settings → LLM API."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在“设置 → LLM API”中选择翻译网关和模型。"
+            "value" : "请在被控电脑的“设置 → LLM API”中选择翻译网关和模型。"
           }
         }
       }

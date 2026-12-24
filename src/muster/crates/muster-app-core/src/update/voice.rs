@@ -111,7 +111,15 @@ pub(crate) fn available(state: &State) -> bool {
     let status = &state.voice_input;
     let ready = match format(state) {
         Some(format) if format.on_device() => rules::ON_DEVICE,
-        _ => status.key_stored,
+        // A remote conversation must never submit audio to a viewer's
+        // standalone cloud recognizer when its host route is absent.
+        _ => {
+            status.key_stored
+                && state
+                    .chat
+                    .as_ref()
+                    .is_none_or(|chat| chat.device.is_empty() || chat.device == state.self_id)
+        }
     };
     status.supported && status.enabled && ready
 }
@@ -200,7 +208,9 @@ pub(super) fn transcribe(state: &mut State, ctx: &Ctx, t: app::VoiceTranscribe) 
         );
         return;
     }
-    let client = ctx.backend.local().clone();
+    let backend = ctx.backend.clone();
+    let local_id = state.self_id.clone();
+    let provider = chat.session.provider.clone();
     let id = t.id;
     spawn(ctx, async move {
         let recording = v1::TranscribeRequest {
@@ -208,19 +218,24 @@ pub(super) fn transcribe(state: &mut State, ctx: &Ctx, t: app::VoiceTranscribe) 
             media_type: t.media_type,
         };
         let result = if let Some(revision) = gateway {
-            super::translation::call(
-                &client,
-                v1::LlmRequest {
-                    action: v1::llm_request::Action::Transcribe as i32,
-                    revision,
-                    recording: Some(recording),
-                    ..Default::default()
-                },
-            )
+            async {
+                let client = backend.client_for(&device, &local_id).await?;
+                super::translation::call(
+                    &client,
+                    v1::LlmRequest {
+                        action: v1::llm_request::Action::Transcribe as i32,
+                        revision,
+                        provider,
+                        recording: Some(recording),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .map(|r| r.text)
+            }
             .await
-            .map(|r| r.text)
         } else {
-            match unary(&client, Req::Transcribe(recording)).await {
+            match unary(&backend.local(), Req::Transcribe(recording)).await {
                 Ok(Resp::Transcript(transcript)) => Ok(transcript.text),
                 Ok(_) => Err(unexpected()),
                 Err(error) => Err(error),

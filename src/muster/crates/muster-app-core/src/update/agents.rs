@@ -618,9 +618,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     // The composer's microphone needs the voice settings; ask again if the
     // runtime did not answer before (ADR 0010).
     super::voice::ensure_loaded(state, ctx);
-    if state.translation.view.config.is_none() {
-        super::translation::configure(state, ctx, None, None);
-    }
+    super::translation::refresh(state, ctx, &device, &session.provider);
     state.chat = Some(Chat {
         load_trace: None,
         content_revision: crate::state::next_content_revision(),

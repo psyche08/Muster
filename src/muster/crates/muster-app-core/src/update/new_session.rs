@@ -390,7 +390,7 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
         app::NewSessionBrowser::default()
     };
     app::NewSessionView {
-        auto_translation: translation::switch(state, &provider, None),
+        auto_translation: translation::switch(state, &device_id, &provider, None),
         place_kind: place_kind(&provider).into(),
         places: if current {
             state.new_session.places.clone()
@@ -436,6 +436,7 @@ pub(super) fn select(state: &mut State, ctx: &Ctx, s: app::NewSessionSelect) {
     let devices = devices(state);
     let device = chosen_device(state, &devices);
     let provider = chosen_provider(state, devices.iter().find(|d| d.device_id == device));
+    translation::refresh(state, ctx, &device, &provider);
     let load = !provider.is_empty()
         && (!matches!(provider.as_str(), "codex" | "claude") || can_browse(state, &device));
     let form = &mut state.new_session;

@@ -222,16 +222,21 @@ message is [ADR 0015](0015-terminals.md).
 
 ### 5a. Gateway routes and bilingual translation
 
-The owner can save several named gateways on an Apple device. AX on the
-Mac, translation, ASR and TTS each select a gateway and model independently.
-The unassigned choice retains that service's default. No gateway receives
-data by default. The local daemon (embedded on iOS) owns one Keychain
-record containing the routes, keys and glossary so no interrupted write
-can mix revisions. Only nonsecret fields reach the shell. A change of root
-requires a fresh key. Gateway RPC is LocalOnly, accepts a fixed operation
-and checks the settings revision before sending. HTTPS or loopback only,
-no redirects. AX retains its separate admission and proxy rules
-([ADR 0024](0024-add-ons.md)).
+The desktop owner configures independent AX, translation, ASR and TTS
+routes on the Mac. One Keychain record holds profiles, keys, glossary and
+a random revision. Only the local editor sees nonsecret settings. Changing
+the root requires a new key. HTTPS or loopback only, no redirects.
+AX uses the host's separate admission and proxy rules ([ADR 0024](0024-add-ons.md)).
+
+A Codex or Claude viewer queries the selected host for three service
+flags and the revision when opening a conversation or choosing a new
+session. Cache by network, host and provider. Ignore obsolete replies.
+Remote calls require current Agent control for that provider on every
+request ([ADR 0003](0003-identity-and-access.md)). The host chooses the
+service and checks its revision before processing any payload. A remote
+caller cannot read or change the configuration. An unavailable route
+never redirects to a controller gateway. The viewer keeps drafts on
+failed translation. A separate send still requires ordinary admission.
 
 On iOS, Default for read-aloud uses system voices so reading a reply
 needs neither a server nor a connection to a Mac. Shared Rust validates
@@ -264,7 +269,8 @@ Shared Rust excludes fenced and indented code and recognizable command
 lines from the translation request and history, and restores inline code
 from ordered placeholders. This preserves command bytes and execution
 handles across language changes. Only an explicit read-aloud action
-calls TTS. Selected phrases update one Chinese = English glossary.
+calls TTS. Local term edits update the host glossary. Remote edits add an
+example only to the current conversation's in-memory translation history.
 
 The Apple new-session form and the conversation expose Auto-translate.
 In a Mac session the switch shares the Read suggestion row and remains
@@ -301,7 +307,9 @@ to keep live updates responsive.
   shell asks for the microphone and then Speech Recognition before it
   records. (was 0503)
 - **Cloud presets.** DeepSeek, OpenAI and a custom OpenAI-compatible
-  endpoint stay available on every platform. `muster_agent::voice` owns the
+  endpoint are desktop options. iOS offers the system recognizer and
+  ignores previously saved custom endpoints. A configured host ASR
+  route takes precedence for the conversation. `muster_agent::voice` owns the
   request rules: HTTPS or loopback only, at most 6 MiB of audio, a random
   multipart boundary, mapped status errors, key redaction and a transcript
   capped at 20,000 characters. musterd sends without redirects, with a 90 s
@@ -457,6 +465,11 @@ to keep live updates responsive.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Use the session host for gateway calls from Apple viewers.
+  This avoids duplicating credentials or sending conversation data to a
+  different gateway on the controller. Test provider authorization,
+  capability-only replies, stale probes, mobile settings and host changes.
 
 - 2026-12-24 — Retain the current suggestion on repeat reads. Exercise
   cached native answers, a concurrent host prediction and a turn starting

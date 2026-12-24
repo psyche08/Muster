@@ -19989,6 +19989,9 @@ export namespace muster {
 
             /** LlmRequest recording */
             recording?: (muster.v1.ITranscribeRequest|null);
+
+            /** LlmRequest provider */
+            provider?: (string|null);
         }
 
         /** Represents a LlmRequest. */
@@ -20020,6 +20023,9 @@ export namespace muster {
 
             /** LlmRequest recording. */
             public recording?: (muster.v1.ITranscribeRequest|null);
+
+            /** LlmRequest provider. */
+            public provider: string;
 
             /**
              * Creates a new LlmRequest instance using the specified properties.
@@ -20065,12 +20071,86 @@ export namespace muster {
                 SPEAK = 4,
                 TRANSCRIBE = 5,
                 TRANSLATE_DRAFT = 6,
-                TRANSLATE_TO_CHINESE = 7
+                TRANSLATE_TO_CHINESE = 7,
+                SERVICES = 8
             }
+        }
+
+        /** Properties of a LlmServices. */
+        interface ILlmServices {
+
+            /** LlmServices revision */
+            revision?: (string|null);
+
+            /** LlmServices translation */
+            translation?: (boolean|null);
+
+            /** LlmServices asr */
+            asr?: (boolean|null);
+
+            /** LlmServices tts */
+            tts?: (boolean|null);
+        }
+
+        /** Represents a LlmServices. */
+        class LlmServices implements ILlmServices {
+
+            /**
+             * Constructs a new LlmServices.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmServices);
+
+            /** LlmServices revision. */
+            public revision: string;
+
+            /** LlmServices translation. */
+            public translation: boolean;
+
+            /** LlmServices asr. */
+            public asr: boolean;
+
+            /** LlmServices tts. */
+            public tts: boolean;
+
+            /**
+             * Creates a new LlmServices instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmServices instance
+             */
+            public static create(properties?: muster.v1.ILlmServices): muster.v1.LlmServices;
+
+            /**
+             * Encodes the specified LlmServices message. Does not implicitly {@link muster.v1.LlmServices.verify|verify} messages.
+             * @param message LlmServices message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmServices, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmServices message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmServices
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmServices;
+
+            /**
+             * Gets the default type url for LlmServices
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
         /** Properties of a LlmReply. */
         interface ILlmReply {
+
+            /** LlmReply services */
+            services?: (muster.v1.ILlmServices|null);
 
             /** LlmReply config */
             config?: (muster.v1.ILlmConfig|null);
@@ -20090,6 +20170,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.v1.ILlmReply);
+
+            /** LlmReply services. */
+            public services?: (muster.v1.ILlmServices|null);
 
             /** LlmReply config. */
             public config?: (muster.v1.ILlmConfig|null);

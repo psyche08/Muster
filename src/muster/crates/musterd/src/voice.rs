@@ -27,13 +27,27 @@ const MAX_KEY: usize = 4096;
 /// The saved configuration, or what a device with nothing saved uses: the
 /// on-device recognizer where the shell has one (ADR 0010).
 pub fn config(daemon: &Daemon) -> Config {
-    daemon
+    let saved: Config = daemon
         .store()
         .kv_get(CONFIG_KEY)
         .ok()
         .flatten()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_else(|| Config::initial(rules::ON_DEVICE))
+        .unwrap_or_else(|| Config::initial(rules::ON_DEVICE));
+    viewer_voice(saved, cfg!(target_os = "ios"))
+}
+
+// Preserve the microphone switch and language without using a legacy
+// phone endpoint or changing the stored credential.
+fn viewer_voice(saved: Config, mobile: bool) -> Config {
+    if !mobile {
+        return saved;
+    }
+    Config {
+        enabled: saved.enabled,
+        language: saved.language,
+        ..Config::initial(true)
+    }
 }
 
 fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
@@ -84,6 +98,7 @@ pub async fn request(
 
 fn presets() -> Vec<v1::VoiceInputPreset> {
     rules::offered(rules::ON_DEVICE)
+        .filter(|p| !cfg!(target_os = "ios") || p.format.on_device())
         .map(|p| {
             let (label, label_text) = p.label_text().split();
             let (hint, hint_text) = p.hint_text().split();
@@ -112,7 +127,8 @@ async fn status(daemon: &Daemon, message: Text) -> v1::VoiceInputStatus {
         base_url: config.base_url,
         model: config.model,
         language: config.language,
-        key_stored: blocking(|| Ok(key::exists())).await.unwrap_or(false),
+        key_stored: !cfg!(target_os = "ios")
+            && blocking(|| Ok(key::exists())).await.unwrap_or(false),
         message,
         busy: false,
         presets: presets(),
@@ -122,7 +138,9 @@ async fn status(daemon: &Daemon, message: Text) -> v1::VoiceInputStatus {
 
 async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> {
     let format = Format::parse(&r.api_format).map_err(|e| Error::Invalid(e.into()))?;
-    if format.on_device() && !rules::ON_DEVICE {
+    if format.on_device() && !rules::ON_DEVICE
+        || cfg!(target_os = "ios") && (!format.on_device() || !r.api_key.is_empty())
+    {
         return Err(Error::Invalid(muster_agent::display!(
             daemon_errors::VOICE_INPUT_NOT_AVAILABLE_DEVICE
         )));
@@ -157,7 +175,7 @@ async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> 
             daemon_errors::API_KEY_NOT_VALID
         )));
     }
-    let stored = blocking(|| Ok(key::exists())).await?;
+    let stored = format.needs_key() && blocking(|| Ok(key::exists())).await?;
     config
         .validate(!new_key.is_empty() || stored)
         .map_err(|e| Error::Invalid(e.into()))?;
@@ -422,6 +440,21 @@ mod key {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_ignores_saved_cloud_voice_configuration() {
+        let old = Config {
+            enabled: false,
+            language: "zh".into(),
+            format: Format::OpenAi,
+            model: "sample".into(),
+            base_url: "https://example.com".into(),
+        };
+        let mobile = viewer_voice(old, true);
+        assert!(mobile.format.on_device() && mobile.model.is_empty() && mobile.base_url.is_empty());
+        assert!(!mobile.enabled);
+        assert_eq!(mobile.language, "zh");
+    }
 
     /// ADR 0010: the settings screen learns from Rust which preset is the
     /// device's own recognizer; a build without one does not offer it.

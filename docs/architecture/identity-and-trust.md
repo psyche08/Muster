@@ -90,6 +90,7 @@ it already holds before decoding any entry. See
 - Receiver-owned service grants for Agents, Terminals and Network. A receiver can allow all paired devices or assign devices to a whole service or supported selectors. The agent selectors are providers, and terminal selectors are view and control. Network selectors are protocol and port in Advanced. A member's active membership is required everywhere. Agents and Terminals fall back to the older roster grants until configured locally. Network also requires the signed member grant.
 - Whether locked control is permitted;
 - New app approvals preselect all registered Agents including Codex CLI and Claude Code CLI. Existing members keep their signed grants. In Access to this device, use Agents to assign a specific provider or all Agents to selected devices.
+- The host checks Agent control for the named Codex or Claude provider on every remote LLM service request. Only availability, an opaque revision and the requested result can return. Gateway settings and credentials stay on the host. A service result grants no right to send a message.
 - Desktop Agent control defaults to all registered apps (Codex, Claude Code, DeepSeek Harness and Orca). A disabled app rejects remote control even with a service grant. Save policy applies these settings. The separate AX Agent app list in Integrations governs the local add-on.
 
 **Operator terminology.** Admin is a desktop or phone with the signed admin
