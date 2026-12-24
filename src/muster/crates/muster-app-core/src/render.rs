@@ -1317,7 +1317,16 @@ mod tests {
                 .timeline
         };
         let running = render(&state);
-        assert_eq!(running[0].title, t!(timeline::WORKED));
+        assert_eq!(running[0].title, t!(timeline::TOOL_CALL, count = 1));
+        assert!(!running[0].default_expanded);
+        state
+            .work_display
+            .set_worked(app::work_display::Style::CollapseCommands);
+        assert_eq!(render(&state)[0].title, t!(timeline::WORKED));
+        state
+            .work_display
+            .set_worked(app::work_display::Style::OneLine);
+        assert_eq!(render(&state), running);
         assert!(running[0].completed);
         assert_eq!(running[1].message.as_ref().unwrap().id, "reply");
         assert_eq!(running.last().unwrap().title, t!(timeline::WORKING));
@@ -1363,6 +1372,7 @@ mod tests {
             "ongoing work groups need no duplicate marker"
         );
         assert_eq!(live[0].title, t!(timeline::WORKING));
+        assert_eq!(live[0].step_preview[0].id, "live");
         let chat = state.chat.as_mut().unwrap();
         chat.messages.clear();
         chat.content_revision += 1;
