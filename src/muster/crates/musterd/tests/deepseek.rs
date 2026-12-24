@@ -552,6 +552,12 @@ async fn native_creation_names_the_session_and_creates_it_once() {
     // Neither a Mac that does not offer control of the app, an App that is
     // not running, nor a plugin outside the desktop App reaches the ledger:
     // the operation stays retryable.
+    daemon
+        .policy()
+        .write()
+        .unwrap()
+        .ax_allowlist
+        .retain(|id| id != muster_core::apps::DEEPSEEK.bundle_id);
     let error = create().await.unwrap_err().to_string();
     assert!(error.contains("allowlisted"), "{error}");
     daemon
