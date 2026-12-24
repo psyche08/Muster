@@ -402,6 +402,7 @@ def my_pr(fake, upstream):
 def fix_turn(verdict="holds", tests="passed", edit=True):
     def turn(req):
         assert req.output_schema is FIX_SCHEMA and req.writable and req.stage == "fix"
+        assert req.subject == "api PR 7"   # the repository's name, not the project's key
         assert "Attribute ident does not exist" in req.prompt and "#60" not in req.prompt
         target = req.cwd / "mc-sec-api" / "server.py"
         if edit:

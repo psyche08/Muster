@@ -537,3 +537,11 @@ entry here: what changed, why, and how it was verified.
   Replacing a deleted session is covered by the tests only: at the time Muster
   refused every new session, because the Claude window showed several notices
   at once and Muster dismisses only a single one.
+- 2026-12-24: a desktop session's first message starts with the title it
+  should have, the repository, the pull request's number and "review" or
+  "fix" (§7). The app names a session after its first message, which only
+  named an instructions file, so the list showed titles such as "Review log"
+  with a time stamp. Opening the message with the name alone was tried first;
+  the app reworded it and dropped the repository. Verified by the add-on's
+  tests, and on the owner's Mac by the title of one new session. Sessions that
+  exist already keep their titles.

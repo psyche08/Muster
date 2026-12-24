@@ -302,6 +302,11 @@ class Orchestrator:
     def _language(self, project: str) -> str:
         return self.cfg.projects[project].language or self.cfg.review.language
 
+    def _subject(self, project: str, number: Any) -> str:
+        """The PR as people name it: the repository's own name where MCode hosts it, not the project's key."""
+        repo = self.cfg.projects[project].mcode
+        return f"{repo.rsplit('/', 1)[-1] if repo else project} PR {number}"
+
     def _mcode_sync(self, event_id: int, p: dict[str, Any]) -> tuple[dict[str, Any], Outcome | None]:
         """For an MCode PR: its title, author, branches and head from MCode, and new comments by people."""
         repo = self.cfg.projects[p["project"]].mcode
@@ -621,7 +626,7 @@ class Orchestrator:
             cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=panel_budget,
             resume=review["session_id"] if resume else None,
             transcript_path=log_dir / "transcript.jsonl", activity=activity, primary_project=project,
-            groups=plan,
+            groups=plan, subject=self._subject(project, number), language=language,
         )
         (log_dir / "prompt.md").write_text(request.prompt)
 
@@ -784,7 +789,7 @@ class Orchestrator:
                     cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=allowance,
                     resume=review["session_id"] if self.cfg.review.resume_sessions else None,
                     transcript_path=log_dir / "transcript.jsonl", stage="answer", output_schema=ANSWER_SCHEMA,
-                    activity=activity,
+                    activity=activity, subject=self._subject(project, number), language=self._language(project),
                 ))
             finally:
                 await tools.close()
@@ -886,6 +891,7 @@ class Orchestrator:
                     resume=review["session_id"] if review and self.cfg.review.resume_sessions else None,
                     transcript_path=log_dir / "transcript.jsonl", stage="thread", output_schema=THREAD_SCHEMA,
                     activity=activity, primary_project=p["project"],
+                    subject=self._subject(p["project"], number), language=language,
                 ))
             finally:
                 await tools.close()
@@ -1028,6 +1034,7 @@ class Orchestrator:
                     cwd=root_dir, tools=tools, max_budget_usd=allowance,
                     transcript_path=log_dir / "transcript.jsonl", stage="fix", output_schema=FIX_SCHEMA,
                     activity=activity, primary_project=project, writable=True,
+                    subject=self._subject(project, number), language=language,
                 ))
             finally:
                 await tools.close()

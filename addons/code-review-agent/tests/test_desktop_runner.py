@@ -125,6 +125,21 @@ async def test_a_later_step_continues_the_session_and_reads_only_the_new_answer(
     assert second.structured == {"verdict": "approve", "findings": [1]}
 
 
+@pytest.mark.parametrize(("stage", "language", "name"), [
+    ("review", "简体中文", "api PR 1 评审"), ("thread", "简体中文", "api PR 1 评审"),
+    ("fix", "简体中文", "api PR 1 修复"), ("verify", "简体中文", "api PR 1 核查"),
+    ("synthesis", "English", "api PR 1 review"), ("fix", "English", "api PR 1 fix"),
+    ("verify", "English", "api PR 1 finding check")])
+async def test_the_first_message_opens_with_the_pr_so_the_app_names_the_session_after_it(
+        tmp_path, repos, stage, language, name):
+    muster = FakeMuster(['{"verdict": "approve", "findings": []}'])
+    runner = DesktopAgentRunner(_cfg(tmp_path, repos), muster, clock=Clock())
+    await runner.run(_req(tmp_path, stage=stage, subject="api PR 1", language=language))
+    message = muster.calls[0]["agent_dispatch"]["action"]["create"]["request"]["prompt"]
+    assert message.startswith(f"Session title: {name}. Read the whole file ") and "\n" not in message
+    assert _instructions(message)
+
+
 BUSY = "conflict: Native composer is not empty; not started, nothing was sent"
 
 
