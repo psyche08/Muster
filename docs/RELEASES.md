@@ -24,6 +24,47 @@ installation is not acceptance. Each entry reports the hosted CI results
 available at publication. Older releases may link to archived records for
 artifact digests and notarization submission IDs.
 
+## 26.12.24 (2026-12-24)
+
+- **Ships.** Separate gateway and model choices for AX Agent, translation,
+  speech recognition and speech synthesis. Codex and Claude conversations
+  can translate per session. Desktop starts with translation on and CLI
+  with it off. Claude Desktop sends through the native composer and can
+  recover missing controls through AX Agent. Working and Worked each have
+  six styles. A new reader sees the latest step and a one-line summary.
+- **Built.** Tag `v26.12.24` at `0b86f87d`, the clean merge of
+  [PR #561](https://github.com/psyche08/Muster/pull/561). Apple build 355,
+  Android version code 12 and HarmonyOS version code 59.
+- **Published.** [GitHub](https://github.com/psyche08/Muster/releases/tag/v26.12.24)
+  carries the Apple silicon portable without a default policy, matching
+  host sources, APK, HAP and checksums. The [download page](https://linsheng.dev:8443/muster/)
+  carries the Mac build with site policy, signed update feed and full
+  package, host sources, registered-device iOS OTA, APK and HarmonyOS
+  designated-device installation. Windows and Linux retained their downloads.
+- **Verified.**
+  - All seven integration checks passed. Android passed 46 unit tests.
+    Ten OTA and IPA tests passed. The iOS 17 minimum, entitlements and all
+    five registered devices were preserved. The IPA SHA-256 is
+    `ef9c18da5ed7e421ef6913da94697b17c8c1e325ca190d55724cf2ed5d7a847e`.
+  - Apple accepted the site (`3d99a30b`) and GitHub (`4223af31`) builds.
+    Both passed stapling, Gatekeeper, File Protection and release ancestry
+    checks. All 13 Mach-O files matched each corresponding full update.
+    The installed site build retained its device identity, launched the
+    daemon and GUI and reported the merge commit with the updater present.
+  - GitHub reported the expected tag and five digests. HTTPS readback
+    matched 22 files and seven routes and verified the desktop signature.
+    The HarmonyOS installer host returned the signed descriptor and icon,
+    correct file lengths and HTTP 206 for descriptor and HAP ranges.
+  - A registered HarmonyOS phone upgraded from 1.6.1 with the same signing
+    certificate through hdc and launched the release. An Android 15 emulator
+    retained its identity across the signed upgrade from 1.9.4. The APK
+    passed signature and 16 KiB alignment checks.
+- **Open.** No Android hardware or Huawei Browser installation was tested.
+  The installer host was slow on full HAP transfers. The download site's
+  HAP matched the signed original. A physical iPhone exercised all 36
+  display pairs on the earlier validation build. It was unavailable for
+  final build 355.
+
 ## 26.12.13 (2026-12-24)
 
 - **Ships.** Codex session creation distinguishes local and remote projects
