@@ -24,6 +24,38 @@ installation is not acceptance. Each entry reports the hosted CI results
 available at publication. Older releases may link to archived records for
 artifact digests and notarization submission IDs.
 
+## 26.12.25 (2026-12-25)
+
+- **Ships.** [PR #565](https://github.com/psyche08/Muster/pull/565) pairs
+  translated paragraphs with the originals and keeps code and commands
+  intact. [PR #567](https://github.com/psyche08/Muster/pull/567) preserves
+  suggestions across turn updates and checks working folders when
+  recovering Claude rows. [PR #568](https://github.com/psyche08/Muster/pull/568)
+  keeps LLM API settings on the host Mac. Authorized controllers use that
+  host's translation and speech routes under ADR 0003 and ADR 0010.
+- **Build and checks.** Apple build 360 comes from the clean merge
+  `8bf66145`. Six hosted checks passed on the release PR, including the
+  Linux workspace and Swift tests. The hosted macOS ARM64 job was
+  cancelled without a runner. Local app core tests passed (540, one
+  ignored), as did the ten host gateway and voice tests, ten Apple
+  settings tests and ten OTA packaging tests.
+- **Signing and publication.** Apple accepted both Developer ID builds.
+  Both passed stapling and Gatekeeper. Each portable includes its updater
+  and matches all 13 Mach-O files in its own update package. GitHub
+  published [v26.12.25](https://github.com/psyche08/Muster/releases/tag/v26.12.25)
+  without a preset file protection policy. All three asset digests matched.
+  The site carries the owner policy, signed feed, corresponding host
+  sources and registered-device iOS OTA. The IPA kept the prior entitlements
+  and device set. HTTPS readback verified 16 files, seven aliases and the
+  feed signature. Other platform download links remain unchanged.
+- **Installation and acceptance.** Four Macs installed the site's
+  portable. Local and paired RPC confirmed the same running commit,
+  with the signed daemon, updater and GUI present. Remote configuration
+  reads were denied on each host. Two configured hosts handled synthetic
+  translation requests in both directions. Paired Codex and Claude test
+  histories were distinct after refreshing the catalog. These checks did
+  not exercise a fresh provider send, automatic update or iOS device installation.
+
 ## 26.12.24 (2026-12-24, withdrawn)
 
 - **Withdrawn on December 24.** The GitHub release and its assets were
