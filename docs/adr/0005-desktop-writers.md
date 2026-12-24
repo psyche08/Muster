@@ -20,8 +20,7 @@ A prompt from a paired viewer to a Codex (ChatGPT app) or Claude desktop
 session must reach the original conversation once, and the sender must
 learn whether it arrived. Muster has several ways in: Accessibility (AX) on
 macOS, UI Automation on Windows, the Codex app-server that the desktop app
-already runs, Muster's own app-server child for a closed Codex app, the
-Claude Desktop peer protocol, and an app's own plugin. Each can fail
+already runs, Muster's own app-server child for a closed Codex app, and an app's own plugin. Each can fail
 before or after it typed anything, and a second route after a possible
 write could deliver the prompt twice.
 
@@ -47,9 +46,10 @@ operation ledger.
   [ADR 0011](0011-orca.md)).
 - **macOS, app running, Accessibility granted.** AX first
   (`route::send_takes_accessibility_first`, `agent_bridge::session_app_running`,
-  read only). No IPC writer or Claude peer is resolved up front (was 0543).
-- **macOS, app closed or no Accessibility.** The Codex app-server IPC
-  writer, then the Claude peer, then Muster's own app-server child for a
+  read only). No IPC writer is resolved up front (was 0543).
+- **macOS, Claude.** Direct AX with scoped AX Agent recovery only (§5).
+- **macOS, Codex closed or no Accessibility.** The Codex app-server IPC
+  writer, then Muster's own app-server child for a
   closed Codex app's thread, then AX. The IPC writer is looked up only
   while the platform reports the Accessibility permission granted (was
   0543, 0476, 0477, 0515).
@@ -61,7 +61,7 @@ operation ledger.
   create a Claude Code session (was 0543; see
   [ADR 0007](0007-native-desktop-sessions.md)).
 
-### 2. Fallback after Accessibility
+### 2. Codex fallback after Accessibility
 
 - AX falls back only when it could not reach the conversation and typed
   nothing: the error is Unavailable, NotFound, Busy, Timeout or Conflict
@@ -69,7 +69,7 @@ operation ledger.
   the console authorization still holds
   (`route::accessibility_send_falls_back`) (was 0543).
 - The fallback stays in the same provider FIFO and ledger entry and tries
-  the IPC writer, then the Claude peer. With neither, the AX error stands
+  the IPC writer. Without it, the AX error stands
   (was 0543).
 - A failed AX submission, an unconfirmed earlier write, an unknown outcome,
   and an invalid or unauthorized request never fall back (was 0543, 0046).
@@ -129,17 +129,19 @@ operation ledger.
 - macOS only. A lost or refused turn is unknown and never resent (was
   0515).
 
-### 5. Claude Desktop peer
+### 5. Claude Desktop composer
 
-- A prompt can reach a live Claude Desktop Code session through the
-  unofficial local peer protocol. Only a verified, signed, idle worker with
-  a unique current desktop binding takes it. A busy worker counts as no
-  peer, so the prompt queues through AX (was 0477, 0524).
-- If the peer disappears, refuses or times out before submission, Muster
-  tries AX once for the same send in the same ledger entry, unless AX
-  already failed for it (`PeerSend::UseAccessibility`) (was 0480, 0543).
-- Muster needs no Claude hooks and never edits Claude settings (was 0479,
-  replacing 0478).
+- A Claude Desktop Code prompt must arrive as input in the selected conversation.
+  A peer envelope identifies another program as the speaker and cannot convey
+  the user's decision. Disable that writer on every path, including idle workers,
+  missing permission, unavailable windows and navigation failures.
+- Use direct AX. Within that operation the AX Agent can help resolve a failed
+  navigation, composer or button lookup once under the same identity and
+  console checks. Once a press may have happened, only verify the original
+  receipt. No automatic replay, session substitution, hooks or configuration edits.
+- Legacy peer envelopes remain readable in their original session. They
+  cannot confirm a new typed prompt. A worker registry read for End Process
+  grants no message delivery capability.
 
 ### 6. Approvals
 
@@ -160,7 +162,7 @@ operation ledger.
   While one is pending, that thread's approvals stay with the desktop
   window. The AX card steps aside while IPC answers (was 0517).
 - Claude Desktop Code approvals and question cards use AX on the original
-  desktop card, even when the peer works (was 0477, 0479; see
+  desktop card (was 0477, 0479; see
   [ADR 0006](0006-accessibility-control.md)).
 
 ### 7. Preconditions shared by every route
@@ -170,7 +172,7 @@ operation ledger.
   and receipt matching use the same text. Structured replies stay exact.
   Other controls except tabs and line feeds still stop before any input.
 - The foreground-window check runs only once the send is known to drive the
-  app through AX. A peer, IPC or app-server child delivery needs none (was
+  app through AX. A Codex IPC or app-server child delivery needs none (was
   0509).
 - A passed code-signature check of a desktop app launch is reused for 60 s,
   keyed by pid and launch time (was 0520).
@@ -280,17 +282,16 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 ## Consequences
 
 - A prompt to a running app may select the conversation on screen. The
-  fallback covers the cases where AX could not even start.
+  Codex fallback covers cases where AX could not start.
 - The relay is opt-in and sets `CODEX_CLI_PATH` for everything launched in
   the user's environment. After Muster updates, the ChatGPT app must be
   reopened so the host recognizes the new relay (was 0491; see
   [ADR 0007](0007-native-desktop-sessions.md)).
-- The Claude peer protocol is unofficial and can change with any Claude
-  Desktop release (was 0477).
+- Claude Desktop sends require an accessible native window.
 - Muster's own app-server child declines approvals, so a turn that needs one
   stops there (was 0515).
 - Without the Accessibility permission the IPC writer is not consulted;
-  the Claude peer and the app-server child still are (code reading of
+  the Codex app-server child still is (code reading of
   `native_operation`; unverified on a device).
 - Windows Codex sessions offer prompts and answers to question cards; other
   operations stay in the Codex app (was 0384).
@@ -348,21 +349,24 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 | [0409](archive/0409-working-turn-send-confirmation-sources.md) | Confirm working-turn Codex sends from the composer's controls and encoding | In force: §9 |
 | [0475](archive/0475-session-continuity.md) | Continue a session on its owning host | In force: §7; handoff belongs with ADR 0010 |
 | [0476](archive/0476-desktop-writer.md) | Send through the existing desktop thread owner | Amended by 0543: §1, §3 |
-| [0477](archive/0477-claude-desktop-peer.md) | Continue a live Claude Desktop Code session from a paired viewer | Amended by 0543: §5 |
+| [0477](archive/0477-claude-desktop-peer.md) | Continue a live Claude Desktop Code session from a paired viewer | Reversed: §5 |
 | [0478](archive/0478-claude-desktop-callbacks.md) | Answer live Claude Desktop permission callbacks from a paired viewer | Reversed by 0479 |
 | [0479](archive/0479-claude-without-hook-configuration.md) | Keep Claude desktop continuation independent of hook configuration | In force: §5, §6 |
-| [0480](archive/0480-claude-peer-ax-fallback.md) | Fall back to Accessibility before Claude peer submission | In force: §5 |
+| [0480](archive/0480-claude-peer-ax-fallback.md) | Fall back to Accessibility before Claude peer submission | Reversed: §5 |
 | [0491](archive/0491-persistent-desktop-ipc.md) | Keep desktop Code IPC available across launches on Mac and Windows | In force: §3 |
 | [0494](archive/0494-desktop-send-preparation.md) | Return a durable rejection when desktop send preparation fails | In force: §3 |
 | [0495](archive/0495-bundled-app-tools.md) | Recognize the compact macOS desktop Code launch | In force: §3 |
 | [0496](archive/0496-desktop-ipc-health.md) | Check desktop IPC on launch and explain native fallback | In force: §2, §3 |
-| [0509](archive/0509-peer-sends-need-no-foreground-window.md) | A send through the Claude peer or app-server IPC needs no foreground window | In force: §7 |
+| [0509](archive/0509-peer-sends-need-no-foreground-window.md) | A send through the Claude peer or app-server IPC needs no foreground window | Codex only: §7 |
 | [0515](archive/0515-continue-a-codex-thread-while-the-app-is-closed.md) | Continue a Codex thread in Muster's own app-server child while the Codex app is closed | In force: §4 |
 | [0517](archive/0517-answer-codex-desktop-approvals-over-ipc.md) | Answer Codex desktop approvals over the app-server IPC | In force: §6 |
 | [0520](archive/0520-cache-an-app-launchs-signature-check.md) | Reuse a desktop app launch's passed signature check for a minute | In force: §7 |
 | [0543](archive/0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | In force: §1, §2 |
 
 ## Amendments
+
+- 2026-12-24. Remove both Claude peer delivery paths to preserve the speaker.
+  Check routing, legacy transcript reads, receipt rejection and paired native sends.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.

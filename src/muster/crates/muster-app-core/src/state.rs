@@ -708,7 +708,7 @@ impl State {
             ax_agent_gateway_asked: false,
             file_guard: Default::default(),
             translation: Default::default(),
-            work_display: Default::default(),
+            work_display: crate::update::default_work_display(),
             voice_input: v1::VoiceInputStatus::default(),
             voice_runtime: Default::default(),
             agents_errors: BTreeMap::new(),

@@ -444,7 +444,7 @@ pub async fn hold(
 
 /// Holds a session's app for a send without looking at the foreground
 /// window. Only a send that turns out to drive the app's controls checks it
-/// afterwards (`quiet_window`); a Claude peer or app-server IPC delivery
+/// afterwards (`quiet_window`); a Codex app-server IPC delivery
 /// never touches the window, so a busy or missing one cannot stop it
 /// (ADR 0005).
 pub async fn hold_send(

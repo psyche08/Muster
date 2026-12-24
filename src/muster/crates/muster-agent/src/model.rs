@@ -257,6 +257,9 @@ impl muster_proto::outline::Record for Message {
     fn tool_call_id(&self) -> &str {
         &self.tool_call_id
     }
+    fn tool_status(&self) -> &str {
+        &self.tool_status
+    }
     fn ts_unix(&self) -> u64 {
         self.ts_unix
     }

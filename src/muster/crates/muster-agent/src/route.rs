@@ -382,11 +382,13 @@ pub fn creation_needs_running_app(provider: &str) -> Option<String> {
     ))
 }
 
-/// The owner's order for a prompt to a desktop app's session on a Mac (ADR
-/// 0005): Accessibility first whenever Muster holds the permission and the
-/// app is running. The app's own channels (app-server IPC, the Claude peer,
-/// Muster's own `codex app-server` child) carry a prompt only when
-/// Accessibility cannot. Muster never starts the app to deliver a prompt.
+/// Only Codex desktop has a non-AX prompt writer. A Claude peer message
+/// would change the speaker and cannot stand in for composer input.
+pub fn allows_desktop_ipc(provider: &str) -> bool {
+    provider == "codex"
+}
+
+/// Running desktop apps use AX first (ADR 0005).
 pub fn send_takes_accessibility_first(accessibility: Option<bool>, app_running: bool) -> bool {
     accessibility == Some(true) && app_running
 }
@@ -553,6 +555,9 @@ mod tests {
     /// could not reach the conversation.
     #[test]
     fn a_prompt_takes_accessibility_first_and_falls_back_only_unsubmitted() {
+        assert!(allows_desktop_ipc("codex"));
+        assert!(!allows_desktop_ipc("claude"));
+        assert!(!allows_desktop_ipc("claude-cli"));
         assert!(send_takes_accessibility_first(Some(true), true));
         assert!(!send_takes_accessibility_first(Some(true), false));
         assert!(!send_takes_accessibility_first(Some(false), true));

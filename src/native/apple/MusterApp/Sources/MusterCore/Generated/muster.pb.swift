@@ -7487,6 +7487,37 @@ public nonisolated struct Muster_V1_AgentWorkSpan: Sendable {
 
   public var endUnix: UInt64 = 0
 
+  /// Optional on old hosts. Never part of the work hash.
+  public var facts: Muster_V1_WorkFacts {
+    get {_facts ?? Muster_V1_WorkFacts()}
+    set {_facts = newValue}
+  }
+  /// Returns true if `facts` has been explicitly set.
+  public var hasFacts: Bool {self._facts != nil}
+  /// Clears the value of `facts`. Subsequent reads from it will return its default value.
+  public mutating func clearFacts() {self._facts = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _facts: Muster_V1_WorkFacts? = nil
+}
+
+/// Counts from the original tool records, without loading arguments or output.
+public nonisolated struct Muster_V1_WorkFacts: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var calls: UInt32 = 0
+
+  public var commands: UInt32 = 0
+
+  public var completedCommands: UInt32 = 0
+
+  public var issues: UInt32 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -22022,7 +22053,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_AgentWorkSpan: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentWorkSpan"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}first_id\0\u{3}last_id\0\u{1}count\0\u{1}hash\0\u{3}first_is_tool\0\u{3}end_unix\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}first_id\0\u{3}last_id\0\u{1}count\0\u{1}hash\0\u{3}first_is_tool\0\u{3}end_unix\0\u{1}facts\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22036,12 +22067,17 @@ nonisolated extension Muster_V1_AgentWorkSpan: SwiftProtobuf.Message, SwiftProto
       case 4: try { try decoder.decodeSingularBytesField(value: &self.hash) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.firstIsTool) }()
       case 6: try { try decoder.decodeSingularUInt64Field(value: &self.endUnix) }()
+      case 7: try { try decoder.decodeSingularMessageField(value: &self._facts) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.firstID.isEmpty {
       try visitor.visitSingularStringField(value: self.firstID, fieldNumber: 1)
     }
@@ -22060,6 +22096,9 @@ nonisolated extension Muster_V1_AgentWorkSpan: SwiftProtobuf.Message, SwiftProto
     if self.endUnix != 0 {
       try visitor.visitSingularUInt64Field(value: self.endUnix, fieldNumber: 6)
     }
+    try { if let v = self._facts {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -22070,6 +22109,52 @@ nonisolated extension Muster_V1_AgentWorkSpan: SwiftProtobuf.Message, SwiftProto
     if lhs.hash != rhs.hash {return false}
     if lhs.firstIsTool != rhs.firstIsTool {return false}
     if lhs.endUnix != rhs.endUnix {return false}
+    if lhs._facts != rhs._facts {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_WorkFacts: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".WorkFacts"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}calls\0\u{1}commands\0\u{3}completed_commands\0\u{1}issues\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.calls) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.commands) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.completedCommands) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.issues) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.calls != 0 {
+      try visitor.visitSingularUInt32Field(value: self.calls, fieldNumber: 1)
+    }
+    if self.commands != 0 {
+      try visitor.visitSingularUInt32Field(value: self.commands, fieldNumber: 2)
+    }
+    if self.completedCommands != 0 {
+      try visitor.visitSingularUInt32Field(value: self.completedCommands, fieldNumber: 3)
+    }
+    if self.issues != 0 {
+      try visitor.visitSingularUInt32Field(value: self.issues, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_WorkFacts, rhs: Muster_V1_WorkFacts) -> Bool {
+    if lhs.calls != rhs.calls {return false}
+    if lhs.commands != rhs.commands {return false}
+    if lhs.completedCommands != rhs.completedCommands {return false}
+    if lhs.issues != rhs.issues {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

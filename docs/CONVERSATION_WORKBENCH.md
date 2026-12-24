@@ -143,10 +143,17 @@ to both desktop and CLI conversations and survive a restart.
 
 | Choice | What appears |
 | --- | --- |
+| Latest step only (Working default) | The latest tool or process update. Expand for earlier steps. |
+| One-line summary (Worked default) | Recorded duration, operation counts and command outcomes where available. Expand for details. |
+| Issues only / Issue history | Failed or interrupted tools with their group. Waiting for permission and other notices remain visible. |
+| Step list (Working) | Compact step titles with recorded statuses. |
+| Changes and checks (Worked) | File changes, command results and issues, without token footers. A completed command does not establish how many tests passed. |
 | Show all steps | Work, reasoning and tool groups start open. Individual arguments and output remain available on demand. |
-| Collapse commands (default) | A command count replaces its rows until expanded. Read and search groups without commands remain open. |
+| Collapse commands | A command count replaces its rows until expanded. Read and search groups without commands remain open. |
 | Final output only | Prompts and final replies remain, along with active status, notices and required actions. Intermediate work, changes and token footers are hidden. |
 
+The two choices have six options each. Previously saved preferences survive.
+A legacy host can omit command statistics. Open the group for details.
 Changing the display does not remove records. A reader can still toggle
 individual disclosures. Conversation style controls typography and spacing
 independently.

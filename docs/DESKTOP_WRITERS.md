@@ -17,7 +17,7 @@ builds.
 | Codex app-server writer | `muster-agent/src/codex_writer.rs` (`desktop_writer`, `DesktopWriter::send`) |
 | Codex approvals over IPC | `muster-agent/src/codex_approvals.rs` |
 | Muster's own app-server child | `muster-agent/src/codex_resume.rs`; `musterd/src/agent_bridge.rs` (`closed_app_thread`) |
-| Claude peer | `muster-agent/src/claude_peer.rs`, `claude_peer/writer.rs` |
+| Claude history and worker inspection | `muster-agent/src/claude_peer.rs`, `claude_peer/registry.rs` |
 | AX send (macOS) | `muster-agent/src/native_send.rs`, `native_code_send.rs`; [AGENT_CONTROL_DESIGN.md](AGENT_CONTROL_DESIGN.md) |
 | UI Automation send (Windows) | `muster-platform/src/windows/` (`link_clipboard.rs`, `code` diagnostics) |
 | Question cards (Windows) | `muster-agent/src/native_code_answer.rs`; `muster-platform/src/windows/code.rs` (`Cards for Surface`) |
@@ -33,15 +33,16 @@ locked Mac ([LOCKED_USE.md](LOCKED_USE.md)).
 
 | Session | First route | Then |
 |---|---|---|
-| Codex or Claude on a Mac, app running, Accessibility granted | Accessibility (AX) | Only if AX could not reach the conversation and typed nothing: the Codex app-server writer, then the Claude peer |
-| Codex or Claude on a Mac, app closed or no Accessibility | Codex app-server writer (looked up only while Accessibility is granted) | Claude peer, then Muster's own app-server child for a closed Codex app's thread, then AX |
+| Claude Desktop on a Mac | Accessibility (AX) | Scoped AX Agent recovery for the same controls, then stop if unresolved |
+| Codex on a Mac, app running, Accessibility granted | Accessibility (AX) | Only if AX could not reach the conversation and typed nothing: the Codex app-server writer |
+| Codex on a Mac, app closed or no Accessibility | Codex app-server writer (looked up only while Accessibility is granted) | Muster's own app-server child for a closed Codex app's thread, then AX |
 | Codex on Windows | Codex app-server writer | UI Automation |
 | App plugin (DeepSeek Harness) | The plugin | Nothing else ([DEEPSEEK_HARNESS.md](DEEPSEEK_HARNESS.md)) |
 | A CLI in an Orca terminal | Orca's runtime | AX once, only when the runtime did not answer before anything was dispatched ([ORCA_ADAPTER.md](ORCA_ADAPTER.md)) |
 
 Rules that hold across the table:
 
-- **AX first, fallback only before typing.** On a running app, AX
+- **Codex IPC only before typing.** On a running app, AX
   preparation that fails with Unavailable, NotFound, Busy, Timeout or
   Conflict, while `control_guard` reports the delivery not started and the
   console authorization still holds, hands the prompt to the app's own
@@ -53,7 +54,7 @@ Rules that hold across the table:
   Claude.app may still be opened to create a Claude Code session
   ([NATIVE_SESSIONS.md](NATIVE_SESSIONS.md)).
 - **Foreground window only for AX.** The foreground-window check runs once
-  the send is known to drive the app through AX. A peer, IPC or app-server
+  the send is known to drive the app through AX. A Codex IPC or app-server
   child delivery needs none.
 - **Signature checks.** A passed code-signature check of a desktop app
   launch is reused for 60 s, keyed by pid and launch time.
@@ -312,45 +313,24 @@ it; otherwise the outcome is unknown and nothing is pressed again.
 
 ### Continue a live local Code conversation
 
-Muster can send a prompt to the original, idle Claude Desktop Code worker
-from a paired viewer. This uses an unofficial local peer protocol. Select
-the existing session and send normally. No new Claude login, session
-resume, hook or global Claude setting is required. Keep Claude Desktop and
-the session open.
-
-The worker receives a peer message from **Muster**. Claude can decline
-an instruction or ask for confirmation. Existing device permissions and
-Claude approvals still apply. A transcript receipt confirms delivery of
-the prompt. A model reply is a separate event. Check the original session
-if delivery remains unknown. Never repeat an uncertain send by another
-route.
-
-This path requires a unique current Desktop binding and a signed, idle
-worker with a private local messaging endpoint. While Claude Desktop runs,
-Muster uses its native controls first and this peer only when they cannot
-reach the conversation. A busy worker counts as no peer, so the prompt
-queues through AX. With no advertised endpoint, Muster uses the existing
-native controls. If the socket disappears, refuses the connection or times
-out before submission, Muster automatically tries Accessibility once for
-the same send, unless Accessibility already failed for it. This may
-temporarily select the conversation. The Mac must grant Accessibility
-access for this step. Unverified workers block submission. A missing
-receipt after a possible write never triggers automatic resending. Regular
-Chat, Cowork and remote sessions have no new writer here.
+Muster sends through the original Claude Desktop composer. Keep the application
+open and grant Accessibility access. When a native control cannot be located,
+the configured AX Agent can help resolve it under the original session,
+input and screen checks. A busy window, missing authorization or uncertain
+receipt never switches delivery to a peer. Check the original conversation
+before retrying an uncertain send. Historical messages attributed to Muster
+can still be read. A new send requires fresh evidence of typed or queued input.
 
 ### Approvals and question cards
 
-Muster requires no Claude hooks and does not edit Claude settings. Peer
-receipts cover conversation messages. Permission requests and answers
+Muster requires no Claude hooks and does not edit Claude settings. Permission requests and answers
 follow the channel that owns the pending request.
 
 - For an existing **Desktop Code** conversation, the desktop host owns
   the worker's stdio control channel. Muster can read structured questions
   from the transcript. Approvals and question responses always use
-  Accessibility on the original desktop card, even when peer messaging
-  works. Muster follows single-choice checkboxes to the next page and
-  waits for the final Send all command. A peer prompt cannot confirm a
-  decision on a tool.
+  Accessibility on the original desktop card. Muster follows single-choice checkboxes to the next page and
+  waits for the final Send all command.
 - For a **Claude Code CLI** conversation started in Muster, Shared Rust
   reads the live control request and sends its answer on that worker's
   stdio connection. This does not need Accessibility. Opening a new CLI

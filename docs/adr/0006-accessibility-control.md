@@ -26,8 +26,7 @@ back, so a second attempt can answer twice. The decisions below keep every
 read bounded, every action single and proven, and every failure named.
 
 This record consolidates the archived records listed under "Records it
-replaces". Which route a prompt takes (Accessibility first, app-server IPC,
-the Claude peer), the operation ledger and receipts are
+replaces". Which route a prompt takes (Accessibility first, Codex app-server IPC), the operation ledger and receipts are
 [ADR 0005](0005-desktop-writers.md). Creating a desktop session is
 [ADR 0007](0007-native-desktop-sessions.md). Driving apps behind a locked
 screen is [ADR 0004](0004-locked-use.md). Orca terminals are
@@ -327,15 +326,13 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   "Allow once" request expands that menu, reading never opens it, and a
   persistent permission is never substituted (was 0481).
 
-### 8. Answers to Claude are typed
+### 8. Claude Desktop prompts and answers
 
-- While a Claude conversation awaits the person, Muster does not use the
-  Claude peer for it: an open `AskUserQuestion`, a session offer or a
-  closing wrap-up question (`claude_cards::awaits_person`), or a last reply
-  that ends in a plain-text question (`claude_peer::awaits_person`, last
-  256 KiB of the transcript). The answer is typed through Accessibility so
-  it arrives as the person's. The order of routes is
-  [ADR 0005](0005-desktop-writers.md) (was 0505).
+- All Claude Desktop Code prompts use the bound AX composer. Questions and
+  approvals use the original controls. A scoped AX Agent may recover a
+  failed lookup. After a possible press, only evidence can be refreshed.
+  [ADR 0005](0005-desktop-writers.md) defines the send route. Detection
+  of unanswered questions still protects End Process.
 
 ### 9. Accessibility diagnostics
 
@@ -479,6 +476,9 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-24. Apply the native input requirement to all Claude prompts.
+  Verify the bound recovery scope and no replay after a possible press.
 
 - 2026-12-23 — A display cover can make system focus unavailable.
   Accept corroborated per-app window evidence for covered Codex creation

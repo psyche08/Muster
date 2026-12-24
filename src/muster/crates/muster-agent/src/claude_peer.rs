@@ -58,8 +58,7 @@ const QUESTION_TAIL: u64 = 256 * 1024;
 /// program's, not the person's own input, and an agent rightly refuses to
 /// take a decision or a consent from it, so the answer is typed into the
 /// conversation as the person instead (ADR 0006). Unreadable means no.
-/// Built for macOS and tests only: its readers, End process and the
-/// writer, are macOS-only.
+/// Used only to guard End Process on macOS.
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn awaits_person(transcript: &std::path::Path) -> bool {
     use std::io::{Read as _, Seek as _, SeekFrom};
@@ -126,12 +125,9 @@ fn asks(text: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-mod writer;
-
+mod registry;
 #[cfg(target_os = "macos")]
-pub use writer::{ClaudePeer, PeerSend};
-#[cfg(target_os = "macos")]
-pub(crate) use writer::{Scan, scan_registry};
+pub(crate) use registry::{Scan, scan_registry};
 
 #[cfg(test)]
 mod tests {
@@ -273,37 +269,13 @@ mod tests {
         assert!(messages(&d).is_empty());
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn only_a_fresh_matching_peer_record_releases_the_named_write() {
-        use crate::{
-            receipt::Receipt,
-            unconfirmed::{Origin, WriteGuard},
-        };
+    fn historical_peer_records_never_confirm_a_typed_message() {
         use std::io::Write;
         let mut f = tempfile::NamedTempFile::new().unwrap();
+        let mut receipt =
+            crate::receipt::Receipt::new(f.path(), crate::claude::PROVIDER, "sample").unwrap();
         writeln!(f, "{}", event()).unwrap();
-        let receipt = Receipt::for_peer(f.path(), "sample", SID.into(), MID.into()).unwrap();
-        let guard = WriteGuard::default();
-        let origin = Origin::now("send");
-        guard.arm(origin.clone(), Some(receipt), None).unwrap();
-        let mut wrong_pid = event();
-        wrong_pid["origin"]["verifiedPeerPid"] = (std::process::id() + 1).into();
-        let mut other = event();
-        other["origin"]["body"] = "other".into();
-        for r in [
-            json!({"type":"queue-operation","operation":"enqueue","content":"sample"}),
-            json!({"type":"user","message":{"role":"user","content":"sample"}}),
-            wrong_pid,
-            other,
-        ] {
-            writeln!(f, "{r}").unwrap();
-            assert!(!guard.confirmed_operation(&origin.token()));
-            assert!(guard.admit().is_err());
-        }
-        writeln!(f, "{}", event()).unwrap();
-        assert!(!guard.confirmed_operation("different"));
-        assert!(guard.confirmed_operation(&origin.token()));
-        guard.admit().unwrap();
+        assert!(!receipt.confirmed());
     }
 }

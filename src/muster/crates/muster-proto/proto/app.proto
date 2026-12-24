@@ -1388,6 +1388,9 @@ message ChatBlock {
   // working only (ADR 0010): the live Working block of a running turn. Absent
   // on every other block.
   ChatTurnProgress progress = 14;
+  // Visible while the Working group is collapsed. Titles and status only.
+  repeated ChatActivityRow step_preview = 15;
+  bool changes_only = 16; // Hide the usage footer of a review summary.
   // admitted_send only: "" plain, "attention" (not yet confirmed in the
   // conversation) or "failed". Shells style by this, never by the title,
   // which is display text in the person's language (ADR 0018).
@@ -2227,6 +2230,11 @@ message WorkDisplay {
     COLLAPSE_COMMANDS = 0;
     SHOW_ALL = 1;
     FINAL_ONLY = 2;
+    LATEST_STEP = 3; // Working
+    ONE_LINE = 4; // Worked
+    ISSUES = 5;
+    STEP_LIST = 6; // Working
+    CHANGES_AND_CHECKS = 7; // Worked
   }
   Style working = 1;
   Style worked = 2;

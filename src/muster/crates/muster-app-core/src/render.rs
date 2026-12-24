@@ -190,7 +190,7 @@ fn session_timeline(
         matches!(chat.session.mode.as_str(), "cli" | "orca"),
         &chat.work,
     );
-    crate::timeline::apply_display(&mut blocks, display);
+    crate::timeline::apply_display(&mut blocks, display, chat.visible_messages());
     crate::timeline::activity_indicator(
         &mut blocks,
         &chat.session.state,

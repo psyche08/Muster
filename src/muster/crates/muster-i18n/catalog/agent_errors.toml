@@ -1912,21 +1912,6 @@ en = "An answer to this approval is already on its way."
 zh-Hans = "此审批的答复已在发送中。"
 note = "A second answer to the same Codex desktop approval while the first awaits confirmation."
 
-[claude_peer_changed]
-en = "Cannot verify the idle Claude Desktop Code session. Check the open session on the Mac. Nothing was sent"
-zh-Hans = "无法确认 Claude 桌面 Code 会话处于空闲状态或验证其身份。请在 Mac 上检查原会话。未发送任何内容"
-note = "Rejected before sending to a Claude peer."
-
-[claude_peer_unconfirmed]
-en = "Claude has not confirmed this message. Check the original session before sending again"
-zh-Hans = "Claude 尚未确认收到消息。请先核对原会话，避免重复发送"
-note = "An attempted Claude peer send has no matching transcript receipt."
-
-[claude_peer_content]
-en = "Enter a message without Claude peer envelope tags"
-zh-Hans = "请输入正文，不要包含 Claude 对端消息的封装标签"
-note = "The message would conflict with Claude framing."
-
 # End process (ADR 0008).
 [end_process_finish_turn_first]
 en = "Stop the current turn or answer its prompt first"
