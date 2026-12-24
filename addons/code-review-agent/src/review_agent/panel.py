@@ -11,6 +11,12 @@ several models through Codex, one reviewer each):
    resuming its own session so it keeps what it has read. A finding that
    more reviewers refute with evidence than confirm is dropped (and listed
    in the report);
+   With checkers (verify.models), models that did not review first check
+   every finding, each in a fresh session. The challenge is then a debate:
+   the reviewers see the checkers' evidence and also answer for their own
+   findings that a checker contests, and the checkers go over the findings
+   they disagree on. The last word of each counts; an author's word counts
+   only when it withdraws its finding;
 3. synthesis: the lead merges the rest into the final result and names, for
    each final finding, the candidates it merged. Provenance (who found it,
    who confirmed, disputed or refuted it) is computed from those ids here,
@@ -34,7 +40,10 @@ from .prompts import (
     SYNTHESIS_SCHEMA,
     build_catch_up_prompt,
     build_challenge_prompt,
+    build_check_prompt,
+    build_debate_prompt,
     build_synthesis_prompt,
+    checker_system_prompt,
     lead_group_plan,
     reviewer_group_plan,
 )
@@ -83,7 +92,8 @@ def decode_threads(value: str | dict[str, str] | None) -> dict[str, str]:
 
 class ReviewPanel:
     def __init__(self, lead: AgentRunner, others: AgentRunner | dict[str, AgentRunner] | None = None, *,
-                 language: str = "English", catch_up: bool = True) -> None:
+                 language: str = "English", catch_up: bool = True,
+                 checkers: dict[str, AgentRunner] | None = None, change: str = "") -> None:
         self.lead = lead
         self.catch_up = catch_up
         if others is None:
@@ -91,6 +101,8 @@ class ReviewPanel:
         elif not isinstance(others, dict):
             others = {"codex": others}
         self.others: dict[str, AgentRunner] = dict(others)
+        self.checkers = dict(checkers or {})
+        self.change = change          # tells the checkers which change it is
         self.prefix = _prefixes([LEAD, *self.others])
         self.language = language
 
@@ -99,7 +111,7 @@ class ReviewPanel:
         shared = req.prompt
         if req.groups:
             req = replace(req, prompt=shared + lead_group_plan(req.groups))
-        if not self.others:
+        if not self.others and not self.checkers:
             req.log(LEAD, "stage", "reviewing")
             result = await self.lead.run(req)
             notes: list[str] = []
@@ -131,17 +143,39 @@ class ReviewPanel:
                 notes.append(f"{name} did not finish its review ({'; '.join(r.errors) or r.subtype}).")
                 req.log("panel", "error", notes[-1])
         done = {n: r for n, r in others.items() if r.ok and r.structured is not None}
-        if not done:
-            notes.append("Claude only.")
+        found = any(r.structured.get("findings") for r in (lead, *done.values()))
+        if not done and not (self.checkers and found):
+            if self.others:
+                notes.append("Claude only.")
             _set_provenance(lead, LEAD)
             return PanelResult(_total(lead, costs, uses), encode_threads(threads), notes=notes)
 
         reports = {LEAD: lead.structured, **{n: r.structured for n, r in done.items()}}
         candidates = {n: self._number(rep, n) for n, rep in reports.items()}
-        req.log("panel", "stage", "challenging: " + ", ".join(f"{len(c)} {n}" for n, c in candidates.items())
-                + " findings")
+        counts = ", ".join(f"{len(c)} {n}" for n, c in candidates.items())
         sessions = {LEAD: lead.session_id, **{n: r.session_id for n, r in done.items()}}
-        verdicts, sessions, challenged = await self._challenge(req, lead_req, other_reqs, sessions, candidates)
+        checks: dict[str, list[dict[str, Any]]] = {}
+        checkers: list[str] = []
+        if self.checkers and found:
+            req.log("panel", "stage", f"checking: {counts} findings with {', '.join(self.checkers)}")
+            checker_req = replace(req, stage="check", resume=None,
+                                  system_prompt=checker_system_prompt(language=self.language),
+                                  transcript_path=None, groups=[], output_schema=CHALLENGE_SCHEMA)
+            checks, checked = await self._check(checker_req, candidates)
+            costs += [r.cost_usd for r in checked.values()]
+            uses += [u for r in checked.values() for u in r.uses]
+            for name, r in checked.items():
+                if any(v["by"] == name for vs in checks.values() for v in vs):
+                    checkers.append(name)
+                    sessions[name] = r.session_id
+                    other_reqs[name] = checker_req
+                else:
+                    notes.append(f"{name} did not finish its check "
+                                 f"({'; '.join(r.errors) or ('no verdict' if r.ok else r.subtype)}).")
+                    req.log("panel", "error", notes[-1])
+        req.log("panel", "stage", f"{'debating' if checkers else 'challenging'}: {counts} findings")
+        verdicts, sessions, challenged = await self._challenge(req, lead_req, other_reqs, sessions, candidates,
+                                                               checkers=checkers, checks=checks)
         costs += [r.cost_usd for r in challenged]
         uses += [u for r in challenged for u in r.uses]
         threads.update({n: sessions[n] for n in done if sessions.get(n)})
@@ -155,7 +189,7 @@ class ReviewPanel:
             req, stage="synthesis", output_schema=SYNTHESIS_SCHEMA, resume=sessions[LEAD],
             max_budget_usd=req.max_budget_usd * LEAD_SHARE["synthesis"],
             prompt=build_synthesis_prompt(reports=reports, candidates=kept, verdicts=verdicts, dropped=dropped,
-                                          language=self.language))
+                                          language=self.language, checkers=checkers))
         synth = await self.lead.run(synth_req)
         costs.append(synth.cost_usd)
         uses += synth.uses
@@ -222,39 +256,63 @@ class ReviewPanel:
                       "findings": [*lead.structured.get("findings", []), *more.structured["findings"]]}
         return replace(lead, structured=structured, session_id=more.session_id or lead.session_id, **total)
 
+    async def _check(self, req: AgentRequest, candidates: dict[str, list[dict[str, Any]]]):
+        """Every checker judges every finding on its own; returns verdicts by
+        candidate id and the results by checker."""
+        everything = [c for cs in candidates.values() for c in cs]
+        prompt = build_check_prompt(everything, author=", ".join(n for n, cs in candidates.items() if cs),
+                                    change=self.change, language=self.language)
+        results = dict(zip(self.checkers, await asyncio.gather(
+            *(_guarded(runner, replace(req, prompt=prompt)) for runner in self.checkers.values())), strict=True))
+        checks: dict[str, list[dict[str, Any]]] = {}
+        for name, result in results.items():
+            if result.ok and result.structured:
+                for i, v in _verdicts(result, {c["_id"] for c in everything}).items():
+                    checks.setdefault(i, []).append({**v, "by": name})
+        return checks, results
+
     async def _challenge(self, req: AgentRequest, lead_req: AgentRequest, other_reqs: dict[str, AgentRequest],
-                         sessions: dict[str, str | None], candidates: dict[str, list[dict[str, Any]]]):
-        """Each reviewer checks the others' findings; returns verdicts by candidate id."""
-        jobs: dict[str, Any] = {}
+                         sessions: dict[str, str | None], candidates: dict[str, list[dict[str, Any]]], *,
+                         checkers: list[str], checks: dict[str, list[dict[str, Any]]]):
+        """Each reviewer checks the others' findings; returns verdicts by candidate id.
+        After checks it is a debate, which the checkers join (see the module's text)."""
+        everything = [c for cs in candidates.values() for c in cs]
+        said = {i: {v["verdict"] for v in vs} for i, vs in checks.items()}
+        judged: dict[str, list[dict[str, Any]]] = {}
         for name in candidates:
-            theirs = [c for n, cs in candidates.items() if n != name for c in cs]
+            judged[name] = [c for c in everything
+                            if c["_engine"] != name or said.get(c["_id"], set()) - {"confirmed"}]
+        for name in checkers:   # only what they disagree on: the rest is settled between them
+            judged[name] = [c for c in everything if len(said.get(c["_id"], ())) > 1]
+        jobs: dict[str, Any] = {}
+        for name, theirs in judged.items():
             if not theirs:
                 continue
-            authors = ", ".join(n for n, cs in candidates.items() if n != name and cs)
-            prompt = build_challenge_prompt(theirs, author=authors, language=self.language)
+            authors = ", ".join(n for n in candidates if any(c["_engine"] == n for c in theirs))
+            prompt = (build_debate_prompt(theirs, name=name, author=authors, verdicts=checks, language=self.language)
+                      if checkers else build_challenge_prompt(theirs, author=authors, language=self.language))
             if name == LEAD:
                 jobs[name] = self.lead.run(replace(
                     lead_req, stage="challenge", output_schema=CHALLENGE_SCHEMA, resume=sessions[LEAD],
                     max_budget_usd=req.max_budget_usd * LEAD_SHARE["challenge"], prompt=prompt))
             else:
-                jobs[name] = _guarded(self.others[name], replace(
+                jobs[name] = _guarded(self.others.get(name) or self.checkers[name], replace(
                     other_reqs[name], stage="challenge", output_schema=CHALLENGE_SCHEMA, resume=sessions[name],
                     prompt=prompt))
         results = dict(zip(jobs, await asyncio.gather(*jobs.values()), strict=True))
-        verdicts: dict[str, list[dict[str, Any]]] = {}
+        # A checker's word from its check stands until the debate replaces it.
+        by_id: dict[str, dict[str, dict[str, Any]]] = {i: {v["by"]: v for v in vs} for i, vs in checks.items()}
         for name, result in results.items():
             if not (result.ok and result.structured):
                 req.log(name, "error", f"challenge failed: {'; '.join(result.errors) or result.subtype}")
                 continue
-            # Only verdicts on the other reviewers' candidates count, one per reviewer.
-            theirs = {c["_id"] for n, cs in candidates.items() if n != name for c in cs}
-            seen: set[str] = set()
-            for v in result.structured.get("verdicts", []):
-                if v.get("id") in theirs and v["id"] not in seen:
-                    seen.add(v["id"])
-                    verdicts.setdefault(v["id"], []).append({**v, "by": name})
+            # Only verdicts on the candidates it was given count, one per reviewer.
+            engine = {c["_id"]: c["_engine"] for c in judged[name]}
+            for i, v in _verdicts(result, set(engine)).items():
+                by_id.setdefault(i, {})[name] = {**v, "by": name, **({"own": True} if engine[i] == name else {})}
             if result.session_id:
                 sessions[name] = result.session_id
+        verdicts = {i: list(vs.values()) for i, vs in by_id.items()}
         return verdicts, sessions, list(results.values())
 
     def _number(self, report: dict[str, Any], engine: str) -> list[dict[str, Any]]:
@@ -283,9 +341,18 @@ def _prefixes(names: list[str]) -> dict[str, str]:
     return out
 
 
+def _verdicts(result: AgentResult, ids: set[str]) -> dict[str, dict[str, Any]]:
+    """An answer's first verdict on each of these candidates."""
+    out: dict[str, dict[str, Any]] = {}
+    for v in result.structured.get("verdicts", []):
+        if v.get("id") in ids:
+            out.setdefault(v["id"], v)
+    return out
+
+
 def _refuted(said: list[dict[str, Any]]) -> bool:
     refuted = sum(v.get("verdict") == "refuted" for v in said)
-    confirmed = sum(v.get("verdict") == "confirmed" for v in said)
+    confirmed = sum(v.get("verdict") == "confirmed" and not v.get("own") for v in said)
     return refuted > confirmed
 
 

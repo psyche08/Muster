@@ -282,7 +282,10 @@ setting. The decisions:
 - Each new blocker or major finding is then checked in a fresh session that
   sees only the finding and tries to reproduce it. A refuted one is dropped.
   An integration environment can be started for the round and is removed when
-  it ends.
+  it ends. With `[verify] models`, those models check every finding through
+  Codex instead, each in a fresh read-only session, and then debate the
+  contested ones with the reviewers. An author can withdraw its finding but
+  not save it.
 - The files to review are fixed before the round, and what was opened is
   recorded from tool calls, not from the model's word. Files nobody opened
   get one more turn; the report lists what is still unopened.
@@ -545,3 +548,20 @@ entry here: what changed, why, and how it was verified.
   the app reworded it and dropped the repository. Verified by the add-on's
   tests, and on the owner's Mac by the title of one new session. Sessions that
   exist already keep their titles.
+- 2026-12-24: findings can be checked by models of their own (§7,
+  `[verify] models`), and a capped step continues the pull request's desktop
+  session. The checks used one new Claude session per finding. When the
+  gateway's cap for Claude was used up, each opened a desktop session, so one
+  round showed three sessions with nearly the same title, although the
+  gateway's other models have a quota of their own. The owner chose the roles:
+  Claude leads on the SDK and moves to the desktop only without budget, one
+  other model reviews, three more check, and all of them debate before Claude
+  concludes. The price is that these checkers read code and run nothing.
+  Verified by the add-on's tests, and with two real checker models on a small
+  file: at first they answered with a review, which was filled up into an
+  empty list of verdicts, so checkers have a prompt of their own and an answer
+  of another kind is asked for again. On the owner's Mac one review round then
+  ran with three checkers: they checked six findings two reviewers had both
+  reported, the lead continued its desktop session after the cap refused the
+  SDK, and no further session was opened. The checks took 21 of its 26
+  minutes, because a round waits for its slowest checker.

@@ -249,3 +249,127 @@ def test_reviewer_names_and_threads():
                                                               "kimi": "K"}
     assert encode_threads({"codex": "t1"}) == "t1" and decode_threads("t1") == {"codex": "t1"}
     assert decode_threads(encode_threads({"glm": "a", "kimi": None})) == {"glm": "a"}
+
+
+def said(*verdicts):
+    return lambda req: {"verdicts": [{"id": i, "verdict": v, "evidence": f"{i} {v}"} for i, v in verdicts]}
+
+
+async def test_checkers_test_every_finding_and_the_contested_ones_are_debated(tmp_path):
+    def synthesis(req):
+        assert "2 reviewers (claude, gemini)" in req.prompt and "checkers (glm, deepseek, gpt)" in req.prompt
+        kept, dropped = req.prompt.split("## Refuted by more reviewers")
+        assert "Solid" in kept and "Contested" in kept and "Withdrawn" in dropped
+        assert "claude (its own finding): confirmed" in kept
+        return output(findings=[{**finding("api", "Solid"), "merged_from": ["C1"]},
+                                {**finding("api", "Contested"), "merged_from": ["C2"]}])
+
+    lead = StageRunner("claude", {
+        "review": lambda req: output(findings=[finding("api", "Solid"), finding("api", "Contested")]),
+        "challenge": said(("G1", "confirmed"), ("C2", "confirmed"), ("C1", "refuted")), "synthesis": synthesis})
+    gemini = StageRunner("gemini", {"review": lambda req: output(findings=[finding("api", "Withdrawn")]),
+                                    "challenge": said(("C1", "confirmed"), ("C2", "uncertain"), ("G1", "refuted"))})
+    glm = StageRunner("glm", {"check": said(("C1", "confirmed"), ("C2", "confirmed"), ("G1", "refuted"))})
+    deepseek = StageRunner("deepseek", {"check": said(("C1", "confirmed"), ("C2", "refuted"), ("G1", "refuted"))})
+    gpt = StageRunner("gpt", {"check": said(("C1", "confirmed"), ("C2", "refuted"), ("G1", "refuted"))})
+    for checker, last in ((glm, "confirmed"), (deepseek, "confirmed"), (gpt, "refuted")):
+        checker.stages["challenge"] = said(("C2", last), ("C1", "refuted"))
+    result = await ReviewPanel(lead, {"gemini": gemini}, change="PR #1 of api, head abc\n",
+                               checkers={"glm": glm, "deepseek": deepseek, "gpt": gpt}).run(
+        request(tmp_path), codex_system_prompt="codex rules")
+
+    for checker in (glm, deepseek, gpt):
+        check, debate = checker.requests
+        # A session of its own that knows the change but not the review.
+        assert check.stage == "check" and check.resume is None and "You check the findings" in check.system_prompt
+        assert "PR #1 of api, head abc" in check.prompt and "Review api#1" not in check.prompt
+        assert all(i in check.prompt for i in ("C1", "C2", "G1"))
+        # Then only what the checkers disagree on, with what each of them said.
+        assert debate.stage == "challenge" and debate.resume == f"{checker.engine}-1"
+        assert "C2" in debate.prompt and "- C1 " not in debate.prompt and "- G1 " not in debate.prompt
+        assert "deepseek: refuted: C2 refuted" in debate.prompt
+    # A reviewer judges the others' findings, and answers for its own contested ones only.
+    debate = lead.requests[1].prompt
+    assert "- G1 " in debate and "- C1 " not in debate and debate.count("This is your own finding.") == 1
+
+    final = by_title(result.result.structured["findings"])
+    # A word on a finding it was not asked about (claude and the checkers on C1) is ignored.
+    assert final["Solid"]["provenance"] == "claude; confirmed by deepseek, gemini, glm, gpt"
+    # deepseek changed its mind in the debate, so this one stays.
+    assert final["Contested"]["provenance"] == "claude; confirmed by deepseek, glm; disputed by gemini; refuted by gpt"
+    # The lead alone still backs it; its author withdrew it.
+    assert [d["title"] for d in result.dropped] == ["Withdrawn"] and "gemini" in result.dropped[0]["refuted_by"]
+    assert result.codex_thread_id == '{"gemini": "gemini-2"}'
+    assert result.result.cost_usd == pytest.approx(0.1 * 11)
+
+
+async def test_an_author_cannot_save_its_own_finding(tmp_path):
+    lead = StageRunner("claude", {
+        "review": lambda req: output(findings=[finding("api", "Wrong")]), "challenge": said(("C1", "confirmed")),
+        "synthesis": lambda req: output()})
+    glm = StageRunner("glm", {"check": said(("C1", "refuted"))})
+    result = await ReviewPanel(lead, checkers={"glm": glm}).run(request(tmp_path))
+    assert [d["refuted_by"] for d in result.dropped] == ["glm"] and len(glm.requests) == 1
+
+
+async def test_failed_checkers_and_a_failed_reviewer_leave_the_round_to_the_rest(tmp_path):
+    lead = StageRunner("claude", {
+        "review": lambda req: output(findings=[finding("api", "Null id")]),
+        "synthesis": lambda req: output(findings=[{**finding("api", "Null id"), "merged_from": ["C1"]}])})
+    gemini = StageRunner("gemini", {"review": lambda req: None})
+    glm = StageRunner("glm", {"check": lambda req: None})
+    kimi = StageRunner("kimi", {"check": said()})   # an answer without a verdict checks nothing
+    gpt = StageRunner("gpt", {"check": said(("C1", "confirmed"))})
+    result = await ReviewPanel(lead, {"gemini": gemini}, checkers={"glm": glm, "kimi": kimi, "gpt": gpt}).run(request(tmp_path))
+    assert result.result.structured["findings"][0]["provenance"] == "claude; confirmed by gpt"
+    assert [n.split(" (")[0] for n in result.notes] == ["gemini did not finish its review",
+                                                       "glm did not finish its check",
+                                                       "kimi did not finish its check"]
+    assert "no verdict" in result.notes[2]
+
+
+async def test_without_findings_no_checker_runs(tmp_path):
+    lead = StageRunner("claude", {"review": lambda req: output()})
+    glm = StageRunner("glm", {})
+    result = await ReviewPanel(lead, checkers={"glm": glm}).run(request(tmp_path))
+    assert result.result.ok and not glm.requests and result.notes == []
+
+
+async def test_a_round_with_checkers_replaces_the_checks_one_by_one(tmp_path, repos, clock):
+    from conftest import make_config
+    from review_agent.orchestrator import Orchestrator
+    from review_agent.store import Store
+
+    cfg = make_config(tmp_path, repos, review={"engines": ["claude", "codex"]},
+                      verify={"enabled": True, "models": ["v/glm-5"]})
+    store = Store(cfg.state_dir / "review-agent.db", clock=clock)
+    lead = StageRunner("claude", {"review": lambda req: output(findings=[finding("api", "Null id")]),
+                                  "synthesis": lambda req: output(findings=[
+                                      {**finding("api", "Null id"), "merged_from": ["C1"]}])})
+    codex = StageRunner("codex", {"review": lambda req: output(), "challenge": said(("C1", "confirmed"))})
+    glm = StageRunner("glm", {"check": said(("C1", "confirmed"))})
+    orch = Orchestrator(cfg, store, lead, second_runner=codex, checkers={"glm": glm})
+    head = repos["api"].commit({"server.py": "x = 1\n"}, "c", branch="feat")
+    event_id, _ = orch.emit("pr.opened", {"project": "api", "pr": 5, "head_sha": head, "title": "Orders"})
+    assert (await orch.process(event_id)).status == "done"
+    assert [r.stage for r in lead.requests] == ["review", "synthesis"]   # no "verify"
+    assert lead.requests[0].max_budget_usd == pytest.approx(cfg.budget.per_round_usd * LEAD_SHARE["review"])
+    assert "PR #5 of api" in glm.requests[0].prompt and head[:12] in glm.requests[0].prompt
+    [row] = store.findings("pr:api#5")
+    assert row["provenance"] == "claude; confirmed by codex, glm"
+    store.close()
+
+
+def test_checker_names_and_config(tmp_path, repos):
+    from conftest import make_config
+    from review_agent.config import ConfigError, checker_names, reviewer_names
+
+    both = {"engines": ["claude", "codex"]}
+    cfg = make_config(tmp_path, repos, review=both, codex={"models": ["v/gemini-4"]},
+                      verify={"enabled": True, "models": ["v/glm-5", "v/gemini-5"]})
+    assert list(reviewer_names(cfg.codex)) == ["gemini"]
+    assert checker_names(cfg.codex, cfg.verify) == {"glm": "v/glm-5", "gemini-5": "v/gemini-5"}
+    assert checker_names(make_config(tmp_path, repos).codex, make_config(tmp_path, repos).verify) == {}
+    for review, models in ((both, ["v/glm-5", "v/glm-5"]), (both, ["v/gemini-4"]), ({}, ["v/glm-5"])):
+        with pytest.raises(ConfigError, match="verify.models"):
+            make_config(tmp_path, repos, review=review, codex={"models": ["v/gemini-4"]}, verify={"models": models})

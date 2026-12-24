@@ -391,6 +391,15 @@ async def test_the_fallback_prefers_the_sdk_and_uses_the_desktop_when_short(tmp_
     assert sdk.requests[-1].resume is None
 
 
+async def test_a_capped_task_goes_on_in_the_pull_requests_desktop_session(tmp_path):
+    sdk, desktop = Scripted("sdk", subtype="error_max_budget_usd"), Scripted("desktop")
+    runner = FallbackRunner(sdk, desktop, lambda: False)
+    for stage in ("review", "thread", "answer"):
+        await runner.run(_req(tmp_path, resume=f"{PREFIX}old", stage=stage))
+        assert sdk.requests[-1].stage == stage and sdk.requests[-1].resume is None
+        assert desktop.requests[-1].resume == f"{PREFIX}old"
+
+
 async def test_a_step_that_hits_its_cap_continues_on_the_desktop_and_keeps_its_cost(tmp_path):
     sdk, desktop = Scripted("sdk", subtype="error_max_budget_usd", cost=1.5), Scripted("desktop")
     result = await FallbackRunner(sdk, desktop, lambda: False).run(_req(tmp_path))

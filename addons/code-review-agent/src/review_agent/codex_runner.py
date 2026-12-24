@@ -93,7 +93,7 @@ class CodexRunner:
                 # in the same thread; a second miss fails this engine only.
                 why = "; ".join(problems[:10]) or "the answer is not a JSON object"
                 req.log(self.name, "error", f"answer does not match the output schema ({why}); asking again")
-                turn = await thread.turn([TextInput(repair_prompt(why))], output_schema=req.output_schema,
+                turn = await thread.turn([TextInput(repair_prompt(why, req.output_schema))], output_schema=req.output_schema,
                                          effort=self.cfg.codex.effort)
                 final, more, error = await self._follow(turn, req)
                 usage = _add_usage(usage, more)
@@ -123,6 +123,10 @@ class CodexRunner:
         structured = _parse_json(final)
         if structured is None:
             return None, []
+        # An answer of another kind (a review where verdicts were asked for)
+        # must not be filled up into an empty one.
+        if not set(req.output_schema.get("required", [])) & set(structured):
+            return structured, schema_problems(structured, req.output_schema)
         fixes: list[str] = []
         structured = normalize(structured, req.output_schema, project=req.primary_project, fixes=fixes)
         if fixes:
@@ -221,10 +225,11 @@ def _parse_json(text: str | None) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def repair_prompt(problems: str) -> str:
+def repair_prompt(problems: str, schema: dict[str, Any]) -> str:
     return ("Your final answer does not match the required JSON output schema: "
-            f"{problems}. Reply again with only the corrected JSON object: the same review, "
-            "every required field present under its exact name, and nothing else.")
+            f"{problems}. Reply again with only the corrected JSON object: the same content, "
+            "every required field present under its exact name, and nothing else. The schema:\n"
+            + json.dumps(schema, ensure_ascii=False))
 
 
 # Values that claim nothing, used when an enum field is missing or holds a
