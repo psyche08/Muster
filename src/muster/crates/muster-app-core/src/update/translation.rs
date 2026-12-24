@@ -736,13 +736,20 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
     let mut drafts = std::collections::HashMap::new();
     if let Some(s) = session.filter(|s| !s.drafts.is_empty()) {
         let mut after = None;
+        let provider = muster_agent::model::Provider::parse(&chat.session.provider);
         for m in chat.messages.iter().filter(|m| m.role == "user") {
-            if let Some(d) = s
-                .drafts
-                .iter()
-                .find(|d| d.after.as_deref() == after && d.pair.english.trim() == m.text.trim())
-            {
-                drafts.insert(m.id.as_str(), &d.pair);
+            if let Some(d) = s.drafts.iter().find(|d| {
+                // Codex can serialize inline backticks and hard line breaks
+                // with escapes. Only accept its known, complete rewrites.
+                let submitted = d.pair.english.trim();
+                let observed = m.text.trim();
+                d.after.as_deref() == after
+                    && (submitted == observed
+                        || provider.is_some_and(|p| {
+                            muster_agent::receipt::text_matches(p, submitted, observed)
+                        }))
+            }) {
+                drafts.insert(m.id.as_str(), (m.text.as_str(), d.pair.source.as_str()));
             }
             after = Some(m.id.as_str());
         }
@@ -750,7 +757,7 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
     fn visit(
         blocks: &mut [app::ChatBlock],
         session: Option<&Session>,
-        drafts: &std::collections::HashMap<&str, &TranslationPair>,
+        drafts: &std::collections::HashMap<&str, (&str, &str)>,
         translate: bool,
         speak: bool,
     ) {
@@ -773,11 +780,10 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
                 continue;
             };
             if m.role == "user" {
-                if let Some(pair) = drafts
-                    .get(m.id.as_str())
-                    .filter(|p| p.english.trim() == m.text.trim())
+                if let Some(&(observed, source)) = drafts.get(m.id.as_str())
+                    && observed == m.text
                 {
-                    prose::pair(&mut block.parts, pair.source.trim());
+                    prose::pair(&mut block.parts, source.trim());
                 }
                 continue;
             }
@@ -1125,6 +1131,40 @@ mod tests {
         annotate(&state, state.chat.as_ref().unwrap(), &mut blocks);
         assert_eq!(blocks[0].parts[0].text, "Check the module");
         assert_eq!(blocks[0].parts[0].chinese, "检查模块");
+    }
+
+    #[tokio::test]
+    async fn codex_pairs_the_next_escaped_prompt_without_changing_the_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.session.provider = "codex".into();
+        let observed = r"Describe \`git status\`.";
+        let message = |id: &str| v1::AgentMessage {
+            id: id.into(),
+            role: "user".into(),
+            kind: "text".into(),
+            text: observed.into(),
+            ..Default::default()
+        };
+        chat.messages = vec![message("before")];
+        admitted(&mut state, "说明 `git status`。", "Describe `git status`.");
+        state.chat.as_mut().unwrap().messages.push(message("after"));
+        let chat = state.chat.as_ref().unwrap();
+        let mut blocks: Vec<_> = chat
+            .messages
+            .iter()
+            .map(|m| app::ChatBlock {
+                parts: muster_terminal::commands::parts(m, false),
+                message: Some(m.clone()),
+                ..Default::default()
+            })
+            .collect();
+        annotate(&state, chat, &mut blocks);
+        assert!(blocks[0].parts[0].chinese.is_empty());
+        assert_eq!(blocks[1].parts[0].text, observed);
+        assert_eq!(blocks[1].parts[0].chinese, "说明 `git status`。");
     }
 
     #[tokio::test]
