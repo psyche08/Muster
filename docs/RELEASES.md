@@ -20,10 +20,45 @@ Each section lists what shipped, what was built and published on which
 platforms, and the verification states kept apart: source and tests, CI,
 signing and notarization, publication, installation, and device or provider
 acceptance, then what stayed open. Publication is not installation, and
-installation is not acceptance. None of these releases claims a hosted CI
-pass; where a record says why, hosted Actions were disabled or the release PR
-reported no checks. Artifact digests and notarization submission IDs stay in
-the archived record that each section names.
+installation is not acceptance. Each entry reports the hosted CI results
+available at publication. Older releases may link to archived records for
+artifact digests and notarization submission IDs.
+
+## 26.12.13 (2026-12-24)
+
+- **Ships.** Codex session creation distinguishes local and remote projects
+  with the same name. The new session picker offers models and reasoning
+  levels reported by the target. Claude can restore a collapsed sidebar.
+  The desktop integration removes legacy launch overrides that interfered
+  with ChatGPT Remote. A background Mac update preserves window focus.
+- **Built.** Tag `v26.12.13`, commit `5bdd073f`, Apple build 345. Both
+  Apple platforms use the same clean merge of
+  [PR #553](https://github.com/psyche08/Muster/pull/553).
+- **Published.** [GitHub](https://github.com/psyche08/Muster/releases/tag/v26.12.13)
+  carries the Apple silicon portable without default rules, the host
+  sources and checksums. The [site](https://linsheng.dev:8443/muster/)
+  carries the Mac build with the site policy, full update, signed feed,
+  host sources and registered-device iOS OTA. Other platforms kept their
+  previous downloads.
+- **Verified.**
+  - All seven source PR checks and ten local OTA and IPA tests passed.
+    After correcting stale build paths and the iOS deployment target,
+    the builds passed with the merged source stamp and iOS 17 minimum.
+  - Apple accepted both Mac submissions (site `0b9abb60`, GitHub
+    `ab9aa126`). Both stapled bundles passed Gatekeeper, signing,
+    ancestry and File Protection checks. All 13 Mach-O files in each
+    portable matched its full update byte for byte.
+  - The published tag and three GitHub assets matched. HTTPS readback
+    verified 16 site files, seven download routes and the feed signature.
+    The IPA retained all five registered devices and the previous
+    entitlements. Its SHA-256 is
+    `e60591e8868cf5a8b9990e856e715aab6857efab55fb1229a5a81ae596b13dbd`.
+  - Two Macs installed the site build with the updater. Each retained
+    its background state and passed daemon, GUI and paired RPC checks
+    from the other Mac.
+- **Open.** No new provider send or physical iOS installation was tested
+  during publication. No TestFlight build was submitted. Superseded
+  downloads remain available pending approval to remove them.
 
 ## 1.9.7 (2026-12-23)
 
