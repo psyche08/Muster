@@ -77,7 +77,10 @@ replaces".
   returns, Claude first, then Codex, then Orca on a Mac that has it
   ([ADR 0011](0011-orca.md) §6). The client intent `NativeCreate`
   validates a reachable desktop Mac, a creatable app, an absolute directory
-  and a non-blank first message, then sends one `op_request_from` with a
+  and a non-blank first message. When Auto-translate is enabled, a Chinese
+  prompt must first pass the draft review in [ADR 0010](0010-conversation-view.md)
+  §5a. Bind authorization and the receipt to the exact reviewed text. Keep
+  the original for correction if verification fails. Send one `op_request_from` with a
   fresh `op_id`. One creation runs at a time per client. (was 0150)
 - The daemon ledgers one submission per `op_id` as `agent.native_create`.
   The receipt is the unique new session in the canonical directory whose
@@ -446,6 +449,10 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-24. Cover the initial prompt with the same translation choice
+  as follow-up messages. Test failure before dispatch and transfer of the
+  preference and context after a confirmed creation.
 
 - 2026-12-23 — Codex created a local session in its own Git worktree.
   Check local assignment, reciprocal Git metadata and the exact initial

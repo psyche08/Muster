@@ -57,7 +57,7 @@ pub const APP_CONTROL: &str = "agent.app.control.v1";
 pub const APP_QUESTIONS: &str = "agent.app.questions.v1";
 /// DeviceInfo capability: Orca's sessions are controlled through Orca's own
 /// runtime on this host. Advertised by every host with an agent service:
-/// Orca's control is always on (ADR 0011). It used to mean that the Mac's
+/// the host checks permission per operation. It used to mean that the Mac's
 /// owner had turned Orca's control on (ADR 0011, section 14), and clients
 /// built before archived ADR 0502 still offer Orca's operations only where it is
 /// advertised; newer clients do not read it.

@@ -839,6 +839,7 @@ struct SettingsView: View {
             LocalServiceGrantsView(
                 policy: $policy,
                 members: vm.network.members.filter { !$0.isSelf },
+                agents: vm.applicationAccess.agents,
                 advanced: vm.network.accessMode == "advanced"
             )
         }
@@ -856,21 +857,39 @@ struct SettingsView: View {
             }
         }
         #endif
-        Section("Application access") {
-            ForEach(vm.applicationAccess.bundles.indices, id: \.self) { index in
-                let bundle = vm.applicationAccess.bundles[index]
-                HStack {
-                    Text(bundle)
-                    Spacer()
-                    Button("Remove") { core.editApplicationAccess(bundleID: bundle, enabled: false) }
-                }
+        if vm.hasApplicationAccess {
+            let choices = vm.applicationAccess.agents.filter { !$0.bundleID.isEmpty }
+            let extraBundles = vm.applicationAccess.bundles.filter { bundle in
+                !choices.contains { $0.bundleID == bundle }
             }
-            HStack {
-                TextField("Application bundle identifier", text: $newBundle)
-                Button("Add") {
-                    core.editApplicationAccess(bundleID: newBundle, enabled: true)
-                    newBundle = ""
+            Section {
+                ForEach(choices, id: \.scope) { choice in
+                    Toggle(choice.label, isOn: Binding(
+                        get: { choice.enabled },
+                        set: { core.editApplicationAccess(bundleID: choice.bundleID, enabled: $0) }
+                    ))
+                    .accessibilityIdentifier("agent-control-\(choice.scope)")
                 }
+                DisclosureGroup("Other application identifiers") {
+                    ForEach(extraBundles, id: \.self) { bundle in
+                        HStack {
+                            Text(bundle)
+                            Spacer()
+                            Button("Remove") { core.editApplicationAccess(bundleID: bundle, enabled: false) }
+                        }
+                    }
+                    HStack {
+                        TextField("Application bundle identifier", text: $newBundle)
+                        Button("Add") {
+                            core.editApplicationAccess(bundleID: newBundle, enabled: true)
+                            newBundle = ""
+                        }
+                    }
+                }
+            } header: {
+                Text("Desktop Agent control")
+            } footer: {
+                Text("Authorized devices can control enabled apps when Agent sessions are on. To assign individual Agents, including CLI sessions, open Agents above. Choose Save policy to apply changes.")
             }
         }
         Section("Shared web origin") {

@@ -358,8 +358,8 @@ impl Daemon {
                         .map(|c| format!("agent.{}.v1", c.provider)),
                 );
             }
-            // Orca's control is always on (ADR 0011). Clients built before
-            // it offer Orca's operations only where this is advertised.
+            // Older clients need this runtime capability to show Orca controls.
+            // Each operation still requires the receiver's permission.
             services.push(muster_proto::ORCA_IDE_CONTROL.to_string());
             // Folder names for a new session's directory (ADR 0020).
             services.push(muster_proto::AGENT_DIRECTORIES.to_string());

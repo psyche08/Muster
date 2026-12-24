@@ -827,6 +827,8 @@ struct ChatView: View {
         // A desktop chat keeps its draft when the core moves it to
         // another Mac (every Mac shows the same conversation).
         if !chat.composerDisabledReason.isEmpty {
+            ChatTranslationToggle(core: core, chat: chat)
+                .padding(.horizontal, composerInset)
             Label(chat.composerDisabledReason, systemImage: "eye").chatFont(.caption).foregroundStyle(.secondary).padding(12)
         } else {
             ChatComposer(core: core, chat: chat, voiceInput: voiceInput)

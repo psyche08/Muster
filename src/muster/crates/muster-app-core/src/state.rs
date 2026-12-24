@@ -75,6 +75,7 @@ pub struct Chat {
     /// The last send was refused behind an earlier unconfirmed one.
     pub unconfirmed: Option<app::UnconfirmedSend>,
     pub draft: app::ChatDraft,
+    pub auto_translation: Option<bool>,
     pub loading: bool,
     pub load_error: String,
     pub watch: Option<Watch>,

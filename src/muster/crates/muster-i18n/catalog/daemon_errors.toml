@@ -2360,3 +2360,7 @@ zh-Hans = "网关请求失败或返回了无效结果。"
 [gateway_status]
 en = "The gateway returned HTTP {status}."
 zh-Hans = "网关返回了 HTTP {status}。"
+
+[translation_unverified]
+en = "Could not verify the full translation. Nothing was sent. Your draft is still here. Retry or change the translation model."
+zh-Hans = "无法确认译文完整准确，未发送。已保留原文，请重试或更换翻译模型。"

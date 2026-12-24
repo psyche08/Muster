@@ -132,8 +132,12 @@ replaces". Each add-on's README is its fact document.
   once per process so Chromium and Electron apps expose their contents.
   (was 0534)
 - Admission lives in `muster_agent::ax_agent`:
-  - the owner's list `ax_agent.config.apps`, empty by default and separate
-    from `LocalPolicy.ax_allowlist`, which it never widens;
+  - an optional app list separate from `LocalPolicy.ax_allowlist`. With
+    `allowlist_enabled` off (default), all otherwise eligible apps pass.
+    When on, only listed bundles pass and an empty list admits none.
+    Older populated lists stay active. Editing or disabling the list
+    preserves the other setting. Only the local owner changes this mode.
+    Unreadable settings deny access and a reset starts restricted.
   - a fixed deny list the owner cannot override: Muster, loginwindow,
     SecurityAgent, System Settings, Keychain Access, Passwords, terminals,
     password managers, and the provider apps Muster drives itself;
@@ -450,6 +454,10 @@ setting. The decisions:
 | [0534](archive/0534-an-ax-agent-addon-with-background-ax-commands.md) | An AX agent addon, driving owner-chosen apps through background `muster ax` commands | In force: §4–§6; its amendment of the Accessibility control rule is carried in ADR 0006 |
 
 ## Amendments
+
+- 2026-12-24. Make the list optional so eligible apps can be used without
+  setup. Verify mode changes, legacy lists, fixed refusals and recovery
+  with the AX rules and daemon settings tests.
 
 - 2026-12-24. Allow choosing a named AX gateway and model independently
   of the speech and translation routes. Reuse the existing proxy to keep

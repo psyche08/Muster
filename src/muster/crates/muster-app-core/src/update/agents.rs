@@ -48,7 +48,7 @@ pub(super) fn cache_key(state: &State, kind: &str, device: &str, id: &str) -> St
     ])
 }
 
-fn history_key(state: &State, device: &str, session: &str) -> String {
+pub(super) fn history_key(state: &State, device: &str, session: &str) -> String {
     format!(
         "history-{}",
         cache_key(state, "recent-outline-v1", device, session)
@@ -625,6 +625,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         load_trace: None,
         content_revision: crate::state::next_content_revision(),
         cache_dirty: false,
+        auto_translation: super::translation::preference(state, ctx, &device, &session),
         cache_key: key,
         device: device.clone(),
         session,

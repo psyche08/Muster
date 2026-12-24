@@ -753,7 +753,12 @@ pub async fn request(
         // request is dropped, but a keychain call it began still lands, and
         // it must neither land unlocked, after a later change, nor skip the
         // steps that follow it.
-        Action::Save | Action::ClearKey | Action::Allow | Action::Remove | Action::UseGateway => {
+        Action::Save
+        | Action::ClearKey
+        | Action::Allow
+        | Action::Remove
+        | Action::UseGateway
+        | Action::SetAllowlist => {
             let daemon = daemon.clone();
             let change = tokio::spawn(async move {
                 let _settings = daemon.ax_agent.settings.lock().await;
@@ -787,10 +792,26 @@ async fn change(
             // key with an endpoint, and they allow no app. A failing store
             // leaves them as they are.
             if let Err(Unreadable::Form(_)) = read(daemon) {
-                save_config(daemon, &Config::default())?;
+                save_config(
+                    daemon,
+                    &Config {
+                        allowlist_enabled: Some(true),
+                        ..Config::default()
+                    },
+                )?;
                 return Ok(display!(ax::SETTINGS_RESET));
             }
             Ok(display!(ax::KEY_REMOVED))
+        }
+        Action::SetAllowlist => {
+            let mut config = stored(daemon)?;
+            let enabled = r
+                .allowlist_enabled
+                // i18n: diagnostic detail for a malformed local request
+                .ok_or_else(|| Error::Invalid("missing AX allowlist mode".into()))?;
+            config.allowlist_enabled = Some(enabled);
+            save_config(daemon, &config)?;
+            Ok(display!(ax::SAVED))
         }
         Action::Allow => {
             save_config(daemon, &stored(daemon)?.allowed(&r.apps)?)?;
@@ -1759,6 +1780,21 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(allowed.apps, [APP]);
+        assert_eq!(allowed.allowlist_enabled, Some(false));
+        for enabled in [true, false] {
+            let status = request_for_test(
+                &daemon,
+                v1::AxAgentRequest {
+                    allowlist_enabled: Some(enabled),
+                    ..settings(Action::SetAllowlist)
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(status.allowlist_enabled, Some(enabled));
+            assert_eq!(status.apps, [APP]);
+            assert!(status.key_stored);
+        }
 
         daemon.store().kv_set(CONFIG_KEY, b"{not json").unwrap();
         // Reading them says so, and shows no settings in their place.
@@ -1823,7 +1859,8 @@ mod tests {
             "{cleared:?}"
         );
         assert_eq!(key::get(false).unwrap(), None);
-        assert_eq!(stored(&daemon).unwrap(), Config::default());
+        assert!(stored(&daemon).unwrap().restricted());
+        assert_eq!(cleared.allowlist_enabled, Some(true));
         let again = request_for_test(
             &daemon,
             v1::AxAgentRequest {

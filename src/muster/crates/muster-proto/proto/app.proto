@@ -292,8 +292,15 @@ message EditApplicationAccess {
   string bundle_id = 1;
   bool enabled = 2;
 }
+message AgentControlChoice {
+  string scope = 1;
+  string label = 2;
+  string bundle_id = 3; // empty for a CLI
+  bool enabled = 4;     // desktop control in the local policy draft
+}
 message ApplicationAccessView {
-  reserved 3; // Orca's control switch: always on since archived ADR 0502.
+  repeated AgentControlChoice agents = 6;
+  reserved 3; // Former Orca-only switch. Use agents for registered apps.
   reserved "orca_enabled";
   repeated string bundles = 1;
   string orca_bundle_id = 2;
@@ -338,6 +345,7 @@ message OrcaCreate {
 // A new desktop (Code mode) session in the provider's own app on a Mac,
 // started by its first message (ADR 0007). It starts no CLI.
 message NativeCreate {
+  optional bool auto_translation = 7;
   string device_id = 1;
   string provider = 2;  // codex | claude
   string directory = 3; // absolute, on that Mac
@@ -376,7 +384,13 @@ message NewSessionBrowser {
   bool loading = 7;
   string error = 8;
 }
+message AutoTranslation {
+  bool available = 1;
+  bool enabled = 2;
+  bool busy = 3;
+}
 message NewSessionView {
+  AutoTranslation auto_translation = 17;
   repeated NewSessionDevice devices = 1;
   string device_id = 2;  // the device chosen, else Rust's default
   string provider = 3;   // the provider chosen, else the device's first
@@ -397,6 +411,7 @@ message NewSessionView {
 message NewSessionSelect { string device_id = 1; string provider = 2; }
 message NewSessionBrowse { string device_id = 1; string path = 2; } // "" = home
 message NewSessionCreate {
+  optional bool auto_translation = 8;
   string device_id = 1;
   string provider = 2;
   string directory = 3; // absolute, on that device
@@ -1302,6 +1317,7 @@ message ChatView {
   bool translation_enabled = 56;
   bool translating = 57;
   uint64 translation_revision = 58;
+  AutoTranslation auto_translation = 59;
 }
 
 // One group of ChatView.subagent_groups.
@@ -2207,7 +2223,8 @@ message GatewayView {
   bool supported = 4;
 }
 message TranslationAction {
-  enum Action { ADD_TERM = 0; SPEAK = 1; RETRY = 2; }
+  enum Action { ADD_TERM = 0; SPEAK = 1; RETRY = 2; SET_ENABLED = 3; }
+  bool enabled = 7;
   Action action = 1;
   string device = 2;
   string session = 3;

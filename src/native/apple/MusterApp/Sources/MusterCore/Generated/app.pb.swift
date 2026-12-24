@@ -2571,10 +2571,32 @@ public nonisolated struct Muster_App_EditApplicationAccess: Sendable {
   public init() {}
 }
 
+public nonisolated struct Muster_App_AgentControlChoice: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var scope: String = String()
+
+  public var label: String = String()
+
+  /// empty for a CLI
+  public var bundleID: String = String()
+
+  /// desktop control in the local policy draft
+  public var enabled: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Muster_App_ApplicationAccessView: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  public var agents: [Muster_App_AgentControlChoice] = []
 
   public var bundles: [String] = []
 
@@ -2715,6 +2737,15 @@ public nonisolated struct Muster_App_NativeCreate: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var autoTranslation: Bool {
+    get {_autoTranslation ?? false}
+    set {_autoTranslation = newValue}
+  }
+  /// Returns true if `autoTranslation` has been explicitly set.
+  public var hasAutoTranslation: Bool {self._autoTranslation != nil}
+  /// Clears the value of `autoTranslation`. Subsequent reads from it will return its default value.
+  public mutating func clearAutoTranslation() {self._autoTranslation = nil}
+
   public var deviceID: String = String()
 
   /// codex | claude
@@ -2735,6 +2766,8 @@ public nonisolated struct Muster_App_NativeCreate: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _autoTranslation: Bool? = nil
 }
 
 /// One form for every new agent session (ADR 0020): the device, then any
@@ -2825,10 +2858,35 @@ public nonisolated struct Muster_App_NewSessionBrowser: Sendable {
   public init() {}
 }
 
+public nonisolated struct Muster_App_AutoTranslation: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var available: Bool = false
+
+  public var enabled: Bool = false
+
+  public var busy: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Muster_App_NewSessionView: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  public var autoTranslation: Muster_App_AutoTranslation {
+    get {_storage._autoTranslation ?? Muster_App_AutoTranslation()}
+    set {_uniqueStorage()._autoTranslation = newValue}
+  }
+  /// Returns true if `autoTranslation` has been explicitly set.
+  public var hasAutoTranslation: Bool {_storage._autoTranslation != nil}
+  /// Clears the value of `autoTranslation`. Subsequent reads from it will return its default value.
+  public mutating func clearAutoTranslation() {_uniqueStorage()._autoTranslation = nil}
 
   public var devices: [Muster_App_NewSessionDevice] {
     get {_storage._devices}
@@ -2963,6 +3021,15 @@ public nonisolated struct Muster_App_NewSessionCreate: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var autoTranslation: Bool {
+    get {_autoTranslation ?? false}
+    set {_autoTranslation = newValue}
+  }
+  /// Returns true if `autoTranslation` has been explicitly set.
+  public var hasAutoTranslation: Bool {self._autoTranslation != nil}
+  /// Clears the value of `autoTranslation`. Subsequent reads from it will return its default value.
+  public mutating func clearAutoTranslation() {self._autoTranslation = nil}
+
   public var deviceID: String = String()
 
   public var provider: String = String()
@@ -2985,6 +3052,8 @@ public nonisolated struct Muster_App_NewSessionCreate: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _autoTranslation: Bool? = nil
 }
 
 /// A problem report (ADR 0022): a device's log tails and chosen sessions,
@@ -6508,6 +6577,15 @@ public nonisolated struct Muster_App_ChatView: @unchecked Sendable {
     set {_uniqueStorage()._translationRevision = newValue}
   }
 
+  public var autoTranslation: Muster_App_AutoTranslation {
+    get {_storage._autoTranslation ?? Muster_App_AutoTranslation()}
+    set {_uniqueStorage()._autoTranslation = newValue}
+  }
+  /// Returns true if `autoTranslation` has been explicitly set.
+  public var hasAutoTranslation: Bool {_storage._autoTranslation != nil}
+  /// Clears the value of `autoTranslation`. Subsequent reads from it will return its default value.
+  public mutating func clearAutoTranslation() {_uniqueStorage()._autoTranslation = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9277,6 +9355,8 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var enabled: Bool = false
+
   public var action: Muster_App_TranslationAction.Action = .addTerm
 
   public var device: String = String()
@@ -9296,6 +9376,7 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
     case addTerm // = 0
     case speak // = 1
     case retry // = 2
+    case setEnabled // = 3
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -9307,6 +9388,7 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
       case 0: self = .addTerm
       case 1: self = .speak
       case 2: self = .retry
+      case 3: self = .setEnabled
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -9316,6 +9398,7 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
       case .addTerm: return 0
       case .speak: return 1
       case .retry: return 2
+      case .setEnabled: return 3
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -9325,6 +9408,7 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
       .addTerm,
       .speak,
       .retry,
+      .setEnabled,
     ]
 
   }
@@ -12098,9 +12182,54 @@ nonisolated extension Muster_App_EditApplicationAccess: SwiftProtobuf.Message, S
   }
 }
 
+nonisolated extension Muster_App_AgentControlChoice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AgentControlChoice"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}scope\0\u{1}label\0\u{3}bundle_id\0\u{1}enabled\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.scope) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.bundleID) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.scope.isEmpty {
+      try visitor.visitSingularStringField(value: self.scope, fieldNumber: 1)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 2)
+    }
+    if !self.bundleID.isEmpty {
+      try visitor.visitSingularStringField(value: self.bundleID, fieldNumber: 3)
+    }
+    if self.enabled != false {
+      try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_AgentControlChoice, rhs: Muster_App_AgentControlChoice) -> Bool {
+    if lhs.scope != rhs.scope {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.bundleID != rhs.bundleID {return false}
+    if lhs.enabled != rhs.enabled {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_App_ApplicationAccessView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ApplicationAccessView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}bundles\0\u{3}orca_bundle_id\0\u{2}\u{2}changed\0\u{3}orca_separate_history\0\u{b}orca_enabled\0\u{c}\u{3}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}bundles\0\u{3}orca_bundle_id\0\u{2}\u{2}changed\0\u{3}orca_separate_history\0\u{1}agents\0\u{b}orca_enabled\0\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -12112,6 +12241,7 @@ nonisolated extension Muster_App_ApplicationAccessView: SwiftProtobuf.Message, S
       case 2: try { try decoder.decodeSingularStringField(value: &self.orcaBundleID) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.changed) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.orcaSeparateHistory) }()
+      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.agents) }()
       default: break
       }
     }
@@ -12130,10 +12260,14 @@ nonisolated extension Muster_App_ApplicationAccessView: SwiftProtobuf.Message, S
     if self.orcaSeparateHistory != false {
       try visitor.visitSingularBoolField(value: self.orcaSeparateHistory, fieldNumber: 5)
     }
+    if !self.agents.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.agents, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_ApplicationAccessView, rhs: Muster_App_ApplicationAccessView) -> Bool {
+    if lhs.agents != rhs.agents {return false}
     if lhs.bundles != rhs.bundles {return false}
     if lhs.orcaBundleID != rhs.orcaBundleID {return false}
     if lhs.orcaSeparateHistory != rhs.orcaSeparateHistory {return false}
@@ -12338,7 +12472,7 @@ nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_NativeCreate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NativeCreate"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}provider\0\u{1}directory\0\u{1}prompt\0\u{1}model\0\u{1}effort\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}provider\0\u{1}directory\0\u{1}prompt\0\u{1}model\0\u{1}effort\0\u{3}auto_translation\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -12352,12 +12486,17 @@ nonisolated extension Muster_App_NativeCreate: SwiftProtobuf.Message, SwiftProto
       case 4: try { try decoder.decodeSingularStringField(value: &self.prompt) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.model) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.effort) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self._autoTranslation) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.deviceID.isEmpty {
       try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
     }
@@ -12376,10 +12515,14 @@ nonisolated extension Muster_App_NativeCreate: SwiftProtobuf.Message, SwiftProto
     if !self.effort.isEmpty {
       try visitor.visitSingularStringField(value: self.effort, fieldNumber: 6)
     }
+    try { if let v = self._autoTranslation {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_NativeCreate, rhs: Muster_App_NativeCreate) -> Bool {
+    if lhs._autoTranslation != rhs._autoTranslation {return false}
     if lhs.deviceID != rhs.deviceID {return false}
     if lhs.provider != rhs.provider {return false}
     if lhs.directory != rhs.directory {return false}
@@ -12591,11 +12734,52 @@ nonisolated extension Muster_App_NewSessionBrowser: SwiftProtobuf.Message, Swift
   }
 }
 
+nonisolated extension Muster_App_AutoTranslation: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AutoTranslation"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}available\0\u{1}enabled\0\u{1}busy\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.available) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.busy) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.available != false {
+      try visitor.visitSingularBoolField(value: self.available, fieldNumber: 1)
+    }
+    if self.enabled != false {
+      try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 2)
+    }
+    if self.busy != false {
+      try visitor.visitSingularBoolField(value: self.busy, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_AutoTranslation, rhs: Muster_App_AutoTranslation) -> Bool {
+    if lhs.available != rhs.available {return false}
+    if lhs.enabled != rhs.enabled {return false}
+    if lhs.busy != rhs.busy {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NewSessionView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{3}device_id\0\u{1}provider\0\u{1}places\0\u{1}models\0\u{3}can_browse\0\u{1}browser\0\u{1}creating\0\u{3}selects_orca_agent\0\u{3}fixed_target\0\u{3}requires_unlocked\0\u{3}place_kind\0\u{3}places_loading\0\u{3}places_error\0\u{3}model_choices\0\u{1}efforts\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{3}device_id\0\u{1}provider\0\u{1}places\0\u{1}models\0\u{3}can_browse\0\u{1}browser\0\u{1}creating\0\u{3}selects_orca_agent\0\u{3}fixed_target\0\u{3}requires_unlocked\0\u{3}place_kind\0\u{3}places_loading\0\u{3}places_error\0\u{3}model_choices\0\u{1}efforts\0\u{3}auto_translation\0")
 
   fileprivate class _StorageClass {
+    var _autoTranslation: Muster_App_AutoTranslation? = nil
     var _devices: [Muster_App_NewSessionDevice] = []
     var _deviceID: String = String()
     var _provider: String = String()
@@ -12622,6 +12806,7 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
     private init() {}
 
     init(copying source: _StorageClass) {
+      _autoTranslation = source._autoTranslation
       _devices = source._devices
       _deviceID = source._deviceID
       _provider = source._provider
@@ -12672,6 +12857,7 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
         case 14: try { try decoder.decodeSingularStringField(value: &_storage._placesError) }()
         case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._modelChoices) }()
         case 16: try { try decoder.decodeRepeatedStringField(value: &_storage._efforts) }()
+        case 17: try { try decoder.decodeSingularMessageField(value: &_storage._autoTranslation) }()
         default: break
         }
       }
@@ -12732,6 +12918,9 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
       if !_storage._efforts.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._efforts, fieldNumber: 16)
       }
+      try { if let v = _storage._autoTranslation {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12741,6 +12930,7 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
       let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
         let _storage = _args.0
         let rhs_storage = _args.1
+        if _storage._autoTranslation != rhs_storage._autoTranslation {return false}
         if _storage._devices != rhs_storage._devices {return false}
         if _storage._deviceID != rhs_storage._deviceID {return false}
         if _storage._provider != rhs_storage._provider {return false}
@@ -12838,7 +13028,7 @@ nonisolated extension Muster_App_NewSessionBrowse: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Muster_App_NewSessionCreate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NewSessionCreate"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}provider\0\u{1}directory\0\u{1}model\0\u{1}prompt\0\u{1}catboss\0\u{1}effort\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}provider\0\u{1}directory\0\u{1}model\0\u{1}prompt\0\u{1}catboss\0\u{1}effort\0\u{3}auto_translation\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -12853,12 +13043,17 @@ nonisolated extension Muster_App_NewSessionCreate: SwiftProtobuf.Message, SwiftP
       case 5: try { try decoder.decodeSingularStringField(value: &self.prompt) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.catboss) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.effort) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self._autoTranslation) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.deviceID.isEmpty {
       try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
     }
@@ -12880,10 +13075,14 @@ nonisolated extension Muster_App_NewSessionCreate: SwiftProtobuf.Message, SwiftP
     if !self.effort.isEmpty {
       try visitor.visitSingularStringField(value: self.effort, fieldNumber: 7)
     }
+    try { if let v = self._autoTranslation {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 8)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_NewSessionCreate, rhs: Muster_App_NewSessionCreate) -> Bool {
+    if lhs._autoTranslation != rhs._autoTranslation {return false}
     if lhs.deviceID != rhs.deviceID {return false}
     if lhs.provider != rhs.provider {return false}
     if lhs.directory != rhs.directory {return false}
@@ -17965,7 +18164,7 @@ nonisolated extension Muster_App_AgentsView: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{2}\u{2}interactions\0\u{3}has_earlier\0\u{1}sending\0\u{3}locked_use_status\0\u{3}can_cancel_locked_use\0\u{1}timeline\0\u{3}sent_draft_id\0\u{3}attachment_bytes_limit\0\u{3}attachment_count_limit\0\u{1}loading\0\u{3}load_error\0\u{3}responding_interaction\0\u{3}response_error\0\u{3}response_unknown\0\u{3}chat_options\0\u{3}chat_options_busy\0\u{3}chat_options_error\0\u{1}draft\0\u{1}queue\0\u{3}can_interrupt\0\u{3}can_choose_model\0\u{3}can_browse_files\0\u{3}provider_label\0\u{3}message_count\0\u{1}unconfirmed\0\u{3}content_revision\0\u{3}composer_placeholder\0\u{3}composer_suggestion\0\u{3}can_complete\0\u{1}completing\0\u{3}completion_error\0\u{1}trace\0\u{1}terminal\0\u{3}code_preview\0\u{3}code_runs\0\u{3}code_error\0\u{3}has_newer\0\u{3}compact_wrap_up_ids\0\u{3}can_create_side_chat\0\u{3}can_end_side_chat\0\u{3}composer_disabled_reason\0\u{3}current_model\0\u{3}current_effort\0\u{3}model_editable\0\u{1}voice\0\u{3}handoff_peer\0\u{3}handoff_save\0\u{3}handoff_receive\0\u{3}handoff_busy\0\u{3}handoff_previous_revision\0\u{3}subagent_groups\0\u{3}end_process_key\0\u{3}translation_enabled\0\u{1}translating\0\u{3}translation_revision\0\u{b}messages\0\u{c}\u{3}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{2}\u{2}interactions\0\u{3}has_earlier\0\u{1}sending\0\u{3}locked_use_status\0\u{3}can_cancel_locked_use\0\u{1}timeline\0\u{3}sent_draft_id\0\u{3}attachment_bytes_limit\0\u{3}attachment_count_limit\0\u{1}loading\0\u{3}load_error\0\u{3}responding_interaction\0\u{3}response_error\0\u{3}response_unknown\0\u{3}chat_options\0\u{3}chat_options_busy\0\u{3}chat_options_error\0\u{1}draft\0\u{1}queue\0\u{3}can_interrupt\0\u{3}can_choose_model\0\u{3}can_browse_files\0\u{3}provider_label\0\u{3}message_count\0\u{1}unconfirmed\0\u{3}content_revision\0\u{3}composer_placeholder\0\u{3}composer_suggestion\0\u{3}can_complete\0\u{1}completing\0\u{3}completion_error\0\u{1}trace\0\u{1}terminal\0\u{3}code_preview\0\u{3}code_runs\0\u{3}code_error\0\u{3}has_newer\0\u{3}compact_wrap_up_ids\0\u{3}can_create_side_chat\0\u{3}can_end_side_chat\0\u{3}composer_disabled_reason\0\u{3}current_model\0\u{3}current_effort\0\u{3}model_editable\0\u{1}voice\0\u{3}handoff_peer\0\u{3}handoff_save\0\u{3}handoff_receive\0\u{3}handoff_busy\0\u{3}handoff_previous_revision\0\u{3}subagent_groups\0\u{3}end_process_key\0\u{3}translation_enabled\0\u{1}translating\0\u{3}translation_revision\0\u{3}auto_translation\0\u{b}messages\0\u{c}\u{3}\u{1}")
 
   fileprivate class _StorageClass {
     var _deviceID: String = String()
@@ -18025,6 +18224,7 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
     var _translationEnabled: Bool = false
     var _translating: Bool = false
     var _translationRevision: UInt64 = 0
+    var _autoTranslation: Muster_App_AutoTranslation? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -18092,6 +18292,7 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
       _translationEnabled = source._translationEnabled
       _translating = source._translating
       _translationRevision = source._translationRevision
+      _autoTranslation = source._autoTranslation
     }
   }
 
@@ -18167,6 +18368,7 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
         case 56: try { try decoder.decodeSingularBoolField(value: &_storage._translationEnabled) }()
         case 57: try { try decoder.decodeSingularBoolField(value: &_storage._translating) }()
         case 58: try { try decoder.decodeSingularUInt64Field(value: &_storage._translationRevision) }()
+        case 59: try { try decoder.decodeSingularMessageField(value: &_storage._autoTranslation) }()
         default: break
         }
       }
@@ -18350,6 +18552,9 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
       if _storage._translationRevision != 0 {
         try visitor.visitSingularUInt64Field(value: _storage._translationRevision, fieldNumber: 58)
       }
+      try { if let v = _storage._autoTranslation {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 59)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -18416,6 +18621,7 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
         if _storage._translationEnabled != rhs_storage._translationEnabled {return false}
         if _storage._translating != rhs_storage._translating {return false}
         if _storage._translationRevision != rhs_storage._translationRevision {return false}
+        if _storage._autoTranslation != rhs_storage._autoTranslation {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -23217,7 +23423,7 @@ nonisolated extension Muster_App_GatewayView: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TranslationAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{1}device\0\u{1}session\0\u{3}message_id\0\u{1}source\0\u{1}english\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{1}device\0\u{1}session\0\u{3}message_id\0\u{1}source\0\u{1}english\0\u{1}enabled\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23231,6 +23437,7 @@ nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, Swift
       case 4: try { try decoder.decodeSingularStringField(value: &self.messageID) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.source) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.english) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
       default: break
       }
     }
@@ -23255,10 +23462,14 @@ nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, Swift
     if !self.english.isEmpty {
       try visitor.visitSingularStringField(value: self.english, fieldNumber: 6)
     }
+    if self.enabled != false {
+      try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_TranslationAction, rhs: Muster_App_TranslationAction) -> Bool {
+    if lhs.enabled != rhs.enabled {return false}
     if lhs.action != rhs.action {return false}
     if lhs.device != rhs.device {return false}
     if lhs.session != rhs.session {return false}
@@ -23271,5 +23482,5 @@ nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, Swift
 }
 
 nonisolated extension Muster_App_TranslationAction.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ADD_TERM\0\u{1}SPEAK\0\u{1}RETRY\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ADD_TERM\0\u{1}SPEAK\0\u{1}RETRY\0\u{1}SET_ENABLED\0")
 }

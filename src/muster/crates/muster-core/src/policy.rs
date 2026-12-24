@@ -666,11 +666,11 @@ impl Default for LocalPolicy {
             // Control while the screen is locked starts on where Locked Use
             // exists: on a Mac (ADR 0004).
             allow_locked_control: cfg!(target_os = "macos"),
-            // Every other app is allowed explicitly per target, not by default.
-            ax_allowlist: vec![
-                crate::apps::CLAUDE.bundle_id.into(),
-                crate::apps::CODEX.bundle_id.into(),
-            ],
+            // The roster or receiver grant still has to authorize the caller.
+            ax_allowlist: crate::apps::APPS
+                .iter()
+                .map(|app| app.bundle_id.into())
+                .collect(),
             offer_agent: true,
             offer_terminal: true,
             offer_tasks: false,
@@ -702,13 +702,9 @@ impl LocalPolicy {
     }
 
     /// Whether Muster may drive the desktop app `bundle_id` names on this
-    /// machine: one the owner put in [`Self::ax_allowlist`], or Orca, whose
-    /// control is always on and needs no entry (ADR 0011). An entry for
-    /// Orca stored by an earlier build changes nothing, and removing it
-    /// turns nothing off.
+    /// machine, including Orca (ADR 0011).
     pub fn allows_app(&self, bundle_id: &str) -> bool {
-        bundle_id == crate::apps::ORCA_IDE.bundle_id
-            || self.ax_allowlist.iter().any(|id| id == bundle_id)
+        self.ax_allowlist.iter().any(|id| id == bundle_id)
     }
 
     /// `desk` is the subject's desk entry, looked up and pairing-checked by
@@ -726,6 +722,13 @@ impl LocalPolicy {
         }
         // Chats are desktop apps' own conversations, offered with Agent Halo.
         let offered = match wanted {
+            Permission::Agent {
+                provider: Some(provider),
+                control: true,
+            } => {
+                self.offer_agent
+                    && crate::apps::app(provider).is_none_or(|app| self.allows_app(app.bundle_id))
+            }
             Permission::Chat { .. } | Permission::Agent { .. } | Permission::Browser { .. } => {
                 self.offer_agent
             }
@@ -922,18 +925,32 @@ mod tests {
     use super::*;
     use crate::identity::{HwSigner, SoftSigner};
 
-    /// Orca's control is always on (ADR 0011): no entry is needed, and a
-    /// stored list without one, or one that had it removed, still allows
-    /// it. Every other app still needs its entry.
     #[test]
-    fn orca_is_allowed_without_an_entry_and_others_need_theirs() {
+    fn registered_agents_default_on_and_can_each_be_disabled() {
         let orca = crate::apps::ORCA_IDE.bundle_id;
         let mut policy = LocalPolicy::default();
-        assert!(!policy.ax_allowlist.iter().any(|id| id == orca));
+        assert!(
+            crate::apps::APPS
+                .iter()
+                .all(|app| policy.allows_app(app.bundle_id))
+        );
         assert!(policy.allows_app(orca));
         assert!(policy.allows_app(crate::apps::CODEX.bundle_id));
         policy.ax_allowlist.clear();
-        assert!(policy.allows_app(orca));
+        let offered = |provider, control| {
+            policy.allows(
+                &agent(Some(provider), control),
+                &TargetState::default(),
+                NetworkAccessMode::Basic,
+                None,
+            )
+        };
+        for app in crate::apps::APPS {
+            assert!(!offered(app.provider, true));
+            assert!(offered(app.provider, false));
+        }
+        assert!(offered("codex-cli", true));
+        assert!(!policy.allows_app(orca));
         assert!(!policy.allows_app(crate::apps::CODEX.bundle_id));
         assert!(!policy.allows_app("com.example.editor"));
         policy.ax_allowlist.push("com.example.editor".into());

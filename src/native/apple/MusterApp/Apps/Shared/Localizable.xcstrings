@@ -1,6 +1,182 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Auto-translate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-translate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动翻译"
+          }
+        }
+      }
+    },
+    "Choose a translation gateway and model in Settings → General." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a translation gateway and model in Settings → General."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在“设置 → 通用”中选择翻译网关和模型。"
+          }
+        }
+      }
+    },
+    "Translate Chinese messages to English before sending and show English translations of replies in this session." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate Chinese messages to English before sending and show English translations of replies in this session."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送前将中文消息译为英文，在本会话中显示回复的英文译文。"
+          }
+        }
+      }
+    },
+    "AX Agent can read and control background apps. It sends window titles, labels and field values to the selected gateway. The daemon keeps the API key in Keychain." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX Agent can read and control background apps. It sends window titles, labels and field values to the selected gateway. The daemon keeps the API key in Keychain."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX Agent 可读取和操作后台应用，并将窗口标题、标签和字段值发送到所选网关。daemon 将 API 密钥保存在钥匙串中。"
+          }
+        }
+      }
+    },
+    "Restrict AX Agent to listed apps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restrict AX Agent to listed apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅允许 AX Agent 操作白名单内的应用"
+          }
+        }
+      }
+    },
+    "AX Agent can access all eligible apps. Your saved list is inactive." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX Agent can access all eligible apps. Your saved list is inactive."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX Agent 可操作所有符合条件的应用。已保存的白名单暂不生效。"
+          }
+        }
+      }
+    },
+    "Changes take effect immediately. Unsigned apps, security tools, terminals, password managers, Muster and its managed Agent apps remain blocked." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes take effect immediately. Unsigned apps, security tools, terminals, password managers, Muster and its managed Agent apps remain blocked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改立即生效。未签名的应用、安全工具、Terminal、密码管理器、Muster 及其管理的 Agent 应用始终禁止访问。"
+          }
+        }
+      }
+    },
+    "Other application identifiers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other application identifiers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他应用标识符"
+          }
+        }
+      }
+    },
+    "Desktop Agent control" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desktop Agent control"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌面 Agent 控制权限"
+          }
+        }
+      }
+    },
+    "Authorized devices can control enabled apps when Agent sessions are on. To assign individual Agents, including CLI sessions, open Agents above. Choose Save policy to apply changes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authorized devices can control enabled apps when Agent sessions are on. To assign individual Agents, including CLI sessions, open Agents above. Choose Save policy to apply changes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启 Agent 会话后，已授权设备可控制这里启用的应用。在上方“Agent”中可按设备分配各个 Agent（含 CLI 会话）的权限。选择“保存策略”使修改生效。"
+          }
+        }
+      }
+    },
+    "All agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部 Agent"
+          }
+        }
+      }
+    },
     "An ASR gateway selected in General overrides this service for recordings. Test connection checks this service only." : {
       "localizations" : {
         "en" : {

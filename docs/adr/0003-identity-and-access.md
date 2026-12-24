@@ -108,6 +108,12 @@ the decisions in force and why.
   advertises support before an explicit-mode network can approve it. A
   legacy roster without a mode projects Advanced when a member has effective
   port-specific grants and Basic otherwise. (was 0284)
+- A new membership approval in the app preselects all registered desktop
+  and native CLI Agents. The administrator can narrow the selection before
+  signing. Existing signed scopes and receiver rules keep their meaning.
+  Desktop control also requires the app's bundle in the local policy,
+  even on an unlocked host. This defaults to all registered desktop apps.
+  Disabling control leaves separately authorized history reads available.
 - Each receiving device stores its own incoming rules locally, by stable
   member ID: Agents by provider, Terminals by view or control, Network as a
   whole or, in Advanced, by protocol and port. Each service can be off, open
@@ -309,6 +315,10 @@ the decisions in force and why.
 | [0519](archive/0519-attach-presence-enrollment-only-with-a-proof.md) | Attach the Presence enrollment only to calls with a presence proof | In force: §2 |
 
 ## Amendments
+
+- 2026-12-24. Expose the registered Agents by name to make the full default
+  selection and individual restrictions visible. Verify with the join
+  defaults, settings draft and local permission tests.
 
 None yet. Later changes to this decision rewrite the sections above and add a
 dated entry here: what changed, why, and how it was verified.

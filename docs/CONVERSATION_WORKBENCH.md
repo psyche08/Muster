@@ -153,6 +153,13 @@ device stores its own settings. A gateway sees the data needed by its
 selected services. AX app permissions remain in Integrations. The standalone
 voice and AX tests exercise those standalone settings.
 
+Use **Auto-translate** in New session or above the composer. A configured
+translation route enables it by default for Codex and Claude desktop
+sessions. Codex CLI and Claude Code CLI start with it off. Each choice is
+saved on the viewer for that session. Turning it off cancels pending draft
+translation, clears the in-memory translations and leaves original messages
+visible. Requests already received by the gateway cannot be withdrawn.
+
 The translation agent keeps up to six small source/English pairs per
 conversation, across up to 32 recent conversations in memory. A settings
 change or restart clears this context. The device glossary uses one
@@ -161,6 +168,13 @@ to select text and save a preferred translation. Both directions target
 English. Attachments, tools, reasoning, side chats and approvals stay out
 of translation. The composer sends the translation only after success.
 The original draft waits for the normal delivery receipt.
+
+The gateway translates numbered segments. For a draft, the same model
+checks the candidate against the original and glossary in a separate call.
+A rejected translation can be retried once. This costs up to four gateway
+calls and may delay sending. If verification fails, the draft remains
+editable and nothing is sent. Review can still miss semantic errors.
+Live display updates use segment checks without the extra review call.
 
 On opening or following the latest turn, the viewer translates non-ASCII
 assistant prose, considering the last 16 prose records. One snapshot is

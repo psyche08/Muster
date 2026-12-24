@@ -1,7 +1,12 @@
 //! Creation uses the same device route and authenticated RPC as every agent action.
 use super::*;
 use muster_i18n::t;
-pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
+pub(super) fn create(
+    state: &mut State,
+    ctx: &Ctx,
+    input: app::OrcaCreate,
+    auto_translation: Option<bool>,
+) {
     if state.agents.creating {
         return;
     }
@@ -102,6 +107,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
         }
         .await;
         Msg::OrcaCreated {
+            auto_translation,
             network,
             device,
             result,

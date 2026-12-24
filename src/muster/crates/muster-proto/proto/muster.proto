@@ -2447,6 +2447,7 @@ message AxAgentRequest {
     REMOVE = 6;      // take apps off the list; nothing else changes
     END_SESSION = 7; // end the session of session_token
     USE_GATEWAY = 8; // the endpoint of `gateway`; the model and apps stay
+    SET_ALLOWLIST = 9; // only changes allowlist_enabled
   }
   Action action = 1;
   // SAVE sets only the fields it carries; an absent one keeps its stored
@@ -2473,6 +2474,7 @@ message AxAgentRequest {
   // key, the default endpoint) and no gateway filled it in before. The
   // app's own fill sends it; a button press does not.
   bool if_unset = 10;
+  optional bool allowlist_enabled = 11;
 }
 // A local Anthropic-compatible gateway running on this Mac: CatBoss or
 // Magpie, found through the gateway.json file it writes while it serves.
@@ -2516,6 +2518,7 @@ message AxAgentStatus {
   // Gateways running on this Mac, the preferred first. Only when the
   // settings are readable.
   repeated AxAgentGateway gateways = 12;
+  optional bool allowlist_enabled = 13; // absent on older hosts
 }
 
 // Voice input (ADR 0010): the device's own speech recognizer or
@@ -2758,7 +2761,12 @@ message TranslationPair {
   string english = 2;
 }
 message LlmRequest {
-  enum Action { GET = 0; SAVE = 1; CLEAR = 2; TRANSLATE = 3; SPEAK = 4; TRANSCRIBE = 5; }
+  enum Action {
+    GET = 0; SAVE = 1; CLEAR = 2; TRANSLATE = 3; SPEAK = 4; TRANSCRIBE = 5;
+    // Requires a separate fidelity check before automatic delivery. An old
+    // daemon must refuse this operation instead of returning unchecked text.
+    TRANSLATE_DRAFT = 6;
+  }
   Action action = 1;
   LlmConfig config = 2;
   map<string, string> keys = 3; // SAVE only, by gateway id; never returned

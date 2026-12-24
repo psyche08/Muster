@@ -232,6 +232,27 @@ English alongside the source, separate from provider history, actions and
 attachments. Only an explicit read-aloud action calls TTS. Selected
 source phrases can update the device glossary.
 
+The Apple new-session form and the conversation expose Auto-translate.
+Shared Rust stores a local preference per network, device, provider and
+session. A configured translator defaults on for Codex and Claude desktop
+sessions. Their native CLI sessions require explicit opt-in because their
+transcripts were previously excluded. A disabled switch drops pending
+translation results, local translated rows and context. The switch remains
+visible but unavailable without a translation gateway. A first prompt has
+no session yet. Use an empty translation history and attach the first pair
+only to the confirmed session ID ([ADR 0007](0007-native-desktop-sessions.md)).
+
+Both translation paths use ordered source segments. The model receives
+source, terminology and history as JSON data. The daemon rejects malformed,
+truncated or tool responses, missing segments and dropped numeric tokens.
+The composer uses a distinct `TRANSLATE_DRAFT` operation so an older daemon
+cannot silently return unchecked prose. Before release, a separate request
+to the same model compares source, candidate and glossary without history.
+Only a positive verdict with no issue permits delivery. A failed fidelity
+check permits one new translation attempt. A failed request or exhausted
+retry leaves the draft unsent. Display translations skip semantic review
+to keep live updates responsive.
+
 ### 6. Voice input
 
 - **On the device by default.** On macOS and iOS the default provider is
@@ -398,6 +419,14 @@ source phrases can update the device glossary.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-24. Add per-conversation control so the user can opt in or
+  out before the first send. Test preference isolation, pending prompt
+  cancellation and first-message failure in the shared reducer.
+
+- 2026-12-24. Guard against partial translations and following the prompt
+  instead of translating it. Verify with strict segment tests, a loopback
+  gateway serving partial and answered prompts, and composer delivery tests.
 
 - 2026-12-24. Added independent gateway and model choices, session-local
   English translation, selected terminology and read-aloud (§5a). A single

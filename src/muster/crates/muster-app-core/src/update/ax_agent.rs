@@ -167,6 +167,7 @@ mod tests {
             session_token: "token".into(),
             gateway: "catboss".into(),
             if_unset: true,
+            allowlist_enabled: Some(true),
         }
     }
 

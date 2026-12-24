@@ -357,6 +357,21 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                     .unwrap_or(&policy.ax_allowlist);
                 let orca = &muster_agent::profile::ORCA_IDE_APP;
                 app::ApplicationAccessView {
+                    agents: muster_core::apps::providers()
+                        .map(|p| {
+                            let bundle = match p.kind {
+                                muster_core::apps::ProviderKind::DesktopApp(app) => app.bundle_id,
+                                muster_core::apps::ProviderKind::NativeCli(_) => "",
+                            };
+                            app::AgentControlChoice {
+                                scope: format!("agents:{}", p.provider),
+                                label: p.label.into(),
+                                bundle_id: bundle.into(),
+                                enabled: !bundle.is_empty()
+                                    && bundles.iter().any(|id| id == bundle),
+                            }
+                        })
+                        .collect(),
                     bundles: bundles.clone(),
                     orca_bundle_id: orca.app.bundle_id.into(),
                     orca_separate_history: state.orca_separate_history,
@@ -495,6 +510,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             }),
             has_earlier: chat.has_earlier || chat.history_start_index() > 0,
             has_newer: chat.history_end_index() < chat.messages.len(),
+            auto_translation: crate::update::translation::chat_switch(state, chat),
             translation_enabled: crate::update::translation::enabled(state, chat),
             translating: crate::update::translation::translating(state, chat),
             translation_revision: state.translation.revision,
@@ -2550,7 +2566,7 @@ mod host_capability_tests {
     use super::*;
     use muster_proto::v1;
 
-    /// Orca's control is always on (ADR 0011): its operations are offered
+    /// The host decides control at admission (ADR 0011). Operations are offered
     /// for a session of any Mac, whether or not the Mac advertises the
     /// service an older build used for its owner's switch, and also of one
     /// this client knows nothing of. A read-only session offers none.

@@ -829,6 +829,7 @@ fn file_links_are_relative_to_the_session_and_cannot_escape_it() {
 fn change_preview_requires_a_loaded_summary_and_keeps_deleted_diff() {
     let mut state = State::new(false, None);
     state.chat = Some(crate::state::Chat {
+        auto_translation: None,
         load_trace: None,
         content_revision: crate::state::next_content_revision(),
         cache_dirty: false,
@@ -1216,8 +1217,7 @@ fn orca_history_is_local_persistent_and_leaves_the_policy_draft_alone() {
     }
 }
 
-/// The bundle list is one draft, edited entry by entry; Orca's bundle is
-/// an ordinary entry there, since its control needs none (ADR 0011).
+/// The named switches and bundle list edit the same draft (ADR 0011).
 #[test]
 fn settings_bundle_list_edits_one_draft() {
     let mut state = State::new(false, None);
@@ -1241,10 +1241,24 @@ fn settings_bundle_list_edits_one_draft() {
     let saved = view(&state);
     assert!(!saved.changed);
     assert_eq!(saved.orca_bundle_id, orca);
+    assert_eq!(saved.agents.len(), muster_core::apps::providers().count());
+    assert!(
+        saved
+            .agents
+            .iter()
+            .any(|a| a.scope == "agents:codex-cli" && a.bundle_id.is_empty())
+    );
+    assert!(
+        saved
+            .agents
+            .iter()
+            .any(|a| a.bundle_id == orca && a.enabled)
+    );
     edit(&mut state, orca, false);
     let removed = view(&state);
     assert!(removed.changed);
     assert_eq!(removed.bundles, ["com.example.editor"]);
+    assert!(removed.agents.iter().all(|a| !a.enabled));
     edit(&mut state, orca, true);
     edit(&mut state, orca, true);
     assert_eq!(view(&state).bundles, ["com.example.editor", orca]);
@@ -1265,17 +1279,18 @@ async fn settings_saves_the_locally_displayed_policy_after_selecting_a_peer() {
     let mut expected = daemon.policy_view();
     state.policy = Some(expected.clone());
     let orca = muster_agent::profile::ORCA_IDE_APP.app.bundle_id;
+    assert!(expected.ax_allowlist.iter().any(|id| id == orca));
     intent(
         &mut state,
         &ctx,
         app::Intent {
             it: Some(It::EditApplicationAccess(app::EditApplicationAccess {
                 bundle_id: orca.into(),
-                enabled: true,
+                enabled: false,
             })),
         },
     );
-    expected.ax_allowlist.push(orca.into());
+    expected.ax_allowlist.retain(|id| id != orca);
     expected.open_ports = vec!["tcp/40222".into()];
     for valid in [true, false] {
         let mut draft = expected.clone();
@@ -4224,6 +4239,7 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         provider: "codex".into(),
         directory: " /srv/example ".into(),
         prompt: "Synthetic first message".into(),
+        auto_translation: None,
         model: String::new(),
         effort: String::new(),
     };

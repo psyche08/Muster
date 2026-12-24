@@ -111,6 +111,10 @@ en = "Any OpenAI-compatible service with /audio/transcriptions, such as a local 
 zh-Hans = "任何提供 /audio/transcriptions 的 OpenAI 兼容服务，例如本地的 Whisper 服务。"
 note = "Under the preset picker. The path is a literal."
 
+[translation_not_saved]
+en = "Could not save the auto-translation setting. It still applies in this session."
+zh-Hans = "自动翻译设置未能保存，本次会话中仍然生效。"
+
 [translation_stopped]
 en = "Translation stopped. Nothing was sent. Check the gateway and try again."
 zh-Hans = "翻译已停止，消息未发送。请检查网关后重试。"

@@ -5468,15 +5468,14 @@ mod setup_permission_tests {
         assert_ne!(Route::of_app("unknown"), Route::Plugin);
     }
 
-    /// Orca's control is always on (ADR 0011): every operation its
-    /// profile declares is admitted, and the local list neither needs nor
-    /// withholds its entry.
+    /// The local control switch also applies to the Orca profile.
     #[test]
-    fn orca_admits_every_declared_operation_without_an_entry() {
+    fn orca_defaults_on_and_declares_its_operations() {
         use muster_agent::profile::ORCA_IDE_APP;
         let mut policy = muster_core::LocalPolicy::default();
-        policy.ax_allowlist.clear();
         assert!(policy.allows_app(ORCA_IDE_APP.app.bundle_id));
+        policy.ax_allowlist.clear();
+        assert!(!policy.allows_app(ORCA_IDE_APP.app.bundle_id));
         let caps = &ORCA_IDE_APP.capabilities;
         let respond = |interaction: &str, answers: usize| {
             Req::AgentRespond(v1::AgentRespondRequest {
