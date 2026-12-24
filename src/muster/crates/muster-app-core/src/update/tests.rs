@@ -1278,17 +1278,18 @@ async fn settings_saves_the_locally_displayed_policy_after_selecting_a_peer() {
     let mut expected = daemon.policy_view();
     state.policy = Some(expected.clone());
     let orca = muster_agent::profile::ORCA_IDE_APP.app.bundle_id;
+    assert!(expected.ax_allowlist.iter().any(|id| id == orca));
     intent(
         &mut state,
         &ctx,
         app::Intent {
             it: Some(It::EditApplicationAccess(app::EditApplicationAccess {
                 bundle_id: orca.into(),
-                enabled: true,
+                enabled: false,
             })),
         },
     );
-    expected.ax_allowlist.push(orca.into());
+    expected.ax_allowlist.retain(|id| id != orca);
     expected.open_ports = vec!["tcp/40222".into()];
     for valid in [true, false] {
         let mut draft = expected.clone();
