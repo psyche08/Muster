@@ -44,6 +44,7 @@ async def test_multi_round_pr_review(setup, repos):
     assert first.round == 1 and first.verdict == "request_changes"
     req1 = runner.requests[0]
     assert req1.resume is None
+    assert (req1.subject, req1.language) == ("api PR 7", "English")
     assert "first review of this PR" in req1.prompt
     assert (req1.cwd / "api" / "server.py").read_text().endswith("req.ident}\n")
     assert len(store.findings("pr:api#7", ("open",))) == 2

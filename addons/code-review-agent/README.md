@@ -658,7 +658,9 @@ on `<state_dir>/workspaces`). Every session opens there, and the prompt
 names the task's own workspace below it.
 
 One desktop session serves a task: its first step creates the session,
-and later steps continue it. That folder gets a `.claude/settings.json`
+and later steps continue it. The first message asks for a title that names
+the pull request, such as "api PR 12 review" (or "fix"), so the session can
+be found in the app's list. That folder gets a `.claude/settings.json`
 that starts the session in auto permission mode,
 because nobody answers its prompts. Review Agent's own tools (sandbox runs,
 memory, integration environments) are not available there, so the session

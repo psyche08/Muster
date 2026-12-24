@@ -182,13 +182,28 @@ def _busy(op: dict[str, Any]) -> bool:
             and not any(p in message for p in PERMANENT))
 
 
+def session_name(req: AgentRequest) -> str:
+    """What a person should see in the app's session list; "" when the task has no subject.
+
+    Every later step of a review continues its session, so only a fix and a
+    finding check, which have sessions of their own, are named differently.
+    """
+    chinese = "中文" in req.language
+    kind = {"fix": "修复" if chinese else "fix",
+            "verify": "核查" if chinese else "finding check"}.get(req.stage, "评审" if chinese else "review")
+    return f"{req.subject} {kind}" if req.subject else ""
+
+
 def write_instructions(req: AgentRequest, *, first: bool, replaces: bool = False) -> str:
     """Put the step's instructions in a file; return the message that names it."""
     folder = Path(req.cwd) / ".review-logs" / "desktop"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{req.stage}-{uuid.uuid4().hex[:8]}.md"
     path.write_text(instructions(req, first=first, replaces=replaces), encoding="utf-8")
-    return (f"Read the whole file {path} and carry out the instructions in it. "
+    # The app names a session after its first message, in its own words unless told.
+    name = session_name(req)
+    return ((f"Session title: {name}. " if name else "")
+            + f"Read the whole file {path} and carry out the instructions in it. "
             "They are this step's complete task, including the form of your final message.")
 
 

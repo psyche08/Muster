@@ -74,6 +74,10 @@ class AgentRequest:
     groups: list[list[str]] = field(default_factory=list)
     # Fixing (pr.fix): Edit and Write are allowed, inside cwd only.
     writable: bool = False
+    # What the task is about ("api PR 12"), and the language its reader uses:
+    # a desktop session is named after them.
+    subject: str = ""
+    language: str = ""
 
     def log(self, engine: str, kind: str, text: str) -> None:
         if self.activity is not None:
