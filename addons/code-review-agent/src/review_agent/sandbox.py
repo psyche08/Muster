@@ -13,7 +13,10 @@ container per command, with the project's worktree mounted at /workspace:
 
 Several projects can be brought up together with Docker Compose for
 integration tests; each project's worktree path is passed to the compose
-file as REVIEW_WS_<PROJECT>.
+file as REVIEW_WS_<PROJECT>. A profile runs either once, to its test
+service's exit code (integration), or as an environment that stays up for
+the round (integration_up), in which reviewers run their own commands in the
+profile's probe service and read service logs to reproduce a problem.
 
 The "local" backend runs commands directly on the host, for a machine
 without Docker. It is for trusted repositories only: PR code (build scripts,
@@ -35,7 +38,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .config import LOCAL_ENV_PASSTHROUGH, IntegrationConfig, ProjectConfig, SandboxConfig
+from .config import LOCAL_ENV_PASSTHROUGH, SERVICE_NAME, IntegrationConfig, ProjectConfig, SandboxConfig
 
 
 class SandboxError(RuntimeError):
@@ -169,8 +172,8 @@ class Sandbox:
                 break
         return results
 
-    def integration(self, profile: IntegrationConfig, worktrees: dict[str, Path], *, project_name: str,
-                    log_dir: Path) -> RunResult:
+    def _compose(self, profile: IntegrationConfig, worktrees: dict[str, Path],
+                 project_name: str) -> tuple[list[str], dict[str, str], Path]:
         if self.cfg.backend != "docker":
             raise SandboxError("integration profiles need the docker sandbox backend")
         missing = [p for p in profile.projects if p not in worktrees]
@@ -180,16 +183,53 @@ class Sandbox:
         for proj in profile.projects:
             env[f"REVIEW_WS_{proj.upper().replace('-', '_')}"] = str(worktrees[proj])
         compose = [self.cfg.docker_bin, "compose", "-p", project_name, "-f", profile.compose_file]
-        log_path = log_dir / f"integration-{profile.name}.log"
+        return compose, env, Path(profile.compose_file).parent
+
+    def integration(self, profile: IntegrationConfig, worktrees: dict[str, Path], *, project_name: str,
+                    log_dir: Path) -> RunResult:
+        """Run the profile once: up, wait for the test service, report its exit code, down."""
+        compose, env, cwd = self._compose(profile, worktrees, project_name)
         try:
             return self._exec(
                 compose + ["up", "--build", "--abort-on-container-exit", "--exit-code-from", profile.test_service],
-                cwd=Path(profile.compose_file).parent, log_path=log_path, label=f"integration:{profile.name}",
+                cwd=cwd, log_path=log_dir / f"integration-{profile.name}.log", label=f"integration:{profile.name}",
                 command=f"compose up ({profile.test_service})", timeout=profile.timeout_s, env=env,
             )
         finally:
-            subprocess.run(compose + ["down", "-v", "--remove-orphans"], env=env, capture_output=True,
-                           cwd=Path(profile.compose_file).parent, timeout=600)
+            self.integration_down(profile, worktrees, project_name=project_name)
+
+    def integration_up(self, profile: IntegrationConfig, worktrees: dict[str, Path], *, project_name: str,
+                       log_dir: Path) -> RunResult:
+        """Start the profile's services (all but the test service) and wait until they are healthy."""
+        compose, env, cwd = self._compose(profile, worktrees, project_name)
+        return self._exec(
+            compose + ["up", "--build", "--detach", "--wait", "--scale", f"{profile.test_service}=0"],
+            cwd=cwd, log_path=log_dir / f"env-{profile.name}-up.log", label=f"env:{profile.name}:up",
+            command="compose up --detach --wait", timeout=profile.timeout_s, env=env,
+        )
+
+    def integration_exec(self, profile: IntegrationConfig, worktrees: dict[str, Path], command: str, *,
+                         project_name: str, log_path: Path, label: str, timeout_s: int) -> RunResult:
+        """Run a command in the started environment's probe service."""
+        if not profile.probe_service:
+            raise SandboxError(f"integration {profile.name} has no probe_service")
+        compose, env, cwd = self._compose(profile, worktrees, project_name)
+        return self._exec(compose + ["exec", "-T", profile.probe_service, "sh", "-lc", command], cwd=cwd,
+                          log_path=log_path, label=label, command=command, timeout=timeout_s, env=env)
+
+    def integration_logs(self, profile: IntegrationConfig, worktrees: dict[str, Path], service: str, *,
+                         project_name: str, log_path: Path, tail: int) -> RunResult:
+        if not SERVICE_NAME.match(service):
+            raise SandboxError(f"invalid service name {service!r}")
+        compose, env, cwd = self._compose(profile, worktrees, project_name)
+        return self._exec(compose + ["logs", "--no-color", "--tail", str(tail), service], cwd=cwd,
+                          log_path=log_path, label=f"env:{profile.name}:logs:{service}",
+                          command=f"compose logs {service}", timeout=120, env=env)
+
+    def integration_down(self, profile: IntegrationConfig, worktrees: dict[str, Path], *, project_name: str) -> None:
+        compose, env, cwd = self._compose(profile, worktrees, project_name)
+        subprocess.run(compose + ["down", "-v", "--remove-orphans"], env=env, capture_output=True, cwd=cwd,
+                       timeout=600)
 
     def _exec(self, argv: list[str], *, cwd: Path | None, log_path: Path, label: str, command: str,
               timeout: int, env: dict[str, str] | None = None, on_timeout=None) -> RunResult:

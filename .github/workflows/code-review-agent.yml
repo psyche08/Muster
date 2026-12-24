@@ -1,6 +1,9 @@
-# addons/code-review-agent (ADR 0024): a standalone Python package, checked on
-# its own so a change there does not run the Muster core suite and vice versa.
-# The tests use a scripted agent: no model calls and no credentials.
+# addons/code-review-agent (ADR 0024): a standalone Python package and
+# app, checked on its own so a change there does not run the Muster core suite
+# and vice versa. The tests use scripted agents: no model calls and no
+# credentials. The swift job tests the macOS app's core on Linux; the app job
+# builds the self-contained app (bundled Python, and on macOS the native
+# app); no Muster package contains it.
 name: code-review-agent
 
 on:
@@ -36,3 +39,41 @@ jobs:
       - run: python -m pip install -e '.[test]' ruff
       - run: ruff check src tests
       - run: python -m pytest -q
+
+  swift:
+    name: macOS app core and strings (swift test on Linux)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: addons/code-review-agent/macos
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: python3 scripts/check-strings.py
+      - run: swift test
+
+  app:
+    name: app (${{ matrix.os }})
+    needs: [check, swift]
+    strategy:
+      matrix:
+        # Linux on every change keeps the packaging working; macOS runners
+        # cost more, so the macOS app (SwiftUI and engine) is built on a
+        # manual run.
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "macos-14"]') || fromJSON('["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: addons/code-review-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python packaging/build_app.py --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-agent-${{ runner.os }}-${{ runner.arch }}
+          path: addons/code-review-agent/dist/*.tar.gz
+          retention-days: 14
+          if-no-files-found: error

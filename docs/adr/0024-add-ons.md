@@ -220,41 +220,123 @@ replaces". Each add-on's README is its fact document.
 
 ### 7. Code review agent
 
+Its [README](../../addons/code-review-agent/README.md) describes every
+setting. The decisions:
+
+**Engine**
+
 - `addons/code-review-agent` is a Python package `review_agent` (CLI
   `review-agent`) on the Claude Agent SDK. `review-agent emit <type>` queues
   an event in SQLite, idempotent by delivery id, and handles it at once or
-  leaves it to `review-agent worker` (`--no-wait`). A newer event for the
-  same PR supersedes an older one; a per-review lease keeps workers apart.
-  (was 0507)
-- A review is keyed `pr:<project>#<n>` or `req:<id>`. Each round checks the
-  PR heads out as detached worktrees and reviews the range since the last
-  round. The database, not the SDK session, is the source of truth; each
-  prompt is rebuilt from open and dismissed findings, comments and memory.
-  (was 0507)
+  leaves it to a worker (`--no-wait`). A newer event for the same PR
+  supersedes an older one; a per-review lease keeps workers apart. A worker
+  that starts requeues what a dead worker of this host left running. (was
+  0507; amended 2026-12-24)
+- A review is `pr:<project>#<n>`, with one Claude session and one thread per
+  Codex reviewer for all its rounds and operator questions. A requirement
+  only groups PRs; the other PRs and related projects are checked out beside
+  the reviewed one as read-only context. The database, not a session, is the
+  source of truth: each prompt is rebuilt from it. (was 0507; amended
+  2026-12-24)
 - Findings come back as JSON-schema structured output and are reconciled by
   id and a fingerprint; a finding a person dismissed is never raised again.
-  Linking PRs to a requirement reviews them together with a
-  `cross-project-analyst` subagent. (was 0507)
+  (was 0507)
+- The agent is locked down: no setting sources, `dontAsk` with an allow list
+  of read tools, its subagents and its MCP tools, and a hook that keeps file
+  access inside the review workspace. Only a fix turn may write, inside a
+  checkout of its own. (was 0507; amended 2026-12-24)
 - Commands run in a fresh Docker container per command by default: no
   network, resource limits, no capabilities, the host uid. The `local`
   backend is for trusted repositories only: it passes an allowlist of
   environment variables, refuses Claude credentials, and turns model-chosen
   commands (`allow_exec`) off. Integration profiles need Docker. (was 0507,
   0508)
-- Memory is one SQLite FTS5 table; memories the agent writes stay pending
-  until a person approves them. (was 0507)
-- `auth.mode` is `api_key` or `subscription`, each removing the other's
-  credentials. `auth.api_key_command` can read the key from a secret store.
-  A ledger estimates cost per billing cycle, caps each round and defers
-  events when the allowance is spent. (was 0507, 0508)
-- The agent is locked down: no setting sources, `dontAsk` with an allow list
-  of read tools, its subagents and its MCP tools, and a hook that keeps file
-  access inside the review workspace. (was 0507)
 - For chat use, `--format im` (or `REVIEW_AGENT_FORMAT=im`) prints a short
   message. `[notify] command` is an argv list that receives the message on
   stdin, with `reply_to` passed back as `REVIEW_AGENT_REPLY_TO`; a failed push
   does not fail the event, and the send program gets no Claude credentials.
   (was 0508)
+
+**Reviewing** (amended 2026-12-24)
+
+- With several reviewers, each reviews on its own, then checks the others'
+  findings. A finding that more reviewers refute than confirm is dropped and
+  listed. Claude merges the rest. Who found and confirmed a finding is
+  computed from ids, not taken from the model. Only Claude's failure fails a
+  round.
+- Codex reviewers run read-only, without approvals or web search, in a
+  `CODEX_HOME` of their own, so the operator's servers, skills and
+  instructions do not reach a review. `[codex] models` makes one reviewer per
+  model.
+- Each new blocker or major finding is then checked in a fresh session that
+  sees only the finding and tries to reproduce it. A refuted one is dropped.
+  An integration environment can be started for the round and is removed when
+  it ends.
+- The files to review are fixed before the round, and what was opened is
+  recorded from tool calls, not from the model's word. Files nobody opened
+  get one more turn; the report lists what is still unopened.
+- Rules by file type are added for the paths in scope. The operator can add
+  rules; those in a reviewed repository are never read, because a PR's author
+  could steer the review with them.
+- A round over 50 files or 5000 changed lines is split by directory into
+  groups, one Claude subagent each.
+- Reports are redacted before they are published.
+
+**Models, money and sessions** (amended 2026-12-24)
+
+- `auth.mode` is `api_key`, `subscription` or `gateway`; each removes the
+  other modes' credentials. A gateway serves Claude and Codex, and no
+  Anthropic credential reaches it. Claude and Codex have homes under
+  `state_dir` (default `~/.code-review-agent`), apart from the operator's.
+- A ledger estimates each turn's cost per model, by `[meters]` rules where a
+  gateway charges in a unit of its own. It bounds the month and optionally
+  each round.
+- With `[desktop]` on, a Claude step can run in a Claude desktop session that
+  Muster starts under a dispatch grant
+  ([ADR 0004](0004-locked-use.md)). This happens when the budget or the
+  gateway's spend cap is used up; with `always`, it is every step except the
+  checks of single findings, which prefer the SDK. All sessions open in one
+  folder, because Muster never adds a folder to the Claude app.
+- A refused creation or send is repeated only when Muster says that nothing
+  was sent. Instructions go through a file, because a long prompt does not
+  survive the composer. A desktop turn's tool calls, opened files and tokens
+  are copied from the session's own record; without the record the step still
+  succeeds and coverage is unknown.
+- Review Agent's own tools and its folder guard are missing in a desktop
+  session, so its commands run on the Mac, outside the sandbox.
+
+**Knowledge** (amended 2026-12-24)
+
+- Memories the agent writes stay pending until a person approves them. They
+  can be kept in a Git repository: its files are imported as active
+  memories, and local ones are proposed on one branch or pull request.
+
+**MCode through Tusk Server** (amended 2026-12-24)
+
+- `review-agent mcode-notice` turns a notice passed on by Tusk Server into an
+  event. Repositories are admitted by the globs in `[mcode] repos`. The Git
+  host is the operator's setting and not a default.
+- All reads and posts go through `tusk-mcode`. No call is retried. Findings
+  are posted on their lines only while the PR is open at the reviewed head.
+  The agent resolves its own comments, and approves only another person's PR
+  that has the owner as reviewer and no open blocker or major. It never
+  rejects a PR.
+- In a comment thread the owner started, the agent may reply or resolve;
+  elsewhere it only reports to the owner.
+- The issues of the owner's own PR can be fixed. The model edits a separate
+  checkout; the engine commits and pushes without force, after checking that
+  the head has not moved.
+
+**App** (amended 2026-12-24)
+
+- On macOS the agent is a SwiftUI app around `review-agent app --shell`: the
+  engine serves a token-guarded loopback API, prints one ready line and ends
+  with its parent. The app decides nothing about reviews. Elsewhere the same
+  API serves a web page.
+- `packaging/build_app.py` builds it with its own Python and both SDKs. On
+  the owner's Macs it is signed with a Developer ID, so macOS keeps its
+  permissions across builds. It is no part of a Muster package or update
+  feed, so the Velopack rule does not apply to it.
 
 ## Alternatives
 
@@ -285,6 +367,12 @@ replaces". Each add-on's README is its fact document.
   (was 0507)
 - Relying on SDK session resume across rounds: sessions are cleaned up and
   grow without bound. (was 0507)
+- A virtual model provider that answers the Agent SDK from a desktop session:
+  the session runs its own tools, so the SDK would still see only the final
+  answer, its repeated calls could start a session twice, and an app sign-in
+  would serve as an API. (2026-12-23)
+- Asking reviewers which files they read: a claim that may be wrong.
+  (2026-12-23)
 - The local backend as the default: a new configuration would run PR code
   on the host without saying so. (was 0508)
 
@@ -312,7 +400,7 @@ replaces". Each add-on's README is its fact document.
   (was 0534)
 - The review agent's credit ledger is an estimate; the provider's billing is
   authoritative. The local backend runs PR code as the owner. GitHub posting
-  is opt-in through `gh`. (was 0507, 0508)
+  is opt-in through `gh`, MCode posting through `[mcode]`. (was 0507, 0508)
 - Manual prerequisites: for the review agent, a Console key or plan, Docker
   and the project configuration; for the AX agent, an endpoint, a key, the
   app list and Accessibility for musterd. (was 0507, 0508, 0534)
@@ -329,10 +417,11 @@ replaces". Each add-on's README is its fact document.
   references, outcomes, gateway files), `musterd` `ax_agent` and
   `ax_gateway` tests, the app core's `update::ax_agent` tests, and
   `pytest` in `addons/ax-agent` with a fake `muster` CLI.
-- Code review agent: `ruff` and `pytest` in `addons/code-review-agent`.
+- Code review agent: `ruff`, `pytest`, and `swift test` in `macos/`, in
+  `addons/code-review-agent`.
 - Open: the AX agent against installed Muster with a real model and
-  Accessibility; the review agent's Docker backend, a live model run and a
-  live IM push; the web window from a phone WebView.
+  Accessibility; the review agent's Docker backend and a live catch-up
+  turn; the web window from a phone WebView.
 
 ## Records it replaces
 
@@ -395,3 +484,16 @@ entry here: what changed, why, and how it was verified.
   delivery history. No key or general-purpose action handle reaches the
   model. Check refusal, malformed replies, gateway lifetime and real model
   availability separately.
+- 2026-12-24: §7 covers what the code review agent became between 2026-12-17
+  and 2026-12-23: several reviewers that check each other, checks of single
+  findings, coverage, rules and groups, a knowledge repository, MCode through
+  Tusk Server, a model gateway, Claude desktop sessions and a native macOS
+  app. The pull request's branch held these as records 0537 to 0539 and 0542
+  to 0546, written before the numbering restarted. They never reached `main`,
+  and three of those numbers name other archived records, so they are merged
+  here; the branch's history keeps their text. Verified by the add-on's tests
+  and on the owner's Mac: MCode reviews with four reviewers posted through
+  Tusk Server; one of 135 files was split into 9 groups with every file
+  opened, and its three major findings were checked. Its main session ran on
+  the desktop, and the checks moved there because the gateway's cap was used
+  up. One fix was pushed and the next round confirmed it.

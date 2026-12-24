@@ -1,0 +1,357 @@
+"""Claude steps in a Claude desktop Code session, when the budget runs short.
+
+The Agent SDK runner is the default: it has Review Agent's own tools, a path
+guard, structured output and a cost cap per step, and it is paid from
+budget.monthly_usd. When too little of that budget is left ([desktop]
+min_allowance_usd, or none at all), or an SDK step stops at its cap, the step
+runs in a Claude desktop Code session instead. Muster creates the session and
+sends to it through the dispatch grant the Mac's owner gave this service
+(`muster rpc`, agent_dispatch create and send); the session runs on the
+desktop app's own Claude sign-in.
+
+Muster never adds a folder to the Claude app, so every session opens in one
+folder ([desktop] directory, by default the folder holding every task's
+workspace), which must be the main folder of one of the app's environments;
+the prompt names the task's own workspace. A desktop session has none of the
+SDK's guards, so the prompt says what it may do, that folder's project
+settings put it in auto permission mode
+(nobody answers a permission prompt), and the step's answer is read from the
+last ```json block of the session's final message. Everything else the turn
+did is copied from the session's own record (desktop_transcript.py).
+
+The step's instructions go into a file in the task's workspace, and the
+message only names it: the app can change a long prompt while it is written
+into the composer, and Muster then submits nothing and leaves the text there,
+where it blocks every later session.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+import uuid
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from . import meter
+from .config import Config
+from .desktop_transcript import Mirror
+from .meter import Use
+from .runner import AgentRequest, AgentResult, AgentRunner
+
+log = logging.getLogger(__name__)
+
+# Waits before each look for a finished turn's last lines, which the app may still be writing.
+SETTLE_S = (0.0, 1.0, 2.0)
+PREFIX = "desktop:"
+APPLIED = {"APPLIED", "applied", 0, "DUPLICATE", "duplicate", 1}
+# Muster's refusals before anything was sent; only these are safe to repeat.
+NOT_SENT = "nothing was sent"
+# Refusals that waiting does not change (the model or effort is not in the picker).
+PERMANENT = ("is not offered", "cannot be chosen")
+FENCE = re.compile(r"```(?:json)?\s*\n(.*?)\n```", re.S)
+
+
+class MusterError(RuntimeError):
+    pass
+
+
+class Muster:
+    """The local daemon through `muster rpc`, one request per call."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    async def call(self, request: dict[str, Any], *, timeout_s: int = 120) -> dict[str, Any]:
+        proc = await asyncio.create_subprocess_exec(
+            self.path, "rpc", "--request", "-", "--timeout", str(timeout_s),
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(json.dumps(request).encode()), timeout_s + 30)
+        lines = [line for line in out.decode(errors="replace").splitlines() if line.strip()]
+        for line in reversed(lines):
+            try:
+                body = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if "error" in body:
+                raise MusterError(str(body["error"]))
+            if "response" in body:
+                return body["response"]
+        raise MusterError((err.decode(errors="replace").strip() or f"muster rpc exited {proc.returncode}")[:500])
+
+
+def _op(response: dict[str, Any]) -> dict[str, Any]:
+    op = response.get("op_result") or next(iter(response.values()), {})
+    return op if isinstance(op, dict) else {}
+
+
+def parse_answer(text: str, schema: dict[str, Any]) -> dict[str, Any] | None:
+    """The last JSON object of a final message that has the schema's required keys."""
+    candidates = [m.group(1) for m in FENCE.finditer(text)]
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        candidates.append(text[start:end + 1])
+    required = schema.get("required", [])
+    for raw in reversed(candidates):
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and all(k in value for k in required):
+            return value
+    return None
+
+
+def instructions(req: AgentRequest, *, first: bool) -> str:
+    rules = [
+        f"This task's workspace is {req.cwd}: work there, and give file paths relative to it, as the task "
+        "describes them.",
+        "You are one step of Review Agent, running in a Claude Code desktop session that Muster started. "
+        "Nobody watches this session: do not ask questions, and do not use browser, computer-use or other "
+        "interactive tools.",
+        "Review Agent's own tools (mcp__review__*, such as sandbox_exec, the memory tools and the integration "
+        "tools) are not available here. Where the task asks for them, work from the code instead, and say what "
+        "you could not check. Read a diff with git, one file or a few at a time.",
+        "Where the task names a project-reviewer subagent, start a general-purpose subagent and tell it to review "
+        "only: it changes nothing, reads every file you give it and reports candidate findings to you.",
+        (f"You may change files only inside {req.cwd}, as the task asks." if req.writable else
+         "Do not change any file, and run only commands that read."),
+    ]
+    tail = ("End your final message with exactly one ```json fenced block holding a JSON object that matches "
+            "this JSON Schema; nothing after it:\n```json\n"
+            + json.dumps(req.output_schema, ensure_ascii=False) + "\n```")
+    head = (req.system_prompt + "\n\n---\n\n") if first else ""
+    return head + "\n".join(f"- {r}" for r in rules) + "\n\n" + req.prompt + "\n\n" + tail
+
+
+def _busy(op: dict[str, Any]) -> bool:
+    message = str(op.get("message", ""))
+    return (op.get("status") not in APPLIED and NOT_SENT in message
+            and not any(p in message for p in PERMANENT))
+
+
+def write_instructions(req: AgentRequest, *, first: bool) -> str:
+    """Put the step's instructions in a file; return the message that names it."""
+    folder = Path(req.cwd) / ".review-logs" / "desktop"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{req.stage}-{uuid.uuid4().hex[:8]}.md"
+    path.write_text(instructions(req, first=first), encoding="utf-8")
+    return (f"Read the whole file {path} and carry out the instructions in it. "
+            "They are this step's complete task, including the form of your final message.")
+
+
+class DesktopAgentRunner:
+    engine = "claude"
+
+    def __init__(self, cfg: Config, muster: Muster | None = None, *,
+                 clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> None:
+        self.cfg = cfg
+        self.sleep = sleep
+        self.muster = muster or Muster(cfg.desktop.muster)
+        self.clock = clock
+
+    def prepare(self, cwd: Path) -> None:
+        """Auto permission mode for sessions in cwd (the workspaces' folder, not a repository)."""
+        path = cwd / ".claude" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        body = json.dumps({"permissions": {"defaultMode": "auto"}}, indent=2) + "\n"
+        if not path.is_file() or path.read_text() != body:
+            path.write_text(body)
+
+    async def run(self, req: AgentRequest) -> AgentResult:
+        d = self.cfg.desktop
+        began = self.clock()
+        session = req.resume[len(PREFIX):] if req.resume and req.resume.startswith(PREFIX) else None
+        mirror = Mirror(Path(d.transcripts), session or "")
+        try:
+            if session is None:
+                self.prepare(Path(d.directory))
+                req.log("claude", "stage", f"{req.stage}: starting a Claude desktop session")
+                op = await self._dispatch(req, {"create": {
+                    "provider": "claude", "directory": d.directory,
+                    "prompt": write_instructions(req, first=True), "model": d.model, "effort": d.effort}})
+                baseline = None
+            else:
+                baseline = await self._last_id(session)
+                mirror.skip()
+                req.log("claude", "stage", f"{req.stage}: continuing in Claude desktop session {session[:8]}")
+                op = await self._dispatch(req, {"send": {
+                    "session": session, "text": write_instructions(req, first=False)}})
+            if op.get("status") not in APPLIED:
+                return self._failed(req, session, f"Muster did not {'send to' if session else 'create'} the desktop "
+                                    f"session ({op.get('status')}): {op.get('message', '')}")
+            session = session or op.get("result_id") or ""
+            if not session:
+                return self._failed(req, None, "Muster created a desktop session but did not name it")
+            mirror.session = session
+            text, error = await self._wait(req, session, baseline, self.clock(), mirror)
+            await self._finish(req, mirror)
+        except (MusterError, OSError, asyncio.TimeoutError) as exc:
+            if req.coverage is not None and not mirror.seen:
+                req.coverage.unwatch("claude")
+            return self._failed(req, session, f"{type(exc).__name__}: {exc}", mirror=mirror)
+        if error:
+            return self._failed(req, session, error, text=text, mirror=mirror)
+        structured = parse_answer(text, req.output_schema)
+        return AgentResult(
+            ok=structured is not None, subtype="success" if structured is not None else "error_desktop_output",
+            structured=structured, text=text, session_id=PREFIX + session, cost_usd=0.0,
+            duration_ms=int((self.clock() - began) * 1000), uses=self._uses(mirror),
+            num_turns=mirror.turns, model_usage=mirror.tokens() or None,
+            errors=[] if structured is not None else
+            ["the desktop session's final message had no JSON object matching the step's schema"],
+        )
+
+    async def _dispatch(self, req: AgentRequest, action: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """Create or send, asking again while the Claude window is busy.
+
+        Only a refusal that says nothing was sent is repeated. Any other
+        answer, an unknown outcome above all, could start the turn twice.
+        """
+        d = self.cfg.desktop
+        (kind, request), = action.items()
+        started, told = self.clock(), ""
+        while True:
+            op = _op(await self.muster.call({"agent_dispatch": {"action": {kind: {
+                "grant": d.grant, "request": {"op_id": f"review-agent-{uuid.uuid4()}", **request}}}}}))
+            if not _busy(op) or self.clock() - started + d.busy_retry_s > d.busy_wait_s:
+                return op
+            if op.get("message") != told:
+                told = str(op.get("message"))
+                req.log("claude", "stage", f"the Claude window is busy ({told}); asking again every "
+                        f"{d.busy_retry_s:g} s for up to {d.busy_wait_s // 60} min")
+            await self.sleep(d.busy_retry_s)
+
+    async def _last_id(self, session: str) -> str | None:
+        messages = await self._messages(session, 5)
+        return messages[-1]["id"] if messages else None
+
+    async def _messages(self, session: str, tail: int) -> list[dict[str, Any]]:
+        response = await self.muster.call({"agent_messages": {"session": session, "tail": tail}})
+        return list(next(iter(response.values()), {}).get("messages", []))
+
+    async def _state(self, session: str) -> str:
+        response = await self.muster.call({"agent_list": {"limit": 500, "provider": "claude"}})
+        for s in next(iter(response.values()), {}).get("sessions", []):
+            if s.get("id") == session:
+                return s.get("state") or "unknown"
+        return "unknown"
+
+    async def _wait(self, req: AgentRequest, session: str, baseline: str | None,
+                    started: float, mirror: Mirror) -> tuple[str, str | None]:
+        """The turn's final message once the session is idle again, or an error."""
+        d = self.cfg.desktop
+        waiting_since: float | None = None
+        while True:
+            await asyncio.sleep(d.poll_s)
+            mirror.poll(req)
+            state = await self._state(session)
+            if state == "waiting_approval":
+                waiting_since = waiting_since or self.clock()
+                if self.clock() - waiting_since > 300:
+                    await self._interrupt(session)
+                    return "", "the desktop session waited 5 minutes for a permission or question nobody answers"
+            else:
+                waiting_since = None
+            if state in ("idle", "ended"):
+                messages = await self._messages(session, 40)
+                ids = [m.get("id") for m in messages]
+                newer = messages[ids.index(baseline) + 1:] if baseline in ids else messages
+                finals = [m for m in newer if m.get("role") == "assistant" and m.get("kind") == "text"
+                          and m.get("phase") != "reasoning" and m.get("text")]
+                if finals:
+                    return finals[-1]["text"], None
+                if state == "ended":
+                    return "", "the desktop session ended without a final message"
+            if self.clock() - started > d.turn_timeout_s:
+                await self._interrupt(session)
+                return "", f"the desktop session did not finish within {d.turn_timeout_s} s"
+
+    async def _finish(self, req: AgentRequest, mirror: Mirror) -> None:
+        """Copy the turn's last lines, and say whether its tool calls were seen."""
+        for wait in SETTLE_S:
+            if wait:
+                await self.sleep(wait)
+            mirror.poll(req)
+            if mirror.settled:
+                break
+        if not mirror.seen:
+            req.log("claude", "error", f"no record of desktop session {mirror.session[:8]} under "
+                    f"{mirror.projects}; its tool calls and tokens are unknown")
+        if req.coverage is not None:
+            (req.coverage.watch if mirror.seen else req.coverage.unwatch)("claude")
+
+    async def _interrupt(self, session: str) -> None:
+        try:
+            await self.muster.call({"agent_interrupt": {"session": session}})
+        except MusterError as exc:
+            log.warning("could not interrupt desktop session %s: %s", session, exc)
+
+    def _uses(self, mirror: Mirror | None = None) -> list[dict[str, Any]]:
+        """Tokens per model. They are on the app's own sign-in: never the budget's."""
+        tokens = mirror.tokens() if mirror else {}
+        if not tokens:
+            return [Use(engine="claude", model=f"desktop/{self.cfg.desktop.model or 'app'}", budget=False).as_dict()]
+        return [replace(meter.priced(self.cfg, engine="claude", model=f"desktop/{model}", usd=0.0, **counts),
+                        budget=False).as_dict() for model, counts in tokens.items()]
+
+    def _failed(self, req: AgentRequest, session: str | None, error: str, *, text: str = "",
+                mirror: Mirror | None = None) -> AgentResult:
+        req.log("claude", "error", error)
+        return AgentResult(ok=False, subtype="error_desktop", structured=None, text=text,
+                           session_id=PREFIX + session if session else None, cost_usd=0.0, errors=[error],
+                           uses=self._uses(mirror))
+
+
+# CatBoss's answer once the key's own spend cap is reached. That cap can be
+# reached while the balance the budget is calibrated against still has money.
+SPEND_CAP = "spend cap reached"
+
+
+def _out_of_money(result: AgentResult) -> bool:
+    return not result.ok and (result.subtype == "error_max_budget_usd"
+                              or any(SPEND_CAP in e for e in result.errors))
+
+
+class FallbackRunner:
+    """The Agent SDK first; a desktop session when the budget runs short.
+
+    With always, a task's own session is on the desktop from the start, and
+    only the checks of single findings still prefer the SDK.
+    """
+
+    engine = "claude"
+
+    def __init__(self, sdk: AgentRunner, desktop: AgentRunner, short: Callable[[], bool], *,
+                 always: bool = False) -> None:
+        self.sdk, self.desktop, self.short, self.always = sdk, desktop, short, always
+
+    async def run(self, req: AgentRequest) -> AgentResult:
+        always = self.always and req.stage != "verify"
+        if req.resume and req.resume.startswith(PREFIX):
+            # A new round goes back to the SDK when there is budget again; a
+            # later step of the same task stays in its desktop session.
+            if req.stage == "review" and not always and not self.short():
+                return await self.sdk.run(replace(req, resume=None))
+            return await self.desktop.run(req)
+        if req.stage == "catch_up":   # after a review on the SDK
+            # It sums up the whole review, which a new session has not seen.
+            return await self.sdk.run(req)
+        if always:
+            return await self.desktop.run(replace(req, resume=None))
+        if self.short():
+            req.log("claude", "stage", "too little budget left; using a Claude desktop session")
+            return await self.desktop.run(replace(req, resume=None))
+        result = await self.sdk.run(req)
+        if not _out_of_money(result):
+            return result
+        reason = ("the gateway's spend cap is reached" if result.subtype != "error_max_budget_usd"
+                  else "; ".join(result.errors))
+        req.log("claude", "stage", f"{reason}; continuing in a Claude desktop session")
+        fallback = await self.desktop.run(replace(req, resume=None))
+        return replace(fallback, cost_usd=result.cost_usd + fallback.cost_usd, uses=result.uses + fallback.uses)

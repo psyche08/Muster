@@ -1,0 +1,41 @@
+[
+  {
+    "id": 3,
+    "project": "api",
+    "requirement": null,
+    "kind": "hotspot",
+    "content": "Old mobile builds call /item without an id",
+    "tags": "",
+    "source": "agent",
+    "status": "pending",
+    "confidence": 1.0,
+    "hits": 0,
+    "proposal": "review-agent/knowledge-20261217-142415"
+  },
+  {
+    "id": 2,
+    "project": "api",
+    "requirement": null,
+    "kind": "decision",
+    "content": "Ids are UUIDs.",
+    "tags": "",
+    "source": "repo",
+    "status": "active",
+    "confidence": 1.0,
+    "hits": 1,
+    "proposal": ""
+  },
+  {
+    "id": 1,
+    "project": null,
+    "requirement": null,
+    "kind": "convention",
+    "content": "Errors are returned as problem+json.",
+    "tags": "",
+    "source": "repo",
+    "status": "active",
+    "confidence": 1.0,
+    "hits": 1,
+    "proposal": ""
+  }
+]

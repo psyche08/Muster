@@ -1,0 +1,34 @@
+{
+  "reviews": [
+    {
+      "key": "pr:api#11",
+      "status": "open",
+      "updated_at": "2026-12-17T14:24:15Z",
+      "title": "Rename id to user_id",
+      "requirement": "REQ-42",
+      "verdict": "request_changes",
+      "open": 1,
+      "running": false
+    }
+  ],
+  "queued": 0,
+  "running": 0,
+  "version": "0.3.0",
+  "engines": [
+    "claude",
+    "codex"
+  ],
+  "projects": [
+    "api",
+    "web"
+  ],
+  "language": "English",
+  "budget": {
+    "cycle_start": "2026-12-01T00:00:00Z",
+    "cycle_end": "2027-01-01T00:00:00Z",
+    "limit_usd": 100.0,
+    "spent_usd": 0.8,
+    "reserve_usd": 0.0,
+    "remaining_usd": 99.2
+  }
+}

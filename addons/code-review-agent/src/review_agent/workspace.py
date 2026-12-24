@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import ProjectConfig
@@ -51,6 +51,8 @@ class ChangeSet:
     incremental_files: list[tuple[str, str]] | None  # since previous_head, None = first round
     rewritten: bool                          # previous head is not an ancestor (force push / rebase)
     stat: str
+    # Lines added and removed per file, base..head; 0 for a binary file.
+    lines: dict[str, int] = field(default_factory=dict)
 
     @property
     def has_new_commits(self) -> bool:
@@ -82,7 +84,7 @@ class Workspaces:
         mirror = self.ensure_mirror(project)
         refspecs = ["+refs/heads/*:refs/heads/*"]
         if pr is not None and cfg.fetch_pr_refs:
-            refspecs.append(f"+refs/pull/{pr}/head:refs/review/pr/{pr}")
+            refspecs.append(f"+{cfg.pr_ref.format(pr=pr)}:refs/review/pr/{pr}")
         try:
             git("fetch", "--quiet", "--prune", "origin", *refspecs, git_dir=mirror)
         except GitError:
@@ -124,6 +126,11 @@ class Workspaces:
                     continue
         raise GitError(f"{project} PR #{pr}: no head_sha in the event and no fetchable head ref")
 
+    def default_head(self, project: str) -> str:
+        """Fetch and return the head of the project's default branch."""
+        self.fetch(project)
+        return self.resolve(project, f"refs/heads/{self.projects[project].default_branch}")
+
     def merge_base(self, project: str, base_ref: str, head: str) -> str:
         base = base_ref if base_ref.startswith("refs/") or SHA.match(base_ref) else f"refs/heads/{base_ref}"
         return git("merge-base", base, head, git_dir=self.mirror(project)).strip()
@@ -149,7 +156,7 @@ class Workspaces:
         return path
 
     def name_status(self, project: str, a: str, b: str) -> list[tuple[str, str]]:
-        out = git("diff", "--name-status", "--no-renames", a, b, git_dir=self.mirror(project))
+        out = git("-c", "core.quotePath=false", "diff", "--name-status", "--no-renames", a, b, git_dir=self.mirror(project))
         rows = []
         for line in out.splitlines():
             if "\t" in line:
@@ -158,7 +165,7 @@ class Workspaces:
         return rows
 
     def diff(self, project: str, a: str, b: str, *, path: str | None = None, max_chars: int = 60000) -> str:
-        args = ["diff", "--no-color", "--unified=5", a, b]
+        args = ["-c", "core.quotePath=false", "diff", "--no-color", "--unified=5", a, b]
         if path:
             args += ["--", path]
         out = git(*args, git_dir=self.mirror(project))
@@ -168,6 +175,15 @@ class Workspaces:
 
     def stat(self, project: str, a: str, b: str) -> str:
         return git("diff", "--shortstat", a, b, git_dir=self.mirror(project)).strip()
+
+    def line_counts(self, project: str, a: str, b: str) -> dict[str, int]:
+        out = git("-c", "core.quotePath=false", "diff", "--numstat", "--no-renames", a, b,
+                  git_dir=self.mirror(project))
+        counts = {}
+        for line in out.splitlines():
+            added, removed, path = line.split("\t", 2)
+            counts[path] = 0 if added == "-" else int(added) + int(removed)
+        return counts
 
     def changeset(self, project: str, *, pr: int, base_ref: str, head_sha: str,
                   previous_head: str | None) -> ChangeSet:
@@ -184,7 +200,7 @@ class Workspaces:
         return ChangeSet(
             project=project, pr=pr, base_sha=base, head_sha=head_sha, previous_head=previous_head,
             files=files, incremental_files=incremental, rewritten=rewritten,
-            stat=self.stat(project, base, head_sha),
+            stat=self.stat(project, base, head_sha), lines=self.line_counts(project, base, head_sha),
         )
 
     def remove_review(self, review_key: str) -> None:

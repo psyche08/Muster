@@ -7,11 +7,14 @@ Three scopes share one table:
   of one repository;
 * requirement: cross-project contracts noted while reviewing one requirement.
 
-Memories come from three sources. People add them with the CLI ("human").
+Memories come from four sources. People add them with the CLI ("human").
 Review feedback adds them ("feedback"), for example when a finding is judged
 a false positive. The agent may propose them ("agent"); because the agent
 reads untrusted PR content, its proposals stay "pending" until a person
-approves them unless the configuration says otherwise.
+approves them unless the configuration says otherwise. With a knowledge
+repository (knowledge_repo.py), its reviewed content is imported as "repo"
+memories, and the others are proposed to it in a pull request; `proposal`
+names the branch a memory was proposed on.
 """
 
 from __future__ import annotations
@@ -21,10 +24,11 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Iterable
 
+from .config import REQUIREMENT_ID
 from .store import Store
 
 KINDS = ("convention", "pattern", "false_positive", "decision", "contract", "hotspot", "note")
-SOURCES = ("human", "feedback", "agent")
+SOURCES = ("human", "feedback", "agent", "repo")
 STATUSES = ("active", "pending", "archived")
 _WORD = re.compile(r"[A-Za-z0-9_]{3,}")
 
@@ -41,13 +45,14 @@ class Memory:
     status: str
     confidence: float
     hits: int
+    proposal: str = ""
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> "Memory":
         return cls(
             id=row["id"], project=row["project"], requirement=row["requirement"], kind=row["kind"],
             content=row["content"], tags=row["tags"], source=row["source"], status=row["status"],
-            confidence=row["confidence"], hits=row["hits"],
+            confidence=row["confidence"], hits=row["hits"], proposal=row["proposal"],
         )
 
     def render(self) -> str:
@@ -79,6 +84,8 @@ class MemoryStore:
             raise ValueError(f"memory kind must be one of {KINDS}")
         if source not in SOURCES or status not in STATUSES:
             raise ValueError("invalid memory source or status")
+        if requirement is not None and not REQUIREMENT_ID.match(requirement):
+            raise ValueError("requirement ids use letters, digits, '.', '_' and '-'")
         content = " ".join(content.split())
         if not content:
             raise ValueError("memory content is empty")
@@ -103,6 +110,25 @@ class MemoryStore:
         )
         return int(cur.lastrowid)
 
+    def adopt(self, content: str, *, kind: str, project: str | None, requirement: str | None) -> int:
+        """Make a memory match a line of the knowledge repository: active, source repo."""
+        content = " ".join(content.split())
+        row = self.db.execute(
+            "SELECT id FROM memories WHERE kind=? AND content=? AND project IS ? AND requirement IS ?",
+            (kind, content, project, requirement),
+        ).fetchone()
+        if row:
+            self.db.execute("UPDATE memories SET source='repo', status='active', confidence=1.0, proposal='' "
+                            "WHERE id=?", (row["id"],))
+            return int(row["id"])
+        return self.add(content, kind=kind, project=project, requirement=requirement, source="repo")
+
+    def set_proposal(self, memory_ids: Iterable[int], proposal: str) -> None:
+        ids = list(memory_ids)
+        if ids:
+            self.db.execute(f"UPDATE memories SET proposal=? WHERE id IN ({','.join('?' * len(ids))})",
+                            (proposal, *ids))
+
     def set_status(self, memory_id: int, status: str) -> bool:
         if status not in STATUSES:
             raise ValueError(f"status must be one of {STATUSES}")
@@ -112,14 +138,16 @@ class MemoryStore:
         row = self.db.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
         return Memory.from_row(row) if row else None
 
-    def list(self, *, status: str | None = "active", project: str | None = None, limit: int = 100) -> list[Memory]:
+    def list(self, *, status: str | None = "active", project: str | None = None, limit: int = 100,
+             source: str | None = None, proposal: str | None = None) -> list[Memory]:
         sql, args = "SELECT * FROM memories WHERE 1=1", []
-        if status:
-            sql += " AND status=?"
-            args.append(status)
-        if project:
-            sql += " AND project=?"
-            args.append(project)
+        # proposal="" selects memories not proposed yet; the other filters ignore empty values.
+        filters = {"status": status or None, "project": project or None, "source": source or None,
+                   "proposal": proposal}
+        for column, value in filters.items():
+            if value is not None:
+                sql += f" AND {column}=?"
+                args.append(value)
         sql += " ORDER BY id DESC LIMIT ?"
         args.append(limit)
         return [Memory.from_row(r) for r in self.db.execute(sql, args).fetchall()]

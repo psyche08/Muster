@@ -109,7 +109,7 @@ async def test_feedback_suppresses_repeat_and_learns(setup, repos):
     assert len(store.findings("pr:api#3", ("open",))) == 0
 
 
-async def test_comment_trigger_and_requirement_linkage(setup, repos):
+async def test_requirement_links_prs_but_each_keeps_its_session(setup, repos):
     cfg, store, runner, orch = setup
     api_head = repos["api"].commit({"server.py": "def handler(req):\n    return {'user_id': req.id}\n"},
                                    "rename field", branch="feat")
@@ -117,9 +117,10 @@ async def test_comment_trigger_and_requirement_linkage(setup, repos):
                                    branch="feat")
 
     runner.script.append(lambda req: output(findings=[finding("api", "Field rename breaks clients")]))
-    await emit(orch, "pr.opened", {"project": "api", "pr": 11, "head_sha": api_head})
+    await emit(orch, "pr.opened", {"project": "api", "pr": 11, "head_sha": api_head, "title": "Rename id"})
+    api_finding = store.findings("pr:api#11", ("open",))[0]
 
-    # A plain comment is stored for the next round, without a model call.
+    # A plain comment is stored for the PR's next round, without a model call.
     plain = await emit(orch, "pr.comment", {"project": "api", "pr": 11, "author": "dev-a",
                                             "body": "The web PR follows in example-org/web#5"})
     assert plain.status == "done" and len(runner.requests) == 1
@@ -128,40 +129,60 @@ async def test_comment_trigger_and_requirement_linkage(setup, repos):
         "requirement": "REQ-42", "title": "Rename id to user_id", "description": "API and web move together.",
         "prs": [{"project": "api", "pr": 11}, {"project": "web", "pr": 5, "head_sha": web_head}]})
     assert link.status == "done" and "api#11" in link.message and "web#5" in link.message
-    moved = store.findings("req:REQ-42", ("open",))
-    assert [f["title"] for f in moved] == ["Field rename breaks clients"]
 
-    async def joint(req):
-        assert "Requirement REQ-42" in req.prompt and "### api" in req.prompt and "### web" in req.prompt
-        assert "The web PR follows" in req.prompt  # stored comment reaches the round
-        assert "review was requested in a comment" in req.prompt
-        diff = await req.tools.get_diff({"project": "web"})
+    async def web_round(req):
+        assert req.prompt.startswith("# Review pr:web#5, round 1") and req.resume is None
+        assert "Requirement REQ-42" in req.prompt and "review was requested in a comment" in req.prompt
+        assert "### api (worktree ./api) - linked PR of the same requirement #11" in req.prompt
+        assert "Latest review of the other PRs of this requirement" in req.prompt and 'api#11 "Rename id"' \
+            in req.prompt
+        assert "The web PR follows" not in req.prompt  # api#11's comments stay in api#11's session
+        diff = await req.tools.get_diff({"project": "api"})
         assert "user_id" in diff["content"][0]["text"]
         run = await req.tools.sandbox_run({"project": "api", "step": "build"})
         assert "PASSED" in run["content"][0]["text"]
-        bad = await req.tools.get_diff({"project": "mobile"})
-        assert bad.get("is_error")
+        assert (await req.tools.get_diff({"project": "mobile"})).get("is_error")
         return output(
             verdict="approve",
-            previous_findings=[{"id": moved[0]["id"], "status": "obsolete", "note": "web#5 updates the client"}],
+            findings=[finding("api", "Old field name still in docstring"),
+                      finding("web", "getId has no test", file="client.js", line=1, severity="minor",
+                              category="tests")],
             cross_project=[{"from_project": "api", "to_project": "web", "contract": "GET /item id field",
                             "risk": "low", "detail": "Both sides use user_id."}],
             checks=[{"target": "api", "command": "build", "status": "passed", "summary": "ok"}])
 
-    runner.script.append(joint)
+    runner.script.append(web_round)
     out = await emit(orch, "pr.comment", {"project": "web", "pr": 5, "author": "dev-b",
                                           "body": "/review please check both"})
     assert out.status == "done", out.message
-    assert out.review_key == "req:REQ-42" and out.verdict == "approve"
-    assert not store.findings("req:REQ-42", ("open",))
-    md = (cfg.state_dir / "reports" / "req-REQ-42" / "round-1.md").read_text()
+    assert out.review_key == "pr:web#5" and out.verdict == "approve"
+    assert out.details["reconcile"]["other_projects"] == 1  # the api finding is api#11's to raise
+    assert [f["title"] for f in store.findings("pr:web#5")] == ["getId has no test"]
+    assert [f["id"] for f in store.findings("pr:api#11", ("open",))] == [api_finding["id"]]
+    md = (cfg.state_dir / "reports" / "pr-web-5" / "round-1.md").read_text()
+    assert "Reviewed: web#5" in md and "context: api#11" in md
     assert "Cross-project contracts" in md and "sandbox api:build: passed" in md
 
-    # Closing both PRs as merged closes the requirement review.
-    await emit(orch, "pr.closed", {"project": "api", "pr": 11, "merged": True})
-    assert store.get_review("req:REQ-42")["status"] == "open"
+    # Reviewing the requirement runs a round in each PR's own session.
+    def next_round(req):
+        if req.prompt.startswith("# Review pr:api#11, round 2"):
+            assert req.resume == "sess-1" and "The web PR follows" in req.prompt
+            assert 'web#5 "' in req.prompt  # web#5's review is now requirement knowledge
+            return output(verdict="approve", previous_findings=[
+                {"id": api_finding["id"], "status": "resolved", "note": "web#5 updates the client"}])
+        assert req.prompt.startswith("# Review pr:web#5, round 2") and req.resume == "sess-2"
+        return output(verdict="approve")
+
+    runner.script += [next_round, next_round]
+    both = await emit(orch, "requirement.review", {"requirement": "REQ-42"})
+    assert both.status == "done" and "pr:api#11: done" in both.message and "pr:web#5: done" in both.message
+    assert not store.findings("pr:api#11", ("open",))
+
+    # Closing one PR closes only its own review.
     closed = await emit(orch, "pr.closed", {"project": "web", "pr": 5, "merged": True})
-    assert "closed" in closed.message and store.get_review("req:REQ-42")["status"] == "closed"
+    assert "review pr:web#5 closed" in closed.message
+    assert store.get_review("pr:web#5")["status"] == "closed"
+    assert store.get_review("pr:api#11")["status"] == "open"
 
 
 async def test_budget_exhaustion_defers_until_next_cycle(setup, repos, clock):
@@ -201,12 +222,16 @@ async def test_failed_agent_round_records_spend(setup, repos):
 
         async def run(self, req):
             return AgentResult(ok=False, subtype="error_max_budget_usd", structured=None, text="", session_id="s",
-                               cost_usd=2.1, errors=["budget"])
+                               cost_usd=2.1, errors=["Claude's review step reached its cap of $1.20 and stopped "
+                                                     "after $2.10"])
 
     orch.runner = Broken()
     head = repos["api"].commit({"server.py": "b = 1\n"}, "c", branch="feat")
     out = await emit(orch, "pr.opened", {"project": "api", "pr": 4, "head_sha": head})
-    assert out.status == "failed" and "error_max_budget_usd" in out.message
+    # The step's cap is told apart from the round's budget, and how it is split.
+    assert out.status == "failed" and "review step reached its cap of $1.20" in out.message
+    assert "This round had $2.00 (budget.per_round_usd $2.00)" in out.message
+    assert "review 60% / challenge 15% / synthesis 25%" in out.message and "error_max_budget_usd" not in out.message
     assert orch.ledger.status().spent_usd == pytest.approx(2.1)
     assert store.rounds("pr:api#4")[0]["status"] == "failed"
 
@@ -223,6 +248,25 @@ def test_invalid_events_are_rejected(setup):
         orch.emit("review.feedback", {"finding": "F-1", "verdict": "maybe"})
     with pytest.raises(EventError):
         orch.emit("unknown.type", {})
+    with pytest.raises(EventError):  # the knowledge repository names a file after it
+        orch.emit("pr.opened", {"project": "api", "pr": 1, "requirement": "../x"})
     a, created = orch.emit("requirement.review", {"requirement": "REQ-1"}, delivery_id="d-1")
     b, created_again = orch.emit("requirement.review", {"requirement": "REQ-1"}, delivery_id="d-1")
     assert a == b and created and not created_again
+
+
+async def test_budget_exhaustion_runs_on_the_desktop_when_enabled(tmp_path, repos, clock):
+    cfg = make_config(tmp_path, repos, desktop={"enabled": True})
+    store = Store(cfg.state_dir / "review-agent.db", clock=clock)
+    sdk, desktop = FakeRunner(), FakeRunner()
+    orch = Orchestrator(cfg, store, sdk, desktop_runner=desktop)
+    try:
+        orch.ledger.record(review_key=None, round_no=None, auth_mode="api_key", cost_usd=9.8)
+        head = repos["api"].commit({"server.py": "y = 1\n"}, "c", branch="feat")
+        desktop.script.append(lambda req: output(verdict="approve"))
+        out = await emit(orch, "pr.opened", {"project": "api", "pr": 9, "head_sha": head})
+        assert out.status == "done" and out.verdict == "approve"
+        assert not sdk.requests and len(desktop.requests) == 1
+        assert desktop.requests[0].resume is None
+    finally:
+        store.close()

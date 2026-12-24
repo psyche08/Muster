@@ -1,0 +1,10 @@
+{
+  "repo": "/Users/developer/review-agent-demo/upstream/knowledge",
+  "branch": "main",
+  "proposal": {
+    "branch": "review-agent/knowledge-20261217-142415"
+  },
+  "synced_at": "2026-12-17T14:24:36Z",
+  "error": null,
+  "not_proposed": 0
+}

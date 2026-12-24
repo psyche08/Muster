@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "review-agent"
-version = "0.1.0"
-description = "Event-driven, multi-round, multi-project code review agent built on the Claude Agent SDK"
+version = "0.3.0"
+description = "Multi-round, multi-project code review agent: Claude Agent SDK and Codex SDK reviewers, a knowledge base and a local app"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "See repository LICENSE" }
@@ -14,6 +14,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# The second reviewer (review.engines = ["claude", "codex"]); carries the Codex CLI.
+codex = ["openai-codex>=0.178"]
 test = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 [project.scripts]
@@ -21,6 +23,12 @@ review-agent = "review_agent.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# The web UI and the review kit (skills and vendored guidance). The plugin
+# manifest sits in a dot directory, which a ** glob does not match.
+review_agent = ["web/*.html", "review_kit/*.md", "review_kit/.claude-plugin/plugin.json",
+                "review_kit/licenses/*", "review_kit/skills/**/*.md", "review_kit/rules/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

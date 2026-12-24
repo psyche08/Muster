@@ -7,13 +7,16 @@ resumed for context, but every round's prompt is rebuilt from these tables.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sqlite3
+import unicodedata
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -151,7 +154,49 @@ CREATE TABLE IF NOT EXISTS leases (
     owner TEXT NOT NULL,
     expires_at TEXT NOT NULL
 );
+
+-- The PR session's conversation with the operator (app messages and the
+-- agent's replies). Rounds are listed from the rounds table.
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    review_key TEXT NOT NULL,
+    role TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_review ON messages(review_key, id);
+
+-- Knowledge kept per PR after each completed round: what it does, its
+-- design decision and the files it touches (to find later PRs on the same
+-- code).
+CREATE TABLE IF NOT EXISTS pr_contexts (
+    project TEXT NOT NULL,
+    pr INTEGER NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    design TEXT NOT NULL DEFAULT '{}',
+    files TEXT NOT NULL DEFAULT '[]',
+    verdict TEXT NOT NULL DEFAULT '',
+    round INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project, pr)
+);
+
+-- Small runtime state, such as when the knowledge repository was last synced.
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
+
+# Columns added after the first release, for databases created before them.
+MIGRATIONS = (
+    ("findings", "provenance", "TEXT NOT NULL DEFAULT ''"),
+    ("reviews", "codex_thread_id", "TEXT"),
+    ("findings", "verification", "TEXT NOT NULL DEFAULT ''"),
+    ("memories", "proposal", "TEXT NOT NULL DEFAULT ''"),
+    ("spend", "uses", "TEXT"),
+)
 
 FTS_SCHEMA = """
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
@@ -182,8 +227,30 @@ def iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def local(value: datetime | str | None) -> str:
+    """A time for people to read: this computer's local time, with its offset.
+    The database keeps UTC (iso); text shown to people uses this."""
+    if not value:
+        return ""
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone().strftime("%Y-%m-%d %H:%M %z")
+
+
 def parse_iso(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def fingerprint(project: str, file: str, category: str, title: str) -> str:
+    """Identifies a finding across rounds: its place and the words of its title, in any language."""
+    words = " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", title).casefold()))
+    raw = f"{project}|{file}|{category}|{words}"
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+# Bump when fingerprint() changes: stored findings are then computed again.
+FINGERPRINT_VERSION = "2"
 
 
 class Store:
@@ -197,14 +264,43 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        for table, column, decl in MIGRATIONS:
+            columns = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            if column not in columns:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
         try:
             self.db.executescript(FTS_SCHEMA)
             self.has_fts = True
         except sqlite3.OperationalError:
             self.has_fts = False
+        if self.get_meta("fingerprint_version") != FINGERPRINT_VERSION:
+            self._refresh_fingerprints()
+
+    def _refresh_fingerprints(self) -> None:
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            for r in self.db.execute("SELECT id, project, file, category, title FROM findings").fetchall():
+                self.db.execute("UPDATE findings SET fingerprint=? WHERE id=?",
+                                (fingerprint(r["project"], r["file"], r["category"], r["title"]), r["id"]))
+            self.set_meta("fingerprint_version", FINGERPRINT_VERSION)
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
 
     def now(self) -> str:
         return iso(self.clock())
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str | None) -> None:
+        if value is None:
+            self.db.execute("DELETE FROM meta WHERE key=?", (key,))
+        else:
+            self.db.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                            (key, value))
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -296,6 +392,29 @@ class Store:
         ).fetchone()
         return int(row["id"]) if row else None
 
+    def recover_orphans(self, host: str, alive: Callable[[int], bool]) -> list[str]:
+        """Free the reviews of this host's workers that stopped mid-event (say, the app was quit).
+
+        Their leases are released, their events queued again and their
+        unfinished rounds marked failed, so the review does not wait for the
+        lease to expire.
+        """
+        now = self.now()
+        freed: list[str] = []
+        with self.tx() as db:
+            for row in db.execute("SELECT key, owner FROM leases").fetchall():
+                owner_host, _, pid = row["owner"].rpartition(":")
+                if owner_host != host or not pid.isdigit() or alive(int(pid)):
+                    continue
+                key = row["key"]
+                db.execute("DELETE FROM leases WHERE key=?", (key,))
+                db.execute("UPDATE events SET status='queued', updated_at=? WHERE status='running' AND subject=?",
+                           (now, key.removeprefix("pr:")))
+                db.execute("UPDATE rounds SET status='failed', error=?, finished_at=? "
+                           "WHERE review_key=? AND status='running'", ("interrupted: the worker stopped", now, key))
+                freed.append(key)
+        return freed
+
     def requeue_stale_running(self, older_than: timedelta) -> int:
         """Return events left 'running' by a crashed process to the queue."""
         cutoff = iso(self.clock() - older_than)
@@ -345,7 +464,7 @@ class Store:
 
     # ---- reviews and rounds ---------------------------------------------------
 
-    def ensure_review(self, key: str, kind: str) -> sqlite3.Row:
+    def ensure_review(self, key: str, kind: str = "pr") -> sqlite3.Row:
         now = self.now()
         self.db.execute(
             "INSERT INTO reviews(key, kind, created_at, updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING",
@@ -362,7 +481,7 @@ class Store:
         return self.db.execute("SELECT * FROM reviews ORDER BY updated_at DESC").fetchall()
 
     def set_review(self, key: str, **fields: Any) -> None:
-        allowed = {"status", "session_id"}
+        allowed = {"status", "session_id", "codex_thread_id"}
         fields = {k: v for k, v in fields.items() if k in allowed}
         if not fields:
             return
@@ -409,18 +528,19 @@ class Store:
         fid = self.new_finding_id()
         self.db.execute(
             "INSERT INTO findings(id, review_key, fingerprint, project, pr, file, line, severity, category, title, "
-            "detail, suggestion, status, first_round, last_round, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "detail, suggestion, provenance, verification, status, first_round, last_round, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 fid, review_key, f["fingerprint"], f["project"], f.get("pr"), f.get("file", ""), f.get("line"),
                 f["severity"], f["category"], f["title"], f.get("detail", ""), f.get("suggestion", ""),
-                OPEN, round_no, round_no, self.now(),
+                f.get("provenance", ""), f.get("verification", ""), OPEN, round_no, round_no, self.now(),
             ),
         )
         return fid
 
     def update_finding(self, finding_id: str, **fields: Any) -> None:
         allowed = {"file", "line", "severity", "category", "title", "detail", "suggestion", "status",
-                   "last_round", "resolution_note", "review_key", "fingerprint"}
+                   "last_round", "resolution_note", "fingerprint", "provenance", "verification"}
         fields = {k: v for k, v in fields.items() if k in allowed}
         if not fields:
             return
@@ -446,9 +566,6 @@ class Store:
             "SELECT * FROM findings WHERE review_key=? AND fingerprint=? ORDER BY first_round", (review_key, fingerprint)
         ).fetchall()
 
-    def move_findings(self, from_key: str, to_key: str) -> int:
-        return self.db.execute("UPDATE findings SET review_key=? WHERE review_key=?", (to_key, from_key)).rowcount
-
     # ---- comments -------------------------------------------------------------
 
     def add_comment(self, project: str, pr: int, author: str, body: str) -> int:
@@ -469,17 +586,70 @@ class Store:
     def max_comment_id(self) -> int:
         return int(self.db.execute("SELECT COALESCE(MAX(id),0) AS m FROM comments").fetchone()["m"])
 
+    # ---- session messages -----------------------------------------------------
+
+    def add_message(self, review_key: str, role: str, body: str, *, author: str = "") -> int:
+        cur = self.db.execute(
+            "INSERT INTO messages(review_key, role, author, body, created_at) VALUES (?,?,?,?,?)",
+            (review_key, role, author, body, self.now()),
+        )
+        return int(cur.lastrowid)
+
+    def messages(self, review_key: str, *, after_id: int = 0, role: str | None = None) -> list[sqlite3.Row]:
+        sql, args = "SELECT * FROM messages WHERE review_key=? AND id>?", [review_key, after_id]
+        if role:
+            sql += " AND role=?"
+            args.append(role)
+        return self.db.execute(sql + " ORDER BY id", args).fetchall()
+
+    # ---- PR knowledge -----------------------------------------------------------
+
+    def upsert_pr_context(self, project: str, pr: int, **fields: Any) -> None:
+        values = {k: (json.dumps(v) if k in ("design", "files") else v) for k, v in fields.items()}
+        values["updated_at"] = self.now()
+        cols = ", ".join(values)
+        updates = ", ".join(f"{k}=excluded.{k}" for k in values)
+        self.db.execute(
+            f"INSERT INTO pr_contexts(project, pr, {cols}) VALUES (?,?,{','.join('?' * len(values))}) "
+            f"ON CONFLICT(project, pr) DO UPDATE SET {updates}",
+            (project, pr, *values.values()),
+        )
+
+    def pr_contexts(self, *, project: str | None = None, requirement: str | None = None) -> list[sqlite3.Row]:
+        # Requirement, title and state come from the PR row, so linking a PR
+        # to a requirement after its review is seen at once.
+        sql = ("SELECT c.*, p.requirement, p.title, p.state FROM pr_contexts c "
+               "JOIN prs p ON p.project = c.project AND p.number = c.pr WHERE 1=1")
+        args: list[Any] = []
+        if project:
+            sql += " AND c.project=?"
+            args.append(project)
+        if requirement:
+            sql += " AND p.requirement=?"
+            args.append(requirement)
+        return self.db.execute(sql + " ORDER BY c.updated_at DESC", args).fetchall()
+
     # ---- spend ----------------------------------------------------------------
 
     def record_spend(self, *, review_key: str | None, round_no: int | None, auth_mode: str, cost_usd: float,
-                     usage: Any = None, model_usage: Any = None, session_id: str | None = None) -> None:
+                     usage: Any = None, model_usage: Any = None, session_id: str | None = None,
+                     uses: list[dict[str, Any]] | None = None) -> None:
         self.db.execute(
-            "INSERT INTO spend(at, review_key, round, auth_mode, cost_usd, usage, model_usage, session_id) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO spend(at, review_key, round, auth_mode, cost_usd, usage, model_usage, session_id, uses) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
             (self.now(), review_key, round_no, auth_mode, float(cost_usd or 0.0),
              json.dumps(usage) if usage is not None else None,
-             json.dumps(model_usage) if model_usage is not None else None, session_id),
+             json.dumps(model_usage) if model_usage is not None else None, session_id,
+             json.dumps(uses, ensure_ascii=False) if uses else None),
         )
+
+    def round_uses(self, review_key: str) -> dict[int, list[dict[str, Any]]]:
+        """What each round of a review used, per spend row's uses."""
+        out: dict[int, list[dict[str, Any]]] = {}
+        for row in self.db.execute("SELECT round, uses FROM spend WHERE review_key=? AND round IS NOT NULL "
+                                   "AND uses IS NOT NULL ORDER BY id", (review_key,)):
+            out.setdefault(int(row["round"]), []).extend(json.loads(row["uses"]))
+        return out
 
     def spent_between(self, start: str, end: str) -> float:
         row = self.db.execute(

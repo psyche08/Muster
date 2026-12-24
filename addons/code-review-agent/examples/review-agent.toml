@@ -1,16 +1,23 @@
 # review-agent configuration example. Relative paths resolve against this file.
-state_dir = "~/.review-agent"
+state_dir = "~/.code-review-agent"   # the reviewers' homes (claude/, codex/), database, reports, checkouts
 
 [auth]
 # api_key: a key from the Claude Console organization linked to your Max,
 #          Ultra or Team plan. Runs use the plan's monthly API credits first.
-# subscription: the signed-in plan (`claude login` or `claude setup-token`);
-#          runs count against the plan's usage limits. Personal use only.
+# subscription: the signed-in plan (`review-agent claude-login`, or a token
+#          from `claude setup-token`); runs count against the plan's usage
+#          limits. Personal use only.
+# gateway: Claude and Codex both go through a model gateway of yours (for
+#          example a local CatBoss); no Claude or OpenAI sign-in.
 mode = "api_key"
 api_key_env = "REVIEW_AGENT_ANTHROPIC_API_KEY"   # the variable that holds the key; never put the key here
+# gateway_url = "http://127.0.0.1:3425"          # gateway mode: its base URL, without /v1
+# gateway_key_env = "REVIEW_AGENT_GATEWAY_KEY"   # gateway mode: its key, if it wants one
+# gateway_key_command = ["security", "find-generic-password", "-s", "review-agent-gateway", "-w"]
 
 [model]
-name = "claude-opus-5-5"
+name = "claude-opus-5-5"     # through a gateway, its model id, e.g. "anthropic/claude-opus-5-5"
+# home = "~/.code-review-agent/claude"   # Claude Code's own home (CLAUDE_CONFIG_DIR); default <state_dir>/claude
 effort = "high"              # low | medium | high | xhigh | max
 subagent_model = "inherit"   # or an alias / model id for the three review subagents
 max_turns = 150
@@ -33,6 +40,56 @@ max_rounds = 10
 publish = ["file"]           # add "github" to post each round as a PR comment via `gh`
 trigger_command = "/review"  # a PR comment containing this starts a new round
 max_files_in_prompt = 300
+# Give Claude one more turn for changed files no reviewer opened.
+catch_up = true
+# A change with more files than this is split into groups of at most
+# group_files files, each read in full by one reviewer. 0 never splits.
+group_over_files = 50
+group_files = 20
+# Your own rules by path; default: "rules" beside this file.
+# rules_dir = "rules"
+engines = ["claude"]         # add "codex" for a second, independent reviewer (needs the [codex] extra; see [codex])
+language = "English"         # the language of review comments and of replies in the app
+
+[codex]
+# The second reviewer, when review.engines includes "codex": it reviews the
+# same change in parallel, then each reviewer challenges the other's findings
+# and Claude merges the rest. Sign it in once (it keeps its own Codex home,
+# separate from ~/.codex; not needed with auth.mode = "gateway"):
+#   review-agent codex-login                                  # ChatGPT plan
+#   printenv OPENAI_API_KEY | review-agent codex-login --with-api-key
+model = ""                   # empty: Codex's default model for the account; through a gateway, its model id
+effort = "high"
+timeout_s = 1800             # Codex has no cost cap per turn; this bounds a turn instead
+# home = "~/.code-review-agent/codex"   # default <state_dir>/codex
+# With an API key, prices per million tokens put Codex's spend in the credit
+# ledger next to Claude's (it then counts against [budget]). Keep 0 on a plan.
+input_usd_per_mtok = 0.0
+cached_input_usd_per_mtok = 0.0
+output_usd_per_mtok = 0.0
+
+[knowledge]
+earlier_prs = 5              # earlier PRs that touched the same files, shown to reviewers
+# Write the knowledge base as Markdown (projects/, requirements/, prs/) after
+# every round, e.g. into a docs repository your coding agents read:
+# export_dir = "~/review-knowledge"
+# A git repository of curated knowledge (memory/_global.md, memory/<project>.md,
+# memory/requirements/<id>.md). Reviews read it as trusted memory; what they
+# learn is proposed back as a pull request for people to merge or edit.
+# repo = "git@github.com:example-org/review-knowledge.git"
+# branch = "main"
+# github = "example-org/review-knowledge"   # open the proposals as PRs with gh
+# sync_interval_min = 10
+# auto_propose = true
+
+[verify]
+# After the reviewers, each new finding of these severities is checked on its
+# own in a fresh session that tries to reproduce it (a focused test, or a
+# request against the integration environment). Refuted ones are dropped.
+enabled = true
+severities = ["blocker", "major"]
+max_findings = 6
+share = 0.35                 # of the round's budget, kept back for these checks
 
 [notify]
 # Push results to a chat: your own send command gets the message on stdin
@@ -71,9 +128,11 @@ setup = ["npm ci --ignore-scripts --no-audit --no-fund"]
 steps = { build = "npm run build", test = "npm test -- --ci", typecheck = "npx tsc --noEmit" }
 cache_volumes = { "/cache/npm" = "review-web-npm" }
 env = { npm_config_cache = "/cache/npm" }
+related = ["api"]            # checked out at its default branch beside every web PR, as read-only context
 
 [integrations.shop]
 projects = ["api", "web"]
 compose_file = "integration/docker-compose.yml"   # receives REVIEW_WS_API and REVIEW_WS_WEB
 test_service = "e2e"
+probe_service = "probe"      # reviewers run their own commands here (needs sandbox exec allowed)
 timeout_s = 3600

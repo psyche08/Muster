@@ -58,6 +58,8 @@ def make_config(tmp_path: Path, repos: dict[str, Repo], **overrides: Any):
         "budget": {"monthly_usd": 10.0, "per_round_usd": 2.0, "min_round_usd": 0.5},
         "sandbox": {"backend": "local", "timeout_s": 30},
         "review": {"resume_sessions": True},
+        # Off unless a test scripts the verifier's turns (test_verify.py).
+        "verify": {"enabled": False},
         "projects": {
             "api": {"repo": str(repos["api"].path), "fetch_pr_refs": False,
                     "steps": {"build": "python3 -m py_compile server.py", "test": "test -f server.py"}},
@@ -88,7 +90,9 @@ class FakeRunner:
         if hasattr(out, "__await__"):
             out = await out
         return AgentResult(ok=True, subtype="success", structured=out, text="", session_id=f"sess-{len(self.requests)}",
-                           cost_usd=self.cost, num_turns=3)
+                           cost_usd=self.cost, num_turns=3,
+                           uses=[{"engine": "claude", "model": "fake", "output_tokens": 100, "usd": self.cost,
+                                  "unit": "", "units": 0.0, "show": "cost", "budget": True}])
 
 
 def output(**kw: Any) -> dict[str, Any]:

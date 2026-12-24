@@ -3,3 +3,5 @@
 .pytest_cache/
 .ruff_cache/
 /review-agent.toml
+/dist/
+/macos/.build/

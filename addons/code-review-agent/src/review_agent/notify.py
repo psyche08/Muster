@@ -20,11 +20,12 @@ import os
 import subprocess
 from typing import Any, Iterable
 
+from . import meter
 from .auth import secret_env_names
 from .budget import BudgetStatus
 from .config import AuthConfig, NotifyConfig
 from .orchestrator import Outcome
-from .store import Store
+from .store import Store, local
 
 SEVERITY_ORDER = {"blocker": 0, "major": 1, "minor": 2, "nit": 3}
 VERDICT_MARK = {"approve": "✅ Approve", "comment": "💬 Comment", "request_changes": "❌ Request changes"}
@@ -57,6 +58,22 @@ def sorted_findings(rows: Iterable[Any]) -> list[Any]:
                                        f["line"] or 0))
 
 
+def mcode_line(posted: dict[str, Any]) -> str:
+    parts = [f"{len(posted.get('posted', []))} line comment(s) posted"]
+    if posted.get("skipped"):
+        parts.append(f"{len(posted['skipped'])} skipped ({clip(posted['skipped'][0].get('reason', ''), 40)})")
+    if posted.get("docs_comment"):
+        parts.append("docs comment posted")
+    if posted.get("resolved"):
+        parts.append(f"{len(posted['resolved'])} resolved")
+    if posted.get("approved"):
+        parts.append(f"approval: {posted['approved']}")
+    line = "MCode: " + " · ".join(parts)
+    if posted.get("errors"):
+        line += "\n⚠️ " + clip("; ".join(posted["errors"]), 300)
+    return line
+
+
 def render_outcome(outcome: Outcome, store: Store, *, max_findings: int = 5, max_chars: int = 1800) -> str:
     where = f" {outcome.review_key}" if outcome.review_key else ""
     lines: list[str] = []
@@ -73,6 +90,9 @@ def render_outcome(outcome: Outcome, store: Store, *, max_findings: int = 5, max
             lines.append(finding_line(f, round_no=outcome.round))
         if len(rows) > max_findings:
             lines.append(f"… {len(rows) - max_findings} more: review-agent findings {outcome.review_key}")
+        posted = (outcome.details.get("published") or {}).get("mcode")
+        if posted is not None:
+            lines.append(mcode_line(posted))
         if outcome.report:
             lines.append(f"Report: {outcome.report}")
     elif outcome.status == "failed":
@@ -87,6 +107,15 @@ def render_outcome(outcome: Outcome, store: Store, *, max_findings: int = 5, max
         lines.append(outcome.message)
     else:
         lines.append(f"✔ {outcome.message}")
+    uses = meter.total(outcome.details.get("usage") or [])
+    # One agent paid in USD adds nothing to the round's "$x"; show the line
+    # when there are several agents or a rule shows its own unit.
+    used = meter.line(uses) if len(uses) > 1 or any(u.get("unit") and u.get("show") != "cost" for u in uses) \
+        else ""
+    if used:
+        # Before the report path, which stays last when there is one.
+        at = len(lines) - 1 if lines and lines[-1].startswith("Report: ") else len(lines)
+        lines.insert(at, used)
     return clip("\n".join(lines), max_chars)
 
 
@@ -111,7 +140,9 @@ def render_findings(store: Store, key: str, rows: list[Any], *, max_chars: int =
 
 def render_budget(status: BudgetStatus, auth_mode: str) -> str:
     return (f"💳 {status.cycle_start:%Y-%m-%d} → {status.cycle_end:%Y-%m-%d}: ${status.spent_usd:.2f} of "
-            f"${status.limit_usd:.2f} used, ${status.remaining_usd:.2f} left ({auth_mode})")
+            f"${status.limit_usd:.2f} used, ${status.remaining_usd:.2f} left ({auth_mode})"
+            + (f"; calibrated to the gateway's balance ${status.balance_usd:.2f} at {local(status.balance_at)}"
+               if status.source == "gateway" and status.balance_usd is not None else ""))
 
 
 def render_review(review: Any, rounds: list[Any], open_count: int) -> str:
@@ -126,7 +157,7 @@ def render_review(review: Any, rounds: list[Any], open_count: int) -> str:
 def render_reviews(rows: list[Any]) -> str:
     if not rows:
         return "No reviews yet."
-    return "\n".join(f"• {r['key']} · {r['status']} · {r['updated_at']}" for r in rows[:20])
+    return "\n".join(f"• {r['key']} · {r['status']} · {local(r['updated_at'])}" for r in rows[:20])
 
 
 class Notifier:
