@@ -23,6 +23,10 @@ The step's instructions go into a file in the task's workspace, and the
 message only names it: the app can change a long prompt while it is written
 into the composer, and Muster then submits nothing and leaves the text there,
 where it blocks every later session.
+
+A task's session can be archived or deleted in the app between two steps, or
+while a step runs, which stops its turn. An archived one is restored and
+continued; a deleted one is replaced by a new session.
 """
 
 from __future__ import annotations
@@ -36,10 +40,11 @@ import uuid
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+from urllib.parse import quote
 
 from . import meter
 from .config import Config
-from .desktop_transcript import Mirror
+from .desktop_transcript import Mirror, is_archived
 from .meter import Use
 from .runner import AgentRequest, AgentResult, AgentRunner
 
@@ -53,11 +58,45 @@ APPLIED = {"APPLIED", "applied", 0, "DUPLICATE", "duplicate", 1}
 NOT_SENT = "nothing was sent"
 # Refusals that waiting does not change (the model or effort is not in the picker).
 PERMANENT = ("is not offered", "cannot be chosen")
+# Muster's refusal to send to a session in the app's archive.
+ARCHIVED = "is archived"
+# Muster has no such session, or its grant does not know it: it cannot be continued.
+GONE = ("not found: session", "session was not created through this grant")
+# A session missing from Muster's list for this long was archived or deleted.
+AWAY_S = 60.0
+# How many times one step replaces or restores its session.
+MAX_LOST = 3
 FENCE = re.compile(r"```(?:json)?\s*\n(.*?)\n```", re.S)
 
 
 class MusterError(RuntimeError):
     pass
+
+
+class NotStarted(RuntimeError):
+    """The step's message was not sent."""
+
+
+class SessionLost(RuntimeError):
+    """The step's session was archived or deleted, so its turn did not start or was stopped."""
+
+    def __init__(self, session: str, *, archived: bool) -> None:
+        super().__init__(f"desktop session {session[:8]} {'is archived' if archived else 'no longer exists'}")
+        self.session, self.archived = session, archived
+
+
+async def restore(session: str) -> None:
+    """Have the Claude app take a session out of its archive.
+
+    This is the app's own link for resuming a session. For one that it already
+    has, the app unarchives it and shows it in its window.
+    """
+    process = await asyncio.create_subprocess_exec(
+        "/usr/bin/open", "-g", f"claude://resume?session={quote(session, safe='')}",
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+    _, stderr = await asyncio.wait_for(process.communicate(), 30)
+    if process.returncode:
+        raise OSError(f"could not open the Claude app: {stderr.decode(errors='replace').strip()[:300]}")
 
 
 class Muster:
@@ -106,7 +145,7 @@ def parse_answer(text: str, schema: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def instructions(req: AgentRequest, *, first: bool) -> str:
+def instructions(req: AgentRequest, *, first: bool, replaces: bool = False) -> str:
     rules = [
         f"This task's workspace is {req.cwd}: work there, and give file paths relative to it, as the task "
         "describes them.",
@@ -121,6 +160,10 @@ def instructions(req: AgentRequest, *, first: bool) -> str:
         (f"You may change files only inside {req.cwd}, as the task asks." if req.writable else
          "Do not change any file, and run only commands that read."),
     ]
+    if replaces:
+        rules.append("An earlier session of this task is gone, and you replace it. Where this step refers to work "
+                     "you have not done, read the earlier steps' instructions in .review-logs/desktop/ and the "
+                     "round's files next to it.")
     tail = ("End your final message with exactly one ```json fenced block holding a JSON object that matches "
             "this JSON Schema; nothing after it:\n```json\n"
             + json.dumps(req.output_schema, ensure_ascii=False) + "\n```")
@@ -128,18 +171,23 @@ def instructions(req: AgentRequest, *, first: bool) -> str:
     return head + "\n".join(f"- {r}" for r in rules) + "\n\n" + req.prompt + "\n\n" + tail
 
 
+def _archived(op: dict[str, Any]) -> bool:
+    message = str(op.get("message", ""))
+    return op.get("status") not in APPLIED and NOT_SENT in message and ARCHIVED in message
+
+
 def _busy(op: dict[str, Any]) -> bool:
     message = str(op.get("message", ""))
-    return (op.get("status") not in APPLIED and NOT_SENT in message
+    return (op.get("status") not in APPLIED and NOT_SENT in message and not _archived(op)
             and not any(p in message for p in PERMANENT))
 
 
-def write_instructions(req: AgentRequest, *, first: bool) -> str:
+def write_instructions(req: AgentRequest, *, first: bool, replaces: bool = False) -> str:
     """Put the step's instructions in a file; return the message that names it."""
     folder = Path(req.cwd) / ".review-logs" / "desktop"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{req.stage}-{uuid.uuid4().hex[:8]}.md"
-    path.write_text(instructions(req, first=first), encoding="utf-8")
+    path.write_text(instructions(req, first=first, replaces=replaces), encoding="utf-8")
     return (f"Read the whole file {path} and carry out the instructions in it. "
             "They are this step's complete task, including the form of your final message.")
 
@@ -149,9 +197,11 @@ class DesktopAgentRunner:
 
     def __init__(self, cfg: Config, muster: Muster | None = None, *,
                  clock: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep) -> None:
+                 sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+                 restore: Callable[[str], Awaitable[None]] = restore) -> None:
         self.cfg = cfg
         self.sleep = sleep
+        self.restore = restore
         self.muster = muster or Muster(cfg.desktop.muster)
         self.clock = clock
 
@@ -164,33 +214,25 @@ class DesktopAgentRunner:
             path.write_text(body)
 
     async def run(self, req: AgentRequest) -> AgentResult:
-        d = self.cfg.desktop
         began = self.clock()
         session = req.resume[len(PREFIX):] if req.resume and req.resume.startswith(PREFIX) else None
-        mirror = Mirror(Path(d.transcripts), session or "")
+        mirror = Mirror(Path(self.cfg.desktop.transcripts), session or "")
+        lost = 0
         try:
-            if session is None:
-                self.prepare(Path(d.directory))
-                req.log("claude", "stage", f"{req.stage}: starting a Claude desktop session")
-                op = await self._dispatch(req, {"create": {
-                    "provider": "claude", "directory": d.directory,
-                    "prompt": write_instructions(req, first=True), "model": d.model, "effort": d.effort}})
-                baseline = None
-            else:
-                baseline = await self._last_id(session)
-                mirror.skip()
-                req.log("claude", "stage", f"{req.stage}: continuing in Claude desktop session {session[:8]}")
-                op = await self._dispatch(req, {"send": {
-                    "session": session, "text": write_instructions(req, first=False)}})
-            if op.get("status") not in APPLIED:
-                return self._failed(req, session, f"Muster did not {'send to' if session else 'create'} the desktop "
-                                    f"session ({op.get('status')}): {op.get('message', '')}")
-            session = session or op.get("result_id") or ""
-            if not session:
-                return self._failed(req, None, "Muster created a desktop session but did not name it")
-            mirror.session = session
-            text, error = await self._wait(req, session, baseline, self.clock(), mirror)
+            while True:
+                try:
+                    session, baseline = await self._start(req, session, mirror, replaces=lost > 0)
+                    text, error = await self._wait(req, session, baseline, self.clock(), mirror)
+                    break
+                except SessionLost as exc:
+                    lost += 1
+                    if lost > MAX_LOST:
+                        return self._failed(req, session, f"the desktop session was lost {lost} times; "
+                                            f"the last one {exc}", mirror=mirror)
+                    session = await self._recover(req, exc, mirror)
             await self._finish(req, mirror)
+        except NotStarted as exc:
+            return self._failed(req, session, str(exc), mirror=mirror)
         except (MusterError, OSError, asyncio.TimeoutError) as exc:
             if req.coverage is not None and not mirror.seen:
                 req.coverage.unwatch("claude")
@@ -206,6 +248,60 @@ class DesktopAgentRunner:
             errors=[] if structured is not None else
             ["the desktop session's final message had no JSON object matching the step's schema"],
         )
+
+    async def _start(self, req: AgentRequest, session: str | None, mirror: Mirror, *,
+                     replaces: bool) -> tuple[str, str | None]:
+        """Send the step to its session, or to a new one; the session and its last message before that."""
+        d = self.cfg.desktop
+        if session is None:
+            self.prepare(Path(d.directory))
+            req.log("claude", "stage", f"{req.stage}: starting a Claude desktop session")
+            op = await self._dispatch(req, {"create": {
+                "provider": "claude", "directory": d.directory,
+                "prompt": write_instructions(req, first=True, replaces=replaces),
+                "model": d.model, "effort": d.effort}})
+            baseline = None
+        else:
+            try:
+                baseline = await self._last_id(session)
+                mirror.skip()
+                req.log("claude", "stage", f"{req.stage}: continuing in Claude desktop session {session[:8]}")
+                op = await self._dispatch(req, {"send": {
+                    "session": session, "text": write_instructions(req, first=False)}})
+            except MusterError as exc:
+                if any(g in str(exc) for g in GONE):
+                    raise SessionLost(session, archived=False) from exc
+                raise
+            if _archived(op):
+                raise SessionLost(session, archived=True)
+        if op.get("status") not in APPLIED:
+            raise NotStarted(f"Muster did not {'send to' if session else 'create'} the desktop "
+                             f"session ({op.get('status')}): {op.get('message', '')}")
+        session = session or op.get("result_id") or ""
+        if not session:
+            raise NotStarted("Muster created a desktop session but did not name it")
+        mirror.session = session
+        return session, baseline
+
+    async def _recover(self, req: AgentRequest, lost: SessionLost, mirror: Mirror) -> str | None:
+        """The same session once it is out of the archive, or None for a new one."""
+        d = self.cfg.desktop
+        if not lost.archived:
+            req.log("claude", "stage", f"{lost}; starting a new one")
+            return None
+        if not mirror.files():
+            req.log("claude", "stage", f"{lost}, and has no record to restore it by; starting a new one")
+            return None
+        req.log("claude", "stage", f"{lost}; asking the Claude app to restore it")
+        await self.restore(lost.session)
+        started = self.clock()
+        while self.clock() - started <= d.unarchive_wait_s:
+            if await self._state(lost.session) is not None:
+                return lost.session
+            await self.sleep(d.poll_s)
+        req.log("claude", "stage", f"the Claude app did not restore it within {d.unarchive_wait_s} s; "
+                "starting a new one")
+        return None
 
     async def _dispatch(self, req: AgentRequest, action: dict[str, dict[str, Any]]) -> dict[str, Any]:
         """Create or send, asking again while the Claude window is busy.
@@ -235,22 +331,38 @@ class DesktopAgentRunner:
         response = await self.muster.call({"agent_messages": {"session": session, "tail": tail}})
         return list(next(iter(response.values()), {}).get("messages", []))
 
-    async def _state(self, session: str) -> str:
+    async def _state(self, session: str) -> str | None:
+        """The session's state; None while Muster does not list it, as when it is archived or deleted."""
         response = await self.muster.call({"agent_list": {"limit": 500, "provider": "claude"}})
         for s in next(iter(response.values()), {}).get("sessions", []):
             if s.get("id") == session:
                 return s.get("state") or "unknown"
-        return "unknown"
+        return None
 
     async def _wait(self, req: AgentRequest, session: str, baseline: str | None,
                     started: float, mirror: Mirror) -> tuple[str, str | None]:
-        """The turn's final message once the session is idle again, or an error."""
+        """The turn's final message once the session is idle again, or an error.
+
+        Archiving or deleting a session stops its turn. A session that was
+        listed and then stays away is therefore lost, unless its answer was
+        already there.
+        """
         d = self.cfg.desktop
         waiting_since: float | None = None
+        listed, away_since = False, None
         while True:
             await asyncio.sleep(d.poll_s)
             mirror.poll(req)
             state = await self._state(session)
+            if state is not None:
+                listed, away_since = True, None
+            elif listed:
+                away_since = away_since or self.clock()
+                if self.clock() - away_since > AWAY_S:
+                    text = await self._answer_left_behind(req, session, baseline, mirror)
+                    if text is not None:
+                        return text, None
+                    away_since = None   # nothing says it was archived: Muster itself may be restarting
             if state == "waiting_approval":
                 waiting_since = waiting_since or self.clock()
                 if self.clock() - waiting_since > 300:
@@ -259,18 +371,40 @@ class DesktopAgentRunner:
             else:
                 waiting_since = None
             if state in ("idle", "ended"):
-                messages = await self._messages(session, 40)
-                ids = [m.get("id") for m in messages]
-                newer = messages[ids.index(baseline) + 1:] if baseline in ids else messages
-                finals = [m for m in newer if m.get("role") == "assistant" and m.get("kind") == "text"
-                          and m.get("phase") != "reasoning" and m.get("text")]
+                finals = await self._finals(session, baseline)
                 if finals:
-                    return finals[-1]["text"], None
+                    return finals[-1], None
                 if state == "ended":
                     return "", "the desktop session ended without a final message"
             if self.clock() - started > d.turn_timeout_s:
                 await self._interrupt(session)
                 return "", f"the desktop session did not finish within {d.turn_timeout_s} s"
+
+    async def _finals(self, session: str, baseline: str | None) -> list[str]:
+        """What the session said to the user since the message baseline."""
+        messages = await self._messages(session, 40)
+        ids = [m.get("id") for m in messages]
+        newer = messages[ids.index(baseline) + 1:] if baseline in ids else messages
+        return [m["text"] for m in newer if m.get("role") == "assistant" and m.get("kind") == "text"
+                and m.get("phase") != "reasoning" and m.get("text")]
+
+    async def _answer_left_behind(self, req: AgentRequest, session: str, baseline: str | None,
+                                  mirror: Mirror) -> str | None:
+        """The step's whole answer, given before the session went away.
+
+        Without one: SessionLost when the session was archived or deleted, else None.
+        """
+        try:
+            finals = await self._finals(session, baseline)
+        except MusterError as exc:
+            if any(g in str(exc) for g in GONE):
+                raise SessionLost(session, archived=False) from exc
+            raise
+        if finals and parse_answer(finals[-1], req.output_schema) is not None:
+            return finals[-1]
+        if is_archived(mirror.projects, session):
+            raise SessionLost(session, archived=True)
+        return None
 
     async def _finish(self, req: AgentRequest, mirror: Mirror) -> None:
         """Copy the turn's last lines, and say whether its tool calls were seen."""

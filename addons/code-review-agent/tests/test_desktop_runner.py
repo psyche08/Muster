@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from review_agent.desktop_runner import (PREFIX, DesktopAgentRunner, FallbackRunner, MusterError, parse_answer)
+from review_agent.desktop_runner import (PREFIX, DesktopAgentRunner, FallbackRunner, MusterError, parse_answer,
+                                         restore)
 from review_agent.runner import AgentRequest, AgentResult
 
 from conftest import make_config
@@ -180,6 +181,165 @@ async def test_a_turn_that_runs_too_long_is_interrupted(tmp_path, repos):
                                       clock=Clock()).run(_req(tmp_path))
     assert not result.ok and "did not finish within 5 s" in result.errors[0]
     assert any("agent_interrupt" in c for c in muster.calls)
+
+
+ARCHIVED = ("unavailable: Claude Code session sess-1 is archived, so Claude.app no longer lists it; unarchive it "
+            "there first. Nothing was sent.; not started, nothing was sent")
+APPROVE, COMMENT = '{"verdict": "approve", "findings": []}', '{"verdict": "comment", "findings": []}'
+
+
+class App(FakeMuster):
+    """The app and its archive: its resume link takes a session out of it, unless the app ignores it."""
+
+    def __init__(self, answers: list[str], projects: Path, *, follows: bool = True):
+        super().__init__(answers)
+        self.follows, self.gone, self.made = follows, set(), 0
+        self.restored: list[str] = []
+        self.silent = False   # the next turn is cut short
+        self.folder = projects / "ws"
+        self.folder.mkdir(parents=True)
+
+    def mark(self, session: str) -> Path:
+        return self.folder / session / "archived.json"
+
+    def archive(self, session: str) -> None:
+        self.mark(session).parent.mkdir(exist_ok=True)
+        self.mark(session).write_text('{"archived": true}')
+        self.hidden = session
+
+    hidden = ""
+
+    async def restore(self, session: str) -> None:
+        self.restored.append(session)
+        if self.follows and self.hidden == session:
+            self.hidden = ""
+
+    def _archived(self, session: str) -> bool:
+        return self.hidden == session
+
+    def sent(self, kind: str) -> list[dict[str, Any]]:
+        return [c["agent_dispatch"]["action"][kind]["request"] for c in self.calls
+                if kind in c.get("agent_dispatch", {}).get("action", {})]
+
+    async def call(self, request: dict[str, Any], *, timeout_s: int = 120) -> dict[str, Any]:
+        (kind, body), = request.items()
+        if kind == "agent_messages" and body["session"] in self.gone:
+            raise MusterError(f"remote error NotFound: not found: session {body['session']}")
+        if kind == "agent_list":
+            ids = [f"sess-{n + 1}" for n in range(self.made)]
+            return {"agent_sessions": {"sessions": [{"id": i, "state": "idle"} for i in ids
+                                                    if i not in self.gone and not self._archived(i)]}}
+        if kind != "agent_dispatch":
+            return await super().call(request)
+        (what, inner), = body["action"].items()
+        if what == "send" and self._archived(inner["request"]["session"]):
+            self.calls.append(request)
+            return {"op_result": {"status": 2, "message": ARCHIVED}}
+        answer = await super().call(request)
+        if self.silent:
+            self.silent = False
+            del self.messages[-2:]
+        if what == "create":
+            self.made += 1
+            (self.folder / f"sess-{self.made}.jsonl").write_text("")
+            answer["op_result"]["result_id"] = f"sess-{self.made}"
+        return answer
+
+
+def _desktop(tmp_path: Path, repos, app: App, **desktop: Any) -> DesktopAgentRunner:
+    async def sleep(_: float) -> None:
+        pass
+    return DesktopAgentRunner(_cfg(tmp_path, repos, **desktop), app, clock=Clock(), sleep=sleep, restore=app.restore)
+
+
+async def test_an_archived_session_is_restored_and_continued(tmp_path, repos):
+    app = App([APPROVE, COMMENT], tmp_path / "projects")
+    runner = _desktop(tmp_path, repos, app)
+    first = await runner.run(_req(tmp_path))
+    app.archive("sess-1")
+    second = await runner.run(_req(tmp_path, resume=first.session_id, stage="thread"))
+    assert second.ok and second.structured["verdict"] == "comment" and second.session_id == PREFIX + "sess-1"
+    assert app.made == 1 and len(app.sent("send")) == 2
+    assert app.restored == ["sess-1"]
+
+
+async def test_restoring_opens_the_apps_resume_link(monkeypatch):
+    calls = []
+
+    class Done:
+        returncode = 0
+
+        async def communicate(self):
+            return b"", b""
+
+    async def execute(*args: str, **_: Any) -> Done:
+        calls.append(args)
+        return Done()
+
+    monkeypatch.setattr("asyncio.create_subprocess_exec", execute)
+    await restore("a&b")
+    assert calls == [("/usr/bin/open", "-g", "claude://resume?session=a%26b")]
+    Done.returncode = 1
+    with pytest.raises(OSError, match="could not open the Claude app"):
+        await restore("a")
+
+
+@pytest.mark.parametrize("how", ["deleted", "never restored", "no record"])
+async def test_a_session_that_cannot_be_continued_is_replaced(tmp_path, repos, how):
+    app = App([APPROVE, COMMENT], tmp_path / "projects", follows=how != "never restored")
+    runner = _desktop(tmp_path, repos, app, unarchive_wait_s=20)
+    first = await runner.run(_req(tmp_path))
+    if how == "deleted":
+        app.gone.add("sess-1")
+    else:
+        app.archive("sess-1")
+    if how == "no record":
+        (app.folder / "sess-1.jsonl").unlink()
+    second = await runner.run(_req(tmp_path, resume=first.session_id, stage="thread"))
+    assert second.ok and second.structured["verdict"] == "comment" and second.session_id == PREFIX + "sess-2"
+    assert app.restored == (["sess-1"] if how == "never restored" else [])
+    body = _instructions(app.sent("create")[1]["prompt"])
+    assert body.startswith("You review.") and "An earlier session of this task is gone" in body
+    assert "An earlier session" not in _instructions(app.sent("create")[0]["prompt"])
+
+
+@pytest.mark.parametrize("how, creates, sends", [("archived", 1, 1), ("deleted", 2, 0), ("archived, answered", 1, 0)])
+async def test_a_session_lost_while_it_runs(tmp_path, repos, monkeypatch, how, creates, sends):
+    app = App([APPROVE, COMMENT], tmp_path / "projects")
+    app.silent = "answered" not in how
+    runner = _desktop(tmp_path, repos, app)
+    states, state = 0, runner._state
+
+    async def lose(session: str) -> str | None:
+        nonlocal states
+        states += 1
+        if states == 1:
+            return "running"
+        if states == 2:
+            app.archive(session) if "archived" in how else app.gone.add(session)
+        return await state(session)
+
+    monkeypatch.setattr(runner, "_state", lose)
+    result = await runner.run(_req(tmp_path))
+    assert result.ok and result.structured["verdict"] == ("approve" if "answered" in how else "comment")
+    assert len(app.sent("create")) == creates and len(app.sent("send")) == sends
+
+
+async def test_a_session_muster_only_stops_listing_is_not_sent_to_twice(tmp_path, repos, monkeypatch):
+    app = App([APPROVE], tmp_path / "projects")
+    app.silent = True
+    runner = _desktop(tmp_path, repos, app, turn_timeout_s=300)
+    states = 0
+
+    async def away(_: str) -> str | None:
+        nonlocal states
+        states += 1
+        return "running" if states == 1 else None
+
+    monkeypatch.setattr(runner, "_state", away)
+    result = await runner.run(_req(tmp_path))
+    assert not result.ok and "did not finish within 300 s" in result.errors[0]
+    assert len(app.sent("create")) == 1 and not app.sent("send")
 
 
 class Scripted:
