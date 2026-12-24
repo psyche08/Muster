@@ -194,12 +194,20 @@ No activation, window change or submission retry is allowed. During a
 Regions rescan in one Codex window, a complete single sidebar can repeat
 one catalog-unique title as two pressable buttons without URLs in sibling
 Projects and Recents sections. Use the exact Recents row for navigation
-only. The opened thread ID still has to match before drafting.
+only. The opened thread ID still has to match before drafting. If a
+Regions refresh initially shows one complete list with more than three
+rows, no candidate and no pagination, check up to twice more at the
+normal polling interval. Verify the same window, generation and live
+grant on each read. Ambiguous rows never qualify for this wait.
 
 **Claude sidebar rows.** Row names may carry status words: bare `Open`,
 `Merged`, `Merge conflicts`, `SSH`, and the prefix `Forked from <title>`. A
 row matches when its status-free name or its full name in visual order
-equals the session title. Unknown labels fail closed.
+equals the session title. A URL-free row can also contain the exact
+title, an optional known status and the basename of the active desktop
+record's absolute working directory, in that order. Require a unique
+title and matching desktop registration, separate passive labels and
+the full joined name. This locates a row only. Unknown labels fail closed.
 
 **Claude identity.** `claude_identity` maps a Claude desktop id to a CLI
 session id only when exactly one active local registry entry maps it.

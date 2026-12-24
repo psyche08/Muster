@@ -201,7 +201,9 @@ message is [ADR 0015](0015-terminals.md).
 - **Suggestions.** `ChatView.composer_placeholder` is the predicted next
   prompt when there is one, else the app's own placeholder. Tab in an empty
   composer, or a small Use control, copies it into the draft. A suggestion
-  belongs to one turn and is hidden while the session runs.
+  belongs to one turn and is hidden while the session runs. Read suggestion
+  reuses an available suggestion because native Tab consumes the app's
+  ghost text. Ignore late results after a change of turn or access.
   `composer_suggestion_state` explains an empty one (`pending`, `ready`,
   `empty`, `unavailable:<class>`). Sources per session type are in the fact
   document; how a desktop suggestion is obtained is
@@ -455,6 +457,10 @@ to keep live updates responsive.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-24 — Retain the current suggestion on repeat reads. Exercise
+  cached native answers, a concurrent host prediction and a turn starting
+  while the read is in flight.
 
 - 2026-12-24. Put the session translation control in the iOS conversation
   menu and beside Read suggestion on Mac. Keep model and effort in the

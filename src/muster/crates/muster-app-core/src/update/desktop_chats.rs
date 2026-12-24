@@ -513,9 +513,12 @@ pub(super) fn complete(state: &mut State, ctx: &Ctx) {
     {
         return;
     }
+    chat.completion_error.clear();
+    if !chat.suggestion().trim().is_empty() {
+        return;
+    }
     chat.completing = true;
     chat.completion = None;
-    chat.completion_error.clear();
     let (device, session, turn, provider) = (
         chat.device.clone(),
         chat.session.id.clone(),
@@ -575,10 +578,18 @@ pub(super) fn msg_completion(
         return;
     }
     chat.completing = false;
+    if chat.content_revision != turn
+        || chat.session.read_only
+        || chat.sending
+        || matches!(chat.session.state.as_str(), "running" | "waiting_approval")
+    {
+        return;
+    }
     match result {
-        Ok(text) if !text.is_empty() && chat.content_revision == turn => {
+        Ok(text) if !text.trim().is_empty() => {
             chat.completion = Some((turn, text));
         }
+        Ok(_) if !chat.suggestion().trim().is_empty() => {}
         Ok(_) => chat.completion_error = t!(desktop_chats::NO_SUGGESTION),
         Err(error) => chat.completion_error = error.shown(),
     }

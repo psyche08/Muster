@@ -196,6 +196,8 @@ pub struct Query<'a> {
     pub session: &'a str,
     pub title: &'a str,
     pub title_is_unique: bool,
+    /// Basename from the same unique Claude desktop record as the title.
+    pub workspace: Option<&'a str>,
     /// The app is navigated by exact route: a row that carries a URL is
     /// never matched by its title.
     pub exact_navigation: bool,
@@ -309,16 +311,26 @@ pub fn rows(
             query.exact_navigation,
         )
         .then(|| native_sidebar::read_label(&Label { capture, index }));
+        let labels = standalone.as_ref().and_then(|read| read.0.as_deref());
         let by_title = row_id.is_none()
             && (!query.exact_navigation || node.url.is_empty())
-            && native_sidebar::title_matches(
+            && (native_sidebar::title_matches(
                 standalone_title,
                 query.title,
                 query.title_is_unique,
                 &node.title,
                 &node.description,
-                standalone.as_ref().and_then(|read| read.0.as_deref()),
-            );
+                labels,
+            ) || (node.url.is_empty()
+                && query.workspace.is_some_and(|workspace| {
+                    native_sidebar::workspace_row(
+                        query.title,
+                        query.title_is_unique,
+                        workspace,
+                        &node.title,
+                        labels,
+                    )
+                })));
         if more.is_some_and(|rule| rule.matches(node.label())) {
             found.more.push(index);
         }
@@ -686,6 +698,7 @@ mod tests {
             session,
             title,
             title_is_unique: true,
+            workspace: None,
             exact_navigation: false,
         }
     }
@@ -898,6 +911,37 @@ AXApplication title="Claude"
         };
         let found = rows(&CLAUDE, &disabled, true, &query("s", "t"), |_| None);
         assert!(found.code_mode.is_empty());
+    }
+
+    #[test]
+    fn claude_workspace_is_a_checked_suffix_not_a_second_title() {
+        let capture = Capture::recorded(
+            tree(
+                r#"
+AXGroup/AXLandmarkNavigation desc="Sidebar"
+  AXLink title="Review changes Awaiting input sample"
+    AXGroup
+      AXStaticText value="Review changes"
+      AXStaticText value="Awaiting input"
+      AXStaticText value="sample"
+      AXGroup
+        AXButton title="More"
+"#,
+            ),
+            1,
+        );
+        let mut q = query("session", "Review changes");
+        for (workspace, unique, expected) in [
+            (None, true, 0),
+            (Some("sample"), false, 0),
+            (Some("other"), true, 0),
+            (Some("sample"), true, 1),
+        ] {
+            q.workspace = workspace;
+            q.title_is_unique = unique;
+            let found = rows(&CLAUDE, &capture, false, &q, |_| None);
+            assert_eq!(found.candidates.len(), expected);
+        }
     }
 
     const LIST: &str = r#"
@@ -1238,6 +1282,7 @@ AXGroup/AXLandmarkNavigation id="app-shell-sidebar"
                     session: "thread",
                     title,
                     title_is_unique: unique,
+                    workspace: None,
                     exact_navigation: false,
                 },
                 |_| None,

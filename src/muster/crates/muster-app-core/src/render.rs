@@ -433,22 +433,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                         })
                 })
                 .partition(|i| i.kind == muster_agent::queue::KIND);
-        // The provider's next-prompt suggestion, or the one read from the
-        // desktop composer on request; never for a read-only session or a
-        // running turn.
-        // A suggestion follows a finished turn: never while one runs, even
-        // before the daemon's next snapshot drops it (ADR 0010).
-        let suggestion = if chat.session.read_only
-            || matches!(chat.session.state.as_str(), "running" | "waiting_approval")
-        {
-            String::new()
-        } else {
-            chat.completion
-                .as_ref()
-                .filter(|(turn, _)| *turn == chat.content_revision)
-                .map(|(_, text)| text.clone())
-                .unwrap_or_else(|| chat.session.composer_suggestion.clone())
-        };
+        let suggestion = chat.suggestion().to_owned();
         let (handoff_peer, handoff_save, handoff_receive) =
             crate::update::handoff::labels(state, chat);
         let session = {

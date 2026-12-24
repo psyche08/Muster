@@ -275,6 +275,38 @@ fn native_completion_is_optional_and_cannot_follow_a_new_turn_or_another_chat() 
     );
 }
 
+#[tokio::test]
+async fn native_completion_reuses_current_suggestions_without_another_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, ctx) = send_recovery::tests::fixture(dir.path()).await;
+    let mut state = running_chat();
+    let chat = state.chat.as_mut().unwrap();
+    chat.session.state = "idle".into();
+    chat.content_revision = 7;
+    chat.completion = Some((7, "Next step".into()));
+    desktop_chats::complete(&mut state, &ctx);
+    let chat = state.chat.as_mut().unwrap();
+    assert!(!chat.completing);
+    assert_eq!(chat.suggestion(), "Next step");
+    chat.content_revision = 8;
+    chat.session.composer_suggestion = "Host prediction".into();
+    desktop_chats::complete(&mut state, &ctx);
+    assert!(!state.chat.as_ref().unwrap().completing);
+    // A watch event can also supply the prediction during a blank AX read.
+    desktop_chats::msg_completion(&mut state, "mac".into(), "s".into(), 8, Ok(" ".into()));
+    let chat = state.chat.as_mut().unwrap();
+    assert_eq!(chat.suggestion(), "Host prediction");
+    assert!(chat.completion_error.is_empty());
+    chat.session.composer_suggestion.clear();
+    assert!(chat.suggestion().is_empty());
+    chat.session.state = "running".into();
+    desktop_chats::msg_completion(&mut state, "mac".into(), "s".into(), 8, Ok("late".into()));
+    let chat = state.chat.as_mut().unwrap();
+    chat.session.state = "idle".into();
+    assert!(chat.suggestion().is_empty());
+    assert!(chat.draft.text.is_empty());
+}
+
 #[test]
 fn side_chat_end_confirmation_is_scoped_to_the_open_composer() {
     let mut state = running_chat();

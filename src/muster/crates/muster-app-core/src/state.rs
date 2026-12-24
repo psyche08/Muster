@@ -141,6 +141,21 @@ pub struct AdmittedSend {
 }
 
 impl Chat {
+    /// Desktop Tab consumes ghost text. Reuse an answer only while its
+    /// original transcript revision is visible, or use the host's current
+    /// prediction without copying it into a longer-lived cache.
+    pub(crate) fn suggestion(&self) -> &str {
+        if self.session.read_only
+            || matches!(self.session.state.as_str(), "running" | "waiting_approval")
+        {
+            return "";
+        }
+        self.completion
+            .as_ref()
+            .filter(|(turn, _)| *turn == self.content_revision)
+            .map_or(&self.session.composer_suggestion, |(_, text)| text)
+    }
+
     /// Every record this client holds: the outline and loaded work.
     pub(crate) fn records(&self) -> impl Iterator<Item = &v1::AgentMessage> {
         self.messages

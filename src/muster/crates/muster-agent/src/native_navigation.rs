@@ -272,6 +272,33 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
             check()?;
         }
         Ready::Sidebar(mut sidebar) => {
+            // A successful renderer query only schedules a refresh. During
+            // Regions recovery the first complete list may still be the
+            // previous frame. Never repeat a press or wait out ambiguity.
+            if crate::ax_recovery::expanded() && host.sidebar_only() {
+                for _ in 0..2 {
+                    if !sidebar.complete
+                        || sidebar.navigation != 1
+                        || sidebar.rows <= 3
+                        || !sidebar.candidates.is_empty()
+                        || sidebar.more.is_some()
+                        || sidebar.unnameable()
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(budget.poll.min(chain.remaining())).await;
+                    check()?;
+                    if let Some(surface) = host.surface()? {
+                        check()?;
+                        return Ok((surface, generation));
+                    }
+                    check()?;
+                    admit_inspection(host.inspection_idle())?;
+                    host.check_navigation()?;
+                    sidebar = host.sidebar()?;
+                    check()?;
+                }
+            }
             // A collapsed Claude sidebar contains only Show sidebar, Back
             // and Forward. Never navigate by one of those labels as a title.
             if host.sidebar_only()
@@ -461,6 +488,8 @@ mod tests {
         ambiguous: bool,
         background: bool,
         no_rows: bool,
+        delayed_row: Option<usize>,
+        input_on_read: Option<usize>,
         inspect: bool,
         recent_input: bool,
         ambiguous_rows: bool,
@@ -526,7 +555,10 @@ mod tests {
             self.windows.load(SeqCst) == 1
         }
         fn sidebar(&self) -> Result<Sidebar<bool>, Error> {
-            self.reads.fetch_add(1, SeqCst);
+            let read = self.reads.fetch_add(1, SeqCst) + 1;
+            if self.input_on_read == Some(read) {
+                self.generation.fetch_add(1, SeqCst);
+            }
             if self.folded && !self.revealed.load(SeqCst) {
                 return Ok(Sidebar {
                     candidates: vec![],
@@ -545,13 +577,20 @@ mod tests {
             Ok(Sidebar {
                 candidates: if self.ambiguous_rows {
                     vec![true, true]
+                } else if self.delayed_row.is_some_and(|at| read < at) {
+                    vec![]
                 } else if page >= self.pages && !self.no_rows {
                     vec![true]
                 } else {
                     vec![]
                 },
                 more: (page < self.pages).then_some(false),
-                rows: page + if self.folded { 5 } else { 1 },
+                rows: page
+                    + if self.folded || self.delayed_row.is_some() {
+                        5
+                    } else {
+                        1
+                    },
                 navigation: 1,
                 complete: !self.incomplete,
                 title_usable: !self.untitled,
@@ -636,6 +675,43 @@ mod tests {
             verify: Duration::from_millis(20),
             poll: Duration::from_millis(1),
             expansions: 5,
+        }
+    }
+    #[tokio::test]
+    async fn regions_waits_for_a_late_row_without_replaying_navigation() {
+        use crate::ax_recovery::{self, Advisor, Request, Run, Stage, Tool};
+        struct Regions;
+        #[async_trait::async_trait]
+        impl Advisor for Regions {
+            async fn choose(&self, _: Request) -> Result<Tool, &'static str> {
+                Ok(Tool::Regions)
+            }
+        }
+        for (at, input, ambiguous, reads, success) in [
+            (3, None, false, 3, true),
+            (4, None, false, 3, false),
+            (2, Some(2), false, 2, false),
+            (3, None, true, 1, false),
+        ] {
+            let host = Fixture {
+                background: true,
+                delayed_row: Some(at),
+                input_on_read: input,
+                ambiguous_rows: ambiguous,
+                ..Default::default()
+            };
+            Run::new(std::sync::Arc::new(Regions), "claude", "thread", false)
+                .scope(async {
+                    assert_eq!(
+                        ax_recovery::request("claude", "thread", Stage::Navigation, 0).await,
+                        Some(Tool::Regions)
+                    );
+                    assert_eq!(select(&host, budget()).await.is_ok(), success);
+                    assert_eq!(host.reads.load(SeqCst), reads);
+                    assert_eq!(host.presses.load(SeqCst), usize::from(success));
+                    assert_eq!(host.dispatches.load(SeqCst), 0);
+                })
+                .await;
         }
     }
     #[tokio::test]

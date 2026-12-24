@@ -180,10 +180,7 @@ pub fn title_matches(
         .rev()
         .filter(|label| label.as_str() != expected)
     {
-        if matches!(
-            label.as_str(),
-            "Idle" | "Working" | "Running" | "Awaiting input" | "Unread response"
-        ) {
+        if status_label(label) {
             continue;
         }
         if !metadata_label(label) {
@@ -205,6 +202,43 @@ pub fn title_matches(
                 .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join(" ")
+}
+
+/// Claude can append the registered working folder after the status.
+/// Passive labels arrive in reverse visual order. Require the exact full
+/// accessible name and never infer a folder from the row itself.
+pub(crate) fn workspace_row(
+    expected: &str,
+    unique: bool,
+    workspace: &str,
+    title: &str,
+    labels: Option<&[String]>,
+) -> bool {
+    let Some(labels) = labels else { return false };
+    if !title_usable(expected, unique) || workspace.is_empty() || workspace == expected {
+        return false;
+    }
+    match labels {
+        [folder, name] if name == expected && folder == workspace => {
+            title == format!("{expected} {workspace}")
+        }
+        [folder, status, name]
+            if name == expected
+                && folder == workspace
+                && status != expected
+                && status_label(status) =>
+        {
+            title == format!("{expected} {status} {workspace}")
+        }
+        _ => false,
+    }
+}
+
+fn status_label(label: &str) -> bool {
+    matches!(
+        label,
+        "Idle" | "Working" | "Running" | "Awaiting input" | "Unread response"
+    )
 }
 
 fn metadata_label(label: &str) -> bool {
