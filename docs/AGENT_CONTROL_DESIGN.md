@@ -10,8 +10,7 @@ question cards and for Claude Desktop's own cards.
 
 Related documents:
 
-- Which route a prompt takes (Accessibility first, Codex app-server IPC, the
-  Claude peer), the operation ledger and receipts:
+- Which route a prompt takes (Accessibility first, Codex app-server IPC), the operation ledger and receipts:
   [DESKTOP_WRITERS.md](DESKTOP_WRITERS.md), [ADR 0005](adr/0005-desktop-writers.md).
 - Creating a desktop session: [ADR 0007](adr/0007-native-desktop-sessions.md).
 - Driving apps behind a locked screen: [LOCKED_USE.md](LOCKED_USE.md),
@@ -470,13 +469,10 @@ checks it against the same session's successful provider result before
 reading a regular file. Arbitrary absolute paths and symlinked attachments
 are refused, and preview byte limits apply.
 
-**Answers are typed.** While a conversation awaits the person (an open
-`AskUserQuestion`, a session offer or a closing wrap-up question, per
-`claude_cards::awaits_person`; or a last reply ending in a plain-text
-question, per `claude_peer::awaits_person` over the transcript's last
-256 KiB), Muster does not use the Claude peer. The person's answer is typed
-through Accessibility so that it arrives as theirs. The same check keeps
-End process from ending such a session's worker.
+**Claude Desktop input.** Prompts use Accessibility and the bound composer.
+The AX Agent can assist a failed lookup. Approval and question cards remain
+bound to their original controls. Question detection still prevents End
+Process from ending a worker awaiting the person's response.
 
 ## Diagnostics
 

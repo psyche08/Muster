@@ -44,8 +44,14 @@ message is [ADR 0015](0015-terminals.md).
   title. Full arguments and output stay in the row's details. Codex
   reasoning summaries and Claude's displayable thinking are read. (was 0197)
 - **Work visibility.** Shared Rust stores separate local Working and
-  Worked preferences, using completion of each group. Collapse commands
-  is the default for both. Reasoning, changed-file summaries and activity
+  Worked preferences, using completion of each group. New readers follow
+  the latest step while running and see one summary line on completion.
+  Existing saved choices survive. Live steps can also form a compact list.
+  Either phase can show only recorded issues. Completed reviews combine
+  changed files with command outcomes. Optional counts on outline spans
+  let the viewer summarize unloaded work without fetching tool arguments.
+  Older spans retain a disclosure when the outcome is unknown.
+  With Collapse commands, reasoning, changed-file summaries and activity
   groups containing shell commands start collapsed, including mixed groups.
   Other activity starts expanded. Show all steps opens work, reasoning
   and tool groups. Final output only omits intermediate work, tool rows
@@ -432,6 +438,14 @@ to keep live updates responsive.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-24. Expose the same controls and expandable previews on Android
+  and HarmonyOS. Compact groups need their step titles even while folded.
+  Check both SDK builds and both catalogs against the shared projection.
+
+- 2026-12-24. Add compact live and historical views to reduce the cost of
+  scanning long runs. Check all 36 pairs on desktop and CLI, cold outlines,
+  later detail loading and preservation of interactive rows.
 
 - 2026-12-24. Separate Working and Worked settings so live progress and
   completed history can have different detail levels. Test all nine

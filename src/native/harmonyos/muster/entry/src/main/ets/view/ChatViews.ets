@@ -390,7 +390,9 @@ export struct ChatView {
       Column() {
         TurnChanges({ message: block.message ?? pb.v1.AgentMessage.create(),
           open: (path: string): void => { this.core.openChange(block.message?.id ?? '', path); } })
-        TurnFooter({ message: block.message ?? pb.v1.AgentMessage.create() })
+        if (!block.changesOnly) {
+          TurnFooter({ message: block.message ?? pb.v1.AgentMessage.create() })
+        }
       }
     } else {
       MessageBubble({ message: block.message ?? pb.v1.AgentMessage.create(), parts: block.parts ?? [], core: this.core })
@@ -949,6 +951,11 @@ export struct WorkingGroup {
   /** Steps exist to show: loaded children, or a collapsed turn's work (ADR 0010). */
   private foldable(): boolean { return (this.block.children?.length ?? 0) > 0 || !!this.block.details; }
   /** Rust decides the state; an expanded group asks for steps it does not have. */
+  private stepSymbol(status: string): string {
+    if (status === 'failed' || status === 'interrupted') return '⚠';
+    if (status === 'completed') return '✓';
+    return status === 'running' ? '◌' : '○';
+  }
   private load(): void { this.core?.agentLoadWork(this.block.id ?? ''); }
 
   build() {
@@ -999,6 +1006,12 @@ export struct WorkingGroup {
           }
           .width('100%')
         }
+      } else {
+        ForEach(this.block.stepPreview ?? [], (step: pb.app.IChatActivityRow): void => {
+          Text(`${this.stepSymbol(step.status ?? '')}  ${step.title ?? ''}`).fontSize(14).width('100%')
+            .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .onClick((): void => { this.toggled = true; })
+        }, (step: pb.app.IChatActivityRow): string => JSON.stringify([step.id, step.title, step.status]))
       }
     }
     .alignItems(HorizontalAlign.Start).width('100%')

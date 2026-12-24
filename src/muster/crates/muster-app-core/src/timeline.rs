@@ -246,48 +246,8 @@ fn window_blocks(
     out
 }
 
-/// Only the projected timeline changes. Apply this before the separate live
-/// marker so a hidden Working group never takes its clock or approval with it.
-pub(crate) fn apply_display(blocks: &mut Vec<ChatBlock>, display: muster_proto::app::WorkDisplay) {
-    use muster_proto::app::work_display::Style;
-    fn expand(block: &mut ChatBlock) {
-        if matches!(
-            block.kind.as_str(),
-            "working" | "reasoning" | "activity" | "diff"
-        ) {
-            block.default_expanded = true;
-        }
-        for child in &mut block.children {
-            expand(child);
-        }
-    }
-    blocks.retain_mut(|block| {
-        let style = if block.completed {
-            display.worked()
-        } else {
-            display.working()
-        };
-        match style {
-            Style::CollapseCommands => true,
-            Style::ShowAll => {
-                expand(block);
-                true
-            }
-            Style::FinalOnly => match block.kind.as_str() {
-                "working" | "activity" | "reasoning" | "diff" | "summary" => false,
-                // Desktop intermediate prose is inside Working. CLI also
-                // emits standalone commentary and unlabelled streaming text.
-                "message" => block.message.as_ref().is_none_or(|m| {
-                    m.role != "assistant"
-                        || m.kind == "interaction"
-                        || m.phase == "final_answer"
-                        || (block.completed && m.phase.is_empty())
-                }),
-                _ => true,
-            },
-        }
-    });
-}
+mod display;
+pub(crate) use display::apply_display;
 
 /// Historical Worked groups describe completed transcript segments. Keep a
 /// separate live marker when the worker has not finished, or descendants are
@@ -624,6 +584,9 @@ fn flush(
 }
 
 fn tool_category(name: &str) -> &'static str {
+    if outline::is_command(name) {
+        return "shell";
+    }
     match name
         .rsplit('.')
         .next()
@@ -631,7 +594,6 @@ fn tool_category(name: &str) -> &'static str {
         .to_ascii_lowercase()
         .as_str()
     {
-        "exec" | "exec_command" | "shell" | "bash" => "shell",
         "read" | "read_file" => "read",
         "grep" | "glob" | "search" | "web_search" => "search",
         _ => "tool",
@@ -1447,8 +1409,22 @@ mod tests {
         ];
         for cli in [false, true] {
             let raw = for_session(&records, true, cli);
-            for worked in [ShowAll, CollapseCommands, FinalOnly] {
-                for working in [ShowAll, CollapseCommands, FinalOnly] {
+            for worked in [
+                ShowAll,
+                CollapseCommands,
+                FinalOnly,
+                OneLine,
+                Issues,
+                ChangesAndChecks,
+            ] {
+                for working in [
+                    ShowAll,
+                    CollapseCommands,
+                    FinalOnly,
+                    LatestStep,
+                    Issues,
+                    StepList,
+                ] {
                     let mut view = raw.clone();
                     apply_display(
                         &mut view,
@@ -1456,6 +1432,7 @@ mod tests {
                             worked: worked as i32,
                             working: working as i32,
                         },
+                        &records,
                     );
                     activity_indicator(&mut view, "waiting_approval", "");
                     assert_eq!(view.last().unwrap().id, SESSION_ACTIVITY);
@@ -1468,13 +1445,19 @@ mod tests {
                         .collect();
                     for (id, style) in [("activity:cmd", worked), ("activity:current", working)] {
                         let row = rows.iter().find(|b| b.id == id);
-                        assert_eq!(row.is_some(), style != FinalOnly);
+                        assert_eq!(row.is_some(), !matches!(style, FinalOnly | Issues));
                         if let Some(row) = row {
                             assert_eq!(row.default_expanded, style == ShowAll);
                         }
                     }
-                    assert_eq!(rows.iter().any(|b| b.id == "step"), working != FinalOnly);
-                    assert_eq!(rows.iter().any(|b| b.id == "think"), worked != FinalOnly);
+                    assert_eq!(
+                        rows.iter().any(|b| b.id == "step"),
+                        !matches!(working, FinalOnly | Issues)
+                    );
+                    assert_eq!(
+                        rows.iter().any(|b| b.id == "think"),
+                        !matches!(worked, FinalOnly | Issues)
+                    );
                 }
             }
         }

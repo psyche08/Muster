@@ -875,7 +875,7 @@ struct ConversationBlock: View {
                 .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
             case "summary":
                 TurnChanges(message: block.message) { path in openChange(block.message.id, path) }
-                TurnFooter(message: block.message)
+                if !block.changesOnly { TurnFooter(message: block.message) }
             default: TranslatedMessage(block: block)
             }
         }
@@ -937,7 +937,9 @@ struct WorkingGroup: View {
     // Not private: a plain private stored property makes the synthesized
     // memberwise initializer private and unusable from other types.
     var disclosure = TranscriptDisclosure()
-    private var expansion: Binding<Bool> { disclosure.binding("working", id: block.id, defaultValue: block.defaultExpanded) }
+    private var expansion: Binding<Bool> {
+        disclosure.binding(block.completed ? "worked" : "working", id: block.id, defaultValue: block.defaultExpanded)
+    }
     private var expanded: Bool { expansion.wrappedValue }
 
     var body: some View {
@@ -978,7 +980,7 @@ struct WorkingGroup: View {
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: DeepSeekChat.rowGap) { rows }
-            }
+            } else { preview }
         }
         .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
@@ -1000,10 +1002,34 @@ struct WorkingGroup: View {
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: 12) { rows }
-            }
+            } else { preview }
         }
         .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // The same disclosure opens the full group from any compact step.
+    @ViewBuilder private var preview: some View {
+        ForEach(block.stepPreview, id: \.id) { step in
+            Button { expansion.wrappedValue = true } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    switch step.status {
+                    case "failed", "interrupted":
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                    case "completed":
+                        Image(systemName: "checkmark.circle").foregroundStyle(.green)
+                    case "running":
+                        Image(systemName: "circle.dotted").foregroundStyle(Color.accentColor)
+                    default:
+                        Image(systemName: "circle").foregroundStyle(.secondary)
+                    }
+                    Text(verbatim: step.title).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private var turnProgress: Muster_App_ChatTurnProgress? { block.hasProgress ? block.progress : nil }

@@ -11581,6 +11581,9 @@ export namespace muster {
 
             /** AgentWorkSpan endUnix */
             endUnix?: (number|Long|null);
+
+            /** AgentWorkSpan facts */
+            facts?: (muster.v1.IWorkFacts|null);
         }
 
         /** Represents an AgentWorkSpan. */
@@ -11610,6 +11613,9 @@ export namespace muster {
             /** AgentWorkSpan endUnix. */
             public endUnix: (number|Long);
 
+            /** AgentWorkSpan facts. */
+            public facts?: (muster.v1.IWorkFacts|null);
+
             /**
              * Creates a new AgentWorkSpan instance using the specified properties.
              * @param [properties] Properties to set
@@ -11637,6 +11643,76 @@ export namespace muster {
 
             /**
              * Gets the default type url for AgentWorkSpan
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a WorkFacts. */
+        interface IWorkFacts {
+
+            /** WorkFacts calls */
+            calls?: (number|null);
+
+            /** WorkFacts commands */
+            commands?: (number|null);
+
+            /** WorkFacts completedCommands */
+            completedCommands?: (number|null);
+
+            /** WorkFacts issues */
+            issues?: (number|null);
+        }
+
+        /** Represents a WorkFacts. */
+        class WorkFacts implements IWorkFacts {
+
+            /**
+             * Constructs a new WorkFacts.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IWorkFacts);
+
+            /** WorkFacts calls. */
+            public calls: number;
+
+            /** WorkFacts commands. */
+            public commands: number;
+
+            /** WorkFacts completedCommands. */
+            public completedCommands: number;
+
+            /** WorkFacts issues. */
+            public issues: number;
+
+            /**
+             * Creates a new WorkFacts instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns WorkFacts instance
+             */
+            public static create(properties?: muster.v1.IWorkFacts): muster.v1.WorkFacts;
+
+            /**
+             * Encodes the specified WorkFacts message. Does not implicitly {@link muster.v1.WorkFacts.verify|verify} messages.
+             * @param message WorkFacts message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IWorkFacts, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a WorkFacts message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns WorkFacts
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.WorkFacts;
+
+            /**
+             * Gets the default type url for WorkFacts
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -31170,6 +31246,12 @@ export namespace muster {
             /** ChatBlock progress */
             progress?: (muster.app.IChatTurnProgress|null);
 
+            /** ChatBlock stepPreview */
+            stepPreview?: (muster.app.IChatActivityRow[]|null);
+
+            /** ChatBlock changesOnly */
+            changesOnly?: (boolean|null);
+
             /** ChatBlock tone */
             tone?: (string|null);
 
@@ -31236,6 +31318,12 @@ export namespace muster {
 
             /** ChatBlock progress. */
             public progress?: (muster.app.IChatTurnProgress|null);
+
+            /** ChatBlock stepPreview. */
+            public stepPreview: muster.app.IChatActivityRow[];
+
+            /** ChatBlock changesOnly. */
+            public changesOnly: boolean;
 
             /** ChatBlock tone. */
             public tone: string;
@@ -36690,7 +36778,12 @@ export namespace muster {
             enum Style {
                 COLLAPSE_COMMANDS = 0,
                 SHOW_ALL = 1,
-                FINAL_ONLY = 2
+                FINAL_ONLY = 2,
+                LATEST_STEP = 3,
+                ONE_LINE = 4,
+                ISSUES = 5,
+                STEP_LIST = 6,
+                CHANGES_AND_CHECKS = 7
             }
         }
 

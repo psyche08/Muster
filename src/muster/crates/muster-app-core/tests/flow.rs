@@ -702,6 +702,28 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
             vm.chat.as_ref().is_some_and(|c| c.message_count == 6)
         })
         .await;
+    // One-line history hides the usage footer. Switching to full detail
+    // must reveal the original boundary without another provider event.
+    assert_eq!(
+        common::messages(vm.chat.as_ref().unwrap())
+            .iter()
+            .map(|m| m.role.as_str())
+            .collect::<Vec<_>>(),
+        ["user", "user", "assistant", "user", "assistant"]
+    );
+    send(
+        &core_b,
+        It::SetWorkDisplay(app::SetWorkDisplay {
+            completed: true,
+            style: app::work_display::Style::ShowAll as i32,
+        }),
+    );
+    let vm = shell_b
+        .wait("full detail after foreground", |vm| {
+            vm.work_display
+                .is_some_and(|display| display.worked() == app::work_display::Style::ShowAll)
+        })
+        .await;
     let messages = common::messages(&vm.chat.unwrap());
     assert_eq!(
         messages.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(),

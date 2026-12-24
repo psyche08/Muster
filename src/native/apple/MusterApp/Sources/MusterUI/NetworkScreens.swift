@@ -654,6 +654,15 @@ struct SettingsView: View {
                 $0.style = style
             }))
         })) {
+            if completed {
+                Text("One-line summary").tag(Muster_App_WorkDisplay.Style.oneLine)
+                Text("Issue history").tag(Muster_App_WorkDisplay.Style.issues)
+                Text("Changes and checks").tag(Muster_App_WorkDisplay.Style.changesAndChecks)
+            } else {
+                Text("Latest step only").tag(Muster_App_WorkDisplay.Style.latestStep)
+                Text("Issues only").tag(Muster_App_WorkDisplay.Style.issues)
+                Text("Step list").tag(Muster_App_WorkDisplay.Style.stepList)
+            }
             Text("Show all steps").tag(Muster_App_WorkDisplay.Style.showAll)
             Text("Collapse commands").tag(Muster_App_WorkDisplay.Style.collapseCommands)
             Text("Final output only").tag(Muster_App_WorkDisplay.Style.finalOnly)

@@ -15,6 +15,7 @@ import muster.app.ViewModel
 import muster.app.agentEndProcess
 import muster.app.agentLoadEarlier
 import muster.app.agentLoadWork
+import muster.app.setWorkDisplay
 import muster.app.agentRespond
 import muster.app.agentSend
 import muster.app.browserRun
@@ -318,6 +319,9 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
     fun agentLoadEarlier(all: Boolean = false, latest: Boolean = false, newer: Boolean = false) = send(intent { agentLoadEarlier = agentLoadEarlier { this.all = all; this.latest = latest; this.newer = newer } })
 
     /** Loads a collapsed turn's steps when its Worked group is expanded (ADR 0010). */
+    fun setWorkDisplay(completed: Boolean, style: muster.app.WorkDisplay.Style) =
+        send(intent { setWorkDisplay = setWorkDisplay { this.completed = completed; this.style = style } })
+
     fun agentLoadWork(block: String) = send(intent { agentLoadWork = agentLoadWork { this.block = block } })
 
     fun openTerminals(device: String = "") = send(intent { openTerminals = openTerminals { deviceId = device } })

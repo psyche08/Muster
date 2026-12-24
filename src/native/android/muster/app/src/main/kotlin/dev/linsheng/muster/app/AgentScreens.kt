@@ -478,7 +478,7 @@ private fun BlockView(block: ChatBlock, core: MusterCore) {
         BlockPresentation.ADMITTED_SEND -> AdmittedSendRow(block, core)
         BlockPresentation.SUMMARY -> Column(Modifier.fillMaxWidth()) {
             TurnChanges(block.message) { path -> core.openChange(block.message.id, path) }
-            TurnFooter(block.message)
+            if (!block.changesOnly) TurnFooter(block.message)
         }
         BlockPresentation.MESSAGE -> MessageBubble(block.message, core, block.partsList)
     }
@@ -1005,6 +1005,17 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
                 }
             }
             WorkDetails(block, core)
+        } else {
+            block.stepPreviewList.forEach { step ->
+                val symbol = when (step.status) {
+                    "failed", "interrupted" -> "⚠"
+                    "completed" -> "✓"
+                    "running" -> "◌"
+                    else -> "○"
+                }
+                Text("$symbol  ${step.title}", Modifier.fillMaxWidth().clickable { toggled = true },
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

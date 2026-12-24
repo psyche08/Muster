@@ -2330,11 +2330,15 @@ mod recovery_tests {
             let old = a.transport().unwrap();
             let remote = b.connection_to(&a.device_id()).unwrap().stable_id();
             if round == 0 {
+                // A pending ACK can trigger the injected error before this
+                // task queues its datagram. Retain the original connection
+                // before arming the fault. Either send must force a rebuild.
+                let connection = a.connection_to(&b.device_id()).unwrap();
                 old.sock.fail_next_send_for_test(libc::ENOTCONN);
-                a.connection_to(&b.device_id())
-                    .unwrap()
-                    .send_datagram(bytes::Bytes::from_static(b"fail"))
-                    .unwrap();
+                match connection.send_datagram(bytes::Bytes::from_static(b"fail")) {
+                    Ok(()) | Err(quinn::SendDatagramError::ConnectionLost(_)) => {}
+                    Err(error) => panic!("could not exercise socket failure: {error}"),
+                }
             } else if round == 1 {
                 a.reconfigure_relay(relay.clone()).await.unwrap();
             } else {

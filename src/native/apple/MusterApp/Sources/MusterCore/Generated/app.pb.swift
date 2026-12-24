@@ -6826,6 +6826,18 @@ public nonisolated struct Muster_App_ChatBlock: @unchecked Sendable {
   /// Clears the value of `progress`. Subsequent reads from it will return its default value.
   public mutating func clearProgress() {_uniqueStorage()._progress = nil}
 
+  /// Visible while the Working group is collapsed. Titles and status only.
+  public var stepPreview: [Muster_App_ChatActivityRow] {
+    get {_storage._stepPreview}
+    set {_uniqueStorage()._stepPreview = newValue}
+  }
+
+  /// Hide the usage footer of a review summary.
+  public var changesOnly: Bool {
+    get {_storage._changesOnly}
+    set {_uniqueStorage()._changesOnly = newValue}
+  }
+
   /// admitted_send only: "" plain, "attention" (not yet confirmed in the
   /// conversation) or "failed". Shells style by this, never by the title,
   /// which is display text in the person's language (ADR 0018).
@@ -9368,6 +9380,19 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
     case collapseCommands // = 0
     case showAll // = 1
     case finalOnly // = 2
+
+    /// Working
+    case latestStep // = 3
+
+    /// Worked
+    case oneLine // = 4
+    case issues // = 5
+
+    /// Working
+    case stepList // = 6
+
+    /// Worked
+    case changesAndChecks // = 7
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -9379,6 +9404,11 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
       case 0: self = .collapseCommands
       case 1: self = .showAll
       case 2: self = .finalOnly
+      case 3: self = .latestStep
+      case 4: self = .oneLine
+      case 5: self = .issues
+      case 6: self = .stepList
+      case 7: self = .changesAndChecks
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -9388,6 +9418,11 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
       case .collapseCommands: return 0
       case .showAll: return 1
       case .finalOnly: return 2
+      case .latestStep: return 3
+      case .oneLine: return 4
+      case .issues: return 5
+      case .stepList: return 6
+      case .changesAndChecks: return 7
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -9397,6 +9432,11 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
       .collapseCommands,
       .showAll,
       .finalOnly,
+      .latestStep,
+      .oneLine,
+      .issues,
+      .stepList,
+      .changesAndChecks,
     ]
 
   }
@@ -19039,7 +19079,7 @@ nonisolated extension Muster_App_QueuedMessagesView: SwiftProtobuf.Message, Swif
 
 nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatBlock"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}message\0\u{1}activity\0\u{1}completed\0\u{3}activity_rows\0\u{1}children\0\u{1}title\0\u{3}default_expanded\0\u{1}diffs\0\u{1}parts\0\u{1}details\0\u{3}details_error\0\u{1}progress\0\u{2}\u{1a}tone\0\u{1}english\0\u{3}can_speak\0\u{3}can_adjust\0\u{3}translation_error\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}message\0\u{1}activity\0\u{1}completed\0\u{3}activity_rows\0\u{1}children\0\u{1}title\0\u{3}default_expanded\0\u{1}diffs\0\u{1}parts\0\u{1}details\0\u{3}details_error\0\u{1}progress\0\u{3}step_preview\0\u{3}changes_only\0\u{2}\u{18}tone\0\u{1}english\0\u{3}can_speak\0\u{3}can_adjust\0\u{3}translation_error\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -19056,6 +19096,8 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
     var _details: String = String()
     var _detailsError: String = String()
     var _progress: Muster_App_ChatTurnProgress? = nil
+    var _stepPreview: [Muster_App_ChatActivityRow] = []
+    var _changesOnly: Bool = false
     var _tone: String = String()
     var _english: String = String()
     var _canSpeak: Bool = false
@@ -19085,6 +19127,8 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
       _details = source._details
       _detailsError = source._detailsError
       _progress = source._progress
+      _stepPreview = source._stepPreview
+      _changesOnly = source._changesOnly
       _tone = source._tone
       _english = source._english
       _canSpeak = source._canSpeak
@@ -19122,6 +19166,8 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
         case 12: try { try decoder.decodeSingularStringField(value: &_storage._details) }()
         case 13: try { try decoder.decodeSingularStringField(value: &_storage._detailsError) }()
         case 14: try { try decoder.decodeSingularMessageField(value: &_storage._progress) }()
+        case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._stepPreview) }()
+        case 16: try { try decoder.decodeSingularBoolField(value: &_storage._changesOnly) }()
         case 40: try { try decoder.decodeSingularStringField(value: &_storage._tone) }()
         case 41: try { try decoder.decodeSingularStringField(value: &_storage._english) }()
         case 42: try { try decoder.decodeSingularBoolField(value: &_storage._canSpeak) }()
@@ -19181,6 +19227,12 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
       try { if let v = _storage._progress {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
       } }()
+      if !_storage._stepPreview.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._stepPreview, fieldNumber: 15)
+      }
+      if _storage._changesOnly != false {
+        try visitor.visitSingularBoolField(value: _storage._changesOnly, fieldNumber: 16)
+      }
       if !_storage._tone.isEmpty {
         try visitor.visitSingularStringField(value: _storage._tone, fieldNumber: 40)
       }
@@ -19219,6 +19271,8 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._details != rhs_storage._details {return false}
         if _storage._detailsError != rhs_storage._detailsError {return false}
         if _storage._progress != rhs_storage._progress {return false}
+        if _storage._stepPreview != rhs_storage._stepPreview {return false}
+        if _storage._changesOnly != rhs_storage._changesOnly {return false}
         if _storage._tone != rhs_storage._tone {return false}
         if _storage._english != rhs_storage._english {return false}
         if _storage._canSpeak != rhs_storage._canSpeak {return false}
@@ -23590,7 +23644,7 @@ nonisolated extension Muster_App_WorkDisplay: SwiftProtobuf.Message, SwiftProtob
 }
 
 nonisolated extension Muster_App_WorkDisplay.Style: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0COLLAPSE_COMMANDS\0\u{1}SHOW_ALL\0\u{1}FINAL_ONLY\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0COLLAPSE_COMMANDS\0\u{1}SHOW_ALL\0\u{1}FINAL_ONLY\0\u{1}LATEST_STEP\0\u{1}ONE_LINE\0\u{1}ISSUES\0\u{1}STEP_LIST\0\u{1}CHANGES_AND_CHECKS\0")
 }
 
 nonisolated extension Muster_App_SetWorkDisplay: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

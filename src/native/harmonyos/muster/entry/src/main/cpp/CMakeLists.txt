@@ -1,6 +1,6 @@
 # The NAPI shell plus the Rust core as libmuster.so. libmuster_ffi.a comes from
 # scripts/build-ffi.sh (the OpenHarmony NDK's clang as the cargo linker)
-# under src/muster/target/<triple>/release.
+# under the same Cargo target directory as scripts/build-ffi.sh.
 cmake_minimum_required(VERSION 3.5.0)
 project(muster CXX)
 
@@ -12,7 +12,12 @@ elseif(OHOS_ARCH STREQUAL "x86_64")
 else()
     message(FATAL_ERROR "no Rust target for ${OHOS_ARCH}")
 endif()
-set(MUSTER_FFI "${MUSTER_ROOT}/target/${MUSTER_TRIPLE}/release/libmuster_ffi.a")
+if(NOT "$ENV{CARGO_TARGET_DIR}" STREQUAL "")
+    get_filename_component(MUSTER_TARGET_DIR "$ENV{CARGO_TARGET_DIR}" ABSOLUTE BASE_DIR "${MUSTER_ROOT}")
+else()
+    set(MUSTER_TARGET_DIR "${MUSTER_ROOT}/target")
+endif()
+set(MUSTER_FFI "${MUSTER_TARGET_DIR}/${MUSTER_TRIPLE}/release/libmuster_ffi.a")
 if(NOT EXISTS "${MUSTER_FFI}")
     message(FATAL_ERROR "missing ${MUSTER_FFI}: run scripts/build-ffi.sh first")
 endif()

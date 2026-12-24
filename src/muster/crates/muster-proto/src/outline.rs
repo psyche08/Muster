@@ -25,6 +25,7 @@ pub trait Record {
     fn text(&self) -> &str;
     fn tool_name(&self) -> &str;
     fn tool_call_id(&self) -> &str;
+    fn tool_status(&self) -> &str;
     fn ts_unix(&self) -> u64;
 }
 
@@ -49,6 +50,9 @@ impl Record for v1::AgentMessage {
     }
     fn tool_call_id(&self) -> &str {
         &self.tool_call_id
+    }
+    fn tool_status(&self) -> &str {
+        &self.tool_status
     }
     fn ts_unix(&self) -> u64 {
         self.ts_unix
@@ -76,6 +80,9 @@ impl<T: Record + ?Sized> Record for &T {
     }
     fn tool_call_id(&self) -> &str {
         (**self).tool_call_id()
+    }
+    fn tool_status(&self) -> &str {
+        (**self).tool_status()
     }
     fn ts_unix(&self) -> u64 {
         (**self).ts_unix()
@@ -204,6 +211,68 @@ pub fn spans<R: Record>(turn: &[R]) -> Vec<Range<usize>> {
     out
 }
 
+pub fn is_command(name: &str) -> bool {
+    matches!(
+        name.rsplit('.')
+            .next()
+            .unwrap_or(name)
+            .to_ascii_lowercase()
+            .as_str(),
+        "exec" | "exec_command" | "shell" | "bash"
+    )
+}
+
+/// Count outcomes by provider call ID. Results can be interleaved. An
+/// unknown status or a completed turn alone never proves command success.
+pub fn work_facts<'a, R: Record + 'a>(records: impl IntoIterator<Item = &'a R>) -> v1::WorkFacts {
+    let mut facts = v1::WorkFacts::default();
+    let mut pending = std::collections::HashMap::new();
+    for r in records {
+        let command = is_command(r.tool_name());
+        let key = r.tool_call_id();
+        let outcome = (command, r.tool_status());
+        match r.kind() {
+            "tool_call" => {
+                facts.calls += 1;
+                facts.commands += u32::from(command);
+                if !key.is_empty() {
+                    pending.insert(key, outcome);
+                    continue;
+                }
+            }
+            "tool_result" => {
+                if let Some((was_command, old)) = pending.remove(key) {
+                    let status = if r.tool_status().is_empty() {
+                        old
+                    } else {
+                        r.tool_status()
+                    };
+                    count_outcome(&mut facts, was_command, status);
+                    continue;
+                }
+            }
+            _ => continue,
+        }
+        count_outcome(
+            &mut facts,
+            command && r.kind() == "tool_call",
+            r.tool_status(),
+        );
+    }
+    for (command, status) in pending.into_values() {
+        count_outcome(&mut facts, command, status);
+    }
+    facts
+}
+
+fn count_outcome(facts: &mut v1::WorkFacts, command: bool, status: &str) {
+    if matches!(status, "failed" | "interrupted") {
+        facts.issues += 1;
+    } else if command && status == "completed" {
+        facts.completed_commands += 1;
+    }
+}
+
 /// The work record standing for `span`, whose encoded records hash to `hash`.
 pub fn stub<R: Record>(span: &[R], hash: Vec<u8>) -> v1::AgentMessage {
     let (first, last) = (&span[0], &span[span.len() - 1]);
@@ -219,6 +288,7 @@ pub fn stub<R: Record>(span: &[R], hash: Vec<u8>) -> v1::AgentMessage {
             hash,
             first_is_tool: is_tool(first),
             end_unix: last.ts_unix(),
+            facts: Some(work_facts(span.iter())),
         }),
         ..Default::default()
     }

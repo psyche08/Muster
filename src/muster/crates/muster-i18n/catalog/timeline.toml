@@ -115,3 +115,31 @@ note = "{name} is the tool's name, such as exec_command."
 en = "Changes"
 zh-Hans = "更改"
 note = "Stands in for the file name of a diff that names no file."
+
+[work_seconds]
+en = "{count}s"
+zh-Hans = "{count} 秒"
+
+[work_records]
+en = "Records · {count}"
+zh-Hans = "{count} 条记录"
+
+[work_issues]
+en = "Issues · {count}"
+zh-Hans = "{count} 项异常"
+
+[work_commands_done]
+en = "Commands completed · {count}"
+zh-Hans = "命令完成 {count} 条"
+
+[work_checks]
+en = "Command results"
+zh-Hans = "命令结果"
+
+[work_unavailable]
+en = "Load steps to check"
+zh-Hans = "加载步骤查看结果"
+
+[work_steps]
+en = "Steps · {count}"
+zh-Hans = "{count} 个步骤"

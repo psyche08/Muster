@@ -148,6 +148,10 @@ remind.
     `store://enterprise/manifest?url=<the manifest URL, encodeURIComponent-encoded>`.
     The dialog then asks "Download and install it now?" instead of pointing
     at the download page.
+  - For first installation, generate the site with `--harmonyos` only after
+    verifying the signed manifest. The HarmonyOS button opens the same
+    system installer from Huawei Browser. The separate HAP link is for
+    `hdc install` from a computer.
   - The system asks again before it installs, and may ask for the Huawei
     account or biometrics. If it cannot open the link, the release page
     opens instead. Without a manifest, **Update** opens the release page as

@@ -1,5 +1,16 @@
 {
   "string": [
+    { "name": "work_working", "value": "进行中" },
+    { "name": "work_worked", "value": "已完成" },
+    { "name": "work_latest", "value": "只看最新一步" },
+    { "name": "work_one", "value": "一行摘要" },
+    { "name": "work_issues", "value": "只看异常" },
+    { "name": "work_history", "value": "异常记录" },
+    { "name": "work_steps", "value": "步骤列表" },
+    { "name": "work_checks", "value": "变更与检查" },
+    { "name": "work_all", "value": "全展示" },
+    { "name": "work_collapse", "value": "折叠命令" },
+    { "name": "work_final", "value": "只保留最终输出" },
     { "name": "camera_reason", "value": "Muster 会扫描管理员设备上显示的邀请二维码。" },
     { "name": "biometric_reason", "value": "Muster 会为敏感操作签署在场确认。" },
     { "name": "core_locale", "value": "zh-Hans" },

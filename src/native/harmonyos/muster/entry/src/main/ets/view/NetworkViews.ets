@@ -620,6 +620,28 @@ export struct DeviceView {
   }
 }
 
+class WorkOption {
+  label: Resource;
+  style: pb.app.WorkDisplay.Style;
+  constructor(label: Resource, style: pb.app.WorkDisplay.Style) { this.label = label; this.style = style; }
+}
+
+function workOptions(completed: boolean): WorkOption[] {
+  const styles: WorkOption[] = completed ? [
+    new WorkOption($r('app.string.work_one'), pb.app.WorkDisplay.Style.ONE_LINE),
+    new WorkOption($r('app.string.work_history'), pb.app.WorkDisplay.Style.ISSUES),
+    new WorkOption($r('app.string.work_checks'), pb.app.WorkDisplay.Style.CHANGES_AND_CHECKS)
+  ] : [
+    new WorkOption($r('app.string.work_latest'), pb.app.WorkDisplay.Style.LATEST_STEP),
+    new WorkOption($r('app.string.work_issues'), pb.app.WorkDisplay.Style.ISSUES),
+    new WorkOption($r('app.string.work_steps'), pb.app.WorkDisplay.Style.STEP_LIST)
+  ];
+  styles.push(new WorkOption($r('app.string.work_all'), pb.app.WorkDisplay.Style.SHOW_ALL),
+    new WorkOption($r('app.string.work_collapse'), pb.app.WorkDisplay.Style.COLLAPSE_COMMANDS),
+    new WorkOption($r('app.string.work_final'), pb.app.WorkDisplay.Style.FINAL_ONLY));
+  return styles;
+}
+
 class LayoutOption {
   label: Resource;
   value: FlexPreference;
@@ -764,7 +786,25 @@ export struct SettingsView {
   }
 
   @Builder
+  workStyle(completed: boolean, current: pb.app.WorkDisplay.Style, options: WorkOption[]) {
+    ListItem() {
+      Column({ space: 8 }) {
+        Text(completed ? $r('app.string.work_worked') : $r('app.string.work_working')).fontWeight(FontWeight.Medium)
+        Select(options.map((o: WorkOption): SelectOption => ({ value: o.label })))
+          .selected(options.findIndex((o: WorkOption): boolean => o.style === current))
+          .value(options.find((o: WorkOption): boolean => o.style === current)?.label ?? '')
+          .onSelect((index: number): void => { this.core.setWorkDisplay(completed, options[index].style); })
+      }
+      .alignItems(HorizontalAlign.Start).padding(16).width('100%')
+    }
+  }
+
+  @Builder
   preferences() {
+    if (this.vm.workDisplay) {
+      this.workStyle(false, this.vm.workDisplay.working ?? pb.app.WorkDisplay.Style.COLLAPSE_COMMANDS, workOptions(false))
+      this.workStyle(true, this.vm.workDisplay.worked ?? pb.app.WorkDisplay.Style.COLLAPSE_COMMANDS, workOptions(true))
+    }
     ListItem() {
       Column({ space: 8 }) {
         Text($r('app.string.settings_language')).fontWeight(FontWeight.Medium)

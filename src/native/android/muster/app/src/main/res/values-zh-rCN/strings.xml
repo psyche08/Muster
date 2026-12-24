@@ -393,4 +393,15 @@
     <string name="keyboard_key_up">上箭头</string>
     <string name="keyboard_key_down">下箭头</string>
     <string name="keyboard_key_right">右箭头</string>
+    <string name="work_working">进行中</string>
+    <string name="work_worked">已完成</string>
+    <string name="work_latest">只看最新一步</string>
+    <string name="work_one">一行摘要</string>
+    <string name="work_issues">只看异常</string>
+    <string name="work_history">异常记录</string>
+    <string name="work_steps">步骤列表</string>
+    <string name="work_checks">变更与检查</string>
+    <string name="work_all">全展示</string>
+    <string name="work_collapse">折叠命令</string>
+    <string name="work_final">只保留最终输出</string>
 </resources>

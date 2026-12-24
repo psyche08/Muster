@@ -114,6 +114,26 @@ fn sent(node: &Node, peer: &DeviceId) -> u64 {
         .map_or(0, |p| p.counters.tx_relay)
 }
 
+async fn settled_sent(phone: &Node, mac: &DeviceId) -> u64 {
+    // A cancelled handshake's final close or retransmit can flush
+    // after either verdict. Require a bounded quiet window first.
+    let settle = Instant::now();
+    let mut before = sent(phone, mac);
+    loop {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let current = sent(phone, mac);
+        if current == before {
+            break;
+        }
+        assert!(
+            settle.elapsed() < Duration::from_secs(2),
+            "cancelled handshake did not drain"
+        );
+        before = current;
+    }
+    before
+}
+
 /// The relay's absence report stops dialing at once, many callers share it
 /// without dialing, and the relay's PRESENT brings the member back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -127,23 +147,7 @@ async fn an_absent_mac_is_not_dialed_until_the_relay_says_it_registered() {
         || phone.presence(&mac) == View::Offline,
     )
     .await;
-    // The absence verdict cancels an in-flight Quinn handshake. Its final
-    // close/retransmit can flush after the presence event, so first require
-    // a bounded quiet window, then assert no further dialing traffic.
-    let settle = Instant::now();
-    let mut before = sent(&phone, &mac);
-    loop {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let current = sent(&phone, &mac);
-        if current == before {
-            break;
-        }
-        assert!(
-            settle.elapsed() < Duration::from_secs(2),
-            "cancelled handshake did not drain"
-        );
-        before = current;
-    }
+    let before = settled_sent(&phone, &mac).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(sent(&phone, &mac), before, "an absent member is not dialed");
     // Concurrent requests share the verdict, none of them dials.
@@ -253,7 +257,7 @@ async fn a_member_that_never_answers_is_unreachable_after_its_retries() {
         started.elapsed() >= Duration::from_secs(9),
         "three attempts first"
     );
-    let before = sent(&phone, &mac);
+    let before = settled_sent(&phone, &mac).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(sent(&phone, &mac), before, "left alone until its probe");
     // A refresh tries it again.

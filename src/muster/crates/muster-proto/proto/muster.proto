@@ -1768,6 +1768,15 @@ message AgentWorkSpan {
   bytes hash = 4;
   bool first_is_tool = 5; // keeps the Worked group's ID once its records load
   uint64 end_unix = 6;
+  WorkFacts facts = 7; // Optional on old hosts. Never part of the work hash.
+}
+
+// Counts from the original tool records, without loading arguments or output.
+message WorkFacts {
+  uint32 calls = 1;
+  uint32 commands = 2;
+  uint32 completed_commands = 3;
+  uint32 issues = 4;
 }
 
 // Rust computes turn totals and costs; shells only format numbers and local time.

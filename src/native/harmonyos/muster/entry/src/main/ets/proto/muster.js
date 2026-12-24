@@ -29873,6 +29873,7 @@ export const muster = $root.muster = (() => {
              * @property {Uint8Array|null} [hash] AgentWorkSpan hash
              * @property {boolean|null} [firstIsTool] AgentWorkSpan firstIsTool
              * @property {number|Long|null} [endUnix] AgentWorkSpan endUnix
+             * @property {muster.v1.IWorkFacts|null} [facts] AgentWorkSpan facts
              */
 
             /**
@@ -29939,6 +29940,14 @@ export const muster = $root.muster = (() => {
             AgentWorkSpan.prototype.endUnix = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
 
             /**
+             * AgentWorkSpan facts.
+             * @member {muster.v1.IWorkFacts|null|undefined} facts
+             * @memberof muster.v1.AgentWorkSpan
+             * @instance
+             */
+            AgentWorkSpan.prototype.facts = null;
+
+            /**
              * Creates a new AgentWorkSpan instance using the specified properties.
              * @function create
              * @memberof muster.v1.AgentWorkSpan
@@ -29978,6 +29987,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 0 =*/40).bool(message.firstIsTool);
                 if (message.endUnix != null && Object.hasOwnProperty.call(message, "endUnix"))
                     writer.uint32(/* id 6, wireType 0 =*/48).uint64(message.endUnix);
+                if (message.facts != null && Object.hasOwnProperty.call(message, "facts"))
+                    $root.muster.v1.WorkFacts.encode(message.facts, writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -30039,6 +30050,10 @@ export const muster = $root.muster = (() => {
                             message.endUnix = reader.uint64();
                             break;
                         }
+                    case 7: {
+                            message.facts = $root.muster.v1.WorkFacts.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -30068,6 +30083,185 @@ export const muster = $root.muster = (() => {
             };
 
             return AgentWorkSpan;
+        })();
+
+        v1.WorkFacts = (function() {
+
+            /**
+             * Properties of a WorkFacts.
+             * @memberof muster.v1
+             * @interface IWorkFacts
+             * @property {number|null} [calls] WorkFacts calls
+             * @property {number|null} [commands] WorkFacts commands
+             * @property {number|null} [completedCommands] WorkFacts completedCommands
+             * @property {number|null} [issues] WorkFacts issues
+             */
+
+            /**
+             * Constructs a new WorkFacts.
+             * @memberof muster.v1
+             * @classdesc Represents a WorkFacts.
+             * @implements IWorkFacts
+             * @constructor
+             * @param {muster.v1.IWorkFacts=} [properties] Properties to set
+             */
+            function WorkFacts(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * WorkFacts calls.
+             * @member {number} calls
+             * @memberof muster.v1.WorkFacts
+             * @instance
+             */
+            WorkFacts.prototype.calls = 0;
+
+            /**
+             * WorkFacts commands.
+             * @member {number} commands
+             * @memberof muster.v1.WorkFacts
+             * @instance
+             */
+            WorkFacts.prototype.commands = 0;
+
+            /**
+             * WorkFacts completedCommands.
+             * @member {number} completedCommands
+             * @memberof muster.v1.WorkFacts
+             * @instance
+             */
+            WorkFacts.prototype.completedCommands = 0;
+
+            /**
+             * WorkFacts issues.
+             * @member {number} issues
+             * @memberof muster.v1.WorkFacts
+             * @instance
+             */
+            WorkFacts.prototype.issues = 0;
+
+            /**
+             * Creates a new WorkFacts instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.WorkFacts
+             * @static
+             * @param {muster.v1.IWorkFacts=} [properties] Properties to set
+             * @returns {muster.v1.WorkFacts} WorkFacts instance
+             */
+            WorkFacts.create = function create(properties) {
+                return new WorkFacts(properties);
+            };
+
+            /**
+             * Encodes the specified WorkFacts message. Does not implicitly {@link muster.v1.WorkFacts.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.WorkFacts
+             * @static
+             * @param {muster.v1.IWorkFacts} message WorkFacts message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            WorkFacts.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.calls != null && Object.hasOwnProperty.call(message, "calls"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint32(message.calls);
+                if (message.commands != null && Object.hasOwnProperty.call(message, "commands"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint32(message.commands);
+                if (message.completedCommands != null && Object.hasOwnProperty.call(message, "completedCommands"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).uint32(message.completedCommands);
+                if (message.issues != null && Object.hasOwnProperty.call(message, "issues"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint32(message.issues);
+                return writer;
+            };
+
+            /**
+             * Decodes a WorkFacts message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.WorkFacts
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.WorkFacts} WorkFacts
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            WorkFacts.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.WorkFacts();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.calls = reader.uint32();
+                            break;
+                        }
+                    case 2: {
+                            message.commands = reader.uint32();
+                            break;
+                        }
+                    case 3: {
+                            message.completedCommands = reader.uint32();
+                            break;
+                        }
+                    case 4: {
+                            message.issues = reader.uint32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for WorkFacts
+             * @function getTypeUrl
+             * @memberof muster.v1.WorkFacts
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            WorkFacts.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.WorkFacts";
+            };
+
+            return WorkFacts;
         })();
 
         v1.TurnUsage = (function() {
@@ -80137,6 +80331,8 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [details] ChatBlock details
              * @property {string|null} [detailsError] ChatBlock detailsError
              * @property {muster.app.IChatTurnProgress|null} [progress] ChatBlock progress
+             * @property {Array.<muster.app.IChatActivityRow>|null} [stepPreview] ChatBlock stepPreview
+             * @property {boolean|null} [changesOnly] ChatBlock changesOnly
              * @property {string|null} [tone] ChatBlock tone
              * @property {string|null} [english] ChatBlock english
              * @property {boolean|null} [canSpeak] ChatBlock canSpeak
@@ -80158,6 +80354,7 @@ export const muster = $root.muster = (() => {
                 this.children = [];
                 this.diffs = [];
                 this.parts = [];
+                this.stepPreview = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -80277,6 +80474,22 @@ export const muster = $root.muster = (() => {
             ChatBlock.prototype.progress = null;
 
             /**
+             * ChatBlock stepPreview.
+             * @member {Array.<muster.app.IChatActivityRow>} stepPreview
+             * @memberof muster.app.ChatBlock
+             * @instance
+             */
+            ChatBlock.prototype.stepPreview = $util.emptyArray;
+
+            /**
+             * ChatBlock changesOnly.
+             * @member {boolean} changesOnly
+             * @memberof muster.app.ChatBlock
+             * @instance
+             */
+            ChatBlock.prototype.changesOnly = false;
+
+            /**
              * ChatBlock tone.
              * @member {string} tone
              * @memberof muster.app.ChatBlock
@@ -80377,6 +80590,11 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 13, wireType 2 =*/106).string(message.detailsError);
                 if (message.progress != null && Object.hasOwnProperty.call(message, "progress"))
                     $root.muster.app.ChatTurnProgress.encode(message.progress, writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
+                if (message.stepPreview != null && message.stepPreview.length)
+                    for (let i = 0; i < message.stepPreview.length; ++i)
+                        $root.muster.app.ChatActivityRow.encode(message.stepPreview[i], writer.uint32(/* id 15, wireType 2 =*/122).fork(), q + 1).ldelim();
+                if (message.changesOnly != null && Object.hasOwnProperty.call(message, "changesOnly"))
+                    writer.uint32(/* id 16, wireType 0 =*/128).bool(message.changesOnly);
                 if (message.tone != null && Object.hasOwnProperty.call(message, "tone"))
                     writer.uint32(/* id 40, wireType 2 =*/322).string(message.tone);
                 if (message.english != null && Object.hasOwnProperty.call(message, "english"))
@@ -80488,6 +80706,16 @@ export const muster = $root.muster = (() => {
                         }
                     case 14: {
                             message.progress = $root.muster.app.ChatTurnProgress.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 15: {
+                            if (!(message.stepPreview && message.stepPreview.length))
+                                message.stepPreview = [];
+                            message.stepPreview.push($root.muster.app.ChatActivityRow.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 16: {
+                            message.changesOnly = reader.bool();
                             break;
                         }
                     case 40: {
@@ -94374,12 +94602,22 @@ export const muster = $root.muster = (() => {
              * @property {number} COLLAPSE_COMMANDS=0 COLLAPSE_COMMANDS value
              * @property {number} SHOW_ALL=1 SHOW_ALL value
              * @property {number} FINAL_ONLY=2 FINAL_ONLY value
+             * @property {number} LATEST_STEP=3 LATEST_STEP value
+             * @property {number} ONE_LINE=4 ONE_LINE value
+             * @property {number} ISSUES=5 ISSUES value
+             * @property {number} STEP_LIST=6 STEP_LIST value
+             * @property {number} CHANGES_AND_CHECKS=7 CHANGES_AND_CHECKS value
              */
             WorkDisplay.Style = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
                 values[valuesById[0] = "COLLAPSE_COMMANDS"] = 0;
                 values[valuesById[1] = "SHOW_ALL"] = 1;
                 values[valuesById[2] = "FINAL_ONLY"] = 2;
+                values[valuesById[3] = "LATEST_STEP"] = 3;
+                values[valuesById[4] = "ONE_LINE"] = 4;
+                values[valuesById[5] = "ISSUES"] = 5;
+                values[valuesById[6] = "STEP_LIST"] = 6;
+                values[valuesById[7] = "CHANGES_AND_CHECKS"] = 7;
                 return values;
             })();
 

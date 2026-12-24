@@ -1,5 +1,16 @@
 {
   "string": [
+    { "name": "work_working", "value": "Working" },
+    { "name": "work_worked", "value": "Worked" },
+    { "name": "work_latest", "value": "Latest step only" },
+    { "name": "work_one", "value": "One-line summary" },
+    { "name": "work_issues", "value": "Issues only" },
+    { "name": "work_history", "value": "Issue history" },
+    { "name": "work_steps", "value": "Step list" },
+    { "name": "work_checks", "value": "Changes and checks" },
+    { "name": "work_all", "value": "Show all steps" },
+    { "name": "work_collapse", "value": "Collapse commands" },
+    { "name": "work_final", "value": "Final output only" },
     { "name": "module_desc", "value": "Muster" },
     { "name": "entry_desc", "value": "Muster" },
     { "name": "camera_reason", "value": "Muster scans the invite QR code shown on the admin's device." },

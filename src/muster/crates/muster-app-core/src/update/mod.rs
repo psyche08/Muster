@@ -525,10 +525,48 @@ fn effect(state: &mut State, ctx: &Ctx, kind: EffectKind, ef: app::effect::Ef) -
 
 const WORK_DISPLAY: &str = "conversation-work-display";
 
+pub(crate) fn default_work_display() -> app::WorkDisplay {
+    use app::work_display::Style::*;
+    app::WorkDisplay {
+        working: LatestStep as i32,
+        worked: OneLine as i32,
+    }
+}
+
+fn valid_work_style(completed: bool, style: app::work_display::Style) -> bool {
+    use app::work_display::Style::*;
+    match style {
+        LatestStep | StepList => !completed,
+        OneLine | ChangesAndChecks => completed,
+        ShowAll | CollapseCommands | FinalOnly | Issues => true,
+    }
+}
+
+fn read_work_display(ctx: &Ctx) -> app::WorkDisplay {
+    let defaults = default_work_display();
+    let mut display = ctx
+        .cache
+        .get::<app::WorkDisplay>(WORK_DISPLAY)
+        .unwrap_or(defaults);
+    for (completed, value, default) in [
+        (true, &mut display.worked, defaults.worked),
+        (false, &mut display.working, defaults.working),
+    ] {
+        if !app::work_display::Style::try_from(*value).is_ok_and(|s| valid_work_style(completed, s))
+        {
+            *value = default;
+        }
+    }
+    display
+}
+
 fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
     let Ok(style) = app::work_display::Style::try_from(edit.style) else {
         return;
     };
+    if !valid_work_style(edit.completed, style) {
+        return;
+    }
     let mut next = state.work_display;
     if edit.completed {
         next.set_worked(style);
@@ -542,7 +580,7 @@ fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
 }
 
 pub fn init(state: &mut State, ctx: &Ctx) {
-    state.work_display = ctx.cache.get(WORK_DISPLAY).unwrap_or_default();
+    state.work_display = read_work_display(ctx);
     activate_network(state, ctx);
     load_basics(state, ctx);
     multica::request(state, ctx, v1::MulticaRequest::default());

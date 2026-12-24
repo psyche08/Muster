@@ -3548,11 +3548,8 @@ fn accessibility_failure(error: &Error) -> muster_agent::route::AccessibilityFai
     }
 }
 
-/// Accessibility could not reach a running app's conversation and typed
-/// nothing: the app's own channel (Codex app-server IPC, the Claude peer)
-/// carries the prompt in the same provider FIFO and ledger entry (ADR
-/// 0005). Without such a channel, or once the console authorization
-/// ended, the Accessibility error stands. Never starts the app.
+/// Only Codex may fall back to app-server IPC after an unsubmitted AX
+/// preparation failure. Claude stays in the original AX recovery scope.
 #[cfg(target_os = "macos")]
 async fn send_without_accessibility(
     agent: &Arc<muster_agent::AgentService>,
@@ -3561,7 +3558,6 @@ async fn send_without_accessibility(
     accessibility: Error,
     fell_back: &std::sync::atomic::AtomicBool,
 ) -> Result<String, Error> {
-    use muster_agent::claude_peer::PeerSend;
     use muster_agent::control_guard;
     use std::sync::atomic::Ordering;
     let not_started = control_guard::current_delivery().is_some_and(|d| d.not_started());
@@ -3591,69 +3587,7 @@ async fn send_without_accessibility(
             );
         }
     }
-    let peer = match agent
-        .claude_peer(
-            session,
-            muster_platform::macos::codesign::claude_desktop_worker,
-        )
-        .await
-    {
-        Ok(Some(peer)) => peer,
-        Ok(None) => return Err(accessibility),
-        Err(error) => {
-            log::info!(
-                "Agent send target={session:?}: Claude peer refused after Accessibility: {error}"
-            );
-            return Err(accessibility);
-        }
-    };
-    log::info!(
-        "Agent send target={session:?}: Accessibility could not reach the conversation, using the Claude peer: {accessibility}"
-    );
-    fell_back.store(true, Ordering::Release);
-    match peer.send(agent, session, text).await? {
-        PeerSend::Confirmed(id) => Ok(id),
-        // The peer was lost before submission: nothing went either way.
-        PeerSend::UseAccessibility => {
-            fell_back.store(false, Ordering::Release);
-            Err(accessibility)
-        }
-    }
-}
-
-/// Stay in the same provider FIFO and ledger entry, keeping any prepared
-/// attachments and the original operation's unconfirmed-write guard.
-#[cfg(target_os = "macos")]
-async fn claude_ax_fallback(
-    daemon: &Arc<Daemon>,
-    agent: &Arc<muster_agent::AgentService>,
-    session: &str,
-    text: &str,
-    ownership: Arc<dyn Send + Sync>,
-) -> Result<String, Error> {
-    let (app, _) = crate::agent_bridge::session_app(agent, session)
-        .filter(|(app, _)| app.provider() == "claude")
-        .ok_or_else(|| {
-            Error::Unavailable(muster_agent::display!(agent_errors::CLAUDE_PEER_CHANGED))
-        })?;
-    log::info!("Claude peer unavailable before submission, trying AX");
-    crate::navigation_restore::run(
-        daemon,
-        app,
-        Some(session),
-        crate::locked_use::navigation_is_covered()?,
-        ownership,
-        Default::default(),
-        crate::ax_recovery::guarded(daemon, app.provider(), session, "claude_fallback", async {
-            // The send was held without the window check for the peer.
-            crate::agent_bridge::quiet_window(daemon, app).await?;
-            quiet_before_send(agent, session).await?;
-            agent.require_desktop_input(session)?;
-            crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
-            Ok(agent.send_to(session, text).await?)
-        }),
-    )
-    .await
+    Err(accessibility)
 }
 
 /// Types a message for a session an Orca terminal runs into that terminal
@@ -4031,6 +3965,9 @@ async fn native_operation(
     // app's own channels carry it only when Accessibility could not reach
     // the conversation (ADR 0005). Nothing here starts the app.
     #[cfg(target_os = "macos")]
+    let codex_channel = crate::agent_bridge::session_app(agent, &session)
+        .is_some_and(|(app, _)| muster_agent::route::allows_desktop_ipc(app.provider()));
+    #[cfg(target_os = "macos")]
     let ax_first = !plugin
         && matches!(&request, Req::AgentSend(_))
         && muster_agent::route::send_takes_accessibility_first(
@@ -4039,8 +3976,11 @@ async fn native_operation(
         );
     #[cfg(windows)]
     let ax_first = false;
+    #[cfg(windows)]
+    let codex_channel = true;
     #[cfg(any(windows, target_os = "macos"))]
     let (writer, ipc_issue) = if !plugin
+        && codex_channel
         && !ax_first
         && matches!(&request, Req::AgentSend(_))
         && daemon.platform().accessibility() == Some(true)
@@ -4053,22 +3993,6 @@ async fn native_operation(
     if writer.is_some() {
         log::info!("Agent send op={op_id:?} selected desktop app-server IPC");
     }
-    #[cfg(target_os = "macos")]
-    let peer = if !plugin
-        && !ax_first
-        && writer.is_none()
-        && matches!(&request, Req::AgentSend(_))
-        && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
-    {
-        agent
-            .claude_peer(
-                &session,
-                muster_platform::macos::codesign::claude_desktop_worker,
-            )
-            .await?
-    } else {
-        None
-    };
     // A Codex thread whose app is closed and that no other process has
     // open continues in Muster's own app-server child, with the same
     // queue, ledger and write guard (ADR 0005). Its refusals are recorded
@@ -4076,8 +4000,8 @@ async fn native_operation(
     // operation's outcome, not a new refusal.
     #[cfg(target_os = "macos")]
     let (resumed, refused) = if !plugin
+        && codex_channel
         && writer.is_none()
-        && peer.is_none()
         && matches!(&request, Req::AgentSend(_))
         && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
     {
@@ -4093,7 +4017,7 @@ async fn native_operation(
     #[cfg(not(target_os = "macos"))]
     let resuming = false;
     #[cfg(target_os = "macos")]
-    let native = !plugin && writer.is_none() && peer.is_none() && !resuming && !ipc_answer;
+    let native = !plugin && writer.is_none() && !resuming && !ipc_answer;
     #[cfg(windows)]
     let native = !plugin && writer.is_none();
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -4116,7 +4040,7 @@ async fn native_operation(
                 preparation_started.elapsed().as_millis()
             );
             #[cfg(target_os = "macos")]
-            if ax_first && accessibility_unreachable(&error) {
+            if codex_channel && ax_first && accessibility_unreachable(&error) {
                 *ax_failed.lock().unwrap() = Some(error);
                 native = false;
             } else {
@@ -4135,8 +4059,6 @@ async fn native_operation(
     let destination = session.clone();
     #[cfg(target_os = "macos")]
     let ownership = Arc::new(_app);
-    #[cfg(target_os = "macos")]
-    let fallback_ownership = ownership.clone();
     use crate::agent_bridge::NativePreparation;
     let action = match &request {
         Req::AgentSend(_) => NativePreparation::Send,
@@ -4175,7 +4097,7 @@ async fn native_operation(
         // the app's own channel carries the prompt (ADR 0005).
         #[cfg(target_os = "macos")]
         let prepared = match prepared {
-            Err(error) if ax_first && accessibility_unreachable(&error) => {
+            Err(error) if codex_channel && ax_first && accessibility_unreachable(&error) => {
                 *ax_failed.lock().unwrap() = Some(error);
                 Ok(())
             }
@@ -4267,23 +4189,6 @@ async fn native_operation(
                 #[cfg(target_os = "macos")]
                 if let Some(thread) = resumed {
                     return Ok(thread.send(&agent, &text, None).await?);
-                }
-                #[cfg(target_os = "macos")]
-                if let Some(peer) = peer {
-                    let result = peer.send(&agent, &r.session, &text).await?;
-                    return result
-                        .finish(|| async {
-                            require_accessibility()?;
-                            claude_ax_fallback(
-                                daemon,
-                                &agent,
-                                &r.session,
-                                &text,
-                                fallback_ownership,
-                            )
-                            .await
-                        })
-                        .await;
                 }
                 #[cfg(target_os = "macos")]
                 let failed = ax_failed.lock().unwrap().take();
