@@ -108,7 +108,6 @@ fun MusterRoot(model: MusterModel) {
     val authenticating by model.authenticating.collectAsState()
     val context = LocalContext.current
     val density = LocalDensity.current
-    var chatOptions by remember { mutableStateOf(false) }
     val preference by model.display.preference.collectAsState()
     val geometry by model.display.geometry.collectAsState()
     val keyboardSession = KeyboardHost.session
@@ -171,7 +170,7 @@ fun MusterRoot(model: MusterModel) {
                     if (vm.busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(20.dp), strokeWidth = 2.dp)
                     if (showsLayout) LayoutMenu(model.display, preference)
                     when (vm.screen) {
-                        Screen.CHAT -> ChatActions(core, vm) { chatOptions = true }
+                        Screen.CHAT -> ChatActions(core, vm)
                         Screen.TERMINAL -> IconButton(onClick = { core.closeTerminal() }) { Icon(Icons.Default.Close, stringResource(R.string.common_close)) }
                         else -> {}
                     }
@@ -226,7 +225,6 @@ fun MusterRoot(model: MusterModel) {
             authenticating?.let { reason -> AuthenticatingOverlay(reason, Modifier.align(Alignment.Center)) }
         }
     }
-    if (chatOptions) ChatOptionsSheet(core, vm.chat) { chatOptions = false }
     // The phone update reminder (ADR 0021): Rust decides when it shows and
     // what it says; "Update" has Rust open the download page.
     if (vm.hasAppUpdate()) {
@@ -315,9 +313,9 @@ private fun title(vm: ViewModel): String = when (vm.screen) {
 
 /** A conversation's actions, as the Apple shells offer them. */
 @Composable
-private fun ChatActions(core: MusterCore, vm: ViewModel, options: () -> Unit) {
+private fun ChatActions(core: MusterCore, vm: ViewModel) {
     val chat = vm.chat
-    if (!chat.canChooseModel && !chat.canBrowseFiles && !chat.canInterrupt && chat.endProcessKey.isEmpty()) return
+    if (!chat.canBrowseFiles && !chat.canInterrupt && chat.endProcessKey.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     // End process (ADR 0008): the row key Rust offered when the confirmation opened, empty while it is closed. The
     // question closes when the chat stops offering that key, and only that key is sent (ADR 0019).
@@ -325,9 +323,6 @@ private fun ChatActions(core: MusterCore, vm: ViewModel, options: () -> Unit) {
     LaunchedEffect(chat.endProcessKey) { if (ending != chat.endProcessKey) ending = "" }
     IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_actions)) }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-        if (chat.canChooseModel) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.chat_model_and_effort)) }, onClick = { open = false; options() })
-        }
         if (chat.canBrowseFiles) {
             DropdownMenuItem(text = { Text(stringResource(R.string.title_files)) }, onClick = { open = false; core.openFiles() })
             DropdownMenuItem(text = { Text("Git") }, onClick = { open = false; core.openGit() }) // i18n: product name

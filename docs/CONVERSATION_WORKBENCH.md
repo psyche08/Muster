@@ -189,8 +189,10 @@ device stores its own settings. A gateway sees the data needed by its
 selected services. AX app permissions remain in Integrations. The standalone
 voice and AX tests exercise those standalone settings.
 
-Use **Auto-translate** in New session or above the composer. A configured
-translation route enables it by default for Codex and Claude desktop
+Use **Auto-translate** in New session. In a conversation, open the
+upper-right **…** menu on iPhone or use the switch beside **Read
+suggestion** on Mac. The Mac switch stays available while typing. A
+configured translation route enables it by default for Codex and Claude desktop
 sessions. Codex CLI and Claude Code CLI start with it off. Each choice is
 saved on the viewer for that session. Turning it off cancels pending draft
 translation, clears the in-memory translations and leaves original messages
@@ -440,8 +442,9 @@ follow the apps' current versions and change with them.
 
 ### Model and reasoning effort
 
-Coding sessions also expose **Model and effort** in the conversation menu
-on Apple, Android and HarmonyOS. The core requires `agent.options.v1` from
+Use the model control in the composer to choose a model and reasoning
+effort on mobile. The Mac also offers **Model and effort** in the session
+header. The core requires `agent.options.v1` from
 the Mac before sending the options RPCs for a coding session; older hosts
 show an update request. Read-only and cloud sessions have no entry. The
 daemon resolves and selects the requested native session, keeps its

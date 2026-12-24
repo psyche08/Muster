@@ -265,6 +265,10 @@ handles across language changes. Only an explicit read-aloud action
 calls TTS. Selected phrases update one Chinese = English glossary.
 
 The Apple new-session form and the conversation expose Auto-translate.
+In a Mac session the switch shares the Read suggestion row and remains
+visible during editing. On iOS the conversation actions menu owns the
+toggle, including when the composer is read-only. Mobile model and
+effort choices stay in the composer to avoid a duplicate menu entry.
 Shared Rust stores a local preference per network, device, provider and
 session. A configured translator defaults on for Codex and Claude desktop
 sessions. Their native CLI sessions require explicit opt-in because their
@@ -451,6 +455,11 @@ to keep live updates responsive.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-24. Put the session translation control in the iOS conversation
+  menu and beside Read suggestion on Mac. Keep model and effort in the
+  mobile composer. Verify the Apple builds and conversation tests and
+  compile the Android and HarmonyOS shells.
 
 - 2026-12-24. Separate the two translation directions (§5a). English
   replies were skipped by a non-ASCII filter and other replies were

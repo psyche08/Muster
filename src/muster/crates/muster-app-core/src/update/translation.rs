@@ -1136,7 +1136,7 @@ mod tests {
     #[tokio::test]
     async fn codex_pairs_the_next_escaped_prompt_without_changing_the_record() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        let (mut state, _ctx) = send_recovery::tests::fixture(dir.path()).await;
         configure_test(&mut state);
         let chat = state.chat.as_mut().unwrap();
         chat.session.provider = "codex".into();

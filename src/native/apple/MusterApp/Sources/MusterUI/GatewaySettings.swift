@@ -24,20 +24,29 @@ struct ChatTranslationToggle: View {
     let core: MusterCore
     let chat: Muster_App_ChatView
 
+    private var enabled: Binding<Bool> {
+        Binding(get: { chat.autoTranslation.enabled }, set: { enabled in
+            core.send(.translationAction(.with {
+                $0.action = .setEnabled
+                $0.device = chat.deviceID
+                $0.session = chat.session.id
+                $0.enabled = enabled
+            }))
+        })
+    }
+
     var body: some View {
         if chat.hasAutoTranslation {
-            AutoTranslationToggle(status: chat.autoTranslation, enabled: Binding(
-                get: { chat.autoTranslation.enabled },
-                set: { enabled in
-                    core.send(.translationAction(.with {
-                        $0.action = .setEnabled
-                        $0.device = chat.deviceID
-                        $0.session = chat.session.id
-                        $0.enabled = enabled
-                    }))
-                }
-            ))
-            .controlSize(.small)
+            #if os(iOS)
+            Toggle(isOn: enabled) {
+                Label("Auto-translate", systemImage: "character.bubble")
+            }
+            .disabled(!chat.autoTranslation.available || chat.autoTranslation.busy)
+            .accessibilityIdentifier("auto-translation")
+            #else
+            AutoTranslationToggle(status: chat.autoTranslation, enabled: enabled)
+                .controlSize(.small)
+            #endif
         }
     }
 }
