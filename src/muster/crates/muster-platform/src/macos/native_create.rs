@@ -1037,8 +1037,13 @@ async fn recover_claude_notices(
             if window.contains(&notice.dialog)
                 && finished_notice(&notice.dialog).ok().flatten().as_ref() == Some(notice)
             {
-                guard.press(&notice.dismiss)?;
-                pressed += 1;
+                guard.check()?;
+                muster_agent::native_navigation::restore::dispatch(false);
+                // A notice on its way out refuses the press. Not a failure:
+                // what remains is read again, until the deadline.
+                if notice.dismiss.press().is_ok() {
+                    pressed += 1;
+                }
             }
         }
         // Notices leave with an animation.

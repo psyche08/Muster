@@ -52,5 +52,8 @@ build does not imply release.
   window must be free of dialogs afterwards, within 20 seconds. "Archived N
   sessions" counts as finished too: only the Undo shortcut is lost, and the
   sessions stay in the app's archive. A read-only check of the running app
-  recognized all 57 in 105 ms. Pressing a whole stack was not yet verified
-  on a Mac.
+  recognized all 57 in 105 ms. On a Mac the first creation then cleared all
+  57, but reported a failure, because one press was refused; the caller's next
+  attempt a minute later created the session. A refused press is therefore
+  passed over and the stack read again. That last change was not run against
+  a real stack.
