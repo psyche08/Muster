@@ -187,12 +187,16 @@ replaces".
 ### 7. Settings
 
 - Each native settings surface is grouped into categories: General,
-  members, access to this device, network, this device, shared Macs,
-  displays, integrations and file protection. Signed member permissions sit
+  LLM API on supported viewers, members, access to this device, network,
+  this device, shared Macs, displays, integrations and file protection. Signed member permissions sit
   under the named device; the receiving policy sits under this device. The
   editors use the existing Shared Rust intents and daemon authorization,
   keep unedited policy fields, and offer explicit removal of retained
   port grants. (was 0315)
+- LLM API is a dedicated Settings section immediately after General.
+  Only show it when Shared Rust reports gateway support. Keep profiles,
+  service routes and the glossary together so one Save applies the full
+  configuration ([ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation)).
 - General starts with the app card: version and short commit from the
   device's own build report, with a copy button. When Rust says updates are
   supported, the update section follows
@@ -302,6 +306,11 @@ replaces".
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-24. Give LLM API a direct destination on Mac and iPhone so
+  gateway and model choices are discoverable without opening General.
+  Verify support gating, page identity, sidebar selection and phone
+  navigation with Rust and Apple settings tests.
 
 - 2026-12-21. The 1.9.4 app shipped its executables with full symbol
   tables: `__LINKEDIT` was 59 MB of the 128 MB app executable and 19 MB of

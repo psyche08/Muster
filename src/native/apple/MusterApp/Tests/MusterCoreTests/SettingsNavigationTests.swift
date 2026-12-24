@@ -13,9 +13,24 @@ final class SettingsNavigationTests: XCTestCase {
     func testSharedMacsAndDisplaysSitAfterThisDeviceAndBeforeIntegrations() {
         let order = SettingsCategory.allCases
         XCTAssertEqual(order, [
-            .general, .members, .sharing, .network, .device,
+            .general, .llmApi, .members, .sharing, .network, .device,
             .sharedMacs, .displays, .integrations, .fileProtection,
         ])
+    }
+
+    func testGatewayPageIsSeparateFromGeneralOnMacAndPhone() {
+        var vm = ViewModel()
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.llmApi))
+        vm.gateway.supported = true
+        let visible = SettingsCategory.visible(vm)
+        XCTAssertEqual(Array(visible.prefix(2)), [.general, .llmApi])
+        var navigation = SettingsNavigation()
+        XCTAssertEqual(navigation.choose(.llmApi), .llmApi)
+        navigation.apply(target(.llmApi, 1))
+        XCTAssertEqual(navigation.shown(in: visible), .llmApi)
+        XCTAssertEqual(navigation.pushed(in: visible), .llmApi)
+        XCTAssertEqual(navigation.choose(nil), .unspecified)
+        XCTAssertNil(navigation.pushed(in: visible))
     }
 
     func testEveryCategoryIsOneSectionAndBack() {

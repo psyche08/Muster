@@ -17,18 +17,18 @@
         }
       }
     },
-    "Choose a translation gateway and model in Settings → General." : {
+    "Choose a translation gateway and model in Settings → LLM API." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a translation gateway and model in Settings → General."
+            "value" : "Choose a translation gateway and model in Settings → LLM API."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在“设置 → 通用”中选择翻译网关和模型。"
+            "value" : "请在“设置 → LLM API”中选择翻译网关和模型。"
           }
         }
       }
@@ -257,18 +257,53 @@
         }
       }
     },
-    "LLM API gateway" : {
+    "LLM API" : {
+      "shouldTranslate" : false
+    },
+    "API gateways" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "LLM API gateway"
+            "value" : "API gateways"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "大模型 API 网关"
+            "value" : "API 网关"
+          }
+        }
+      }
+    },
+    "Service models" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service models"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务与模型"
+          }
+        }
+      }
+    },
+    "Translation glossary" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translation glossary"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译术语表"
           }
         }
       }

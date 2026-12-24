@@ -36066,7 +36066,8 @@ export namespace muster {
             SETTINGS_SECTION_SHARED_MACS = 6,
             SETTINGS_SECTION_DISPLAYS = 7,
             SETTINGS_SECTION_INTEGRATIONS = 8,
-            SETTINGS_SECTION_FILE_PROTECTION = 9
+            SETTINGS_SECTION_FILE_PROTECTION = 9,
+            SETTINGS_SECTION_LLM_API = 10
         }
 
         /** Properties of a SettingsTarget. */

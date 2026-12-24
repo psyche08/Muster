@@ -13,7 +13,7 @@ struct AutoTranslationToggle: View {
                 .disabled(!status.available || status.busy)
                 .accessibilityIdentifier("auto-translation")
             if !status.available && !status.busy {
-                Text("Choose a translation gateway and model in Settings → General.")
+                Text("Choose a translation gateway and model in Settings → LLM API.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -48,80 +48,102 @@ struct GatewaySettings: View {
     let view: Muster_App_GatewayView
     @State private var draft = Muster_V1_LlmConfig()
     @State private var keys: [String: String] = [:]
-    @State private var expanded = false
     @State private var clearing = false
+    @State private var loadedRevision: String?
 
     var body: some View {
         if view.supported {
-            Section {
-                DisclosureGroup("LLM API gateway", isExpanded: $expanded) {
-                    Group {
-                        ForEach($draft.gateways, id: \.id) { $gateway in
-                            VStack(alignment: .leading, spacing: 8) {
-                                TextField("Gateway name", text: $gateway.name)
-                                TextField("API URL", text: $gateway.baseURL)
-                                SecureField("API Key", text: Binding(get: { keys[gateway.id] ?? "" }, set: { keys[gateway.id] = $0 }),
-                                            prompt: Text("Leave blank to keep the current key"))
-                                Button("Remove gateway", role: .destructive) {
-                                    let id = gateway.id
-                                    keys[id] = nil
-                                    draft.gateways.removeAll { $0.id == id }
-                                }.buttonStyle(.borderless)
-                            }.padding(.vertical, 6)
-                        }
-                        Button("Add gateway") {
-                            draft.gateways.append(.with { $0.id = UUID().uuidString })
-                        }.buttonStyle(.borderless)
-                        #if os(macOS)
-                        route("AX agent", gateway: $draft.axGateway, model: $draft.axModel)
-                        Toggle("Use x-api-key for AX", isOn: $draft.axApiKeyHeader)
-                        #endif
-                        route("Translation agent", gateway: $draft.translationGateway, model: $draft.translationModel)
-                        route("Speech recognition (ASR)", gateway: $draft.asrGateway, model: $draft.asrModel)
-                        route("Read aloud (TTS)", gateway: $draft.ttsGateway, model: $draft.ttsModel)
-                        #if os(iOS)
-                        if draft.ttsGateway.isEmpty {
-                            Text("Default uses system voices for Chinese and English.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        } else {
-                            TextField("Voice ID", text: $draft.voice)
-                        }
-                        #else
-                        TextField("Voice ID", text: $draft.voice)
-                        #endif
-                        TextField("Glossary · Chinese = English", text: $draft.glossary, axis: .vertical)
-                            .lineLimit(3...10)
-                    }
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                    HStack {
-                        Button("Save") {
-                            core.send(.gatewaySettings(.with { $0.config = draft; $0.keys = keys }))
-                            keys = [:]
-                        }.disabled(!view.hasConfig)
-                        Button("Clear all", role: .destructive) { clearing = true }
-                            .confirmationDialog("Remove all gateways, keys and glossary terms?", isPresented: $clearing) {
-                                Button("Clear all", role: .destructive) {
-                                    keys = [:]
-                                    core.send(.gatewaySettings(.with { $0.clear = true }))
-                                }
-                            }
-                        if view.busy { ProgressView().controlSize(.small) }
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(view.busy)
-                    if !view.error.isEmpty {
-                        Text(view.error).foregroundStyle(.red).textSelection(.enabled)
-                    }
+            Group {
+                profiles
+                services
+                Section("Translation glossary") {
+                    TextField("Glossary · Chinese = English", text: $draft.glossary, axis: .vertical)
+                        .lineLimit(3...10)
                 }
-            } footer: {
-                if expanded {
-                    Text("Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text.")
-                }
+                actions
             }
-            .onChange(of: view.config, initial: true) { _, config in draft = config; keys = [:] }
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .onChange(of: view.config, initial: true) { _, config in
+                // Form sections can appear independently as the page scrolls.
+                guard view.hasConfig, loadedRevision != config.revision else { return }
+                loadedRevision = config.revision
+                draft = config
+                keys = [:]
+            }
+        }
+    }
+
+    private var profiles: some View {
+        Section("API gateways") {
+            ForEach($draft.gateways, id: \.id) { $gateway in
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Gateway name", text: $gateway.name)
+                    TextField("API URL", text: $gateway.baseURL)
+                    SecureField("API Key", text: Binding(get: { keys[gateway.id] ?? "" }, set: { keys[gateway.id] = $0 }),
+                                prompt: Text("Leave blank to keep the current key"))
+                    Button("Remove gateway", role: .destructive) {
+                        let id = gateway.id
+                        keys[id] = nil
+                        draft.gateways.removeAll { $0.id == id }
+                    }.buttonStyle(.borderless)
+                }.padding(.vertical, 6)
+            }
+            Button("Add gateway") {
+                draft.gateways.append(.with { $0.id = UUID().uuidString })
+            }.buttonStyle(.borderless)
+        }
+    }
+
+    private var services: some View {
+        Section {
+            #if os(macOS)
+            route("AX agent", gateway: $draft.axGateway, model: $draft.axModel)
+            Toggle("Use x-api-key for AX", isOn: $draft.axApiKeyHeader)
+            #endif
+            route("Translation agent", gateway: $draft.translationGateway, model: $draft.translationModel)
+            route("Speech recognition (ASR)", gateway: $draft.asrGateway, model: $draft.asrModel)
+            route("Read aloud (TTS)", gateway: $draft.ttsGateway, model: $draft.ttsModel)
+            #if os(iOS)
+            if draft.ttsGateway.isEmpty {
+                Text("Default uses system voices for Chinese and English.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                TextField("Voice ID", text: $draft.voice)
+            }
+            #else
+            TextField("Voice ID", text: $draft.voice)
+            #endif
+        } header: {
+            Text("Service models")
+        } footer: {
+            Text("Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text.")
+        }
+    }
+
+    private var actions: some View {
+        Section {
+            HStack {
+                Button("Save") {
+                    core.send(.gatewaySettings(.with { $0.config = draft; $0.keys = keys }))
+                    keys = [:]
+                }.disabled(!view.hasConfig)
+                Button("Clear all", role: .destructive) { clearing = true }
+                    .confirmationDialog("Remove all gateways, keys and glossary terms?", isPresented: $clearing) {
+                        Button("Clear all", role: .destructive) {
+                            keys = [:]
+                            core.send(.gatewaySettings(.with { $0.clear = true }))
+                        }
+                    }
+                if view.busy { ProgressView().controlSize(.small) }
+            }
+            .buttonStyle(.borderless)
+            .disabled(view.busy)
+            if !view.error.isEmpty {
+                Text(view.error).foregroundStyle(.red).textSelection(.enabled)
+            }
         }
     }
 

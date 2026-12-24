@@ -632,6 +632,7 @@ struct SettingsView: View {
         Form {
             switch group {
             case .general: generalSettings
+            case .llmApi: GatewaySettings(core: core, view: vm.gateway)
             case .members: membersSettings
             case .sharing: sharingSettings
             case .network: networkSettings
@@ -692,7 +693,6 @@ struct SettingsView: View {
         } footer: {
             Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
         }
-        GatewaySettings(core: core, view: vm.gateway)
         VoiceInputSettings(core: core, status: vm.voiceInput)
         #if os(iOS)
         Section {

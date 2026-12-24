@@ -2149,6 +2149,7 @@ enum SettingsSection {
   SETTINGS_SECTION_DISPLAYS = 7;
   SETTINGS_SECTION_INTEGRATIONS = 8;
   SETTINGS_SECTION_FILE_PROTECTION = 9;
+  SETTINGS_SECTION_LLM_API = 10;
 }
 
 // A one-shot request to show a Settings page (ViewModel.settings_section).

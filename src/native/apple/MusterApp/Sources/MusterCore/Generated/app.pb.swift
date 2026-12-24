@@ -1005,6 +1005,7 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
   case displays // = 7
   case integrations // = 8
   case fileProtection // = 9
+  case llmApi // = 10
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -1023,6 +1024,7 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     case 7: self = .displays
     case 8: self = .integrations
     case 9: self = .fileProtection
+    case 10: self = .llmApi
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -1039,6 +1041,7 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     case .displays: return 7
     case .integrations: return 8
     case .fileProtection: return 9
+    case .llmApi: return 10
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -1055,6 +1058,7 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     .displays,
     .integrations,
     .fileProtection,
+    .llmApi,
   ]
 
 }
@@ -9664,7 +9668,7 @@ nonisolated extension Muster_App_DisplayBlock: SwiftProtobuf._ProtoNameProviding
 }
 
 nonisolated extension Muster_App_SettingsSection: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SETTINGS_SECTION_UNSPECIFIED\0\u{1}SETTINGS_SECTION_GENERAL\0\u{1}SETTINGS_SECTION_MEMBERS\0\u{1}SETTINGS_SECTION_ACCESS\0\u{1}SETTINGS_SECTION_NETWORK\0\u{1}SETTINGS_SECTION_THIS_DEVICE\0\u{1}SETTINGS_SECTION_SHARED_MACS\0\u{1}SETTINGS_SECTION_DISPLAYS\0\u{1}SETTINGS_SECTION_INTEGRATIONS\0\u{1}SETTINGS_SECTION_FILE_PROTECTION\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SETTINGS_SECTION_UNSPECIFIED\0\u{1}SETTINGS_SECTION_GENERAL\0\u{1}SETTINGS_SECTION_MEMBERS\0\u{1}SETTINGS_SECTION_ACCESS\0\u{1}SETTINGS_SECTION_NETWORK\0\u{1}SETTINGS_SECTION_THIS_DEVICE\0\u{1}SETTINGS_SECTION_SHARED_MACS\0\u{1}SETTINGS_SECTION_DISPLAYS\0\u{1}SETTINGS_SECTION_INTEGRATIONS\0\u{1}SETTINGS_SECTION_FILE_PROTECTION\0\u{1}SETTINGS_SECTION_LLM_API\0")
 }
 
 nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

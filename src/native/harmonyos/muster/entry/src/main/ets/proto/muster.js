@@ -92767,6 +92767,7 @@ export const muster = $root.muster = (() => {
          * @property {number} SETTINGS_SECTION_DISPLAYS=7 SETTINGS_SECTION_DISPLAYS value
          * @property {number} SETTINGS_SECTION_INTEGRATIONS=8 SETTINGS_SECTION_INTEGRATIONS value
          * @property {number} SETTINGS_SECTION_FILE_PROTECTION=9 SETTINGS_SECTION_FILE_PROTECTION value
+         * @property {number} SETTINGS_SECTION_LLM_API=10 SETTINGS_SECTION_LLM_API value
          */
         app.SettingsSection = (function() {
             const valuesById = {}, values = Object.create(valuesById);
@@ -92780,6 +92781,7 @@ export const muster = $root.muster = (() => {
             values[valuesById[7] = "SETTINGS_SECTION_DISPLAYS"] = 7;
             values[valuesById[8] = "SETTINGS_SECTION_INTEGRATIONS"] = 8;
             values[valuesById[9] = "SETTINGS_SECTION_FILE_PROTECTION"] = 9;
+            values[valuesById[10] = "SETTINGS_SECTION_LLM_API"] = 10;
             return values;
         })();
 

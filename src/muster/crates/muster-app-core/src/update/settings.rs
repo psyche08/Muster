@@ -14,11 +14,13 @@ use muster_proto::app::SettingsSection;
 
 /// Shows a Settings page: sets the one-shot `settings_section` and, unless
 /// Settings is already the screen, goes there. A page this core does not
-/// show (Shared Macs and Displays off a macOS desktop, or Displays while
-/// musterd controls none) falls back to no choice, which shows General on
-/// macOS and the list on iOS.
+/// show (such as LLM API without gateway support) falls back to no choice,
+/// which shows General on macOS and the list on iOS.
 pub(super) fn open(state: &mut State, ctx: &Ctx, open: app::OpenSettings) {
     let section = match open.section() {
+        SettingsSection::LlmApi if !state.translation.view.supported => {
+            SettingsSection::Unspecified
+        }
         SettingsSection::SharedMacs if !super::desk::shown(state) => SettingsSection::Unspecified,
         SettingsSection::Displays if !super::monitors::shown(state) => SettingsSection::Unspecified,
         section => section,

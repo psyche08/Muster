@@ -7,6 +7,7 @@ import SwiftUI
 /// holds. `sharing` is "Access to this device".
 enum SettingsCategory: CaseIterable, Hashable {
     case general
+    case llmApi
     case members
     case sharing
     case network
@@ -20,6 +21,7 @@ enum SettingsCategory: CaseIterable, Hashable {
     var section: Muster_App_SettingsSection {
         switch self {
         case .general: .general
+        case .llmApi: .llmApi
         case .members: .members
         case .sharing: .access
         case .network: .network
@@ -41,6 +43,7 @@ enum SettingsCategory: CaseIterable, Hashable {
     var title: String {
         switch self {
         case .general: String(localized: "General")
+        case .llmApi: String(localized: "LLM API")
         case .members: String(localized: "Member permissions")
         case .sharing: String(localized: "Access to this device")
         case .network: String(localized: "Network")
@@ -55,6 +58,7 @@ enum SettingsCategory: CaseIterable, Hashable {
     var icon: String {
         switch self {
         case .general: "gearshape.fill"
+        case .llmApi: "cpu.fill"
         case .members: "person.2.fill"
         case .sharing: "lock.shield.fill"
         case .network: "network"
@@ -69,6 +73,7 @@ enum SettingsCategory: CaseIterable, Hashable {
     var tint: Color {
         switch self {
         case .general: .gray
+        case .llmApi: .teal
         case .members: .blue
         case .sharing: .green
         case .network: .indigo
@@ -87,6 +92,7 @@ enum SettingsCategory: CaseIterable, Hashable {
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
+            case .llmApi: vm.gateway.supported
             case .sharing: vm.localDeviceHasServices
             case .sharedMacs: vm.desk.supported
             case .displays: vm.monitors.supported

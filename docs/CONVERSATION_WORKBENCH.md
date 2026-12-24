@@ -161,8 +161,10 @@ independently.
 
 ### LLM API gateways
 
-In Apple Settings → General → LLM API gateway, add named API roots and
-keys. Choose a gateway and enter a model ID separately for each service.
+In Settings → LLM API on Mac or iPhone, add named API roots and keys
+under API gateways. In Service models choose a gateway and enter a model
+ID separately for each service. Edit the translation glossary on the same
+page, then select Save.
 Several services can select the same profile. Default keeps the existing
 AX or voice settings and leaves translation off. Default TTS uses system
 voices on iOS and is off on macOS. Select Default
