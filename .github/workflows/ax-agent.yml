@@ -1,4 +1,4 @@
-# addons/ax-agent (ADR 0534): a standalone Python package, checked on its own
+# addons/ax-agent (ADR 0024): a standalone Python package, checked on its own
 # so a change there does not run the Muster core suite and vice versa.
 # The tests use a fake `muster` executable and a scripted agent: no model
 # calls, no credentials, and no Mac.
@@ -6,11 +6,18 @@ name: ax-agent
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
     paths: ["addons/ax-agent/**", ".github/workflows/ax-agent.yml"]
   pull_request:
     paths: ["addons/ax-agent/**", ".github/workflows/ax-agent.yml"]
   workflow_dispatch:
+
+# One run per pull request: a newer push cancels the run it replaces. A push to
+# main or a manual run keys on its commit, so each landed commit keeps a result
+# (ADR 0001).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

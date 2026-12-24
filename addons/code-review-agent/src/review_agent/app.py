@@ -181,7 +181,7 @@ class App:
         reviews = []
         for r in store.list_reviews():
             if not r["key"].startswith("pr:"):
-                continue  # requirement reviews from before ADR 0537
+                continue  # requirement reviews from before 2026-12-17
             project, pr = parse_review_key(r["key"])
             row = store.get_pr(project, pr)
             last = store.rounds(r["key"])[-1:] or [None]

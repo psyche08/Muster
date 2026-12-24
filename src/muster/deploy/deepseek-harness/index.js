@@ -1,4 +1,4 @@
-// Muster's bridge into DeepSeek Harness (ADR 0074).
+// Muster's bridge into DeepSeek Harness (ADR 0012).
 //
 // A Cordis plugin that runs inside DeepSeek Harness's desktop host and
 // serves one owner-only Unix socket, `$DSH_HOME/muster/bridge.sock`, to the

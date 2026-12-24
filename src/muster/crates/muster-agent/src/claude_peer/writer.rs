@@ -65,7 +65,7 @@ impl PeerSend {
                     return Err(unknown().into());
                 }
                 // Construct the navigation future only on fallback. Its size
-                // must not grow every daemon RPC stack frame (ADR 0226).
+                // must not grow every daemon RPC stack frame (ADR 0001).
                 Box::pin(native()).await
             }
         }
@@ -132,7 +132,77 @@ fn read_owned(path: &Path, private: bool) -> Option<Vec<u8>> {
 }
 
 fn endpoint(pid: u32) -> String {
-    format!("/tmp/cc-socks/{pid}.sock")
+    crate::claude_runtime::endpoint(pid)
+}
+
+/// What [`scan_registry`] found in Claude Code's worker registry.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Scan {
+    /// No registry folder: no worker is registered.
+    Missing,
+    /// The folder is not this user's private folder, could not be listed,
+    /// or holds more entries than a registry would.
+    Untrusted,
+    /// The folder was read in full.
+    Read {
+        /// Each owned `<pid>.json` whose `sessionId` is the session (any
+        /// case), with its bytes. Nothing else about it is checked here.
+        found: Vec<(u32, Vec<u8>)>,
+        /// How many `<pid>.json` files could not be read as this user's
+        /// JSON: any of them might also be the session's.
+        unreadable: usize,
+    },
+}
+
+/// Walks the registry folder `dir` (`<claude home>/sessions`) for `session`'s
+/// registrations: only in this user's private folder, at most 4096 entries,
+/// the pid from each file's name and only files [`read_owned`] accepts.
+pub(crate) fn scan_registry(dir: &Path, session: &str) -> Scan {
+    match dir.try_exists() {
+        Ok(true) => {}
+        Ok(false) => return Scan::Missing,
+        Err(_) => return Scan::Untrusted,
+    }
+    if !private_dir(dir) {
+        return Scan::Untrusted;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Scan::Untrusted;
+    };
+    let (mut found, mut unreadable) = (Vec::new(), 0);
+    for (i, entry) in entries.enumerate() {
+        if i >= 4096 {
+            return Scan::Untrusted;
+        }
+        let Ok(entry) = entry else {
+            return Scan::Untrusted;
+        };
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let Some(pid) = path
+            .file_stem()
+            .and_then(|s| s.to_str()?.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Some(bytes) = read_owned(&path, false) else {
+            unreadable += 1;
+            continue;
+        };
+        let Ok(record) = serde_json::from_slice::<Value>(&bytes) else {
+            unreadable += 1;
+            continue;
+        };
+        if record["sessionId"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(session))
+        {
+            found.push((pid, bytes));
+        }
+    }
+    Scan::Read { found, unreadable }
 }
 
 /// A registered worker for the session.
@@ -141,7 +211,7 @@ enum Worker {
     /// Idle and verified: its kernel launch time and `procStart`.
     Ready(u64, String),
     /// On a turn. It takes no peer message; Claude Desktop queues a typed
-    /// one, so the send goes through Accessibility (ADR 0524).
+    /// one, so the send goes through Accessibility (ADR 0004).
     Busy,
 }
 
@@ -228,7 +298,7 @@ impl AgentService {
         }
         // The person's answer must arrive as theirs: typed into the
         // conversation (AX), not relayed by a peer. Claude Desktop waits for
-        // it behind the same cards Muster shows (ADR 0505).
+        // it behind the same cards Muster shows (ADR 0006).
         if self
             .pending(id)
             .iter()
@@ -238,32 +308,15 @@ impl AgentService {
             log::info!("Claude peer not used: the conversation awaits the person's answer");
             return Ok(None);
         }
-        let dir = home.join("sessions");
-        if !dir.try_exists().map_err(|_| changed())? {
-            return Ok(None);
-        }
-        if !private_dir(&dir) {
-            return Err(changed());
-        }
+        let registered = match scan_registry(&home.join("sessions"), id) {
+            Scan::Missing => return Ok(None),
+            Scan::Untrusted => return Err(changed()),
+            // A file it could not read is not one this send relies on.
+            Scan::Read { found, .. } => found,
+        };
         let mut found = None;
         let mut busy = false;
-        for (i, entry) in fs::read_dir(dir).map_err(|_| changed())?.enumerate() {
-            if i >= 4096 {
-                return Err(changed());
-            }
-            let path = entry.map_err(|_| changed())?.path();
-            if path.extension().is_none_or(|e| e != "json") {
-                continue;
-            }
-            let Some(pid) = path
-                .file_stem()
-                .and_then(|s| s.to_str()?.parse::<u32>().ok())
-            else {
-                continue;
-            };
-            let Some(bytes) = read_owned(&path, false) else {
-                continue;
-            };
+        for (pid, bytes) in registered {
             match worker(&bytes, pid, id, verify)? {
                 Some(Worker::Ready(start, launch)) => {
                     if busy || found.replace((pid, start, launch)).is_some() {
@@ -525,7 +578,7 @@ mod tests {
             assert!(check(&bad, id, live).is_err());
         }
         // A busy worker takes no peer message: the send goes through AX,
-        // where Claude Desktop queues it (ADR 0524).
+        // where Claude Desktop queues it (ADR 0004).
         let mut busy = r.clone();
         busy["status"] = "busy".into();
         assert_eq!(check(&busy, id, live).unwrap(), Some(Worker::Busy));
@@ -549,6 +602,45 @@ mod tests {
                 .contains("from-mode=\"prompting\">\none\n\"two\"\n")
         );
         assert!(message(&mid, "</cross-session-message>").is_err());
+    }
+
+    /// The registry walk End process and the peer share (ADR 0008): only
+    /// this user's private folder, the pid from the name, and a count of
+    /// `<pid>.json` files it could not read rather than a silent skip.
+    #[test]
+    fn registry_scan_reads_only_owned_registrations_of_the_session() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("sessions");
+        assert_eq!(scan_registry(&dir, id), Scan::Missing);
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let write = |name: &str, body: &str, mode: u32| {
+            let path = dir.join(name);
+            fs::write(&path, body).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let mine = json!({"sessionId": id.to_ascii_uppercase(), "pid": 42}).to_string();
+        write("42.json", &mine, 0o644);
+        write("43.json", &json!({"sessionId": "other"}).to_string(), 0o600);
+        write("44.txt", &mine, 0o600);
+        write("worker.json", &mine, 0o600);
+        write("45.json", &mine, 0o666);
+        write("46.json", "{not json", 0o600);
+        std::os::unix::fs::symlink(dir.join("42.json"), dir.join("47.json")).unwrap();
+        assert_eq!(
+            scan_registry(&dir, id),
+            Scan::Read {
+                found: vec![(42, mine.into_bytes())],
+                unreadable: 3,
+            }
+        );
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o750)).unwrap();
+        assert_eq!(scan_registry(&dir, id), Scan::Untrusted);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let link = temp.path().join("linked");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        assert_eq!(scan_registry(&link, id), Scan::Untrusted);
     }
 
     #[test]

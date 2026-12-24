@@ -255,7 +255,7 @@ impl Daemon {
             iterm2_automation: {
                 #[cfg(target_os = "macos")]
                 {
-                    // Never waits on iTerm2 (ADR 0399).
+                    // Never waits on iTerm2 (ADR 0018).
                     muster_platform::macos::automation::iterm_status().into()
                 }
                 #[cfg(not(target_os = "macos"))]
@@ -304,7 +304,7 @@ impl Daemon {
             screen_recording: {
                 #[cfg(target_os = "macos")]
                 {
-                    if muster_platform::macos::vision::capture_allowed() {
+                    if muster_platform::macos::screen_recording::allowed() {
                         "granted".to_string()
                     } else {
                         "missing".to_string()
@@ -321,7 +321,7 @@ impl Daemon {
                 Some(false) => "missing".into(),
             },
             // As the desk input adapter read them for musterd itself
-            // (ADR 0429; input-spec R102).
+            // (ADR 0017; input-spec R102).
             input_monitoring: crate::desk::device_permission(self, |p| p.input_monitoring),
             post_event: crate::desk::device_permission(self, |p| p.post_event),
             vip,
@@ -339,8 +339,7 @@ impl Daemon {
             services.push("locked.device.v1".to_string());
         }
         // Only while the desk service runs with an adapter that takes
-        // visitors: the macOS input adapter, or a test adapter (ADR 0428,
-        // ADR 0429).
+        // visitors: the macOS input adapter, or a test adapter (ADR 0017).
         if self.desk.advertises() {
             services.push(muster_proto::DESK.to_string());
         }
@@ -359,12 +358,12 @@ impl Daemon {
                         .map(|c| format!("agent.{}.v1", c.provider)),
                 );
             }
-            // Orca's control is always on (ADR 0502). Clients built before
+            // Orca's control is always on (ADR 0011). Clients built before
             // it offer Orca's operations only where this is advertised.
             services.push(muster_proto::ORCA_IDE_CONTROL.to_string());
-            // Folder names for a new session's directory (ADR 0389).
+            // Folder names for a new session's directory (ADR 0020).
             services.push(muster_proto::AGENT_DIRECTORIES.to_string());
-            // Problem reports about this device's sessions (ADR 0391).
+            // Problem reports about this device's sessions (ADR 0022).
             if self.config.report_url.is_some() {
                 services.push(muster_proto::REPORTS.to_string());
             }
@@ -375,7 +374,7 @@ impl Daemon {
             services.push("agent.send.confirm.v1".to_string());
             services.push("agent.questions.v1".to_string());
             // A send or side chat on a session whose process exited is
-            // resumed, not refused as ended (ADR 0383).
+            // resumed, not refused as ended (ADR 0007).
             services.push(muster_proto::AGENT_SEND_EXITED.to_string());
             if crate::agent_bridge::drives_desktop(self.platform().as_ref()) {
                 // Desktop Chat mode (Claude / ChatGPT apps through Accessibility).
@@ -386,21 +385,42 @@ impl Daemon {
                 #[cfg(windows)]
                 services.push("agent.chat.interactive.v1".to_string());
             }
-            if crate::handler::APP_CONTROL {
-                // Desktop agent sessions take more than a prompt here (ADR
-                // 0384); a Windows host's Codex adapter only sends.
-                services.push(muster_proto::APP_CONTROL.to_string());
-            }
+            // What desktop agent sessions take beyond a prompt here (ADR
+            // 0005): everything, or on a Windows host the answers to a
+            // Codex thread's question cards.
+            services.extend(
+                crate::handler::HOST_SERVICES
+                    .iter()
+                    .map(|service| service.to_string()),
+            );
             if cfg!(target_os = "macos") {
                 services.push("agent.options.v1".to_string());
                 services.push("agent.completion.v1".to_string());
                 services.push("agent.chat.locked.v1".to_string());
                 services.push("agent.approvals.locked.v1".to_string());
-                // Remote desktop (Code mode) session creation (ADR 0150).
+                // Remote desktop (Code mode) session creation (ADR 0007).
                 services.push("agent.native_create.v1".to_string());
-                // Its model and effort, chosen before the first message (ADR 0181).
+                // Its model and effort, chosen before the first message (ADR 0007).
                 services.push("agent.native_create.options.v1".to_string());
-                services.push("agent.native_create.orca_agent.v1".to_string());
+                services.push(muster_proto::ORCA_AGENT_CREATE.to_string());
+                if self
+                    .config
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.deepseek_home.is_some())
+                {
+                    services.push(muster_proto::DSH_CREATE.to_string());
+                }
+                // Only where Orca keeps its data, so a Mac without Orca is
+                // not offered for it (ADR 0011).
+                if self
+                    .config
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.orca.home.is_some())
+                {
+                    services.push(muster_proto::ORCA_IDE_CREATE.to_string());
+                }
             }
         }
         if self.terminal().is_some() {
@@ -633,7 +653,7 @@ impl Daemon {
                 record.scopes = parse_scopes(scopes)?;
             }
             // A Linux device serves and never acts: it joins with no access
-            // to other devices, whatever the approval offered (ADR 0404).
+            // to other devices, whatever the approval offered (ADR 0003).
             if record.kind.controlled_only() {
                 record.scopes.clear();
             }
@@ -966,7 +986,7 @@ impl Daemon {
     }
 
     /// The policy as `principal` may read it. This Mac's desk grants are its
-    /// owner's alone (ADR 0426): every other member, a network admin
+    /// owner's alone (ADR 0017): every other member, a network admin
     /// included, reads them as absent, as it cannot ask for `DeskStatus`.
     pub fn policy_view_for(&self, principal: muster_rpc::Principal) -> v1::Policy {
         let mut view = self.policy_view();
@@ -1056,7 +1076,7 @@ impl Daemon {
                 .transpose()?,
             offer_multica: current.offer_multica,
             multica_workspaces: current.multica_workspaces.clone(),
-            // Desk grants are written only through DeskRequest (ADR 0426): a
+            // Desk grants are written only through DeskRequest (ADR 0017): a
             // whole-policy save, whatever its copy says, keeps the stored ones
             // and leaves the desk lease generation alone.
             desk: current.desk.clone(),
@@ -1101,7 +1121,7 @@ impl Daemon {
         // The old window holds its socket until it is dropped.
         held.take();
         // The browser fetches, not the daemon: the session for the site is
-        // the person's, held in Chrome (ADR 0026).
+        // the person's, held in Chrome (ADR 0024).
         let upstream = crate::web::Browser::new(muster_browser::socket_in(&self.config.dir));
         let window =
             muster_web::Window::open(origin, &crate::web::socket_in(&self.config.dir), upstream)

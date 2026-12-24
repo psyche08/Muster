@@ -1,4 +1,4 @@
-//! A session's outline (ADR 0160): its records, with the work of every
+//! A session's outline (ADR 0010): its records, with the work of every
 //! completed turn replaced by one `work` record. A daemon pages the outline by
 //! turns and serves a work record's records when it is expanded. A client
 //! collapses a turn it saw complete with the same rules, so cache proofs over

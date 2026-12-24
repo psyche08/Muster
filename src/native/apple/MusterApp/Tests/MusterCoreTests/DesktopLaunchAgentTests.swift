@@ -3,8 +3,8 @@ import XCTest
 import MusterCore
 @testable import MusterUI
 
-/// The macOS adapters of ADR 0227: what launchd and the file system report,
-/// and the restart that stops every Muster process (ADR 0227 §4).
+/// The macOS adapters of ADR 0018: what launchd and the file system report,
+/// and the restart that stops every Muster process (archived ADR 0227 §4).
 final class DesktopLaunchAgentTests: XCTestCase {
     func testStartupCodesMatchTheCABI() {
         XCTAssertEqual(DesktopStartup(code: 0), .ready)

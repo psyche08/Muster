@@ -11,7 +11,7 @@ App connections to local `musterd` (UDS) and remote `musterd` (PeerLink streams)
 Desktop Apps also ask local `musterd` to open PeerLink streams to remote devices. Each desktop thus has one network endpoint and shared links for vnet, forwarding, and services.
 
 Remote operations own independent service streams over Node's authenticated
-per-peer QUIC connection pool ([ADR 0146](../adr/0146-request-streams-over-the-quic-peer-pool.md)).
+per-peer QUIC connection pool ([ADR 0002](../adr/0002-network.md)).
 The desktop proxy opens one stream per forwarded RPC; embedded clients acquire
 one per remote operation, with watches and history reconciliation on separate
 streams. Ending an operation releases its stream without closing the peer
@@ -61,7 +61,7 @@ The two adapters integrate as peers with `Terminal`, independently declaring dis
 - **Identifying a terminal's view**: accessibility shows the view only as the focused one. Attaching brings the terminal to the front and checks Ghostty's focused-terminal id before and after taking the view.
 - **Permission checks**: Apple Events need the Automation permission for `musterd` to control Ghostty. It is checked without a prompt before every use; only the Mac's setup action may ask.
 
-Accessibility shows no windows while the console is locked, so on a locked Mac a phone reads and types only inside a Locked Use terminal session (see [LOCKED_USE.md](../LOCKED_USE.md)). `--terminal auto` picks iTerm2 when it is installed, else Ghostty when it is, else iTerm2.
+Accessibility shows no windows while the console is locked, so on a locked Mac a phone reads and types Ghostty only inside a Locked Use terminal session (see [LOCKED_USE.md](../LOCKED_USE.md)); iTerm2, reached through its API, needs no unlock. `--terminal auto` registers every installed terminal app (iTerm2, then Ghostty) and a local tmux host for standalone shells ([ADR 0015](../adr/0015-terminals.md)).
 
 
 **Move the iTerm2 client into `musterd`, implemented in Rust**:
@@ -93,7 +93,7 @@ Accessibility shows no windows while the console is locked, so on a locked Mac a
 - `muster-terminal`'s VT state machine parses SSH bytes into the same row grid, reusing iTerm2 terminal ViewModels and the custom grid. To users, iTerm2 and SSH sessions are simply two sources in the terminal list.
 - This replaces unused swift-nio-ssh and SwiftTerm in `ios/Deps/MusterDeps`; Rust implements SSH once for all four platforms.
 
-**Managed conversation terminals** (2026-10-23, [ADR 0033](../adr/0033-managed-terminal-compatibility.md)):
+**Managed conversation terminals** (2026-10-23, [ADR 0015](../adr/0015-terminals.md)):
 
 The existing conversation workspace's dedicated tmux backend complements both
 native adapters. Rust persists a generation-specific handle in the tmux session
@@ -106,7 +106,7 @@ Muster's viewport sizing in this phase; desktop-first ownership and native pane
 mapping are not implemented by this slice. PTY output coalesces over 8 ms and
 subscriber snapshots preserve other subscribers' pending updates.
 
-Native host selection ([ADR 0035](../adr/0035-native-terminal-dev.md)) exposes both
+Native host selection ([ADR 0015](../adr/0015-terminals.md)) exposes both
 installed adapters in automatic mode. Rust namespaces native IDs, reports partial
 inventory failures and chooses the exact requested source for new windows.
 Managed frames advertise native hosts; opening one starts the generation-checked
@@ -119,7 +119,7 @@ an extra list request before each input. Local testing uses the separate
 
 **Other terminals**:
 
-- **Windows Terminal** ([ADR 0472](../adr/0472-windows-terminal-workspace.md)):
+- **Windows Terminal** ([ADR 0015](../adr/0015-terminals.md)):
   in auto mode, an ordinary Windows daemon lists the same account's eligible
   consoles under packaged Windows Terminal. A detached worker uses the
   specific console's current screen buffer and input queue. The host owns

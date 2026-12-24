@@ -1,4 +1,4 @@
-//! Explicit composer transfer. Authority remains with the session host (ADR 0475).
+//! Explicit composer transfer. Authority remains with the session host (ADR 0005).
 use super::*;
 use app::agent_handoff::Action;
 

@@ -1,4 +1,4 @@
-//! The AX agent's macOS adapter (ADR 0534): lists apps, reads one window
+//! The AX agent's macOS adapter (ADR 0024): lists apps, reads one window
 //! and acts on one element, all in the background. It never activates an
 //! app, raises a window, moves the pointer or reads the screen. Which app,
 //! which element and whether to act are decided in
@@ -65,7 +65,7 @@ const VALUE_ROLES: [&str; 6] = [
 /// `kAXErrorInvalidUIElement`: the element is gone.
 const GONE: AXError = -25202;
 /// How long a Chromium app gets to build its web contents' tree after
-/// its first `AXManualAccessibility` (ADR 0534).
+/// its first `AXManualAccessibility` (ADR 0024).
 const TREE_SETTLE: Duration = Duration::from_millis(300);
 
 /// The processes, by pid and start time, whose `AXManualAccessibility`
@@ -98,7 +98,7 @@ impl Os for MacAxAgent {
         // Chromium apps expose their web contents only when asked. This
         // sets no focus and shows nothing, but it is a write: the app keeps
         // building its accessibility tree until it quits, as it does for a
-        // screen reader (ADR 0534 D1). Set once per process; the first
+        // screen reader (archived ADR 0534 D1). Set once per process; the first
         // time, give the tree a moment to appear.
         let process = (pid, super::codesign::process_start(pid).unwrap_or_default());
         let set = MANUAL
@@ -203,7 +203,7 @@ impl Os for MacAxAgent {
             Err(why) => return Acted::NotDone(why),
         };
         // Delivering calls wait as long as the provider controllers' do,
-        // and what an error means is Shared Rust's to say (ADR 0414 D1).
+        // and what an error means is Shared Rust's to say (archived ADR 0414 D1).
         let done = |(status, elapsed): (Result<(), AXError>, Duration)| match status {
             Ok(()) => Acted::Applied { value: None },
             Err(code) => {

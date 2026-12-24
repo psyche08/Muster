@@ -1,4 +1,4 @@
-//! The diagnostic ring (ADR 0343 D9): what a look that ended without an
+//! The diagnostic ring (archived ADR 0343 D9): what a look that ended without an
 //! answer had read, kept on this device so the failure can be told from
 //! others afterwards.
 //!

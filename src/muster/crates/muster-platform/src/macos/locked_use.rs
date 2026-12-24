@@ -122,7 +122,7 @@ impl LockedUseOs for MacLockedUse {
         let input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
         // The daemon's own stderr reaches no file under launchd, so the reason
-        // a watchdog exits early was lost (ADR 0308). The helper keeps no
+        // a watchdog exits early was lost (ADR 0004). The helper keeps no
         // logger: what it writes here is its exit error or a panic.
         let errors = child.stderr.take().unwrap();
         std::thread::spawn(move || {
@@ -265,6 +265,9 @@ impl LockedUseOs for MacLockedUse {
     fn lock(&self) {
         lock();
     }
+    fn lock_screen_shown(&self) -> bool {
+        lock_window_shown()
+    }
     fn plugin_peer(&self, stream: &std::os::unix::net::UnixStream) -> bool {
         let requirement = CString::new("anchor apple and (identifier \"com.apple.authorizationhost\" or identifier \"com.apple.authorizationhosthelper.arm64\" or identifier \"com.apple.authorizationhosthelper.x86_64\")").unwrap();
         unsafe { muster_locked_peer(stream.as_raw_fd(), requirement.as_ptr(), 0) }
@@ -357,6 +360,13 @@ fn password_field() -> Option<ax::Element> {
         }
     }
     None
+}
+
+/// Whether a genuine Apple loginwindow shows the lock screen: its
+/// authorization field, or its one `login` window while it shows only the
+/// clock. Reads roles and identifiers only, never a value (ADR 0004).
+fn lock_window_shown() -> bool {
+    password_field().is_some() || login_window_pid().is_some()
 }
 
 /// A reveal is allowed only for the one known window of a genuine Apple
@@ -548,7 +558,7 @@ impl ConsoleGuard for Guard {
     }
     fn release(&mut self) -> Result<(), String> {
         // A watchdog that could not raise its cover has already removed its
-        // marker, confirmed with `F` and exited (ADR 0308); `f` would only
+        // marker, confirmed with `F` and exited (ADR 0004); `f` would only
         // meet a closed pipe.
         drain_guard_events(&self.rx, &mut self.last);
         if released(self.last) {
@@ -836,7 +846,7 @@ pub fn watchdog(args: &[String]) -> Result<(), String> {
 /// does not ask the lock screen for authorization and the plugin cannot
 /// consume the nonce, so a startup that fails here cannot have let an
 /// authorization start: the marker is removed again instead of keeping the
-/// login in quarantine (ADR 0308). The flag says whether it was removed; if
+/// login in quarantine (ADR 0004). The flag says whether it was removed; if
 /// not, the marker stays and the quarantine with it.
 fn before_cover<T>(
     marker: &Path,

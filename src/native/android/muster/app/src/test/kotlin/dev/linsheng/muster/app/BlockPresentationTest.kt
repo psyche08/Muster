@@ -4,7 +4,7 @@ import muster.app.ChatBlock
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Every block kind the core emits is drawn on purpose (muster-app-core `render/block_kinds.rs`, ADR 0416). */
+/** Every block kind the core emits is drawn on purpose (muster-app-core `render/block_kinds.rs`, ADR 0009). */
 class BlockPresentationTest {
     /** The core's `CHAT_BLOCK_KINDS`. */
     private val kinds = listOf(

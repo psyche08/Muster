@@ -63,6 +63,8 @@ struct FileView: View {
                 ProgressView().padding()
             } else if !file.error.isEmpty {
                 ContentUnavailableView("Preview unavailable", systemImage: "doc.questionmark", description: Text(file.error))
+            } else if file.transcriptImage {
+                ZoomablePreview(data: file.content)
             } else if !file.isDiff, !file.truncated,
                       previewableImage(file.content) {
                 ZoomablePreview(data: file.content).id(file.path)
@@ -74,11 +76,13 @@ struct FileView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(file.isDiff ? "Recorded turn changes" : "Current file contents").chatFont(.caption).foregroundStyle(.secondary)
+                if !file.transcriptImage {
+                    Text(file.isDiff ? "Recorded turn changes" : "Current file contents").chatFont(.caption).foregroundStyle(.secondary)
+                }
                 if file.truncated { Text("Preview truncated").chatFont(.caption).foregroundStyle(.orange) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(10).background(.bar)
         }
-        .navigationTitle(file.path)
+        .navigationTitle(file.transcriptImage ? String(localized: "Image preview") : file.path)
         .toolbar {
             if file.isDiff && !file.currentPath.isEmpty {
                 Button("Current file") { core.openFile(path: file.currentPath) }
@@ -90,19 +94,17 @@ struct FileView: View {
 struct TranscriptImage: View {
     let image: CGImage
     let data: Data
-    @State private var open = false
+    let reference: Muster_V1_TranscriptImage
+    @Environment(\.openTranscriptImage) private var open
 
     var body: some View {
-        Button { open = true } label: {
+        Button { open(reference, data) } label: {
             Image(decorative: image, scale: 1).resizable().scaledToFit()
                 .frame(maxWidth: 320, maxHeight: 260, alignment: .leading)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Image preview")
-        .sheet(isPresented: $open) {
-            ImagePreviewSheet(data: data, title: String(localized: "Image preview"))
-        }
     }
 }
 
@@ -125,6 +127,19 @@ struct ImagePreviewSheet: View {
         .frame(minWidth: 420, idealWidth: 800, minHeight: 340, idealHeight: 600)
         #endif
     }
+}
+
+// Use the source extent so ImageIO can honor EXIF orientation without
+// a second 4096-pixel reduction of a validated high-resolution image.
+func fullSizeRaster(_ data: Data) -> CGImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = properties[kCGImagePropertyPixelWidth] as? Int,
+          let height = properties[kCGImagePropertyPixelHeight] as? Int,
+          width > 0, height > 0 else { return nil }
+    let edge = max(width, height)
+    let limit = edge <= 16384 && width * height <= 24_000_000 ? edge : 4096
+    return rasterThumbnail(data, size: limit)
 }
 
 private struct ZoomablePreview: View {
@@ -156,6 +171,7 @@ private struct ZoomablePreview: View {
                 }
                 Divider()
                 HStack(spacing: 16) {
+                    Text(verbatim: "\(image.width) × \(image.height)").font(.caption).monospacedDigit()
                     Button { zoom = max(1, zoom / 1.5) } label: {
                         Label("Zoom out", systemImage: "minus.magnifyingglass")
                     }.disabled(zoom <= 1)
@@ -177,7 +193,7 @@ private struct ZoomablePreview: View {
             failed = false
             image = nil
             let decoded = await Task.detached(priority: .userInitiated) { [data] in
-                rasterThumbnail(data, size: 4096)
+                fullSizeRaster(data)
             }.value
             guard !Task.isCancelled else { return }
             image = decoded

@@ -1,10 +1,12 @@
 # ax-agent
 
+Decisions: [ADR 0024](../../docs/adr/0024-add-ons.md).
+
 An agent that does a task in one macOS app for you, in the background,
 through Accessibility. It is built on the
 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) and
 kept as an addon beside Muster
-([ADR 0534](../../docs/adr/0534-an-ax-agent-addon-with-background-ax-commands.md)).
+([ADR 0024](../../docs/adr/0024-add-ons.md)).
 It does not depend on any Muster crate: its only tools are the
 `muster ax` background commands, run through the `muster` CLI.
 
@@ -44,7 +46,9 @@ In Muster on the Mac, open the Integrations page and its **AX agent**
 section:
 
 1. **Base URL**: the API root, `https://api.anthropic.com` by default, or
-   any Anthropic-compatible endpoint (HTTPS, or HTTP to loopback).
+   any Anthropic-compatible endpoint (HTTPS, or HTTP to loopback). Enter
+   the root without `/v1`; Muster adds it, and takes a final `/v1` off when
+   you save.
 2. **Model**: leave it empty for the SDK's default model, or enter a model
    id your endpoint serves. `ax-agent run --model` overrides it per run.
 3. **Auth style and key**: `x-api-key` (Anthropic) or `bearer`, and the key.
@@ -55,9 +59,18 @@ section:
    default. You can also add an app from a shell:
    `muster ax allow <bundle-id>`.
 
+If CatBoss or Magpie runs on the Mac, Muster finds its local gateway and
+fills in steps 1 and 3 for you the first time the section loads with no key
+saved: the gateway's loopback root (`http://127.0.0.1:3425` by default),
+`x-api-key`, and a placeholder key, which these gateways accept while they
+hold no gateway keys of their own. If yours holds some, save one of them as
+the key. Each running gateway also gets a **Use CatBoss** or **Use Magpie**
+button that switches to it later; a key you saved for it stays. Choose
+**Test** to check, then add the apps.
+
 Some apps can never be added: Muster itself, the login window and security
 dialogs, System Settings, Keychain Access and Passwords, terminals, password
-managers, and the provider apps Muster drives itself (ADR 0534 D2). An app
+managers, and the provider apps Muster drives itself ([ADR 0024](../../docs/adr/0024-add-ons.md) §4). An app
 must also be signed (ad-hoc and unsigned apps are refused).
 
 Then check everything with:
@@ -299,7 +312,7 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   says so, and typing passwords.
 - **Same-user software**: any process running as you can call `muster ax`
   and mint a session token, as with every local-only Muster command
-  (ADR 0534 Consequences).
+  ([ADR 0024](../../docs/adr/0024-add-ons.md), Consequences).
 
 ## Tests
 
@@ -328,3 +341,11 @@ options and the MCP server.
 Not covered: a real model, the real `muster ax` commands and musterd's
 gateway, and Accessibility on a Mac. Those need an installed Muster with the
 AX agent configured.
+
+## Native recovery
+
+The macOS daemon uses the same AX agent gateway for a constrained recovery
+turn on native provider failures. It offers only tools specific to the
+failed stage. The standalone CLI's deny list still covers provider apps.
+No installation of the Python CLI or change to its app list is needed for
+the built-in tools. See [ADR 0006](../../docs/adr/0006-accessibility-control.md).

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Count the lines of non-test Rust source that name a provider or a session
-domain (ADR 0341).
+domain (ADR 0013).
 
 A line counts when it is code, not a comment, and holds a provider or domain
 literal, a `Provider::` / `ChatApp::` variant, a per-app profile static, or a

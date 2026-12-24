@@ -20,7 +20,7 @@ internal sealed class Desktop : Form
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
         Text = L.T("settings_require_locked_use_auth"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
-    // Bound to DesktopUpdateView.automatic; the choice is stored here and sent to Rust (ADR 0418).
+    // Bound to DesktopUpdateView.automatic; the choice is stored here and sent to Rust (ADR 0021).
     readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = L.T("desktop_update_automatic"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     readonly FlowLayoutPanel utilities = Bar();
@@ -88,7 +88,7 @@ internal sealed class Desktop : Form
     readonly ConcurrentQueue<(ulong, Effect)> effects = new();
     readonly Core core;
     readonly List<(Button Button, bool NeedsText)> composerButtons = new();
-    // The predicted next prompt the placeholder shows; Tab in an empty composer accepts it (ADR 0413).
+    // The predicted next prompt the placeholder shows; Tab in an empty composer accepts it (ADR 0010).
     string composerSuggestion = "";
     bool CanAcceptSuggestion => input.TextLength == 0 && composerSuggestion.Length > 0;
     void UpdateComposerButtons()
@@ -271,6 +271,7 @@ internal sealed class Desktop : Form
         browserPanel.Intent += Send;
         chatSidebar.Intent += Send;
         agentSidebar.Intent += Send;
+        agentSidebar.ConfirmEndProcess += key => ConfirmEndProcess(key, fromChat: false);
         queue.Intent += Send;
         lockedUse.Intent += Send;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
@@ -410,7 +411,7 @@ internal sealed class Desktop : Form
                 return;
             if (Interlocked.Exchange(ref pending, null) is {} v)
                 Render(v);
-            // A running turn's clock ticks between view models (ADR 0411),
+            // A running turn's clock ticks between view models (ADR 0010),
             // never under a reader's selection, which a render would drop.
             else if (current is { Screen: Page.Chat } && (history.Visible ? history.SelectionLength : output.SelectionLength) == 0
                 && transcript.ClockTicked())
@@ -440,7 +441,7 @@ internal sealed class Desktop : Form
         utilities.Controls.SetChildIndex(menu, 0);
     }
 
-    // System, English or 简体中文 (ADR 0412). Rust text switches at once; this
+    // System, English or 简体中文 (ADR 0018). Rust text switches at once; this
     // window's own text came from the catalog as its controls were made and
     // switches when Muster reopens.
     ToolStripMenuItem LanguageMenu()
@@ -533,7 +534,7 @@ internal sealed class Desktop : Form
             timer.Start();
             core.Lifecycle(appActive ? 0u : 1u);
             Send(new() { Refresh = new() });
-            // The stored choice starts or stops Rust's hourly schedule (ADR 0088, 0417).
+            // The stored choice starts or stops Rust's hourly schedule (ADR 0021).
             core.Send(DesktopUpdates.Stored());
         }
         catch (Exception e)
@@ -599,6 +600,22 @@ internal sealed class Desktop : Form
             current.Chat is { CanEndSideChat: true } active && active.DeviceId == chat.DeviceId &&
             active.Session?.Id == chat.Session?.Id && active.Draft?.Key == key)
             core.Send(request);
+    }
+
+    // End process (ADR 0008) for the row key captured when the row menu or chat action was built. Cancel is the
+    // default, and the key is confirmed only while the same surface still offers it, before and after the
+    // question (ADR 0019); Rust checks it again when the intent arrives.
+    bool ConfirmEndProcess(string key, bool fromChat)
+    {
+        bool Offered() => key.Length > 0 && current is {} v && (fromChat
+            ? v.Screen == Page.Chat && v.Chat?.EndProcessKey == key
+            : v.Agents?.Sections.Any(s => s.Rows.Any(r => r.Key == key && r.CanEndProcess)) == true);
+        if (!Offered()) return false;
+        string question = string.Join(Environment.NewLine + Environment.NewLine,
+            L.T("agent_end_process_confirm_title"), L.T("agent_end_process_confirm_body"));
+        var answer = MessageBox.Show(this, question, L.T("agent_end_process"),
+            MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        return answer == DialogResult.OK && Offered();
     }
 
     void Go(Page page) => Send(new() { Navigate = new() { Screen = page } });
@@ -1013,7 +1030,9 @@ internal sealed class Desktop : Form
             {
                 if (deviceAuthAvailable)
                     AddAction(L.T("presence_register_candidate"), () => ShowPresenceReport(() => Presence.Register(this, core.Socket)));
-                var desktopVersion = typeof(Desktop).Assembly.GetName().Version?.ToString(3);
+                var assemblyVersion = typeof(Desktop).Assembly.GetName().Version;
+                var desktopVersion = assemblyVersion is null ? null
+                    : $"{assemblyVersion.ToString(3)} ({assemblyVersion.Revision})";
                 Field(L.T("settings_desktop_version"), Reported(desktopVersion));
                 Field(L.T("settings_node_version"), Reported(v.Self?.Version));
                 Field(L.T("settings_node_commit"), Reported(v.Self?.Commit));
@@ -1342,6 +1361,12 @@ internal sealed class Desktop : Form
                     Act(L.T("chat_start_side_chat"), () => new() { SideChatAction = new() });
                 if (chatView.CanEndSideChat)
                     AddAction(L.T("chat_end_side_chat"), () => ConfirmEndSideChat(chatView));
+                if (chatView.EndProcessKey is { Length: > 0 } endKey)
+                    AddAction(L.T("agent_end_process"), () =>
+                    {
+                        if (ConfirmEndProcess(endKey, fromChat: true))
+                            Send(new() { AgentEndProcess = new() { RowKey = endKey } });
+                    });
                 if (chatView.HasNewer)
                     Act(L.T("chat_newer_messages"), () => new() { AgentLoadEarlier = new() { Newer = true } });
                 if (chatView.CanInterrupt)
@@ -1509,7 +1534,9 @@ internal sealed class Desktop : Form
         }
         if (readingScope != null && previousScope != readingScope)
         {
-            history.Select(0, 0);
+            // Taking focus scrolls the native caret into view. On a fresh
+            // latest page keep it with the tail instead of the first line.
+            history.Select(latestPage ? history.TextLength : 0, 0);
             if (latestPage) TranscriptViewport.End(history);
         }
         jump.Display(readingScope != null ? v.Chat : null, history);

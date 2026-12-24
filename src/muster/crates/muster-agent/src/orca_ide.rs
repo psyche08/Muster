@@ -1,9 +1,9 @@
-//! Orca.app (bundle `com.stablyai.orca`), ADR 0340. Not the `orca` CLI
-//! session namespace: that name is Muster's own CLI runtime (ADR 0322), and
+//! Orca.app (bundle `com.stablyai.orca`), ADR 0011. Not the `orca` CLI
+//! session namespace: that name is Muster's own CLI runtime (ADR 0008), and
 //! nothing in this module emits or accepts an `orca:` session id.
 //!
 //! Desktop sessions use the verified runtime for catalog, history, state
-//! and control (ADR 0468). The store readers support compatibility tests.
+//! and control (ADR 0011). The store readers support compatibility tests.
 //! The native Codex and Claude Code CLIs have independent providers.
 
 use std::path::PathBuf;
@@ -30,7 +30,7 @@ pub const PROVIDER: Provider = Provider::of(&crate::profile::ORCA_IDE_APP);
 
 /// Where Orca is. The default is nothing: no home, so neither its store
 /// nor its runtime is read. With a home, Orca's sessions are controlled
-/// whenever its runtime answers: there is no owner's switch (ADR 0502).
+/// whenever its runtime answers: there is no owner's switch (ADR 0011).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     /// Orca's data directory ([`store::home`]); `None` reads nothing.
@@ -43,6 +43,12 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    /// Offered after Claude and Codex, and by clients only on a Mac that
+    /// says Orca keeps its data there (ADR 0011).
+    fn creation_rank(&self) -> Option<u8> {
+        Some(2)
+    }
+
     fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
         config.orca.home.as_ref()
     }

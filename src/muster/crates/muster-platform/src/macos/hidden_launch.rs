@@ -1,4 +1,4 @@
-//! Starting a desktop app in the background and hidden (ADR 0527). Launch
+//! Starting a desktop app in the background and hidden (ADR 0011). Launch
 //! Services starts it with `-g`, so the person's frontmost app keeps the
 //! foreground, and `-j`, so the new launch is hidden. It is the app the
 //! person would start: when they open it later, Launch Services shows them

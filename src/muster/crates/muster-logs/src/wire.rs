@@ -10,7 +10,7 @@
 //! and each chunk's compressed length, so the payload is covered too. The
 //! device id is the hash of that key, as everywhere else: a collector learns
 //! that the uploader holds the key, not that it is a member of the network
-//! it names (ADR 0228).
+//! it names (ADR 0022).
 
 use muster_core::identity::{sign_domain, verify_domain};
 use muster_core::{DeviceId, HwSigner, PublicKey};
@@ -25,7 +25,7 @@ pub const CONTENT_TYPE: &str = "application/x-muster-logs";
 /// Where the collector takes uploads.
 pub const PATH: &str = "/v1/logs";
 /// The production collector: nginx on v.linsheng.dev behind Cloudflare
-/// (ADR 0394).
+/// (ADR 0022).
 pub const DEFAULT_URL: &str = "https://muster-logs-cdn.linsheng.dev/v1/logs";
 
 /// The longest manifest accepted.

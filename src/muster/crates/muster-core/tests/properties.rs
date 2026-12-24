@@ -182,7 +182,7 @@ fn removal_is_permanent_and_non_admins_cannot_author() {
     let m2_id = m2.public_key().device_id();
     assert!(roster.state().active(&m2_id).is_none());
     // A removed device returns only through an active admin's re-add
-    // (ADR 0218): the new record wins and the device is active again. The
+    // (ADR 0003): the new record wins and the device is active again. The
     // removed device cannot re-add itself, and a member cannot re-add it.
     for signer in [m2, m1] {
         if let Ok(entry) = author(&roster, signer.as_ref()).add(record(m2, "m2-self")) {

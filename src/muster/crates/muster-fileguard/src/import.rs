@@ -1,4 +1,4 @@
-//! Reading another tool's file access policy as rules (ADR 0525): MSanta's
+//! Reading another tool's file access policy as rules (ADR 0023): MSanta's
 //! consumer policy (`consumer-policy.json`, schema versions 1 to 4, as its
 //! Policy Center saves and exports it), or a rule set Muster saved.
 //!
@@ -244,6 +244,7 @@ fn from_msanta(document: Document) -> Result<Imported, String> {
                 refused: refused.clone(),
                 allowed: allowed.clone(),
                 allow_platform_binaries: allow_platform,
+                notes: Default::default(),
                 note: String::new(),
             });
         }

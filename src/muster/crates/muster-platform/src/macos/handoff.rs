@@ -1,7 +1,7 @@
-//! Launch requests that reach the daemon, handed to the app (ADR 0185).
+//! Launch requests that reach the daemon, handed to the app (ADR 0018).
 //!
 //! `musterd` holds a Launch Services record under the app's bundle id
-//! (ADR 0164). When Muster is opened from the Dock, Finder, Spotlight or
+//! (ADR 0018). When Muster is opened from the Dock, Finder, Spotlight or
 //! `open`, Launch Services can resolve the request to that record: always
 //! when no app process is running, and also while one runs that registered
 //! after the daemon. It then makes the daemon's record a foreground

@@ -5,7 +5,7 @@
 // notice is in docs/third-party/flowbar-MIT.txt (docs/DESK_INPUT_SPEC.md
 // R4).
 
-//! An in-memory desk of several Macs for engine tests (ADR 0423), compiled
+//! An in-memory desk of several Macs for engine tests (ADR 0017), compiled
 //! for this crate's tests and, with the `sim` feature, for other crates'.
 //!
 //! - [`SimClock`]: a controllable monotonic clock shared by every part of

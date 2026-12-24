@@ -89,7 +89,7 @@ internal static class TranscriptStepsTests
     }
 
     // Every block kind the core emits: muster-app-core render/block_kinds.rs
-    // (CHAT_BLOCK_KINDS and WORKING_CHILD_KINDS, ADR 0416).
+    // (CHAT_BLOCK_KINDS and WORKING_CHILD_KINDS, ADR 0009).
     static readonly string[] Kinds = ["message", "working", "activity", "reasoning", "diff", "notice", "summary",
         "compact_context", "provider_card", "admitted_send"];
     static readonly string[] ChildKinds = ["message", "reasoning", "activity", "notice"];
@@ -177,7 +177,7 @@ internal static class TranscriptStepsTests
         Console.WriteLine("Passed collapsed top-level and nested reasoning, menu expansion, refresh and session switch.");
     }
 
-    // Rust's token label and a running turn's clock beside its Working title (ADR 0411).
+    // Rust's token label and a running turn's clock beside its Working title (ADR 0010).
     static void WorkingProgress()
     {
         static void Check(bool yes, string name)

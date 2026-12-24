@@ -1,6 +1,6 @@
-//! This Mac's session as the desk sees it (ADR 0429; desk-and-displays
+//! This Mac's session as the desk sees it (ADR 0017; desk-and-displays
 //! §5.8): the sleep, lock, console and screens signals of
-//! `session_signals` (ADR 0427), turned into the suspensions of
+//! `session_signals` (ADR 0017), turned into the suspensions of
 //! `muster_desk::policy::Availability`.
 //!
 //! The daemon keeps one feed, which the signals thread writes; the desk
@@ -52,7 +52,7 @@ impl Feed {
     }
 
     /// One signal, on the signals thread. It only stores, so the sink
-    /// returns at once (ADR 0427).
+    /// returns at once (ADR 0017).
     pub(crate) fn signal(&self, signal: Signal) {
         let mut state = self.state();
         let mut observed = state.observed.unwrap_or(ACTIVE);

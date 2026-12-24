@@ -49,6 +49,8 @@ pub(super) fn open_files(state: &mut State, ctx: &Ctx, path: String) {
 /// Bytes of a file the core fetches for the shell to show.
 pub(super) const FILE_VIEW_MAX: u64 = 512 * 1024;
 
+/// A previously shared absolute image link can name an explicit copy in
+/// this workspace. Never pass the source path to the host (ADR 0029).
 pub(super) fn session_file_link(cwd: &str, link: &str) -> Result<String, &'static str> {
     if link.starts_with("muster-delivered:") {
         return muster_agent::claude_cards::delivered_key(link)
@@ -138,6 +140,28 @@ pub(super) fn session_file_link(cwd: &str, link: &str) -> Result<String, &'stati
             }
         })
     {
+        if !windows
+            && url.host_str().is_none()
+            && (link.starts_with('/') || link.starts_with("file:///"))
+            && !link.starts_with("//")
+            && !link.contains('\\')
+            && !link.split('/').any(|part| {
+                let decoded = percent_encoding::percent_decode_str(part).decode_utf8_lossy();
+                matches!(decoded.as_ref(), "." | "..") || decoded.contains(['/', '\\', '\0'])
+            })
+            && let Some((_, extension)) = parts.last().and_then(|p| p.rsplit_once('.'))
+            && matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "gif" | "webp"
+            )
+        {
+            use sha2::{Digest, Sha256};
+            let key = Sha256::digest(format!("/{}", parts.join("/")));
+            return Ok(format!(
+                "build/muster-previews/{key:x}.{}",
+                extension.to_ascii_lowercase()
+            ));
+        }
         return Err(text(k::files::OUTSIDE_DIRECTORY));
     }
     let rel = &parts[root.len()..];
@@ -182,6 +206,101 @@ pub(super) fn open_change(state: &mut State, request: app::OpenChange) {
         ..Default::default()
     });
     state.go(Screen::File);
+}
+
+pub(super) fn open_image(
+    state: &mut State,
+    ctx: &Ctx,
+    image: v1::TranscriptImage,
+    preview: Vec<u8>,
+) {
+    if preview.is_empty() || preview.len() > 16 * 1024 {
+        return;
+    }
+    let Some((device, session)) = chat_target(state) else {
+        return;
+    };
+    state.file_revision += 1;
+    let revision = state.file_revision;
+    state.file = Some(app::FileView {
+        device_id: device.clone(),
+        session: session.clone(),
+        transcript_image: true,
+        loading: true,
+        ..Default::default()
+    });
+    state.go(Screen::File);
+    let self_id = state.self_id.clone();
+    let backend = ctx.backend.clone();
+    spawn(ctx, async move {
+        let load = async {
+            if image.sha256.len() != 32 {
+                return None;
+            }
+            let client = backend.client_for(&device, &self_id).await.ok()?;
+            original_image(&client, &session, image).await
+        };
+        let bytes = tokio::time::timeout(std::time::Duration::from_secs(45), load)
+            .await
+            .ok()
+            .flatten();
+        let result = Ok(v1::FileContent {
+            path: String::new(),
+            truncated: bytes.is_none(),
+            content: bytes.unwrap_or(preview),
+        });
+        Msg::File {
+            revision,
+            device,
+            session,
+            path: String::new(),
+            result,
+        }
+    });
+}
+
+async fn original_image(
+    client: &Client,
+    session: &str,
+    mut image: v1::TranscriptImage,
+) -> Option<Vec<u8>> {
+    use muster_proto::attachments::IMAGE_LIMIT;
+    let mut bytes = Vec::new();
+    while bytes.len() < IMAGE_LIMIT {
+        image.offset = bytes.len() as u32;
+        let request = v1::AgentMessagesRequest {
+            session: session.into(),
+            image: Some(image.clone()),
+            tail: 1,
+            ..Default::default()
+        };
+        let Resp::FileContent(chunk) = unary(client, Req::AgentMessages(request)).await.ok()?
+        else {
+            return None;
+        };
+        if append_image(&mut bytes, chunk, &image.sha256)? {
+            return Some(bytes);
+        }
+    }
+    None
+}
+
+fn append_image(bytes: &mut Vec<u8>, chunk: v1::FileContent, expected: &[u8]) -> Option<bool> {
+    use muster_proto::attachments::{IMAGE_CHUNK, IMAGE_LIMIT};
+    use sha2::{Digest, Sha256};
+    if !chunk.path.is_empty()
+        || chunk.content.is_empty()
+        || chunk.content.len() > IMAGE_CHUNK
+        || (chunk.truncated && chunk.content.len() != IMAGE_CHUNK)
+        || bytes.len() + chunk.content.len() > IMAGE_LIMIT
+    {
+        return None;
+    }
+    bytes.extend(chunk.content);
+    if chunk.truncated {
+        return Some(false);
+    }
+    (&Sha256::digest(bytes)[..] == expected).then_some(true)
 }
 
 pub(super) fn open_file(state: &mut State, ctx: &Ctx, path: String) {
@@ -331,6 +450,9 @@ pub(super) fn msg_file(
             file.content = content.content;
             file.truncated = content.truncated;
         }
+        Err(_) if path.starts_with("build/muster-previews/") => {
+            file.error = t!(files::EXPORTED_IMAGE_UNAVAILABLE);
+        }
         Err(error) => file.error = error.shown(),
     }
 }
@@ -353,5 +475,67 @@ pub(super) fn msg_git(
             git.diff = log.diff;
         }
         Err(error) => state.toast(format!("git: {error}"), true),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn transcript_image_rejects_incomplete_or_mismatched_chunks() {
+    use sha2::{Digest, Sha256};
+    let part = |content: &[u8], truncated| v1::FileContent {
+        content: content.to_vec(),
+        truncated,
+        ..Default::default()
+    };
+    let head = vec![7; muster_proto::attachments::IMAGE_CHUNK];
+    let expected = Sha256::new()
+        .chain_update(&head)
+        .chain_update(b"end")
+        .finalize();
+    let mut bytes = Vec::new();
+    assert_eq!(append_image(&mut bytes, part(b"", true), &expected), None);
+    assert_eq!(
+        append_image(&mut bytes, part(b"short", true), &expected),
+        None
+    );
+    assert_eq!(
+        append_image(&mut bytes, part(&head, true), &expected),
+        Some(false)
+    );
+    assert_eq!(
+        append_image(&mut bytes.clone(), part(b"bad", false), &expected),
+        None
+    );
+    assert_eq!(
+        append_image(&mut bytes, part(b"end", false), &expected),
+        Some(true)
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn exported_image_links_only_name_a_workspace_copy() {
+    use sha2::{Digest, Sha256};
+    let resolve = |link| session_file_link("/repo", link);
+    let key = Sha256::digest(b"/other/Folder A/Photo.png");
+    let relative = format!("build/muster-previews/{key:x}.png");
+    for link in [
+        "/other/Folder%20A/Photo.png",
+        "file:///other/Folder%20A/Photo.png#x",
+    ] {
+        assert_eq!(resolve(link).unwrap(), relative);
+    }
+    assert_ne!(resolve("/another/Photo.png").unwrap(), relative);
+    assert_eq!(resolve("/repo/Photo.png").unwrap(), "Photo.png");
+    for link in [
+        "../Photo.png",
+        "/other/%2e%2e/Photo.png",
+        "/other/a%2fb.png",
+        "/other/a%00.png",
+        "/other/private.txt",
+        "file://host/Photo.png",
+        "https://example.com/Photo.png",
+    ] {
+        assert!(resolve(link).is_err(), "{link}");
     }
 }

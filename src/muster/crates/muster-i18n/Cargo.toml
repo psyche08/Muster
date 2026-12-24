@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The display-string catalog (ADR 0412): typed keys compiled from catalog/*.toml, English and Simplified Chinese, and the process's display locale"
+description = "The display-string catalog (ADR 0018): typed keys compiled from catalog/*.toml, English and Simplified Chinese, and the process's display locale"
 
 [dependencies]
 

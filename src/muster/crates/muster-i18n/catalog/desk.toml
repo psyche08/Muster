@@ -1,6 +1,6 @@
-# Keyboard-and-mouse sharing between Macs (ADR 0429, ADR 0436, ADR 0455).
+# Keyboard-and-mouse sharing between Macs (ADR 0017).
 # musterd's two answers sent over RPC (the update deferral and the Flowbar
-# refusal) render in the daemon's language until ADR 0412 slice 3 sends keys
+# refusal) render in the daemon's language until archived ADR 0412 slice 3 sends keys
 # for the client to render. The rest is app-core's panel and Settings text
 # (muster-app-core update/desk.rs). One switch shares keyboard and mouse and
 # the clipboard, and each added Mac has one share right: no text names a
@@ -10,7 +10,7 @@
 [update_deferred]
 en = "keyboard and mouse are being shared with {mac}"
 zh-Hans = "正在与 {mac} 共享键盘和鼠标"
-note = "Why an unattended update waits (ADR 0417); {mac} is the other Mac's name."
+note = "Why an unattended update waits (ADR 0021); {mac} is the other Mac's name."
 
 [disconnect_flowbar]
 en = "Disconnect Universal Control in Flowbar"
@@ -442,7 +442,7 @@ zh-Hans = "{mac} 需要 Muster 1.7 或更高版本才能共享"
 [clipboard_notice]
 en = "The clipboard is now shared along with keyboard and mouse"
 zh-Hans = "剪贴板现在随键盘和鼠标一起共享"
-note = "Shown once after an upgrade that started sharing the clipboard (ADR 0455)."
+note = "Shown once after an upgrade that started sharing the clipboard (ADR 0017)."
 
 # Permissions musterd needs.
 [perm_accessibility]
@@ -507,7 +507,7 @@ zh-Hans = "打开系统设置"
 en = "Copy Path"
 zh-Hans = "拷贝路径"
 
-# Connect over (ADR 0452).
+# Connect over (ADR 0017).
 [interface_auto]
 en = "Automatic"
 zh-Hans = "自动"
@@ -535,7 +535,7 @@ zh-Hans = "PeerLink"
 note = "Muster's own link between members."
 same = true
 
-# The mini map and the arrangement sheet (ADR 0436 §10, ADR 0451).
+# The mini map and the arrangement sheet (archived ADR 0436 §10, ADR 0017).
 [arrange]
 en = "Arrange…"
 zh-Hans = "排列…"
@@ -613,7 +613,7 @@ zh-Hans = "请先解决上面的问题"
 [place_right]
 en = "Right of {mac}"
 zh-Hans = "在 {mac} 右侧"
-note = "Puts the Mac whose tile this is beside {mac} (ADR 0451)."
+note = "Puts the Mac whose tile this is beside {mac} (ADR 0017)."
 
 [place_left]
 en = "Left of {mac}"

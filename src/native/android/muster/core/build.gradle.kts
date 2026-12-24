@@ -19,13 +19,13 @@ android {
         externalNativeBuild {
             cmake {
                 // Always passed, empty when unset, so a configure without it
-                // does not keep a stale value in the CMake cache (ADR 0140).
+                // does not keep a stale value in the CMake cache (ADR 0001).
                 val cargoTargetDir = providers.environmentVariable("CARGO_TARGET_DIR").orElse("").get()
                 arguments += listOf("-DMUSTER_PROFILE=release", "-DMUSTER_CARGO_TARGET_DIR=$cargoTargetDir")
             }
         }
         ndk {
-            // Only arm64-v8a is shipped (ADR 0420).
+            // Only arm64-v8a is shipped (ADR 0020).
             abiFilters += listOf("arm64-v8a")
         }
     }

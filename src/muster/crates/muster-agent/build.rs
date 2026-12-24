@@ -63,7 +63,7 @@ struct AppFile {
 }
 
 /// `[plugin]`: Muster's plugin inside the app serves its sessions over a
-/// local socket (DeepSeek Harness, ADR 0074).
+/// local socket (DeepSeek Harness, ADR 0012).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PluginSection {
@@ -73,7 +73,7 @@ struct PluginSection {
 }
 
 /// `[runtime]`: the app itself serves its sessions over a local interface
-/// of its own, which a descriptor file in its home names (Orca, ADR 0340).
+/// of its own, which a descriptor file in its home names (Orca, ADR 0011).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuntimeSection {
@@ -237,6 +237,9 @@ struct CapabilitiesSection {
     model_options: bool,
     #[serde(default)]
     organization: bool,
+    /// End process (ADR 0008); off unless the profile turns it on.
+    #[serde(default)]
+    end_process: bool,
 }
 
 #[derive(Deserialize)]
@@ -1302,7 +1305,7 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         let app_name = format!("{name}_APP");
         let _ = write!(
             self.out,
-            "/// {doc}\npub static {app_name}: App = App {{\n    app: &muster_core::apps::{name},\n    executable: {},\n    gui: {gui},\n    session_key: {session_key},\n    source: {source},\n    records: {records},\n    lock: {},\n    capabilities: Capabilities {{\n        send: {},\n        respond: {},\n        interrupt: {},\n        questions: {},\n        queue: {},\n        files: {},\n        chat: {},\n        model_options: {},\n        organization: {},\n    }},\n    controls: {controls},\n    plugin: {plugin},\n    runtime: {runtime},\n    chat: {chat},\n    cloud: {cloud},\n}};\n\n",
+            "/// {doc}\npub static {app_name}: App = App {{\n    app: &muster_core::apps::{name},\n    executable: {},\n    gui: {gui},\n    session_key: {session_key},\n    source: {source},\n    records: {records},\n    lock: {},\n    capabilities: Capabilities {{\n        send: {},\n        respond: {},\n        interrupt: {},\n        questions: {},\n        queue: {},\n        files: {},\n        chat: {},\n        model_options: {},\n        organization: {},\n        end_process: {},\n    }},\n    controls: {controls},\n    plugin: {plugin},\n    runtime: {runtime},\n    chat: {chat},\n    cloud: {cloud},\n}};\n\n",
             lit(&app.executable),
             lit(&app.lock),
             caps.send,
@@ -1314,6 +1317,7 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             file.chat.is_some(),
             caps.model_options,
             caps.organization,
+            caps.end_process,
         );
         app_name
     }

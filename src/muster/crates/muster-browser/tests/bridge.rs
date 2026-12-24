@@ -4,7 +4,7 @@ use serde_json::json;
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-/// The window's operation (ADR 0049). The browser says who the request is, so
+/// The window's operation (ADR 0024). The browser says who the request is, so
 /// a caller cannot name the host or hand over a session of its own, and
 /// reaching a site waits longer than driving a tab already on screen.
 #[test]

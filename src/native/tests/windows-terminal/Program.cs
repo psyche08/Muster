@@ -141,7 +141,7 @@ internal static class Program
         form.Width += 40; Pump(180);
         Check(intents.Count == 0, "Ended terminal received input or resize");
 
-        // Cell widths (ADR 0376): 中 takes two cells, a mark none; styles and
+        // Cell widths (ADR 0015): 中 takes two cells, a mark none; styles and
         // the cursor count characters.
         var cells = new TerminalView { DeviceId = "fixture", Session = "cell-widths", Cols = 16, Rows = 8, CursorX = 2, CursorY = 2 };
         var twoUnits = ByteString.CopyFrom(new byte[] { 0, 2, 1, 0xff, 0xff, 0xff, 1, 0x15, 0x40, 0x75, 1 });

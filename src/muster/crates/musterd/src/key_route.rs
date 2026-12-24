@@ -1,4 +1,4 @@
-//! The route of application-directed keys (ADR 0528): the local owner's
+//! The route of application-directed keys (ADR 0006): the local owner's
 //! switch. `auto` unless set (`muster debug key-route`). Shared Rust decides
 //! each key's route (`muster_agent::native_key`); this keeps the switch
 //! across daemon runs and hands it to that policy.

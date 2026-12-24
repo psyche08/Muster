@@ -1,12 +1,12 @@
 #if canImport(SwiftUI)
 import MusterCore
 
-/// The Access page's `Policy` draft (ADR 0438 §6). The page edits every part
+/// The Access page's `Policy` draft (archived ADR 0438 §6). The page edits every part
 /// of the policy but `desk`, which only Settings › Shared Macs changes,
 /// through its own intents. Every sharing write changes `Policy.desk`, so the
 /// draft ignores `desk` when it decides whether Save is enabled and when a
 /// new policy resets it, as app-core's `Msg::Policy` does for its own draft
-/// (ADR 0436 §4). musterd keeps `Policy.desk` from its own state on a Save,
+/// (archived ADR 0436 §4). musterd keeps `Policy.desk` from its own state on a Save,
 /// so a Save never undoes a share change either.
 enum AccessPolicyDraft {
     /// The policy without its sharing part.

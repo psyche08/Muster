@@ -1,5 +1,5 @@
 // The owner's own speech-to-text service for the composer's microphone
-// (ADR 0377, ADR 0389), as on the Apple shells: presets fill the fields, the
+// (ADR 0010, ADR 0020), as on the Apple shells: presets fill the fields, the
 // key field is write-only, and Shared Rust validates, stores and tests
 // (`ViewModel.voice_input`, `Intent.voice_input`). Recording itself is not
 // on this shell yet; the composer's mic opens these settings while
@@ -158,7 +158,7 @@ export struct VoiceInputSettings {
 }
 
 /**
- * The composer's mic before voice input is set up (ADR 0389): the settings
+ * The composer's mic before voice input is set up (ADR 0020): the settings
  * in a sheet, read fresh when it opens. The composer closes it once Rust
  * reports the microphone available.
  */

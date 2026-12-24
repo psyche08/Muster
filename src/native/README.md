@@ -49,7 +49,7 @@ them from Git history with `git show acf23be7:<path>`.
   not yet in the conversation, queued for the end of the running turn, delivery
   unconfirmed, or refused with its reason). Render both; never treat the block
   as delivery evidence, and never resend from it. Rust retires the block when
-  the conversation's own records carry the text (ADR 0048). A shell that keeps
+  the conversation's own records carry the text (ADR 0005). A shell that keeps
   a reading position should follow the latest row when one first appears, so
   the user's own message is on screen.
 - Terminal rows arrive as `TerminalLine{index, text, styles}`; `styles` is

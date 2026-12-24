@@ -4,7 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Rows placed by the core's cell widths (ADR 0376), as the Apple shell's TerminalRowLayout tests them. */
+/** Rows placed by the core's cell widths (ADR 0015), as the Apple shell's TerminalRowLayout tests them. */
 class TerminalRowLayoutTest {
     private fun layout(text: String, vararg widths: Int) = TerminalRowLayout(text, ByteArray(widths.size) { widths[it].toByte() })
     private fun columns(row: TerminalRowLayout) = (0 until row.count).map { row.column(it) }

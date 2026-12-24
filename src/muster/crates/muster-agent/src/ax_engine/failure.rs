@@ -1,4 +1,4 @@
-//! One taxonomy for every Accessibility failure (ADR 0343 D7).
+//! One taxonomy for every Accessibility failure (archived ADR 0343 D7).
 //!
 //! The adapter used to report failures as message strings, so what a
 //! failure meant for the operation (may this step repeat? was anything
@@ -53,17 +53,17 @@ pub enum Kind {
     /// A delivering action was performed and the provider shows no record.
     ReceiptMissing,
     /// The daemon is not trusted for Accessibility, or its grant is stale:
-    /// the system answers `kAXErrorAPIDisabled` (ADR 0414).
+    /// the system answers `kAXErrorAPIDisabled` (ADR 0006).
     PermissionMissing,
     /// The app shows a conversation whose session could not be proven
     /// this time. It is not known to be another session.
     IdentityUnproven,
     /// The app did not answer within the messaging timeout: its main
-    /// thread is busy or hung (ADR 0414). A read may pass later; a
+    /// thread is busy or hung (ADR 0006). A read may pass later; a
     /// delivering call may already have reached the app.
     AppNotResponding,
     /// The app's windows are on another Space or in full screen, so
-    /// Accessibility lists none of them (ADR 0414).
+    /// Accessibility lists none of them (ADR 0006).
     OtherSpace,
 }
 
@@ -142,7 +142,7 @@ impl Class {
 }
 
 /// What the person can do about a failure: a stable key from a fixed
-/// vocabulary that clients render in their own language (ADR 0414). The
+/// vocabulary that clients render in their own language (ADR 0006). The
 /// key, not the message, is what a client may branch on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recovery {
@@ -208,10 +208,14 @@ impl Recovery {
 pub const INVALID_ELEMENT: i32 = -25202;
 /// `kAXErrorCannotComplete`: the call failed or the app did not answer.
 pub const CANNOT_COMPLETE: i32 = -25204;
-/// `kAXErrorActionUnsupported`.
-pub const ACTION_UNSUPPORTED: i32 = -25205;
+/// `kAXErrorAttributeUnsupported`: the element has no such attribute, so a
+/// value or focus write reached nothing that acts.
+pub const ATTRIBUTE_UNSUPPORTED: i32 = -25205;
+/// `kAXErrorActionUnsupported`: the element has no such action, so a press
+/// reached nothing that acts.
+pub const ACTION_UNSUPPORTED: i32 = -25206;
 /// `kAXErrorAPIDisabled`: the process is not, or no longer, trusted.
-/// Seen with a stale TCC grant after the binary changed (ADR 0414).
+/// Seen with a stale TCC grant after the binary changed (ADR 0006).
 pub const API_DISABLED: i32 = -25211;
 
 /// The share of the messaging timeout a `CANNOT_COMPLETE` call must have
@@ -228,8 +232,8 @@ const NOT_ANSWERING_SHARE: f64 = 0.9;
 ///   or stale, and nothing reached the app.
 /// - `CANNOT_COMPLETE` after at least 90% of the timeout is the app not
 ///   answering; sooner it is an ordinary failed read.
-/// - A delivering call that met `INVALID_ELEMENT` or `ACTION_UNSUPPORTED`
-///   did not reach a control that acts. Every other error on a delivering
+/// - A delivering call that met `INVALID_ELEMENT`, `ATTRIBUTE_UNSUPPORTED`
+///   or `ACTION_UNSUPPORTED` did not reach a control that acts. Every other error on a delivering
 ///   call reached the app and may have taken effect: its outcome is
 ///   unknown and nothing repeats it.
 pub fn classify_status(
@@ -247,12 +251,15 @@ pub fn classify_status(
     let kind = match code {
         API_DISABLED => Kind::PermissionMissing,
         INVALID_ELEMENT => Kind::Stale,
-        ACTION_UNSUPPORTED if delivering => Kind::NotFound,
+        ATTRIBUTE_UNSUPPORTED | ACTION_UNSUPPORTED if delivering => Kind::NotFound,
         _ if not_answering => Kind::AppNotResponding,
         _ => Kind::NodeRead,
     };
     let failure = AxFailure::new(kind, stage).with_code(code);
-    let refused = matches!(code, API_DISABLED | INVALID_ELEMENT | ACTION_UNSUPPORTED);
+    let refused = matches!(
+        code,
+        API_DISABLED | INVALID_ELEMENT | ATTRIBUTE_UNSUPPORTED | ACTION_UNSUPPORTED
+    );
     Some(if delivering && !refused {
         failure.after_delivery()
     } else {
@@ -322,7 +329,7 @@ impl AxFailure {
 
     /// Whether the step that saw this may try again after `attempts`
     /// tries. Only a transient failure repeats; the node ceiling and the
-    /// time budget would only be reached again (ADR 0056).
+    /// time budget would only be reached again (ADR 0009).
     pub fn repeatable(self, attempts: usize) -> bool {
         self.class == Class::Transient && attempts < SCAN_ATTEMPTS
     }
@@ -332,7 +339,7 @@ impl AxFailure {
     /// kind choose the variant.
     ///
     /// The failure's recovery is noted on the operation's delivery, so the
-    /// daemon can return its key with the result (ADR 0414 D5).
+    /// daemon can return its key with the result (archived ADR 0414 D5).
     pub fn into_error(self, message: impl Into<String>) -> Error {
         let message = message.into();
         crate::control_guard::note_recovery(self.recovery(), &message);
@@ -375,7 +382,7 @@ impl AxFailure {
 /// An outcome a delivering press left undecided with no failure kind of
 /// its own: a Stop or approval that a settle saw no effect of, or a press
 /// error where the adapter cannot tell a refusal from an unanswered call
-/// (ADR 0414 D2). Its recovery is to check the app before trying again.
+/// (archived ADR 0414 D2). Its recovery is to check the app before trying again.
 pub fn unknown_outcome(message: impl Into<String>) -> Error {
     let message = message.into();
     crate::control_guard::note_recovery(Recovery::CheckAppBeforeRetry, &message);
@@ -563,8 +570,9 @@ mod tests {
             classify(CANNOT_COMPLETE, 250, true).kind,
             Kind::AppNotResponding
         );
-        // Any status other than "no such element or action" reached the app.
-        for code in [-25200, -25201, -25203, -25206, -25212] {
+        // Any status other than "no such element, attribute or action"
+        // reached the app.
+        for code in [-25200, -25201, -25203, -25212, -25213] {
             assert_eq!(
                 classify(code, 1, true).class,
                 Class::UnknownOutcome,
@@ -578,11 +586,20 @@ mod tests {
         let gone = classify(INVALID_ELEMENT, 1, true);
         assert_eq!((gone.kind, gone.class), (Kind::Stale, Class::Transient));
         assert!(matches!(gone.into_error("m"), Error::Unavailable(_)));
-        let unsupported = classify(ACTION_UNSUPPORTED, 1, true);
+        // The values are the system header's: -25205 is
+        // kAXErrorAttributeUnsupported and -25206 kAXErrorActionUnsupported.
         assert_eq!(
-            (unsupported.kind, unsupported.class),
-            (Kind::NotFound, Class::Definite)
+            (ATTRIBUTE_UNSUPPORTED, ACTION_UNSUPPORTED),
+            (-25205, -25206)
         );
+        for code in [ATTRIBUTE_UNSUPPORTED, ACTION_UNSUPPORTED] {
+            let unsupported = classify(code, 1, true);
+            assert_eq!(
+                (unsupported.kind, unsupported.class, unsupported.code),
+                (Kind::NotFound, Class::Definite, Some(code))
+            );
+            assert_eq!(unsupported.recovery(), Recovery::CheckAppView);
+        }
         let disabled = classify(API_DISABLED, 1, true);
         assert_eq!(
             (disabled.kind, disabled.class),

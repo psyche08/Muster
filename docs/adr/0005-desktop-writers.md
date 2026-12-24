@@ -1,0 +1,398 @@
+# ADR 0005: Desktop Writers and Send Delivery
+
+- Date: 2026-12-18
+- Status: Accepted
+- Domain: desktop-send
+- Fact document: [DESKTOP_WRITERS.md](../DESKTOP_WRITERS.md)
+- Related: [ADR 0004](0004-locked-use.md),
+  [ADR 0006](0006-accessibility-control.md),
+  [ADR 0007](0007-native-desktop-sessions.md),
+  [ADR 0008](0008-native-cli-sessions.md),
+  [ADR 0010](0010-conversation-view.md),
+  [ADR 0011](0011-orca.md),
+  [ADR 0012](0012-deepseek-harness.md),
+  [ADR 0013](0013-agent-providers.md),
+  [ADR 0019](0019-windows-app.md)
+
+## Context
+
+A prompt from a paired viewer to a Codex (ChatGPT app) or Claude desktop
+session must reach the original conversation once, and the sender must
+learn whether it arrived. Muster has several ways in: Accessibility (AX) on
+macOS, UI Automation on Windows, the Codex app-server that the desktop app
+already runs, Muster's own app-server child for a closed Codex app, the
+Claude Desktop peer protocol, and an app's own plugin. Each can fail
+before or after it typed anything, and a second route after a possible
+write could deliver the prompt twice.
+
+The owner asked that prompts to a running desktop app go through AX by
+default, that the app's own channels serve only as fallbacks, and that
+Muster never start the Codex app.
+
+This record consolidates the archived records listed under "Records it
+replaces". The route decisions live in Shared Rust
+(`muster_agent::route`); `native_operation` in
+`musterd/src/handler.rs` applies them inside the provider queue and the
+operation ledger.
+
+## Decision
+
+### 1. Route order
+
+- **Plugin sessions.** A session driven through its app's plugin (DeepSeek
+  Harness) takes the plugin only. No AX, input quiet or navigation (was
+  0094; see [ADR 0012](0012-deepseek-harness.md)).
+- **Orca terminal sessions** go to Orca's runtime, with one AX fallback
+  when the runtime did not answer before anything was dispatched (see
+  [ADR 0011](0011-orca.md)).
+- **macOS, app running, Accessibility granted.** AX first
+  (`route::send_takes_accessibility_first`, `agent_bridge::session_app_running`,
+  read only). No IPC writer or Claude peer is resolved up front (was 0543).
+- **macOS, app closed or no Accessibility.** The Codex app-server IPC
+  writer, then the Claude peer, then Muster's own app-server child for a
+  closed Codex app's thread, then AX. The IPC writer is looked up only
+  while the platform reports the Accessibility permission granted (was
+  0543, 0476, 0477, 0515).
+- **Windows Codex.** The IPC writer, then UI Automation. Windows has no
+  Claude peer and no app-server child (was 0476, 0491, 0281).
+- **Muster never opens the Codex app.** No send route starts it, and
+  native creation refuses a Codex session when no Codex app process runs
+  (`route::creation_needs_running_app`). Claude.app may still be opened to
+  create a Claude Code session (was 0543; see
+  [ADR 0007](0007-native-desktop-sessions.md)).
+
+### 2. Fallback after Accessibility
+
+- AX falls back only when it could not reach the conversation and typed
+  nothing: the error is Unavailable, NotFound, Busy, Timeout or Conflict
+  during preparation, `control_guard` reports the delivery not started, and
+  the console authorization still holds
+  (`route::accessibility_send_falls_back`) (was 0543).
+- The fallback stays in the same provider FIFO and ledger entry and tries
+  the IPC writer, then the Claude peer. With neither, the AX error stands
+  (was 0543).
+- A failed AX submission, an unconfirmed earlier write, an unknown outcome,
+  and an invalid or unauthorized request never fall back (was 0543, 0046).
+- A prompt that fell back says so: "Accessibility could not reach the
+  conversation. Muster used IPC." (`agents.ax_unreachable`) (was 0543).
+- A route that is not AX carries an explanation when AX was used because the
+  IPC writer was missing, with the discovery reason (was 0496).
+
+### 3. Codex app-server IPC writer
+
+- The writer joins an already loaded desktop thread over a private,
+  same-user socket (AF_UNIX on both macOS and Windows, never TCP). It
+  verifies the peer process as the signed Codex app before the handshake,
+  then checks the exact thread id, desktop origin, loaded status and the
+  direct-input flag (was 0476, 0491).
+- One connection carries one ledgered send: one `turn/start`, or one
+  `turn/steer` with the observed turn id, confirmed on the same connection.
+  It never resumes, subscribes, changes the model or retries. A changed
+  target or successor turn stops the send (was 0476).
+- The opt-in relay `muster-codex-desktop --muster-ipc enable|status|disable`
+  sets `CODEX_CLI_PATH` so the desktop's app-server listens on the private
+  socket; macOS keeps it with a user LaunchAgent, Windows with a user
+  environment variable. It recognizes only the observed Code runtime
+  commands and passes the rest through (was 0491, 0495).
+- A Mac launch requesting the bundled app tools or explicit Remote control
+  always keeps native stdio, including the compact command. The helper execs
+  the bundled CLI in place. No private listener, Remote setting changes or
+  alternate identity checks. Existing verified managed IPC remains eligible
+  for its loaded threads. A stdio-only app uses AX for prompts and approvals.
+- The installed default Mac daemon retires the byte-exact legacy per-user
+  login job and its matching override. A new helper requires explicit opt-in.
+  Refuse symlinks and unknown jobs, preserve foreign environment values, and
+  change only the graphical login domain. A background shell can see a
+  different value from the desktop.
+- Each eligible relay launch checks the bundled CLI first (handshake and a
+  loaded-thread list); a failed check restores the ordinary stdio launch
+  before any desktop input is read (was 0496).
+- Discovery reasons are `NoSocket`, `Connection`, `Identity`, `Handshake`,
+  `Initialize`, `Timeout`, `Thread` and `NotLoaded`. The launcher records
+  `NativeDesktop` separately for intentional native startup. The ledger row opens
+  before preparation, so a preparation failure is a durable rejection, not
+  an unknown (was 0496, 0494).
+
+### 4. Muster's own app-server child for a closed Codex app
+
+- When no Codex app process runs and no other process holds the thread's
+  writer lock, `.jsonl` or `.jsonl.zst`, Muster continues the thread in its
+  own `codex app-server --listen stdio://` child: `thread/resume`
+  (`threadId`, `excludeTurns`), then `turn/start`. It declines every
+  approval and stops after `turn/completed` (was 0515).
+- `route::closed_app_route` decides Unchanged, Resume, Busy or Held from
+  `ClosedApp { provider, app_running, orca, resumed_turn, holders }`.
+  Holders come from `lsof` with a 3 s limit. Holders that cannot be read,
+  and an Orca thread, leave the route unchanged. A held thread or a resumed
+  turn still running refuses the prompt before anything is sent, with words
+  that say why (was 0515).
+- macOS only. A lost or refused turn is unknown and never resent (was
+  0515).
+
+### 5. Claude Desktop peer
+
+- A prompt can reach a live Claude Desktop Code session through the
+  unofficial local peer protocol. Only a verified, signed, idle worker with
+  a unique current desktop binding takes it. A busy worker counts as no
+  peer, so the prompt queues through AX (was 0477, 0524).
+- If the peer disappears, refuses or times out before submission, Muster
+  tries AX once for the same send in the same ledger entry, unless AX
+  already failed for it (`PeerSend::UseAccessibility`) (was 0480, 0543).
+- Muster needs no Claude hooks and never edits Claude settings (was 0479,
+  replacing 0478).
+
+### 6. Approvals
+
+- On macOS, Codex command and file-change approvals are answered over the
+  desktop's own app-server. One watcher connection subscribes to no thread; on
+  `waitingOnApproval` it joins with `thread/resume` (`threadId`,
+  `excludeTurns: true`), shows the card, and leaves with
+  `thread/unsubscribe` once nothing is pending (was 0517). A Windows host
+  runs no watcher and answers no approval: it takes prompts and answers to
+  question cards only (§8), so it never shows an approval card nobody can
+  answer.
+- It answers accept, decline or cancel, once, and reports the answer only
+  after `serverRequest/resolved` (or the thread leaving
+  `waitingOnApproval`). The first answer wins, from the desktop or Muster
+  (was 0517).
+- It never answers permission requests, terminal input, managed human
+  approvals, questions, elicitations, tool calls, sign-in or attestation.
+  While one is pending, that thread's approvals stay with the desktop
+  window. The AX card steps aside while IPC answers (was 0517).
+- Claude Desktop Code approvals and question cards use AX on the original
+  desktop card, even when the peer works (was 0477, 0479; see
+  [ADR 0006](0006-accessibility-control.md)).
+
+### 7. Preconditions shared by every route
+
+- The macOS Code and desktop Chat composers check the original 64 KiB
+  byte limit before folding CRLF to LF for ordinary prompts. Draft checks
+  and receipt matching use the same text. Structured replies stay exact.
+  Other controls except tabs and line feeds still stop before any input.
+- The foreground-window check runs only once the send is known to drive the
+  app through AX. A peer, IPC or app-server child delivery needs none (was
+  0509).
+- A passed code-signature check of a desktop app launch is reused for 60 s,
+  keyed by pid and launch time (was 0520).
+- Every route keeps the provider FIFO, the desktop write guard and the
+  ledger. A send to another host's session continues on the host that owns
+  it; viewers hand off only the selected draft and reading position (was
+  0475; see [ADR 0010](0010-conversation-view.md)).
+- A renderer that is not ready, or a composer holding a different draft,
+  refuses the send and says how to recover. A different existing draft is
+  never overwritten, and such a refusal never leads to an automatic press,
+  a send retry or a longer deadline. A missing Claude login needs the user
+  to sign in. (was 0002)
+
+### 8. Windows Codex through UI Automation
+
+- The Windows adapter needs a fresh, exact thread identity before it types.
+  It reads the conversation's Copy deeplink result from the verified Codex
+  process, keeping and restoring the clipboard (`restorable_clipboard`, up
+  to 128 MiB) and declining before the action when it cannot restore it. It
+  waits up to 4 s for the selected thread to open, never overwrites an
+  existing draft (it needs a blank composer), and stops on a changed target
+  or local input. Only ordinary text in a Code session takes this path (was
+  0281, 0398).
+- In the chat toolbar a marked conversation title identifies the menu
+  even if another action expands. Multiple marked titles are ambiguous.
+  Only a missing or collapsed menu before Copy can restart this lookup
+  within the existing settling window. A title never proves thread identity.
+- Windows offers a prompt for desktop app sessions, and for a Codex thread
+  also the answers to its question cards (`request_user_input`). It does not
+  advertise `agent.app.control.v1`; it advertises `agent.app.questions.v1`,
+  which gives Codex threads `SEND_AND_QUESTIONS` and every other desktop app
+  session `SEND_ONLY`. The daemon refuses other operations
+  (`require_host_adapter`), so approvals, stop and the queue stay in the
+  Codex app. Native thread creation on Windows is unsupported (was 0384).
+- A question card is answered in the thread's own window, as the user would
+  answer it: the window is the verified Codex process's, it shows the
+  question's thread (the same identity check as a send), and every press
+  needs the same window, process and input generation and the same pending
+  question as when the answer started. The question engine that answers
+  cards on a Mac decides which controls answer which question; the composer
+  bounds every card, and a window where no composer is found answers
+  nothing. An answer field that holds other text is left as it is. Only
+  Codex's own rollout record reports the question answered; when it does
+  not show within the receipt budget the outcome is unknown and nothing is
+  pressed again.
+- Each stage of a send is named in the log, and `muster debug ax-code`
+  reports the adapter's view (was 0384, 0398).
+
+### 9. Ledger, receipts and duplicate suppression
+
+- A send is recorded as pending before dispatch. An unknown outcome is
+  never replayed, on the same route or another. `AgentSendStatus` reads the
+  outcome without a console, a controller or a replay, also after a daemon
+  restart (was 0046, 0094).
+- Receipts come only from newly appended provider records of matching
+  text in the registered session: a user record, a Claude prompt-queue
+  acceptance or delivery, or a queued-item identity not in the baseline.
+  Codex equal-label URL wrappers and hard breaks count as formatting;
+  other edits do not. Turn-end records never prove loss (was 0061, 0063,
+  0293).
+- A working composer returning to Stop accepts a queued send; a disabled
+  submit control is ignored; Codex Markdown escapes are decoded before
+  matching (was 0292, 0409).
+- A receipt that arrives after relock still settles the send (was 0045).
+- An unconfirmed write blocks every later write to the same session. The
+  user may confirm delivery (`AgentConfirmDelivered`, recorded separately
+  as `user_confirmed`), retry with a fresh `op_id`, or ignore it with a
+  dismissal token kept with the pending send (was 0061, 0068).
+- A sent prompt stays as an `admitted_send` block at the conversation's
+  tail, at most 8 per conversation, until its text appears in the
+  transcript (was 0048).
+- A plugin operation binds the plugin's epoch, and its receipt is looked up
+  read-only by `source.rpcId` (was 0094).
+
+### 10. Accessibility send mechanics
+
+- Native send scans are reused and control metadata is read in batches;
+  scans are bounded, with a fast path for a visible controller (was 0027,
+  0045).
+- Every input is cleared before a submission; a confirmed-empty editor is
+  waited for up to `CLEAR_DEADLINE` (2 s). Destroyed submit candidates are
+  dropped (was 0055).
+- Duplicate composers are scoped to the conversation's layout, and a
+  preparation failure is recorded as such (was 0062).
+- Input must be quiet before navigation (was 0046).
+
+The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
+
+## Alternatives
+
+- **IPC or peer first on a running app.** That was the order before. The
+  owner wants AX by default because it is what a person sees (was 0476,
+  0477, reversed by 0543).
+- **Fall back after a failed AX submission.** AX may have left a draft or
+  pressed Send; a second route could deliver twice (was 0543).
+- **Open the app for a prompt.** Starting ChatGPT.app on someone's Mac is
+  not Muster's call (was 0543).
+- **Hooks for Claude approvals.** Editing Claude's hook configuration
+  changes the user's setup; AX on the card works without it (was 0478,
+  replaced by 0479).
+- **Resume or subscribe on the desktop's app-server to send.** It would
+  change the desktop's view of the thread; joining a loaded thread does not
+  (was 0476).
+- **A TCP listener for the relay.** A local socket with a peer process check
+  exposes nothing to the network (was 0491).
+
+## Consequences
+
+- A prompt to a running app may select the conversation on screen. The
+  fallback covers the cases where AX could not even start.
+- The relay is opt-in and sets `CODEX_CLI_PATH` for everything launched in
+  the user's environment. After Muster updates, the ChatGPT app must be
+  reopened so the host recognizes the new relay (was 0491; see
+  [ADR 0007](0007-native-desktop-sessions.md)).
+- The Claude peer protocol is unofficial and can change with any Claude
+  Desktop release (was 0477).
+- Muster's own app-server child declines approvals, so a turn that needs one
+  stops there (was 0515).
+- Without the Accessibility permission the IPC writer is not consulted;
+  the Claude peer and the app-server child still are (code reading of
+  `native_operation`; unverified on a device).
+- Windows Codex sessions offer prompts and answers to question cards; other
+  operations stay in the Codex app (was 0384).
+
+## Verification
+
+- Routes: `muster-agent/src/route.rs` tests
+  (`a_prompt_takes_accessibility_first_and_falls_back_only_unsubmitted`,
+  `only_a_running_codex_app_takes_a_new_session`,
+  `a_closed_apps_thread_that_nothing_holds_is_continued_by_muster`,
+  `a_held_thread_is_refused_with_words_that_say_who_holds_it`,
+  `a_windows_host_offers_only_a_prompt_for_desktop_app_sessions`);
+  `musterd/src/handler.rs` tests
+  (`only_a_windows_build_limits_desktop_sessions_to_prompts`,
+  `a_windows_host_refuses_all_but_a_prompt_and_says_what`).
+- Windows question cards: `muster-agent/src/native_code_answer.rs` tests
+  and `ax_engine/question.rs`
+  (`a_window_snapshot_is_a_tree_bounded_by_either_composer`); on a device,
+  `muster-platform/src/windows/code.rs`
+  (`the_open_thread_reads_as_a_question_tree_bounded_by_its_composer`) and
+  the question card counts of `muster debug ax-code`.
+- Writers: `codex_writer.rs` (`sends_once_on_original_connection_without_resume`,
+  `no_owner_or_unverified_peer_never_gets_a_prompt`), `codex_resume.rs`
+  (`a_lost_or_refused_turn_is_unknown_and_never_resent`),
+  `codex_approvals.rs`, `claude_peer.rs`.
+- Receipts and the unconfirmed latch: `muster-agent/src/receipt.rs`,
+  `unconfirmed.rs`, `native_send.rs`, `native_code_send.rs`;
+  `musterd/tests/send_status.rs`, `unconfirmed.rs`, `provider_queue.rs`,
+  `session_continuity.rs`; `muster-app-core/src/update/send_recovery.rs`
+  and `admitted.rs`.
+- Open acceptance: an installed, signed build on a paired Mac with Codex and
+  Claude Desktop (AX first, the fallback notice, a closed Codex app's
+  thread); the relay after a ChatGPT update; Windows Codex sends and
+  question card answers after each Codex Store update.
+
+## Records it replaces
+
+| Archived | Title | Outcome |
+|---|---|---|
+| [0027](archive/0027-native-send-scan-reuse.md) | Reuse native send scans and batch control metadata | In force: §10 |
+| [0045](archive/0045-native-send-fast-path.md) | Bound native send scans and settle receipts after relocking | In force: §9, §10 |
+| [0046](archive/0046-send-recovery-and-quiet-admission.md) | Recover send outcomes without replay and wait for quiet before navigation | In force: §9, §10 |
+| [0048](archive/0048-admitted-send-acknowledgement.md) | Acknowledge a send against the conversation, not only its outcome | In force: §9 |
+| [0055](archive/0055-clear-every-input-before-a-submission.md) | Clear every input before a submission, and hold a quiet cover | In force: §10; the cover part is in ADR 0004 |
+| [0061](archive/0061-send-receipt-format-and-manual-resolution.md) | Provider URL formatting and explicit send resolution | In force: §9 |
+| [0062](archive/0062-scoped-composers-and-send-preparation-outcomes.md) | Scope duplicate composers and record preparation failures | In force: §10 |
+| [0063](archive/0063-queue-receipts-use-provider-text-matching.md) | Queue receipts use provider text matching | In force: §9 |
+| [0068](archive/0068-send-retry-and-ignore.md) | Retry and ignore unconfirmed-send notices | In force: §9 |
+| [0094](archive/0094-local-plugin-contract-and-receipt-recovery.md) | Bind local App plugin operations and recover send receipts | In force: §1, §9 |
+| [0281](archive/0281-windows-codex-desktop-send.md) | Verify the Windows Codex thread before sending | In force: §8 |
+| [0292](archive/0292-working-composer-queue-receipt.md) | Recognize a working composer's return to Stop as queue acceptance | In force: §9 |
+| [0293](archive/0293-multiline-prompt-display-and-paginated-receipts.md) | Display Codex hard breaks and follow each thread's rollout for send receipts | In force: §9 |
+| [0384](archive/0384-windows-codex-desktop-diagnosable-and-send-only.md) | Make the Windows Codex desktop adapter diagnosable and offer only what it supports | In force: §8 |
+| [0398](archive/0398-windows-codex-desktop-send-calibration.md) | Calibrate the Windows Codex desktop send on a device | In force: §8 |
+| [0409](archive/0409-working-turn-send-confirmation-sources.md) | Confirm working-turn Codex sends from the composer's controls and encoding | In force: §9 |
+| [0475](archive/0475-session-continuity.md) | Continue a session on its owning host | In force: §7; handoff belongs with ADR 0010 |
+| [0476](archive/0476-desktop-writer.md) | Send through the existing desktop thread owner | Amended by 0543: §1, §3 |
+| [0477](archive/0477-claude-desktop-peer.md) | Continue a live Claude Desktop Code session from a paired viewer | Amended by 0543: §5 |
+| [0478](archive/0478-claude-desktop-callbacks.md) | Answer live Claude Desktop permission callbacks from a paired viewer | Reversed by 0479 |
+| [0479](archive/0479-claude-without-hook-configuration.md) | Keep Claude desktop continuation independent of hook configuration | In force: §5, §6 |
+| [0480](archive/0480-claude-peer-ax-fallback.md) | Fall back to Accessibility before Claude peer submission | In force: §5 |
+| [0491](archive/0491-persistent-desktop-ipc.md) | Keep desktop Code IPC available across launches on Mac and Windows | In force: §3 |
+| [0494](archive/0494-desktop-send-preparation.md) | Return a durable rejection when desktop send preparation fails | In force: §3 |
+| [0495](archive/0495-bundled-app-tools.md) | Recognize the compact macOS desktop Code launch | In force: §3 |
+| [0496](archive/0496-desktop-ipc-health.md) | Check desktop IPC on launch and explain native fallback | In force: §2, §3 |
+| [0509](archive/0509-peer-sends-need-no-foreground-window.md) | A send through the Claude peer or app-server IPC needs no foreground window | In force: §7 |
+| [0515](archive/0515-continue-a-codex-thread-while-the-app-is-closed.md) | Continue a Codex thread in Muster's own app-server child while the Codex app is closed | In force: §4 |
+| [0517](archive/0517-answer-codex-desktop-approvals-over-ipc.md) | Answer Codex desktop approvals over the app-server IPC | In force: §6 |
+| [0520](archive/0520-cache-an-app-launchs-signature-check.md) | Reuse a desktop app launch's passed signature check for a minute | In force: §7 |
+| [0543](archive/0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | In force: §1, §2 |
+
+## Amendments
+
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-23: Preserve native startup for app tools and Remote and retire
+  the obsolete Mac login path. A private listener passed its IPC probe while
+  the desktop rejected the native tools peer and Remote stayed disabled.
+  A normal launch after removing the old override restored the tools and
+  access to the same remote thread. Verification covers legacy migration,
+  rollback, foreign jobs, launch arguments, socket probes and approvals.
+  Repeat the paired thread check after desktop updates.
+- 2026-12-20: A Windows host answers a Codex desktop thread's question cards
+  (§8). Before, a Windows host offered only a prompt, so a paired client hid
+  the card's choices and the user had to answer it at the PC. The host now
+  advertises `agent.app.questions.v1` and answers through UI Automation with
+  the same question engine as a Mac; approvals, stop and the queue are still
+  refused. Verified by the unit tests listed under Verification; device
+  acceptance on a Windows PC is listed under Open acceptance.
+- 2026-12-21: Codex approvals over IPC are macOS only (§6). A Windows host
+  started the approval watcher and compiled the IPC answer path, but
+  `require_host_adapter` refuses every approval there before the queue
+  (§8), so the path could not be reached and the watcher could publish
+  cards no one could answer. The daemon now starts the watcher, and the
+  agent routes and withdraws IPC approval cards, on macOS only. Verified
+  with the `codex_approvals` and `host_adapter` tests on macOS, and a
+  check-only build for Windows and Linux.
+
+- 2026-12-23: A second expandable toolbar action made the Codex thread
+  menu ambiguous. Prefer its title marker and preserve input interruptions
+  while waiting for Copy (§8). Accept pasted CRLF in plain composer messages
+  without relaxing control checks on replies (§7). Verified menu structure
+  on Windows and tested synthetic toolbar and message cases. Paired sends
+  on the changed build remain open.

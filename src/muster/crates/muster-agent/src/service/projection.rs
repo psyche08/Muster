@@ -16,7 +16,7 @@ impl AgentService {
     /// controller state. Walk upward so descendants outside the 200-child wire
     /// summary still count, with provider boundaries and cycle protection.
     /// With `sides`, side chats count too: they are listed only under their
-    /// parent (ADR 0383), so a Codex thread the parent attached and a Muster
+    /// parent (ADR 0007), so a Codex thread the parent attached and a Muster
     /// side chat that is answering show on the parent's row. The parent's own
     /// conversation leaves them out: its indicator says "Subagents", and a
     /// side chat is not one.
@@ -45,7 +45,7 @@ impl AgentService {
             }
         };
         // Only each child's state is read here, and a catalog holds
-        // thousands of subagents: build no full summary for them (ADR 0514).
+        // thousands of subagents: build no full summary for them (ADR 0009).
         for child in inner
             .catalog
             .values()
@@ -100,6 +100,8 @@ impl AgentService {
             .unwrap_or_default();
         // Its sub-session rows are rows: a side chat's activity shows there.
         let activity = Self::descendant_activity(inner, true);
+        // A subagent or side chat at work runs in the same worker.
+        session.process_endable &= !activity.contains_key(id);
         let mut children: Vec<_> = inner
             .catalog
             .values()
@@ -196,6 +198,15 @@ impl AgentService {
             .predictions
             .get(id)
             .filter(|_| !matches!(state, SessionState::Running | SessionState::WaitingApproval));
+        let process_endable = matches!(SessionRef::parse(id), SessionRef::App { .. })
+            && Self::desktop_endable(
+                inner,
+                d,
+                id,
+                state,
+                profile::app(d.provider.as_str()).is_some_and(|a| a.capabilities.end_process),
+                model::now_unix(),
+            );
         let mut meta = open
             .map(|o| o.meta.clone())
             .unwrap_or_else(|| d.meta.clone());
@@ -208,7 +219,7 @@ impl AgentService {
             id: id.to_string(),
             provider: d.provider.as_str().into(),
             title: meta.title,
-            // The app may have recorded the verbatim spelling (ADR 0443).
+            // The app may have recorded the verbatim spelling (ADR 0019).
             cwd: crate::local_path::plain_text(&meta.cwd.to_string_lossy()),
             state: state.as_str().into(),
             process_state: process_state.as_str().into(),
@@ -261,10 +272,49 @@ impl AgentService {
                 })
                 .cloned()
                 .unwrap_or_default(),
+            process_endable,
             ..Default::default()
         };
         inner.sections.apply(&mut session);
         Some(session)
+    }
+
+    /// Whether End process is offered on app session `id` (ADR 0008): only
+    /// on a fresh registration of Claude's own desktop worker for it, one
+    /// that is interactive, idle for ten minutes with only quiet children,
+    /// and that nothing else holds, on a session Muster may control and
+    /// whose profile declares `end_process` (`declared`). No other
+    /// observation offers it, a running Codex worker's included. Callers
+    /// that know the session's descendants also need none of them at work.
+    /// A hint only: the End reads the registry and the kernel again.
+    fn desktop_endable(
+        inner: &Inner,
+        d: &Discovered,
+        id: &str,
+        state: SessionState,
+        declared: bool,
+        now: u64,
+    ) -> bool {
+        let Some(observation) = inner
+            .runtime
+            .get(id)
+            .filter(|r| r.observed.elapsed() < RUNTIME_FRESHNESS)
+        else {
+            return false;
+        };
+        let Some(worker) = observation.claude else {
+            return false;
+        };
+        declared
+            && worker.endable(now)
+            && observation.process_state == ProcessState::Running
+            && observation.activity == SessionState::Idle
+            && state == SessionState::Idle
+            && crate::claude_peer::local_id(d) == Some(id)
+            && !d.archived
+            && !inner.controllers.get(id).is_some_and(|c| {
+                c.kind() == ControllerKind::Plugin && c.process_state() != ProcessState::Ended
+            })
     }
 
     /// A catalog entry's turn as its summary reports it: the state, the
@@ -406,7 +456,7 @@ impl AgentService {
 
     /// Whether another app's own interface drives the session now: a live
     /// plugin controller is attached to it, such as Orca's for a Codex or
-    /// Claude Code CLI that runs in one of its terminals (ADR 0446). Its
+    /// Claude Code CLI that runs in one of its terminals (ADR 0011). Its
     /// operations then take that controller's route, not the provider's
     /// desktop app.
     pub fn driven_by_plugin(&self, id: &str) -> bool {
@@ -447,7 +497,7 @@ impl AgentService {
     /// Every unarchived session this host lists, side chats included, newest
     /// first. Lookups need side chats: the session that owns a pending
     /// interaction, whether an agent is working, an AX selection prefix. A
-    /// list a person sees filters them with `catalog::listed` (ADR 0383).
+    /// list a person sees filters them with `catalog::listed` (ADR 0007).
     pub fn list(&self, provider: Option<Provider>, limit: usize) -> Vec<AgentSession> {
         let inner = self.inner.lock().unwrap();
         self.list_locked(&inner, provider, limit)
@@ -455,7 +505,7 @@ impl AgentService {
 
     /// Membership and native names from the same committed discovery snapshot.
     /// Side chats are reached through their parent's sub-sessions, so the
-    /// catalog leaves them out (ADR 0383).
+    /// catalog leaves them out (ADR 0007).
     pub fn catalog_snapshot(&self) -> CatalogSnapshot {
         let inner = self.inner.lock().unwrap();
         let mut sessions = self.list_locked(&inner, None, usize::MAX);
@@ -484,8 +534,8 @@ impl AgentService {
     /// `State`) sent so far, shared by every watching client, with a number
     /// that changes each time it is built. It is built again only when such
     /// an event came since the last build: clients that ask with none in
-    /// between share one build instead of making one each (ADR 0514). How
-    /// often a client asks stays its own (ADR 0168).
+    /// between share one build instead of making one each (ADR 0009). How
+    /// often a client asks stays its own (ADR 0009).
     pub fn watched_catalog(&self, _watch: &CatalogWatch) -> (u64, Arc<CatalogSnapshot>) {
         use tokio::sync::broadcast::error::TryRecvError;
         let mut feed = self.catalog_feed.lock().unwrap();
@@ -493,7 +543,7 @@ impl AgentService {
         while let Some(events) = &mut feed.events {
             match events.try_recv() {
                 // The events a watched catalog was rebuilt on before it was
-                // shared (ADR 0168).
+                // shared (ADR 0009).
                 Ok(Event::ListChanged | Event::State(_)) | Err(TryRecvError::Lagged(_)) => {
                     feed.dirty = true
                 }
@@ -528,6 +578,7 @@ impl AgentService {
             .filter_map(|(id, _)| {
                 let mut session = Self::project_summary(inner, id)?;
                 session.descendant_activity = activity.remove(id).unwrap_or_default();
+                session.process_endable &= session.descendant_activity.is_empty();
                 Some(session)
             })
             .chain(
@@ -571,6 +622,261 @@ impl AgentService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A controller that only reports what it is.
+    struct Fake(ControllerKind, SessionState);
+
+    #[async_trait::async_trait]
+    impl Controller for Fake {
+        fn kind(&self) -> ControllerKind {
+            self.0
+        }
+        fn session_id(&self) -> String {
+            String::new()
+        }
+        fn state(&self) -> SessionState {
+            self.1
+        }
+        fn process_identity(&self) -> controller::ProcessIdentity {
+            controller::ProcessIdentity { pid: 0, start: 0 }
+        }
+        fn process_state(&self) -> ProcessState {
+            ProcessState::Running
+        }
+        fn pending(&self) -> Vec<PendingInteraction> {
+            Vec::new()
+        }
+        async fn send(&self, _: &str) -> Result<(), Error> {
+            unreachable!()
+        }
+        async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), Error> {
+            unreachable!()
+        }
+        async fn interrupt(&self) -> Result<(), Error> {
+            unreachable!()
+        }
+        async fn stop(&self) {}
+    }
+
+    /// End process is offered on an app session only from a fresh
+    /// registration of Claude's own desktop worker, with every gate held
+    /// (ADR 0008). Each gate alone withholds it; a Codex worker's
+    /// observation never offers it, however running it reads.
+    #[tokio::test]
+    async fn end_process_is_offered_only_from_a_fresh_claude_worker_registration() {
+        const ID: &str = "77d21975-c3ee-410a-b515-a4929b11cc2b";
+        let service = AgentService::start(AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            orca: Default::default(),
+            poll: Duration::from_secs(3600),
+            rescan: Duration::from_secs(3600),
+            ..Default::default()
+        });
+        // A scan would replace the synthetic catalog below.
+        let _scans = service.scan_lock.lock().await;
+        let now = model::now_unix();
+        let desktop = Discovered {
+            id: ID.into(),
+            provider: crate::claude::PROVIDER,
+            path: PathBuf::from("/tmp/synthetic-transcript"),
+            modified: std::time::SystemTime::UNIX_EPOCH,
+            size: 0,
+            archived: false,
+            hidden: false,
+            parent_id: None,
+            relation: "",
+            meta: model::SessionMeta {
+                title: "example".into(),
+                updated_unix: 1,
+                state: SessionState::Idle,
+                ..Default::default()
+            },
+            custom_title: false,
+            entrypoint: Some("claude-desktop".into()),
+            launch: "desktop",
+            muster_archivable: false,
+        };
+        let worker = ClaudeWorker {
+            interactive: true,
+            idle_since: Some(now - ClaudeWorker::IDLE_FOR - 1),
+            quiet_children: Some(true),
+            unheld: true,
+        };
+        #[derive(Clone)]
+        struct Case {
+            d: Discovered,
+            claude: Option<ClaudeWorker>,
+            age: Duration,
+            process_state: ProcessState,
+            activity: SessionState,
+            controller: Option<(ControllerKind, SessionState)>,
+            declared: bool,
+        }
+        let base = Case {
+            d: desktop.clone(),
+            claude: Some(worker),
+            age: Duration::ZERO,
+            process_state: ProcessState::Running,
+            activity: SessionState::Idle,
+            controller: None,
+            declared: true,
+        };
+        let endable = |case: &Case| {
+            let mut inner = service.inner.lock().unwrap();
+            inner.catalog = HashMap::from([(case.d.id.clone(), case.d.clone())]);
+            inner.runtime = HashMap::from([(
+                case.d.id.clone(),
+                RuntimeObservation {
+                    observed: Instant::now().checked_sub(case.age).unwrap(),
+                    activity: case.activity,
+                    process_state: case.process_state,
+                    start: 1,
+                    claude: case.claude,
+                },
+            )]);
+            inner.controllers.clear();
+            if let Some((kind, state)) = case.controller {
+                let controller: Arc<dyn Controller> = Arc::new(Fake(kind, state));
+                inner.controllers.insert(case.d.id.clone(), controller);
+            }
+            let state = AgentService::turn(&inner, &case.d, &case.d.id).state;
+            AgentService::desktop_endable(&inner, &case.d, &case.d.id, state, case.declared, now)
+        };
+        assert!(endable(&base), "every gate holds");
+
+        let with = |change: &dyn Fn(&mut Case)| {
+            let mut case = base.clone();
+            change(&mut case);
+            case
+        };
+        let worker_with = |change: &dyn Fn(&mut ClaudeWorker)| {
+            with(&|case| {
+                let mut w = worker;
+                change(&mut w);
+                case.claude = Some(w);
+            })
+        };
+        let refused: Vec<(&str, Case)> = vec![
+            ("profile flag off", with(&|c| c.declared = false)),
+            ("stale observation", with(&|c| c.age = RUNTIME_FRESHNESS)),
+            ("no Claude registration", with(&|c| c.claude = None)),
+            (
+                "a Codex worker, running",
+                with(&|c| {
+                    c.claude = None;
+                    c.d.provider = crate::codex::PROVIDER;
+                    c.d.entrypoint = None;
+                }),
+            ),
+            (
+                "a Codex session that somehow carries a worker",
+                with(&|c| c.d.provider = crate::codex::PROVIDER),
+            ),
+            ("not interactive", worker_with(&|w| w.interactive = false)),
+            (
+                "idle for under ten minutes",
+                worker_with(&|w| w.idle_since = Some(now - ClaudeWorker::IDLE_FOR + 1)),
+            ),
+            ("no idle time", worker_with(&|w| w.idle_since = None)),
+            (
+                "children at work",
+                worker_with(&|w| w.quiet_children = Some(false)),
+            ),
+            (
+                "children unknown",
+                worker_with(&|w| w.quiet_children = None),
+            ),
+            ("held by a prompt", worker_with(&|w| w.unheld = false)),
+            (
+                "worker ended",
+                with(&|c| c.process_state = ProcessState::Ended),
+            ),
+            (
+                "worker unknown",
+                with(&|c| c.process_state = ProcessState::Unknown),
+            ),
+            ("on a turn", with(&|c| c.activity = SessionState::Running)),
+            (
+                "waiting for approval",
+                with(&|c| c.activity = SessionState::WaitingApproval),
+            ),
+            (
+                "the window shows an approval",
+                with(&|c| {
+                    c.controller = Some((ControllerKind::NativeApp, SessionState::WaitingApproval));
+                }),
+            ),
+            (
+                "a plugin drives it",
+                with(&|c| c.controller = Some((ControllerKind::Plugin, SessionState::Idle))),
+            ),
+            ("archived", with(&|c| c.d.archived = true)),
+            ("hidden", with(&|c| c.d.hidden = true)),
+            (
+                "a subagent",
+                with(&|c| c.d.parent_id = Some("parent".into())),
+            ),
+            (
+                "a CLI session",
+                with(&|c| c.d.entrypoint = Some("cli".into())),
+            ),
+            ("launched elsewhere", with(&|c| c.d.launch = "cli")),
+            ("not a uuid", with(&|c| c.d.id = "session-1".into())),
+        ];
+        for (name, case) in &refused {
+            assert!(!endable(case), "{name}");
+        }
+        assert!(
+            endable(&with(&|c| {
+                c.controller = Some((ControllerKind::NativeApp, SessionState::Idle));
+            })),
+            "an idle window does not hold it"
+        );
+
+        // A subagent at work runs in the same worker: the session and its
+        // list row withhold End, though the worker alone would allow it.
+        assert!(endable(&base));
+        assert!(service.session(ID).unwrap().process_endable);
+        let row = |inner: &Inner| {
+            service
+                .list_locked(inner, None, 0)
+                .into_iter()
+                .find(|s| s.id == ID)
+                .unwrap()
+                .process_endable
+        };
+        assert!(row(&service.inner.lock().unwrap()));
+        let child = Discovered {
+            id: "agent-1".into(),
+            hidden: true,
+            parent_id: Some(ID.into()),
+            relation: "subagent",
+            entrypoint: None,
+            ..desktop.clone()
+        };
+        {
+            let mut inner = service.inner.lock().unwrap();
+            inner.catalog.insert(child.id.clone(), child.clone());
+            inner.runtime.insert(
+                child.id.clone(),
+                RuntimeObservation {
+                    observed: Instant::now(),
+                    activity: SessionState::Running,
+                    process_state: ProcessState::Running,
+                    start: 1,
+                    claude: None,
+                },
+            );
+        }
+        let session = service.session(ID).unwrap();
+        assert_eq!(session.descendant_activity, "running");
+        assert!(!session.process_endable);
+        assert!(!row(&service.inner.lock().unwrap()));
+        assert!(!service.session("agent-1").unwrap().process_endable);
+    }
 
     /// DeepSeek Harness reports each of its sessions, subagents included,
     /// with its own live state: a child's approval or question is that
@@ -660,7 +966,7 @@ mod tests {
         assert_eq!(session.descendant_activity, "waiting_approval");
     }
     /// Descendant activity reads each nested child's state without building
-    /// its summary (ADR 0514): that state is the summary's, for a
+    /// its summary (ADR 0009): that state is the summary's, for a
     /// subagent, an open subsession, a top-level session and an unknown id.
     #[tokio::test]
     async fn summary_state_is_the_state_of_the_summary() {
@@ -683,7 +989,7 @@ mod tests {
     }
 
     /// Watching clients share one catalog: it is built again only after an
-    /// event, and then shows what changed (ADR 0514).
+    /// event, and then shows what changed (ADR 0009).
     #[tokio::test]
     async fn the_watched_catalog_is_built_once_per_change() {
         let service = app_family();

@@ -2,7 +2,7 @@ using Muster.App;
 
 namespace Muster.Windows;
 
-// The one way to start an agent session (ADR 0389): a device, any provider
+// The one way to start an agent session (ADR 0020): a device, any provider
 // it offers (a CLI or a desktop app), a folder typed, picked from the
 // device's places or browsed there, and an optional model. Rust owns every
 // choice and answers each selection and listing in the next view; this form
@@ -30,6 +30,7 @@ internal sealed class NewSessionDialog : Form
     readonly TextBox model = new() { Name = "Model", Dock = DockStyle.Fill };
     readonly Button models = new() { Name = "Models", Text = L.T("new_session_choose") + " ▾", AccessibleName = L.T("new_session_choose_model"), AutoSize = true };
     readonly CheckBox catboss = new() { Name = "CatBoss", Text = L.T("new_session_use_catboss"), AutoSize = true };
+    readonly Label modelLabel = Caption(L.T("chat_options_model"));
     readonly Label modelHelp = Caption("");
     readonly Label promptLabel = Caption(L.T("new_session_first_message")), promptHelp = Caption(L.T("new_session_prompt_help"));
     readonly TextBox prompt = new() { Name = "Prompt", AccessibleName = L.T("new_session_first_message"), Dock = DockStyle.Fill,
@@ -105,7 +106,8 @@ internal sealed class NewSessionDialog : Form
         Add(placesLabel);
         Add(places);
         model.AccessibleName = L.T("chat_options_model");
-        Field(L.T("chat_options_model"), Row(model, models));
+        Add(modelLabel);
+        Add(Row(model, models));
         Add(catboss);
         Add(modelHelp);
         Add(promptLabel);
@@ -132,12 +134,22 @@ internal sealed class NewSessionDialog : Form
         device.SelectedIndexChanged += (_, _) =>
         {
             if (!rendering && device.SelectedItem is Choice chosen && chosen.Id != this.form.DeviceId)
+            {
+                directory.Clear();
+                model.Clear();
+                catboss.Checked = false;
                 send(new() { NewSessionSelect = new() { DeviceId = chosen.Id } });
+            }
         };
         provider.SelectedIndexChanged += (_, _) =>
         {
             if (!rendering && provider.SelectedItem is Choice chosen && chosen.Id != this.form.Provider)
+            {
+                directory.Clear();
+                model.Clear();
+                catboss.Checked = false;
                 send(new() { NewSessionSelect = new() { DeviceId = this.form.DeviceId, Provider = chosen.Id } });
+            }
         };
         directory.TextChanged += (_, _) => { MarkPlace(); UpdateCreate(); };
         places.SelectedIndexChanged += (_, _) =>
@@ -231,7 +243,9 @@ internal sealed class NewSessionDialog : Form
     void ShowModel()
     {
         model.PlaceholderText = catboss.Checked ? L.T("new_session_catboss_model") : L.T("new_session_model_placeholder");
-        models.Visible = form.Models.Count > 0 && !catboss.Checked;
+        modelLabel.Visible = model.Visible = modelHelp.Visible = !form.FixedTarget;
+        models.Visible = !form.FixedTarget && form.Models.Count > 0 && !catboss.Checked;
+        promptHelp.Text = form.RequiresUnlocked ? L.T("new_session_unlocked") : L.T("new_session_prompt_help");
         modelHelp.Text = catboss.Checked ? L.T("new_session_catboss_help") : L.T("new_session_model_help");
     }
 

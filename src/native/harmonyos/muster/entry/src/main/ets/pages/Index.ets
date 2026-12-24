@@ -8,6 +8,7 @@ import { AppStorageV2 } from '@kit.ArkUI';
 import { muster as pb } from '../proto/muster';
 import { OnboardingView, HomeView, InviteView, JoinView, DeviceView, SettingsGroup, SettingsView,
   settingsGroupTitle } from '../view/NetworkViews';
+import { confirmEndProcess } from '../view/AgentViews';
 import { ChatView, chatSubtitle } from '../view/ChatViews';
 import { ChatOptionsSheet, DesktopChatsView } from '../view/DesktopChatViews';
 import { RemoteView } from '../view/RemoteView';
@@ -28,7 +29,7 @@ struct Index {
   /** The update reminder already on screen, so a new frame does not open it twice. */
   private appUpdateShown: boolean = false;
 
-  // The phone update reminder (ADR 0417): Rust decides when it shows and what
+  // The phone update reminder (ADR 0021): Rust decides when it shows and what
   // it says; "Update" has Rust open the download page.
   @Monitor('model.vm')
   appUpdateChanged(): void {
@@ -162,6 +163,14 @@ struct Index {
     }
     if (chat?.canInterrupt) {
       items.push({ value: $r('app.string.common_stop'), action: (): void => { this.model.core?.agentInterrupt(); } });
+    }
+    // Rust names the open chat's row key only while End process would act (ADR 0008).
+    if ((chat?.endProcessKey ?? '') !== '') {
+      items.push({ value: $r('app.string.agents_end_process'), action: (): void => {
+        confirmEndProcess(this.getUIContext(), this.model.vm.chat?.endProcessKey ?? '',
+          (key: string): boolean => this.model.vm.screen === pb.app.Screen.CHAT && (this.model.vm.chat?.endProcessKey ?? '') === key,
+          (key: string): void => { this.model.core?.agentEndProcess(key); });
+      } });
     }
     return items;
   }

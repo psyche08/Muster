@@ -2,7 +2,7 @@
 import AppKit
 import Darwin
 
-/// OS lifecycle adapter for "重启 Muster" (ADR 0227). Rust decides when a
+/// OS lifecycle adapter for "重启 Muster" (ADR 0018). Rust decides when a
 /// restart is allowed. The app snapshots every process of this user that
 /// runs from the installed bundle (musterd, muster-panel and the Locked Use
 /// watchdog it hosts, muster-browser-host, add-ons), then hands the list to
@@ -171,7 +171,7 @@ enum DesktopUpdateLifecycle {
     static func restoreService() {
         guard stopped else { return }
         stopped = false
-        // The system LaunchAgent when it is there (ADR 0227); otherwise a
+        // The system LaunchAgent when it is there (ADR 0018); otherwise a
         // user job, so an installation that has not moved yet keeps a daemon.
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/launchctl")

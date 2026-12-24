@@ -41,8 +41,8 @@ import muster.v1.VoiceInputRequest
 import muster.v1.VoiceInputStatus
 import muster.v1.voiceInputRequest
 
-// Voice input's settings (ADR 0377), opened from the composer's microphone
-// before a service is set up (ADR 0389). Presets fill the fields, the key
+// Voice input's settings (ADR 0010), opened from the composer's microphone
+// before a service is set up (ADR 0020). Presets fill the fields, the key
 // field is write-only, and Shared Rust validates, stores and tests. Where the
 // runtime cannot keep the key, it says so in `message` and nothing else is shown.
 

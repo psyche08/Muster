@@ -82,14 +82,14 @@ The hashed and signed `signed_bytes`:
 1. Already holding the same hash → `Duplicate`.
 2. Any unknown parent → `MissingParents(list)`; the caller retries later.
 3. Genesis requires an empty roster and no parents. Other entries require an existing Genesis, equal `network_id`, and at least one parent.
-4. Validate against the folded `causal_past(parents)`: the signer is an active administrator (for Genesis, the creator); the signature is valid; Genesis prefix is in 8..=30; an Add names no currently active member (a removed ID returns only through a new Add by an active admin, ADR 0218); Update / Remove targets are currently active.
+4. Validate against the folded `causal_past(parents)`: the signer is an active administrator (for Genesis, the creator); the signature is valid; Genesis prefix is in 8..=30; an Add names no currently active member (a removed ID returns only through a new Add by an active admin, ADR 0003); Update / Remove targets are currently active.
 5. After insertion, `recompute()`; if the new entry is not in the accepted set, roll back with "entry was invalidated by the roster it joined".
 
 `recompute()` (same state for any insertion order; see `tests/properties.rs`):
 
 - Kahn topological order, with the ready set ascending by `(lamport, hash)`.
 - Accept an entry if and only if every parent is accepted, and in the fold of `accepted ∩ causal_past(parents)` the signer is an active administrator and the signature is valid. Accept Genesis only when no entry has yet been accepted.
-- Removed-administrator rule: for each accepted `Remove(X)`, exclude every entry signed by X outside `causal_past([remove])`, unless an accepted re-add of X causally descends from the Remove and lies causally before the entry (ADR 0218), then repeat until stable.
+- Removed-administrator rule: for each accepted `Remove(X)`, exclude every entry signed by X outside `causal_past([remove])`, unless an accepted re-add of X causally descends from the Remove and lies causally before the entry (ADR 0003), then repeat until stable.
 - State = fold of the accepted set: Genesis sets network_id, name, and cidr, forcing the creator to Admin; Add inserts only if absent; Update applies only when `(lamport, hash)` exceeds the member's `last_update` (last writer wins), applies only `Some` fields, and updates `defined_by` when vip changes; Remove sets `removed = true` permanently.
 - Resolve VIP conflicts after folding: sort active members sharing a VIP by `(defined_by, device_id)` ascending; the first retains it and the rest have `vip = None` in the state.
 
@@ -118,7 +118,7 @@ Constants: prefix `muster1:`, version 1, `PROOF_DOMAIN = "MUSTER-INVITE-PROOF-V1
 - Transport parameters: 5-second keepalive, 30-second idle timeout, 4 MiB DATAGRAM send and receive buffers, `initial_mtu = 1350`, `grease_quic_bit(false)` (every QUIC packet's first byte has bit 0x40 set; section 7 relies on this).
 - Connection deadline: 3 seconds; timeout is failure. Close codes: 0 `replaced` / `shutdown`, 1 `not a member` / `no identity`.
 
-### 5.1.1 Desk Lanes (ADR 0452)
+### 5.1.1 Desk Lanes (ADR 0017)
 
 - A lane is a QUIC connection to one member on a UDP socket bound to one local interface (macOS `IPV6_BOUND_IF`/`IP_BOUND_IF` on a dual-stack `[::]:0` socket), outside MagicSock and PeerLink's connection table. The relay never carries one.
 - ALPN `muster-lane/1`, SNI `muster`, TLS 1.3, the same device certificate. The verifier is §5.1's with two differences: it never accepts unknown clients (an open invitation does not reach a lane), and a pin narrows membership instead of replacing it. Migration is off.
@@ -305,4 +305,4 @@ A signed `desktop.view` scope permits viewing an unlocked paired desktop. A sign
 may replace these member grants with local desktop service rules. Pair protocol
 version 3 and roster-scopes probe version 3 identify readers of these appended
 scope tags. Administrators check active members before issuing either tag.
-See [ADR 0287](adr/0287-desktop-service-authorization.md).
+See [ADR 0016](adr/0016-remote-desktop.md).

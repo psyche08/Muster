@@ -1,4 +1,103 @@
-# Isolated terminal development
+# Terminals
+
+Decisions: [ADR 0015](adr/0015-terminals.md).
+
+Muster lets a paired device see and type into terminals on another device.
+This document describes how that works today and how to develop and accept
+it in isolation. Adapter internals are in
+[the service layer, §3.6.3](architecture/services.md). Who may use a terminal
+is decided by the grants in [Identity and Trust](architecture/identity-and-trust.md).
+
+## How terminals work
+
+Terminal behavior lives in Shared Rust: `muster-terminal` (adapters, tmux,
+PTY, VT grid, themes, runs), `musterd` (routing, creation, access checks) and
+`muster-app-core` (directory, input queue, frame projection). Apps draw the
+projected frames and forward intents.
+
+### Sources
+
+| Source | Platforms | Session IDs | Notes |
+|---|---|---|---|
+| iTerm2 | macOS, when installed | `iterm2:` | Python API connection; styled screen contents and profile |
+| Ghostty | macOS, when installed | `ghostty:` | Accessibility text; cannot be resized; output needs an unlocked console or a terminal lease ([LOCKED_USE.md](LOCKED_USE.md)) |
+| tmux | macOS, Linux | `tmux:` | Standalone shells on their own socket (`shell.sock`); not offered when the daemon runs as root. Conversation shells use tmux on every desktop, from MSYS2 on Windows |
+| PTY | Linux, Windows | `pty:` | VT grid; Windows also offers registered WSL distributions (`wsl/<id>`) |
+| Windows Terminal | Windows | `windows-terminal:` | Consoles of the current user's packaged Windows Terminal in the same logon session, read through console buffers without moving focus |
+
+`musterd --terminal auto` (the default) registers every source that applies.
+The daemon merges their inventories; a failed source shows an error without
+hiding the others. An unqualified legacy ID addresses only the primary source.
+
+### Creating sessions
+
+The app's New menu lists choices projected in Shared Rust from each device's
+last inventory: new windows, tabs (`iterm2/tab` in iTerm2's current window,
+`ghostty/tab` in Ghostty's front window), standalone tmux shells and WSL
+distributions. An unavailable tab fails; it is never replaced by a new window
+or a simulated keystroke. Every creation has an operation ID in the daemon's
+ledger, so a replay never opens a second window. A terminal-off setting
+disables creation.
+
+On a locked Mac, Ghostty creation is refused unless the requester opens a
+one-shot Locked Use operation for exactly that request. iTerm2 creation needs
+no unlock. iTerm2 is addressed by its bundle identifier
+(`com.googlecode.iterm2`); creation takes the authenticated connection
+first and submits through it, and an ambiguous failure after submission
+stays in the operation ledger.
+
+### Input
+
+Each open view has one ordered queue in `muster-app-core`: one input RPC in
+flight, later keystrokes batched, and the next batch sent only after an
+Applied or Duplicate acknowledgement. A failure, an unknown outcome or more
+than 64 KiB pending stops the queue and drops the rest; reopen the view to
+continue. Nothing is replayed. Going to the background discards queued input.
+
+### Frames and appearance
+
+PTY output is coalesced over 8 ms. Full frames carry the source's theme
+(`TerminalTheme`) and cursor visibility. Line text, style runs and the cursor
+count characters; `cell_widths` says how many cells each character takes,
+computed in Rust. Apple and Windows draw the theme; Android and HarmonyOS lay
+out rows by cell widths but do not yet apply the theme or cursor visibility.
+When a view shrinks, the VT grid first drops blank rows below the cursor, so
+history is kept.
+
+### Conversation shells and runs
+
+A conversation's managed shell is a tmux session on a dedicated socket,
+identified by a generation handle. Reattach finds that exact handle or fails.
+Closing a view detaches; only End or Restart ends the shell. A native window
+can show it by running the generated, handle-checked attach command as its
+initial command, with `ignore-size`.
+
+A shell block in a conversation can run after confirmation that shows the
+command, device and directory. Each run gets its own tmux window and a
+bounded record (`terminal.runs.v1`, 32 KiB of output). The result returns to
+the originating conversation only when its provider is idle, and is not
+replayed. Windows lists run history but does not start runs.
+
+### Windows and Linux hosts
+
+- Windows tmux comes from MSYS2 (`MUSTER_MSYS2_ROOT`), hosted in ConPTY. A
+  command that creates a shell may take up to 15 seconds, since tmux may
+  restart its server.
+- A new Windows Terminal window starts a fixed shell and proves its identity
+  over a one-use local connection.
+- A Linux server offers standalone shells as its service account, with a clean
+  environment. `muster tui` (or a bare `muster` in a terminal) opens a
+  read-only dashboard of the device and its members over the local socket.
+
+### Browser identity probe
+
+`muster browser '{"op":"jumperWhoami"}'` checks who you are on one
+operator-configured terminal host reached through Chrome. The site and host
+come from a local `browser/jumper.json`; the extension sends only fixed
+connect, whoami and exit actions and returns bounded evidence. See
+[the extension README](../src/browser/agenthalo-extension/README.md).
+
+## Isolated development
 
 Run `scripts/dev-terminal.sh` from a session worktree. `--build-only` builds
 without launching. The output is `build/dev/MusterDev.app`, with a distinct
@@ -44,8 +143,9 @@ Run `scripts/test-terminal-simulation.sh` from the repository root for the full
 acceptance set below. It requires an existing tmux installation and uses only
 synthetic hosts, private sockets, temporary directories and PTYs. It also runs
 strict Clippy, formatting, architecture-layer and public-content checks.
-Before landing a development branch, also run `scripts/check-adr.sh origin/main`
-after committing its numbered decision record.
+Before landing a development branch, also run `scripts/check-adr.sh origin/main`:
+it passes when the branch amends a decision record, or when every commit carries
+an `ADR: none — <reason>` trailer ([ADR 0001](adr/0001-repository-process.md)).
 The dev bundle is built separately with `scripts/dev-terminal.sh --build-only`.
 
 | Capability / failure boundary | Executable coverage |

@@ -1,12 +1,21 @@
 #requires -Version 7.4
 param(
-    [ValidateSet('Client','Daemon','Isolated')][string]$Mode = 'Client',
+    [ValidateSet('Client','Daemon','Isolated','Install')][string]$Mode = 'Client',
+    [string]$Wix = $env:WIX,
+    [string]$Account,
+    [version]$Version,
     [switch]$Release
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $manifest = (Resolve-Path "$PSScriptRoot\..\..\muster\Cargo.toml").Path
 $cargoProfile = if ($Release) { 'release' } else { 'dev' }
+if ($Mode -eq 'Install') {
+    $config = if ($Release) { 'Release' } else { 'Debug' }
+    $out = Join-Path ([IO.Path]::GetTempPath()) ('Muster-build-' + [guid]::NewGuid().ToString('N'))
+    & "$PSScriptRoot\installer\build-msi.ps1" -Configuration $config -Version $Version -Wix $Wix -OutputDirectory $out -Account $Account -Install
+    return
+}
 if ($Mode -eq 'Daemon') {
     cargo run --locked --manifest-path $manifest --profile $cargoProfile -p musterd --example local-dev
     return

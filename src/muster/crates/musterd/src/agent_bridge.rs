@@ -21,7 +21,11 @@ const SCAN: Duration = Duration::from_secs(3);
 /// `queues` lets the scan stand aside while an operation drives the app:
 /// a concurrent AX walk of the same app only slows that operation down.
 #[cfg(target_os = "macos")]
-pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues) {
+pub(crate) async fn native_apps(
+    daemon: std::sync::Weak<crate::Daemon>,
+    agent: Arc<AgentService>,
+    queues: ProviderQueues,
+) {
     use muster_platform::macos::native_app::{NativeAppController, app_pids, discover, profiles};
     let mut last_error: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
@@ -63,7 +67,7 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
             for pid in pids {
                 for session in discover(profile, pid, resolver) {
                     // A CLI in an Orca terminal is driven through Orca
-                    // (ADR 0446), also while the desktop app shows it.
+                    // (ADR 0011), also while the desktop app shows it.
                     if agent.retains_native_controller(&session)
                         || agent.driven_by_plugin(&session)
                         || agent.orca_only(&session)
@@ -76,19 +80,26 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
                             continue;
                         }
                     }
-                    match NativeAppController::attach(
-                        profile,
-                        pid,
+                    let run = crate::ax_recovery::task(
+                        daemon.clone(),
+                        profile.provider(),
                         &session,
-                        resolver.clone(),
-                        agent.controller_events(),
-                        agent.question_source(&session),
-                        agent.send_receipt_source(&session),
-                        agent.queue_source(&session),
-                        agent.desktop_write_guard(&session),
-                        agent.controller_runtime(),
-                    )
-                    .await
+                        true,
+                    );
+                    match run
+                        .scope(NativeAppController::attach(
+                            profile,
+                            pid,
+                            &session,
+                            resolver.clone(),
+                            agent.controller_events(),
+                            agent.question_source(&session),
+                            agent.send_receipt_source(&session),
+                            agent.queue_source(&session),
+                            agent.desktop_write_guard(&session),
+                            agent.controller_runtime(),
+                        ))
+                        .await
                     {
                         Ok(controller) => {
                             if agent.attach_native(controller as Arc<dyn Controller>) {
@@ -120,7 +131,7 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
 }
 
 /// The sessions of every app driven through an interface of its own
-/// (DeepSeek Harness through Muster's plugin inside it, ADR 0074): read
+/// (DeepSeek Harness through Muster's plugin inside it, ADR 0012): read
 /// each app's link on the link's period and keep the service's controllers
 /// bound to the app launch that serves it. No Accessibility is involved.
 /// An app the registry gives no signing requirement cannot be verified and
@@ -165,7 +176,7 @@ pub(crate) async fn app_links(agent: Arc<AgentService>) {
 
 /// Whether DeepSeek Harness's plugin runs inside the signed desktop App
 /// itself rather than a standalone launch of its host: the only plugin a
-/// session is created or reopened through (ADR 0163, ADR 0167).
+/// session is created or reopened through (ADR 0012).
 pub(crate) fn deepseek_desktop(
     platform: &dyn Platform,
     host: &muster_agent::deepseek_app::TaskHost,
@@ -185,14 +196,14 @@ pub(crate) fn deepseek_desktop(
 /// A launch that passed is trusted again without a new signature check for
 /// [`SIGNATURE_RECHECK`]: the app links read every second or two and Orca
 /// checks its peer on every exchange, which made the check one of the
-/// daemon's largest idle costs (ADR 0520). The launch time is still read on
+/// daemon's largest idle costs (ADR 0005). The launch time is still read on
 /// every call, so a reused pid never inherits a pass.
 #[cfg(target_os = "macos")]
 struct SignedApp {
     requirement: String,
     passed: std::sync::Mutex<Option<(u32, u64, std::time::Instant)>>,
     /// The app's bundle id and main executable, for a link that starts the
-    /// app when it is not running (Orca, ADR 0527).
+    /// app when it is not running (Orca, ADR 0011).
     launch: Option<(&'static str, &'static str)>,
 }
 
@@ -406,7 +417,7 @@ async fn reserve(
 }
 
 /// Plugin prompts share the provider FIFO and lock. They never type into
-/// the catalog provider's window, even when that app is in front (ADR 0446).
+/// the catalog provider's window, even when that app is in front (ADR 0011).
 pub async fn hold_plugin_prompt(
     daemon: &crate::Daemon,
     agent: &AgentService,
@@ -435,7 +446,7 @@ pub async fn hold(
 /// window. Only a send that turns out to drive the app's controls checks it
 /// afterwards (`quiet_window`); a Claude peer or app-server IPC delivery
 /// never touches the window, so a busy or missing one cannot stop it
-/// (ADR 0509).
+/// (ADR 0005).
 pub async fn hold_send(
     daemon: &crate::Daemon,
     agent: &AgentService,
@@ -445,7 +456,7 @@ pub async fn hold_send(
 }
 
 /// Holds a session's app for an operation that never touches its window,
-/// such as an approval answered over app-server IPC (ADR 0517).
+/// such as an approval answered over app-server IPC (ADR 0005).
 pub async fn hold_without_window(
     daemon: &crate::Daemon,
     agent: &AgentService,
@@ -465,9 +476,9 @@ pub async fn hold_without_window(
 /// app is in front, its focused window must exist and have been quiet.
 pub async fn quiet_window(daemon: &crate::Daemon, app: &App) -> Result<(), crate::Error> {
     // A platform without desktop control never reads the host's foreground
-    // window: the operation is refused for lack of control (ADR 0343).
+    // window: the operation is refused for lack of control (ADR 0006).
     // Under a Locked Use lease the cover owns the focus and the lease's own
-    // input, revocation and relock guards protect the window (ADR 0351).
+    // input, revocation and relock guards protect the window (ADR 0004).
     #[cfg(target_os = "macos")]
     if !crate::locked_use::navigation_is_covered()?
         && drives_desktop(daemon.platform().as_ref())
@@ -523,8 +534,23 @@ pub(crate) fn session_app(
     }
 }
 
+/// Whether a process of the desktop app a session lives in runs on this Mac
+/// (any of the provider's apps: ChatGPT or Codex for Codex). Read only;
+/// nothing here starts the app (ADR 0005).
+#[cfg(target_os = "macos")]
+pub(crate) fn session_app_running(agent: &AgentService, session: &str) -> bool {
+    use muster_platform::macos::native_app::{app_pids, profiles};
+    let Some((app, _)) = session_app(agent, session) else {
+        return false;
+    };
+    profiles()
+        .into_iter()
+        .filter(|profile| profile.app.provider == app.app.provider)
+        .any(|profile| !app_pids(profile).is_empty())
+}
+
 /// How long input that could reach the app a session lives in has been
-/// quiet (ADR 0115). Every local input counts while that app is unknown or
+/// quiet (ADR 0006). Every local input counts while that app is unknown or
 /// not running.
 #[cfg(target_os = "macos")]
 pub fn session_input_idle(agent: &AgentService, session: &str) -> impl Fn() -> Duration + use<> {
@@ -727,6 +753,8 @@ pub async fn set_chat_mode(
 
 pub(crate) enum NativePreparation {
     Send,
+    /// Answers to a question card (`AgentRespondRequest.answers`).
+    Answer,
     Inspect,
     Other,
 }
@@ -737,8 +765,10 @@ pub(crate) async fn prepare_native_request(
     session: &str,
     action: NativePreparation,
 ) -> Result<(), crate::Error> {
+    // A Windows host's Codex adapter sends and answers question cards
+    // through the thread's own window, and does nothing else (ADR 0005).
     #[cfg(windows)]
-    if matches!(action, NativePreparation::Send)
+    if matches!(action, NativePreparation::Send | NativePreparation::Answer)
         && drives_desktop(daemon.platform().as_ref())
         && agent
             .session(session)
@@ -747,10 +777,11 @@ pub(crate) async fn prepare_native_request(
     {
         if !agent.retains_native_controller(session) {
             let source = agent.send_receipt_source(session);
+            let questions = agent.question_source(session);
             let id = session.to_owned();
             let pending = agent.desktop_write_guard(session);
             let controller = muster_agent::control_guard::spawn_blocking(move || {
-                muster_platform::attach_code(id, source, pending)
+                muster_platform::attach_code(id, source, questions, pending)
             })
             .await
             .map_err(|_| {
@@ -772,7 +803,7 @@ pub(crate) async fn prepare_native_request(
 }
 
 /// The Codex thread a prompt continues in Muster's own `codex app-server`
-/// child (ADR 0515): Shared Rust decides from what this Mac shows, whether
+/// child (ADR 0005): Shared Rust decides from what this Mac shows, whether
 /// a Codex app process runs and who has the thread's writer lock or rollout
 /// open. `Ok(None)` leaves the prompt on its route. A thread another
 /// process has open is refused before anything is sent, as before, with
@@ -829,7 +860,7 @@ pub(crate) async fn closed_app_thread(
 /// Select and verify the requested native session through Accessibility.
 /// Never create an owned provider CLI when the desktop is unavailable; a
 /// Codex thread whose app is closed and that no other process has open was
-/// already sent to Muster's own child before this (ADR 0515).
+/// already sent to Muster's own child before this (ADR 0005).
 /// A platform without desktop Accessibility selects nothing: only a
 /// controller attached in-process (by an embedder or a test) can act.
 pub async fn ensure_native(
@@ -908,7 +939,7 @@ pub async fn ensure_native(
             .ok_or_else(|| crate::Error::NotFound(session.into()))?;
         // Whether the session's app has a profile but no running process:
         // then the refusal names the app and the session's origin (ADR
-        // 0445) instead of the generic words below.
+        // 0007) instead of the generic words below.
         let mut app_closed = false;
         for profile in profiles() {
             if profile.app.provider != target.provider {
@@ -1042,9 +1073,11 @@ mod queue_tests {
         })
         .await
         .unwrap();
+        // Released once the worker is idle; a loaded CI runner can take
+        // longer than a moment to get there.
         assert!(
             queues
-                .acquire(ChatApp::Claude.profile(), Duration::from_millis(100))
+                .acquire(ChatApp::Claude.profile(), Duration::from_secs(2))
                 .await
                 .is_ok()
         );
@@ -1165,7 +1198,7 @@ async fn installed_dots_catalog_read_only() {
 #[ignore = "requires installed Orca"]
 async fn installed_orca_rpc_read_only() {
     use muster_agent::orca_ide;
-    // Orca's control is always on (ADR 0502); this test only reads.
+    // Orca's control is always on (ADR 0011); this test only reads.
     let host = SignedApp::new(muster_core::apps::app("orca-ide").unwrap().requirement());
     let agent = AgentService::start(muster_agent::AgentConfig {
         codex_home: None,

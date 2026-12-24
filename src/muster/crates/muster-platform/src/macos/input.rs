@@ -2,7 +2,7 @@
 //! advance, so a change between snapshot and write means a person touched
 //! the machine and the write must not go ahead.
 //!
-//! Native writes to one app count only input that could reach it (ADR 0115):
+//! Native writes to one app count only input that could reach it (ADR 0006):
 //! this adapter reads which app has keyboard focus and whose window is under
 //! the pointer, and `muster_agent::local_input` decides. Locked Use keeps the
 //! Mac-wide counters.
@@ -80,7 +80,7 @@ fn count(types: &[u32]) -> u64 {
 
 /// The longest idle time [`user_input_idle`] reports; a longer one reads as
 /// this. A consumer that compares it with a clock must read this value as
-/// "at least this long", not as a time (ADR 0448).
+/// "at least this long", not as a time (ADR 0017).
 pub const USER_INPUT_IDLE_CAP: Duration = Duration::from_secs(86_400);
 
 fn idle_of(types: &[u32]) -> Duration {
@@ -188,7 +188,7 @@ fn under_pointer() -> Owner {
 /// server shows on screen now, and how many it holds off screen: on
 /// another Space, in full screen elsewhere, minimized or ordered out.
 /// Counts only; reading owners, layers and bounds needs no Screen
-/// Recording permission and no title is read (ADR 0414). `None` when the
+/// Recording permission and no title is read (ADR 0006). `None` when the
 /// window server gave no list.
 pub(super) fn window_server_windows(pid: u32) -> Option<(usize, usize)> {
     // SAFETY: returns a +1 array or NULL.
@@ -304,7 +304,7 @@ pub fn target_input_generation(pid: u32) -> u64 {
 }
 
 /// Keep sampling for `pid` until `until`, so a generation of it read now
-/// still compares input by input that long after (ADR 0534): past
+/// still compares input by input that long after (ADR 0024): past
 /// [`local_input::WATCH`] the gap rule would count input anywhere.
 pub fn keep_target_watched(pid: u32, until: Instant) {
     local_input::keep_until(pid, until);
@@ -330,10 +330,27 @@ pub fn target_input_idle(pids: &[u32]) -> Duration {
     )
 }
 
-fn focused_window() -> Option<Element> {
-    Element::system_wide()
-        .element("AXFocusedApplication")?
-        .element("AXFocusedWindow")
+fn focused_window(covered_project: Option<u32>) -> Option<Element> {
+    match Element::system_wide().element_result("AXFocusedApplication") {
+        Ok(app) => app.element("AXFocusedWindow"),
+        // kAXErrorCannotComplete or kAXErrorNoValue under the display cover.
+        Err(-25204 | -25212) => {
+            let pid = covered_project?;
+            let app = Element::application(pid);
+            let windows = Element::elements_of(&app.attribute("AXWindows")?);
+            let focused = app.element("AXFocusedWindow")?;
+            muster_agent::native_runtime::covered_project_window(
+                pid,
+                super::events::foreground_owner(),
+                app.bool("AXFrontmost") == Some(true),
+                &windows,
+                app.element("AXMainWindow").as_ref(),
+                Some(&focused),
+            )
+            .then_some(focused)
+        }
+        Err(_) => None,
+    }
 }
 
 fn window_sample(window: &Element) -> local_input::WindowSample {
@@ -355,13 +372,14 @@ fn window_sample(window: &Element) -> local_input::WindowSample {
 
 /// Bound to the actual focus window across observations and AX writes.
 pub struct QuietWindow {
+    covered_project: Option<u32>,
     window: Element,
     clock: Mutex<local_input::WindowQuiet>,
 }
 
 impl QuietWindow {
     fn observe(&self) -> Result<bool, muster_agent::Error> {
-        if focused_window().as_ref() != Some(&self.window) {
+        if focused_window(self.covered_project).as_ref() != Some(&self.window) {
             return Err(muster_agent::Error::Conflict(
                 "The foreground window changed".into(),
             ));
@@ -389,7 +407,18 @@ impl QuietWindow {
 }
 
 pub async fn quiet_foreground(expected_pid: u32) -> Result<QuietWindow, muster_agent::Error> {
-    let window = focused_window()
+    quiet_window(expected_pid, None).await
+}
+
+pub(super) async fn quiet_covered_project(pid: u32) -> Result<QuietWindow, muster_agent::Error> {
+    quiet_window(pid, Some(pid)).await
+}
+
+async fn quiet_window(
+    expected_pid: u32,
+    covered_project: Option<u32>,
+) -> Result<QuietWindow, muster_agent::Error> {
+    let window = focused_window(covered_project)
         .filter(|w| w.pid() == Some(expected_pid))
         .ok_or_else(|| {
             muster_agent::Error::Conflict("The foreground window is unavailable".into())
@@ -397,6 +426,7 @@ pub async fn quiet_foreground(expected_pid: u32) -> Result<QuietWindow, muster_a
     let first = window_sample(&window);
     let idle = idle_of(&KEY_TYPES).min(idle_of(&POINTER_TYPES));
     let watch = QuietWindow {
+        covered_project,
         window,
         clock: Mutex::new(local_input::WindowQuiet::new(first, idle)),
     };

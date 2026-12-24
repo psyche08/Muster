@@ -19,6 +19,7 @@ pub mod ghostty;
 mod handoff;
 pub mod hidden_launch;
 pub mod input;
+pub mod keychain;
 pub mod local_socket;
 pub mod lock;
 pub mod monitors_client;
@@ -33,12 +34,13 @@ pub mod pasteboard;
 pub mod pasteboard_client;
 pub mod procs;
 pub mod remote_display;
+pub mod screen_recording;
 #[cfg(feature = "sep")]
 pub mod sep;
 pub mod session_signals;
 mod session_window;
 pub mod terminal_process;
-pub mod vision;
+pub mod terminate;
 
 mod cover;
 pub mod locked_use;

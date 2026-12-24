@@ -1,8 +1,9 @@
-//! Settings › Integrations › AX agent (ADR 0534 D5): the LLM endpoint the
+//! Settings › Integrations › AX agent (archived ADR 0534 D5): the LLM endpoint the
 //! AX agent addon reaches through musterd's loopback gateway, and the apps
-//! it may drive. The settings live with this Mac's musterd, as the vision
-//! settings do (ADR 0116): the API key goes out once in SAVE and never comes
-//! back, and a shell never asks for a session, whose token is the addon's.
+//! it may drive. The settings live with this Mac's musterd, as the voice
+//! input settings do (ADR 0010): the API key goes out once in SAVE and never
+//! comes back, and a shell never asks for a session, whose token is the
+//! addon's.
 
 use super::*;
 use crate::daemon_text::Shown;
@@ -20,7 +21,7 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::AxAgentRequest)
     spawn(ctx, async move {
         let result = call(&client, request).await;
         // A change that failed may still have changed something: musterd
-        // deletes a key before it writes a new API root (ADR 0534 D3). The
+        // deletes a key before it writes a new API root (archived ADR 0534 D3). The
         // settings are read again, so the page shows what musterd holds
         // next to the failure.
         let now = match &result {
@@ -108,6 +109,38 @@ pub(super) fn apply_result(
     }
 }
 
+/// Fills in an AX agent that was never set up from a gateway running on
+/// this Mac, CatBoss before Magpie (ADR 0024 §5), once per run.
+pub(super) fn fill_from_gateway(state: &mut State, ctx: &Ctx) {
+    if let Some(fill) = gateway_fill(state) {
+        request(state, ctx, fill);
+    }
+}
+
+/// The USE_GATEWAY to send, or None. Only for settings musterd could read
+/// that hold no key and the default endpoint, and only once: musterd
+/// checks again under its lock (`if_unset`) and never fills settings in a
+/// second time, so an owner who moved away is not moved back.
+fn gateway_fill(state: &mut State) -> Option<v1::AxAgentRequest> {
+    let status = &state.ax_agent;
+    let unset = status.supported
+        && status.settings == v1::ax_agent_status::Settings::Readable as i32
+        && !status.key_stored
+        && !status.busy
+        && status.base_url == muster_agent::ax_agent::DEFAULT_BASE_URL;
+    if state.embedded || state.ax_agent_gateway_asked || !unset {
+        return None;
+    }
+    let gateway = status.gateways.first()?.name.clone();
+    state.ax_agent_gateway_asked = true;
+    Some(v1::AxAgentRequest {
+        action: Action::UseGateway as i32,
+        gateway,
+        if_unset: true,
+        ..Default::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +165,8 @@ mod tests {
             auth: Some("bearer".into()),
             api_key: "sk-test".into(),
             session_token: "token".into(),
+            gateway: "catboss".into(),
+            if_unset: true,
         }
     }
 
@@ -144,6 +179,76 @@ mod tests {
             apps: vec!["com.example.notes".into()],
             ..Default::default()
         }
+    }
+
+    /// Settings never set up are filled in from the first gateway found,
+    /// once; set-up settings, unreadable ones and a phone never are.
+    #[test]
+    fn a_found_gateway_fills_in_unset_settings_once() {
+        let catboss = v1::AxAgentGateway {
+            name: "catboss".into(),
+            label: "CatBoss".into(),
+            base_url: "http://127.0.0.1:3425".into(),
+        };
+        let magpie = v1::AxAgentGateway {
+            name: "magpie".into(),
+            label: "Magpie".into(),
+            base_url: "http://127.0.0.1:4000".into(),
+        };
+        let unset = v1::AxAgentStatus {
+            key_stored: false,
+            apps: Vec::new(),
+            gateways: vec![catboss.clone(), magpie],
+            ..supported()
+        };
+        let mut state = fixtures::desktop();
+        state.ax_agent = unset.clone();
+        assert_eq!(
+            gateway_fill(&mut state),
+            Some(v1::AxAgentRequest {
+                action: Action::UseGateway as i32,
+                gateway: "catboss".into(),
+                if_unset: true,
+                ..Default::default()
+            })
+        );
+        assert_eq!(gateway_fill(&mut state), None);
+
+        let set_up = [
+            v1::AxAgentStatus {
+                key_stored: true,
+                ..unset.clone()
+            },
+            v1::AxAgentStatus {
+                base_url: "https://gateway.example.com".into(),
+                ..unset.clone()
+            },
+            v1::AxAgentStatus {
+                settings: v1::ax_agent_status::Settings::StoreFailed as i32,
+                ..unset.clone()
+            },
+            v1::AxAgentStatus {
+                gateways: Vec::new(),
+                ..unset.clone()
+            },
+            v1::AxAgentStatus {
+                busy: true,
+                ..unset.clone()
+            },
+            v1::AxAgentStatus {
+                supported: false,
+                ..unset.clone()
+            },
+        ];
+        for status in set_up {
+            let mut state = fixtures::desktop();
+            state.ax_agent = status.clone();
+            assert_eq!(gateway_fill(&mut state), None, "{status:?}");
+            assert!(!state.ax_agent_gateway_asked);
+        }
+        let mut phone = State::new(true, Some("phone".into()));
+        phone.ax_agent = unset;
+        assert_eq!(gateway_fill(&mut phone), None);
     }
 
     /// ALLOW and REMOVE send only the apps named, as typed but trimmed,
@@ -351,8 +456,8 @@ mod tests {
         );
     }
 
-    /// Opening Settings asks this Mac's musterd for the page, as the vision
-    /// settings do, and the shell's intent reaches the same request: a save
+    /// Opening Settings asks this Mac's musterd for the page, as the voice
+    /// input settings do, and the shell's intent reaches the same request: a save
     /// while that GET runs is asked to wait. A phone never asks.
     #[tokio::test]
     async fn opening_settings_asks_musterd_for_the_page() {

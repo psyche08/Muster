@@ -1,4 +1,4 @@
-// OS adapters only: the black gamma table of the Locked Use cover (ADR 0223).
+// OS adapters only: the black gamma table of the Locked Use cover (ADR 0004).
 // Rust decides which display is blackened and which gets the black panel.
 //
 // A display's transfer table maps every pixel value to an output level. An

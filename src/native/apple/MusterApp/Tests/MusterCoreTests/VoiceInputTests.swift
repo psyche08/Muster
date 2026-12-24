@@ -1,8 +1,11 @@
+// VoiceRecorder needs AVFoundation and SwiftUI, so these run on Apple
+// platforms only.
+#if canImport(SwiftUI)
 import XCTest
 import MusterCore
 @testable import MusterUI
 
-/// ADR 0377: the composer's microphone stays under the composer's control.
+/// ADR 0010: the composer's microphone stays under the composer's control.
 final class VoiceInputTests: XCTestCase {
     /// A permission answer held by the test.
     private final class Prompt: @unchecked Sendable {
@@ -36,7 +39,7 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertFalse(delivered)
     }
 
-    /// ADR 0503: a clip this device recognizes needs the Speech Recognition
+    /// ADR 0010: a clip this device recognizes needs the Speech Recognition
     /// permission before anything is recorded; refused, nothing records and
     /// the composer says why. A refused microphone never asks for it.
     @MainActor
@@ -101,3 +104,4 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertFalse(VoiceSlot.take("", by: first))
     }
 }
+#endif

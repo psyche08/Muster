@@ -13,7 +13,7 @@ pub fn walk_pruned<N: Clone + PartialEq>(
 }
 
 /// `walk_pruned` for a walk that can be made to wait between two nodes
-/// (ADR 0343 D1). `waited` is called before each node, may block, and
+/// (archived ADR 0343 D1). `waited` is called before each node, may block, and
 /// returns the total time the walk has spent waiting so far; that time is
 /// neither charged to `budget` nor reported as the walk's.
 pub fn walk_pruned_paced<N: Clone + PartialEq>(

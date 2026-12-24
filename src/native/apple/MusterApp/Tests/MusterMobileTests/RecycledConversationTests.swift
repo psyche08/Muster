@@ -53,7 +53,7 @@ final class RecycledConversationTests: XCTestCase {
         (view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame.minY ?? -9999) - view.contentOffset.y
     }
     /// The conversation menu's raw-text switch must redraw the conversation
-    /// that is open, as reopening it does (ADR 0392 device acceptance).
+    /// that is open, as reopening it does (ADR 0010 device acceptance).
     func testRawTextSwitchRedrawsTheOpenConversation() throws {
         let defaults = UserDefaults.standard, key = ConversationRendering.preferenceKey
         let saved = defaults.object(forKey: key)
@@ -301,7 +301,7 @@ final class RecycledConversationTests: XCTestCase {
         var work = Muster_App_ChatBlock(); work.id = "work"; work.kind = "working"
         work.title = "Working"; work.defaultExpanded = true
         work.children = [value.timeline[0]]
-        // A running turn's title ticks every second (ADR 0411); its measured
+        // A running turn's title ticks every second (ADR 0010); its measured
         // height must not change while it does.
         work.progress.startedUnix = UInt64(Date().timeIntervalSince1970) - 59
         work.progress.tokensLabel = "3.4k tokens"

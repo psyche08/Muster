@@ -5,38 +5,76 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+# "Release record" below means that version's section in docs/RELEASES.md.
 ANCHOR = "83af86ad489cdd4915827cfa1ba285f0f75bcb6d"  # First-parent integration of 1.2.0 (139).
 MAIN_BASE = "fa0922ca08b5a0785102b9ff32c9b4e0e81db88e"  # Main baseline when the integration PR was prepared.
-MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0372).
-PRE_150 = "94f9cdeb5dc7775b4e57a0b7df9e4623aae4e7a7"  # Parent of the 1.5.0 integration (ADR 0402).
-PRE_160 = "1e42c76f4e3cf1c1169f32a9b8f3d96653c8d436"  # Parent of the 1.6.0 integration on main (ADR 0403).
-PRE_161 = "8e561a11db6a21eacc7b079180ecc26aeb422b85"  # Parent of the 1.6.1 integration on main (ADR 0407).
-PRE_170 = "8d2b4d84e3239b97e7de9ee6ec8cdc0dc74d052e"  # Parent of the 1.7.0 integration on main (ADR 0453).
-PRE_171 = "50c5f81cc707a9c34fcc5155da574aea6523cae7"  # Parent of the 1.7.1 integration on main (ADR 0464).
-PRE_172 = "1fb33727374901f4e4383c98737c745b712a3da4"  # Parent of the 1.7.2 integration (ADR 0466).
-PRE_180 = "82a1cf19dafd5f272d0b2a31734cdbd0dc9769be"  # Parent of 1.8.0 (ADR 0488).
-PRE_181 = "d8966da22195765d916f0fffa53ccd4d08af7ac2"  # Parent of 1.8.1 (ADR 0490).
-PRE_182 = "6f4cfc2612f18f7ad230c04bc70ab917f63834c6"  # Parent of 1.8.2 (ADR 0499).
-PRE_183 = "f5ebc1f1698c09a9704af76d3841c7a06cf803d6"  # Parent of 1.8.3 (ADR 0500).
-PRE_190 = "469f9332782070fd2d9f7288ea4d94019c337c5c"  # Parent of 1.9.0 (ADR 0511).
-PRE_191 = "e6b60aeffbcfccf7a64aaea88522e4a4c5abdf14"  # Parent of 1.9.1 (ADR 0518).
-PRE_192 = "3cb5792e8fdcc1904537f8c82fbc505397b67632"  # Parent of 1.9.2 (ADR 0523, moved for the HarmonyOS link fix).
-# Product-version milestones, newest first: the first integration after each
-# commit on its first-parent line takes that number, later ones advance the patch.
-MILESTONES = ((PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
+MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0021).
+PRE_150 = "94f9cdeb5dc7775b4e57a0b7df9e4623aae4e7a7"  # Parent of the 1.5.0 integration (the 1.5.0 release record).
+PRE_160 = "1e42c76f4e3cf1c1169f32a9b8f3d96653c8d436"  # Parent of the 1.6.0 integration on main (the 1.6.0 release record).
+PRE_161 = "8e561a11db6a21eacc7b079180ecc26aeb422b85"  # Parent of the 1.6.1 integration on main (the 1.6.1 release record).
+PRE_170 = "8d2b4d84e3239b97e7de9ee6ec8cdc0dc74d052e"  # Parent of the 1.7.0 integration on main (the 1.7.0 release record).
+PRE_171 = "50c5f81cc707a9c34fcc5155da574aea6523cae7"  # Parent of the 1.7.1 integration on main (the 1.7.1 release record).
+PRE_172 = "1fb33727374901f4e4383c98737c745b712a3da4"  # Parent of the 1.7.2 integration (the 1.7.2 release record).
+PRE_180 = "82a1cf19dafd5f272d0b2a31734cdbd0dc9769be"  # Parent of 1.8.0 (the 1.8.0 release record).
+PRE_181 = "d8966da22195765d916f0fffa53ccd4d08af7ac2"  # Parent of 1.8.1 (the 1.8.1 release record).
+PRE_182 = "6f4cfc2612f18f7ad230c04bc70ab917f63834c6"  # Parent of 1.8.2 (the 1.8.2 release record).
+PRE_183 = "f5ebc1f1698c09a9704af76d3841c7a06cf803d6"  # Parent of 1.8.3 (the 1.8.3 release record).
+PRE_190 = "469f9332782070fd2d9f7288ea4d94019c337c5c"  # Parent of 1.9.0 (the 1.9.0 release record).
+PRE_191 = "e6b60aeffbcfccf7a64aaea88522e4a4c5abdf14"  # Parent of 1.9.1 (the 1.9.1 release record).
+PRE_192 = "3cb5792e8fdcc1904537f8c82fbc505397b67632"  # Parent of 1.9.2 (the 1.9.2 release record, moved for the HarmonyOS link fix).
+PRE_193 = "c60ed842f5fac1150d708851518756679e53eb98"  # Parent of 1.9.3 (the 1.9.3 release record).
+PRE_194 = "040310fc411eb2fdfa0594ad57cd35a302c06d2c"  # Parent of the 1.9.4 version stamp.
+# The correction applies after this commit, without renumbering prior builds.
+PRE_194_RESTAMP = "a44b01b4a77c260e281e0ccd02bc587ec62148bc"
+PRE_195 = "b4dd6da4e63b81c86f6959ff2383b2da817c7bd2"  # Parent of the 1.9.5 version stamp.
+PRE_196 = "04b7192f95cf4fcb230c5e6a3eb2d1bb5fe298dc"  # Parent of the 1.9.6 integration.
+PRE_197 = "253f2a9e51727dabf673014d7f2a98d7c7601a57"  # Parent of the 1.9.7 integration.
+# The 1.9.7 tag spent build 335 before the branch merged into main.
+INTEGRATION_197 = "341848edaff0e0cb29b0ad5f3ef69f46eac82e11"
+PRE_26_12_13 = "541f932921e381f3508f88943511c667bab8d32e"  # Parent of the 26.12.13 integration.
+# Newest first. New milestones hold their product label until explicitly changed.
+MILESTONES = ((PRE_26_12_13, "26.12.13"), (PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
+HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 
 
 def version_string(number):
+    # Keep explicit multi-digit labels independent of the old decimal counter.
+    if isinstance(number, str):
+        return number
     major, digits = divmod(number, 100)
     minor, patch = divmod(digits, 10)
     return f"{major}.{minor}.{patch}"
+
+
+def product_number(history, distance, step):
+    for baseline, number in MILESTONES:
+        if baseline in history and history.index(baseline) + step > 0:
+            return number
+    for baseline, number in HISTORICAL_MILESTONES:
+        if baseline in history:
+            since_baseline = history.index(baseline) + step
+            if since_baseline > 0:
+                return number + since_baseline - 1
+    return 120 + distance + step
+
+
+def build_number(history, distance, step):
+    # Build 344 was installed for validation before the 26.12.13 integration.
+    if PRE_26_12_13 in history:
+        since = history.index(PRE_26_12_13) + step
+        if since > 0:
+            return 344 + since
+    if INTEGRATION_197 in history:
+        return 336 + history.index(INTEGRATION_197) + step
+    return 139 + distance + step
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--stamp-next", action="store_true", help="prepare metadata for the next commit")
+    mode.add_argument("--build-number", action="store_true", help="print the shared Apple and Windows build number")
     mode.add_argument("--check", action="store_true", help="verify metadata at HEAD")
     args = parser.parse_args()
     def git(*arguments):
@@ -52,18 +90,13 @@ def main():
     else:
         parser.error("no integrated desktop release anchor in this history")
     step = int(args.stamp_next)
-    build = 139 + distance + step
-    product_number = 120 + distance + step
-    for baseline, number in MILESTONES:
-        if baseline in history:
-            since_baseline = history.index(baseline) + step
-            if since_baseline > 0:
-                product_number = number + since_baseline - 1
-                break
-    version = version_string(product_number)
+    build = build_number(history, distance, step)
+    version = version_string(product_number(history, distance, step))
     if args.stamp_next or args.check:
         fields = {
-            Path("src/native/windows/Muster.csproj"): [(r"(<Version>)[\d.]+(</Version>)", version, 1)],
+            Path("src/native/windows/Muster.csproj"): [
+                (r"(<Version>)[\d.]+(</Version>)", version, 1),
+                (r"(<MusterBuildNumber>)\d+(</MusterBuildNumber>)", build, 1)],
             APPLE / "project.yml": [(r'(MARKETING_VERSION: ")[\d.]+(")', version, 1),
                                     (r'(CURRENT_PROJECT_VERSION: ")\d+(")', build, 1)],
             APPLE / "Muster.xcodeproj/project.pbxproj": [
@@ -86,7 +119,7 @@ def main():
             parser.error("version metadata is stale in " + ", ".join(map(str, changes)))
         for path, data in changes.items():
             (ROOT / path).write_bytes(data)
-    print(version)
+    print(build if args.build_number else version)
 
 
 if __name__ == "__main__":

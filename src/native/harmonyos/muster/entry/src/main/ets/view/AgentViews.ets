@@ -9,7 +9,7 @@ export struct AgentsView {
   @Param @Require core: MusterCore;
   @Param @Require vm: ViewModel;
   @Local refreshing: boolean = false;
-  /** The new-session form is open (ADR 0389). */
+  /** The new-session form is open (ADR 0020). */
   @Local creating: boolean = false;
 
   // ListItem builds its content lazily. Look up the current projection by key so a
@@ -40,7 +40,7 @@ export struct AgentsView {
     }
   }
 
-  /** One entry for every provider a device offers, CLI or desktop app (ADR 0389). */
+  /** One entry for every provider a device offers, CLI or desktop app (ADR 0020). */
   @Builder
   header() {
     Row({ space: 8 }) {
@@ -105,7 +105,8 @@ export struct AgentsView {
                     CatalogSessionRow({ core: this.core, row: this.rowsByKey.get(rowKey)!,
                       selected: this.vm.screen === pb.app.Screen.CHAT && this.vm.chat?.session?.id === this.rowsByKey.get(rowKey)?.session?.id &&
                         this.vm.chat?.deviceId === this.rowsByKey.get(rowKey)?.session?.deviceId,
-                      toggleFamily: (): void => this.catalog(pb.app.AgentCatalogAction.Kind.TOGGLE_FAMILY, rowKey) })
+                      toggleFamily: (): void => this.catalog(pb.app.AgentCatalogAction.Kind.TOGGLE_FAMILY, rowKey),
+                      endProcessOffered: (key: string): boolean => this.rowsByKey.get(key)?.canEndProcess === true })
                   }
                 }
               }, (rowKey: string): string => rowKey)
@@ -155,6 +156,8 @@ struct CatalogSessionRow {
   @Param @Require row: pb.app.IAgentCatalogRow;
   @Param selected: boolean = false;
   @Event toggleFamily: () => void = () => {};
+  /** Whether the catalog on screen still offers End process for a row key. */
+  @Event endProcessOffered: (key: string) => boolean = (): boolean => false;
 
   private organize(row: pb.app.IAgentCatalogRow, action: pb.v1.AgentOrganizeRequest.Action): void {
     this.core.send({ agentOrganize: { rowKey: row.key, action: action } });
@@ -172,6 +175,13 @@ struct CatalogSessionRow {
     if (row.session?.parentSessionId) {
       items.push({ value: row.session.parentTitle || $r('app.string.agents_parent_conversation'),
         action: (): void => this.core.openAgent(row.session?.parentSessionId ?? '', row.session?.deviceId ?? '') });
+    }
+    // Rust offers End process only for a row whose host says End would act
+    // now (ADR 0008).
+    if (row.canEndProcess === true) {
+      items.push({ value: $r('app.string.agents_end_process'), action: (): void =>
+        confirmEndProcess(this.getUIContext(), row.key ?? '', (key: string): boolean => this.endProcessOffered(key),
+          (key: string): void => this.core.agentEndProcess(key)) });
     }
     return items;
   }
@@ -200,6 +210,26 @@ struct CatalogSessionRow {
     .border({ width: { bottom: 0.5 }, color: $r('app.color.border') })
     .backgroundColor(this.selected ? $r('app.color.accent_soft') : Color.Transparent)
   }
+}
+
+/**
+ * End process asks first, with Cancel as the default (ADR 0008). It sends
+ * the row key captured when the question opened, and only while `offered`
+ * says the screen still offers that key (ADR 0019); Rust and the host check
+ * again before anything is signalled.
+ */
+export function confirmEndProcess(ui: UIContext, key: string, offered: (key: string) => boolean,
+  end: (key: string) => void): void {
+  if (key === '') return;
+  ui.showAlertDialog({
+    title: $r('app.string.agents_end_process_title'),
+    message: $r('app.string.agents_end_process_message'),
+    primaryButton: { value: $r('app.string.common_cancel'), defaultFocus: true, action: (): void => {} },
+    secondaryButton: { value: $r('app.string.agents_end_process'), fontColor: '#C62828',
+      action: (): void => {
+        if (offered(key)) end(key);
+      } },
+  });
 }
 
 @ComponentV2

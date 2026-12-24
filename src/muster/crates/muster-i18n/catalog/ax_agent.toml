@@ -1,5 +1,5 @@
-# The AX agent's settings in the app (update/ax_agent.rs, ADR 0534 D5,
-# ADR 0412). musterd's own messages for it are in ax.toml.
+# The AX agent's settings in the app (update/ax_agent.rs, archived ADR 0534 D5,
+# ADR 0018). musterd's own messages for it are in ax.toml.
 
 [busy]
 en = "Still working on the last AX agent request; please wait"

@@ -19,7 +19,7 @@ struct Fixture {
     observation: Observation,
 }
 
-/// ADR 0120: the grant arms the lease, for a phone and a desktop alike, and
+/// ADR 0004: the grant arms the lease, for a phone and a desktop alike, and
 /// the challenge stays one-shot and revocable while it runs.
 #[test]
 fn the_granted_scope_arms_one_challenge_once_and_revocation_still_stops_it() {
@@ -60,7 +60,7 @@ fn the_granted_scope_arms_one_challenge_once_and_revocation_still_stops_it() {
     }
 }
 
-/// ADR 0120: enrollment is no longer a precondition. A member the admin
+/// ADR 0004: enrollment is no longer a precondition. A member the admin
 /// granted `locked.control` opens a challenge with no key of its own.
 #[test]
 fn a_member_with_no_enrolled_key_still_opens_a_challenge() {
@@ -133,7 +133,7 @@ impl Fixture {
             phone,
             peer,
             roster,
-            // The switch is on by default (ADR 0524); these tests turn it
+            // The switch is on by default (ADR 0004); these tests turn it
             // on where they mean it.
             policy: LocalPolicy {
                 allow_locked_control: true,
@@ -440,7 +440,7 @@ fn delayed_presence_is_rejected_at_exact_deadline() {
     assert_eq!(f.gate.phase(), Phase::Relocking);
 }
 
-/// ADR 0120 removed the signature, not the binding: the challenge still names
+/// ADR 0004 removed the signature, not the binding: the challenge still names
 /// one principal and one exact set of claims, and an oversized signature field
 /// is still refused.
 #[test]
@@ -1340,7 +1340,7 @@ fn watchdog_witness_rejects_other_transaction_console_input_and_times() {
     assert!(f.action(f.peer, "turn-1", &[9; 32]).is_err());
 }
 
-/// ADR 0120: an inspection answers to the same grant as a write. It stays
+/// ADR 0004: an inspection answers to the same grant as a write. It stays
 /// scoped, single-use and revocable, and still binds no provider queue.
 #[test]
 fn desktop_inspection_is_scoped_single_use_and_revocable() {
@@ -1435,7 +1435,7 @@ fn a_renewal_runs_from_its_issue_and_is_used_once_by_its_requester() {
     };
     let deadline = renew(&mut f, &next, &signature).unwrap();
     assert_eq!(deadline, f.now - Duration::from_millis(9_000) + MAX_TTL);
-    // Used once; another requester or another session cannot renew. ADR 0120
+    // Used once; another requester or another session cannot renew. ADR 0004
     // left no signer to be wrong about.
     assert!(renew(&mut f, &next, &signature).is_err());
     let stranger = SoftSigner::generate();
@@ -2009,7 +2009,7 @@ fn a_scheduled_lease_takes_only_its_reserved_operation_and_no_key_arms_it() {
     assert_eq!(f.gate.phase(), Phase::Idle);
 }
 
-/// A dispatch grant's creation and a send to the session it bound (ADR 0199).
+/// A dispatch grant's creation and a send to the session it bound (ADR 0004).
 fn dispatch_reservations() -> [muster_core::scheduler_grant::Reservation; 2] {
     use muster_core::dispatch_grant::*;
     use muster_core::scheduler_grant::{Admission, Kind, Outcome};
@@ -2219,7 +2219,7 @@ impl Fixture {
     }
 }
 
-/// ADR 0511: the standing unlock is this Mac's own device lease, armed by
+/// ADR 0004: the standing unlock is this Mac's own device lease, armed by
 /// its local switches, kept until local input, and open to any member's
 /// operation on that member's own grants.
 #[test]
@@ -2326,7 +2326,7 @@ fn local_switches_and_a_locked_console_gate_a_standing_unlock() {
     }
 }
 
-/// ADR 0511: with the standing unlock on, a member's operation on a locked
+/// ADR 0004: with the standing unlock on, a member's operation on a locked
 /// Mac leaves it unlocked under the cover instead of relocking.
 #[test]
 fn a_members_lease_is_kept_as_a_standing_unlock_only_with_the_switch_on() {
@@ -2380,4 +2380,19 @@ fn the_standing_delay_is_clamped() {
     assert_eq!(at(0).delay(), Duration::from_secs(10));
     assert_eq!(at(300).delay(), Duration::from_secs(300));
     assert_eq!(at(u32::MAX).delay(), Duration::from_secs(24 * 60 * 60));
+}
+
+/// ADR 0004: after Locked Use locked the console again, the cover waits for
+/// the lock screen, never for an unlocked console, and never for long.
+#[test]
+fn the_cover_waits_for_the_lock_screen_only_after_a_relock() {
+    use muster_core::locked_use::{LOCK_SCREEN_WAIT, cover_waits_for_lock_screen as waits};
+    use std::time::Duration;
+    let soon = Duration::from_millis(100);
+    assert!(waits(true, Screen::Locked, false, soon));
+    assert!(!waits(true, Screen::Locked, true, soon));
+    assert!(!waits(true, Screen::Unlocked, false, soon));
+    assert!(!waits(true, Screen::Unknown, false, soon));
+    assert!(!waits(false, Screen::Locked, false, soon));
+    assert!(!waits(true, Screen::Locked, false, LOCK_SCREEN_WAIT));
 }

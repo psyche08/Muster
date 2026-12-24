@@ -3,8 +3,10 @@
 `muster-dsh-bridge` lets the Muster daemon on the same Mac drive DeepSeek
 Harness sessions without Accessibility. A phone can then send prompts,
 interrupt a turn, answer approvals and question cards, and see whether a
-turn is running or waiting. The decision is
-[ADR 0074](../../../../docs/adr/0074-deepseek-harness-plugin-control.md).
+turn is running or waiting. Muster also lists the app's sessions and reads
+their history only through this plugin. The decision is
+[ADR 0012](../../../../docs/adr/0012-deepseek-harness.md); how the pieces fit
+together is in [DEEPSEEK_HARNESS.md](../../../../docs/DEEPSEEK_HARNESS.md).
 
 It is a DeepSeek Harness bundle: a Cordis plugin that the app's desktop host
 loads in-process. It decides nothing. It adapts the app's own Host services
@@ -32,7 +34,7 @@ actions, install/update this plugin in the desktop profile as described below.
 Muster's native creation (`agent_native_create` with provider `deepseek`)
 uses `task.create.v1` too, in a session named from its ledger operation, and
 then sends its first message as a `prompt`
-([ADR 0167](../../../../docs/adr/0167-deepseek-harness-native-session-creation.md)).
+([ADR 0012](../../../../docs/adr/0012-deepseek-harness.md)).
 
 Approvals and question cards still appear in the app's window. Whichever
 side answers first wins, and an answer from Muster withdraws the window's
@@ -72,8 +74,9 @@ dsh plugin --profile desktop remove muster-dsh-bridge
 ```
 
 You can also turn it off or remove it on the app's **Plugins** page. Restart
-DeepSeek Harness. Its sessions stay viewable in Muster but can no longer be
-driven.
+DeepSeek Harness. Muster reads DeepSeek Harness sessions only through the
+plugin, so without it they are no longer listed, read or driven in Muster.
+They stay in the app.
 
 ## Security
 
@@ -114,7 +117,7 @@ This is an App adapter. Launching its host with the bundled launcher does not
 turn its sessions into Muster CLI sessions. Device RPCs, protobufs, scopes and
 the Apple ABI are unchanged. Model selection, queue editing and native
 attachments remain unavailable unless separately implemented and verified.
-See [ADR 0094](../../../../docs/adr/0094-local-plugin-contract-and-receipt-recovery.md).
+See [ADR 0005](../../../../docs/adr/0005-desktop-writers.md).
 
 ### Installed App acceptance on macOS
 
@@ -158,7 +161,7 @@ verify recovery with exactly one host send. This is not a physical phone test.
 ### Multica P0 contract probe
 
 `test/multica-contract-probe.mjs` is an explicit isolated installed-host probe
-(ADR 0149). It refuses any home outside `/private/tmp/muster-dsh-p0-*`.
+(ADR 0014). It refuses any home outside `/private/tmp/muster-dsh-p0-*`.
 Use a fresh `DSH_HOME`, a patch that inserts this fixture, and the installed App
 host with `--profile web --no-open --host 127.0.0.1 --port 0`, as above.
 Set `MUSTER_DSH_PROBE_MODE=create` on the first launch. The fixture records a

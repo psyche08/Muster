@@ -3,7 +3,7 @@
 //! This holds no console permit and never calls a controller or ledger.begin.
 //! A send settles on its confirmed ledger row. A desktop session creation
 //! also settles on its transcript receipt, the unique new session showing
-//! its first message, which it records in its own ledger row (ADR 0150).
+//! its first message, which it records in its own ledger row (ADR 0007).
 use super::*;
 use muster_proto::Message;
 
@@ -14,7 +14,7 @@ enum Awaited {
     /// sessions already there, which cannot be this creation's receipt.
     Create {
         request: v1::AgentNativeCreateRequest,
-        lookup: v1::AgentNativeCreateRequest,
+        lookup: Box<v1::AgentNativeCreateRequest>,
         baseline: Vec<String>,
     },
 }
@@ -42,7 +42,7 @@ impl Awaited {
     }
 
     /// How long, and how often, the receipt is looked for. A new session
-    /// gets the scheduler's read-only window (ADR 0097).
+    /// gets the scheduler's read-only window (ADR 0004).
     fn wait(&self) -> (Duration, Duration) {
         match self {
             Awaited::Send(_) => (Duration::from_secs(18), Duration::from_millis(100)),
@@ -84,7 +84,7 @@ impl ReceiptWait {
                 (
                     Awaited::Create {
                         request: request.clone(),
-                        lookup,
+                        lookup: Box::new(lookup),
                         baseline,
                     },
                     request.encode_to_vec(),

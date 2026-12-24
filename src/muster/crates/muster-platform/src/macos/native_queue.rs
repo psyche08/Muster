@@ -130,7 +130,7 @@ fn control(
     let mut elements = Vec::new();
     let mut nodes = Vec::new();
     // Queued messages wait in the transcript, never in a panel, and one
-    // file open in Claude's side panel filled the node limit (ADR 0307).
+    // file open in Claude's side panel filled the node limit (ADR 0006).
     let mut todo = vec![(web.clone(), None, false)];
     while let Some((element, parent, in_region)) = todo.pop() {
         if nodes.len() >= ax::MAX_NODES || started.elapsed() > ax::WALK_BUDGET {

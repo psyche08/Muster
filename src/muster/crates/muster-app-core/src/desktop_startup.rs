@@ -1,7 +1,7 @@
 //! One bounded startup path for the app's first look, its Start button and
 //! the user's retry. Native service APIs are narrow callbacks; what the app
 //! shows before its main page, readiness and recovery policy live here
-//! (ADR 0021, ADR 0227).
+//! (ADR 0018).
 //!
 //! On a Mac, launchd runs musterd from the system LaunchAgent
 //! `/Library/LaunchAgents/dev.linsheng.musterd.plist`. Writing that file is
@@ -130,7 +130,7 @@ pub enum Startup {
     Ready,
     /// musterd does not answer. If the managed shell has opted in, it
     /// prepares the service automatically, including macOS's own prompts.
-    /// An attach-only shell never starts a service (ADR 0405).
+    /// An attach-only shell never starts a service (ADR 0018).
     Start { needs_admin: bool, automatic: bool },
     /// musterd answers, but launchd does not run it from the system
     /// LaunchAgent. The app offers the move and may go on without it.
@@ -262,7 +262,7 @@ impl Coordinator {
         let startup = if !answering {
             // macOS can request its own administrator or owner approval
             // during automatic preparation; other platforms can still ask
-            // in their app before preparing (ADR 0405).
+            // in their app before preparing (ADR 0018).
             Startup::Start {
                 needs_admin,
                 automatic,
@@ -459,7 +459,7 @@ mod tests {
     }
 
     /// macOS opts in to automatic preparation, including installation if
-    /// required (ADR 0405). Other managed shells can continue to ask first.
+    /// required (ADR 0018). Other managed shells can continue to ask first.
     #[tokio::test]
     async fn a_managed_shell_can_opt_in_to_automatic_preparation() {
         let dir = tempfile::tempdir().unwrap();
@@ -500,7 +500,7 @@ mod tests {
 
     // Paused time: the listener appears 5 ms into a 20 ms budget on the
     // runtime's clock, so a starved test thread cannot push it past the
-    // deadline (ADR 0385).
+    // deadline (ADR 0001).
     #[tokio::test(start_paused = true)]
     async fn a_daemon_still_coming_up_is_waited_for() {
         let dir = tempfile::tempdir().unwrap();

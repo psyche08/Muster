@@ -2,7 +2,7 @@
 //! typed. A typed character or a named key becomes the key transitions a
 //! desktop viewer sends (Windows virtual-key codes with the GameStream
 //! modifier mask), so the host's own input method composes it exactly as it
-//! does for the Windows and macOS viewers (ADR 0349, 0387). Text composed on
+//! does for the Windows and macOS viewers (ADR 0016). Text composed on
 //! the phone, such as pinyin candidates or dictation, and clipboard text go
 //! as text. Each intent is queued whole or not at all: an input queue that
 //! overflows ends the session.

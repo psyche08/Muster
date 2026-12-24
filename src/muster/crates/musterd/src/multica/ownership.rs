@@ -16,7 +16,7 @@ pub(crate) fn ordinary(daemon: &Daemon, session: &str) -> Result<(), Error> {
 /// append-only, so that set answers exactly as the store would. Each
 /// provider's native store is resolved once for the whole pass. Make one
 /// for each pass, not one to keep: a later pass must read the revision
-/// again (ADR 0514).
+/// again (ADR 0009).
 pub(crate) struct Ownership {
     owners: Arc<OwnerSet>,
     device: String,

@@ -1,4 +1,4 @@
-//! Local server dashboard (ADR 0470). All operations are read-only.
+//! Local server dashboard (ADR 0015). All operations are read-only.
 use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};

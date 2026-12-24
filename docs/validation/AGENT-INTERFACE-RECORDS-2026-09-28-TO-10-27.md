@@ -254,7 +254,7 @@ prompt editors only when one is in the main landmark and all others have
 explicit auxiliary-pane ancestry. Unknown ancestry or two main editors still
 refuse. The selected editor's submit cannot come from a foreign editor's branch
 or an ancestor shared with it. Single-editor layouts remain compatible unless
-that editor is explicitly auxiliary. See [ADR 0062](../adr/0062-scoped-composers-and-send-preparation-outcomes.md).
+that editor is explicitly auxiliary. See [ADR 0005](../adr/0005-desktop-writers.md).
 
 ## Claude paginated question diagnosis (2026-10-02)
 
@@ -369,7 +369,7 @@ as transcript receipts. Its pre-press baseline retains both physical item IDs
 and available client-message IDs, so local-to-server migration of a known item
 does not establish a new submission. The client uses a separate display-only
 matcher for queued previews; a clipped preview cannot settle an unknown receipt.
-See [ADR 0063](../adr/0063-queue-receipts-use-provider-text-matching.md).
+See [ADR 0005](../adr/0005-desktop-writers.md).
 
 ## AX recordings on Mac-C (2026-10-03)
 
@@ -449,7 +449,7 @@ the signed Locked Use operation. The daemon rereads evidence before releasing
 exactly that token. If the provider confirmed it, release is refused to prevent
 duplicate delivery. A different token is refused with the current token.
 
-### Explicit delivery resolution (ADR 0061)
+### Explicit delivery resolution (ADR 0005)
 
 Codex user-record receipt matching accepts only equal-label HTTP(S) Markdown
 links as formatting of the original bare URL. It does not equate different
@@ -592,7 +592,7 @@ checks were created for this PR.
 
 ## Claude Submit activation and Codex approval labels (2026-10-22)
 
-See [ADR 0017](../adr/0017-claude-question-submit-activation.md). On Mac-A with
+See [ADR 0006](../adr/0006-accessibility-control.md). On Mac-A with
 Muster 1.0.79, a dedicated Mac-B answer operation returned applied after AXPress
 focused Submit, but the form and provider transcript did not advance. A separately
 authorized mouse retry produced the answer receipt. A new independent test also
@@ -616,7 +616,7 @@ is still pending. These source changes are not yet installed-device validation.
 
 ## Inputs cleared before every submission, and a quiet cover (2026-10-27)
 
-See [ADR 0055](../adr/0055-clear-every-input-before-a-submission.md). The daemon
+See [ADR 0005](../adr/0005-desktop-writers.md). The daemon
 logs of all three Macs were read for every failed send and answer. A draft left
 in an editor was the largest cause: a write over it is merged by Electron's rich
 editors instead of replacing it, so the composer held the old draft *and*
@@ -666,7 +666,7 @@ have not been accepted on an installed build.
 
 ## Session scans skip transcripts; control scans retry a vanished node (2026-10-27)
 
-See [ADR 0056](../adr/0056-bounded-scans-skip-transcripts-and-retry-vanished-nodes.md).
+See [ADR 0009](../adr/0009-session-catalog.md).
 The last live "incomplete scan" refusals in the device logs had two causes. The
 session scan walked into every open conversation's transcript, so with five
 Codex views open on Mac-B it reached the 4,096-node ceiling in 363 ms after it
@@ -686,7 +686,7 @@ unit coverage only; not yet accepted on an installed build.
 
 ## Several windows on one conversation (2026-10-27)
 
-See [ADR 0058](../adr/0058-duplicate-views-use-the-main-window.md). The Codex app
+See [ADR 0010](../adr/0010-conversation-view.md). The Codex app
 opens a window per thread activation, and Mac-B's ChatGPT app held nine
 windows, three on the same thread; every send to that thread was refused as
 "more than one view shows this session". When several views show the target,

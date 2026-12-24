@@ -1,4 +1,4 @@
-//! A standing local dispatch grant (ADR 0199): a named local service creates
+//! A standing local dispatch grant (ADR 0004): a named local service creates
 //! sessions under its granted roots and sends to the sessions its own
 //! creations bound. On a locked Mac each operation runs under this Mac's own
 //! scheduled Locked Use lease; on an unlocked one, on the scheduler's quiet
@@ -991,7 +991,7 @@ mod tests {
 /// How a settled operation is logged. The reason a send was not started, or
 /// why its outcome is unknown, used to reach only the requester: a Locked Use
 /// quarantine refused nine locked dispatches in 13 minutes on 2026-11-25 with
-/// nothing in the log but "settled not started" (ADR 0308).
+/// nothing in the log but "settled not started" (ADR 0004).
 fn settled_note(outcome: &Outcome) -> String {
     match outcome {
         Outcome::Applied(_) => "applied".into(),

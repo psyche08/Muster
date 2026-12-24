@@ -53,13 +53,15 @@ internal sealed class Core : IDisposable
     static extern void muster_core_free(nint core);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     static extern void muster_desktop_update_startup();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    static extern byte muster_desktop_take_update_restart();
     /// Installer lifecycle hooks; Program runs them before any window or runtime.
     internal static void DesktopUpdateStartup() => muster_desktop_update_startup();
     Platform platform;
     nint handle;
     readonly bool attachOnly;
     readonly string? fixtureSocket;
-    // The language Rust text uses: the one this desktop's catalog resolved (ADR 0412).
+    // The language Rust text uses: the one this desktop's catalog resolved (ADR 0018).
     string locale = L.T("core_locale");
     bool localeSet;
     public string Socket => fixtureSocket ?? Path.Combine(attachOnly ? InstalledDirectory : StateDirectory, "musterd.sock");
@@ -107,10 +109,12 @@ internal sealed class Core : IDisposable
     {
         muster_log_init_file(3);
         SetStartupLocale();
-        int phase = muster_desktop_check(Socket, (byte)(attachOnly ? 0 : 1), 0, attachOnly ? null : Inspect, out var error);
+        byte automatic = attachOnly ? (byte)0 : muster_desktop_take_update_restart();
+        int phase = muster_desktop_check(Socket, (byte)(attachOnly ? 0 : 1), automatic, attachOnly ? null : Inspect, out var error);
         return phase switch
         {
             0 => false,
+            33 when !attachOnly => false, // Start with automatic preparation (muster.h).
             1 when fixtureSocket != null => throw new InvalidOperationException(L.T("core_isolated_daemon_unavailable")),
             1 when attachOnly => throw new InvalidOperationException(L.T("core_start_installed_service")),
             1 => true,

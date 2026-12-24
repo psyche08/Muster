@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Sign a desktop update feed with an offline P-256 release key; never copy the key.
 
-Velopack feeds (releases.<channel>.json) and the Windows Installer patch feed
-(msi.win-x64.json, written by msi-feed.py; ADR 0418) are signed the same way:
+Velopack feeds (releases.<channel>.json) and the Windows Installer feed
+(msi.win-x64.json, written by msi-feed.py; ADR 0021) are signed the same way:
 P-256/SHA-256 over UTF8(file name) + LF + the exact JSON bytes.
 """
 import argparse
@@ -15,10 +15,13 @@ import tempfile
 parser = argparse.ArgumentParser()
 parser.add_argument('feed', type=Path)
 parser.add_argument('--key', type=Path, required=True)
+parser.add_argument('--managed-only', action='store_true', help='authorize an MSI update without Authenticode')
 args = parser.parse_args()
 MSI_FEED = 'msi.win-x64.json'
+if args.managed_only and args.feed.name != MSI_FEED:
+    parser.error('--managed-only applies only to the MSI feed')
 if args.feed.name not in {f'releases.{p}.json' for p in ('osx-arm64', 'osx-x64', 'win-arm64', 'win-x64')} | {MSI_FEED}:
-    parser.error('expected a platform/architecture release feed or the MSI patch feed')
+    parser.error('expected a platform/architecture release feed or the MSI feed')
 data = args.feed.read_bytes()
 feed = json.loads(data)
 
@@ -38,10 +41,10 @@ if args.feed.name == MSI_FEED:
     msi_feed = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(msi_feed)
     try:
-        msi_feed.check(feed, args.feed.parent)
+        msi_feed.check(feed, args.feed.parent, managed_only=args.managed_only)
     except ValueError as error:
         parser.error(str(error))
-    count = len(feed['patches'])
+    count = 1
 else:
     # Only full packages are allowed by the updater. Publish packages before feed.
     for asset in feed['Assets']:

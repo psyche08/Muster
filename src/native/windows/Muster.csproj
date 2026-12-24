@@ -13,10 +13,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Muster</AssemblyName>
     <!-- Strings.resx is English, read from Muster.exe; Strings.zh-Hans.resx becomes zh-Hans/Muster.resources.dll,
-         which PublishSingleFile bundles into Muster.exe (ADR 0412). -->
+         which PublishSingleFile bundles into Muster.exe (ADR 0018). -->
     <NeutralLanguage>en</NeutralLanguage>
     <DefineConstants Condition="'$(MusterIsolatedDevelopment)' == 'true'">$(DefineConstants);MUSTER_ISOLATED_DEVELOPMENT</DefineConstants>
-    <Version>1.9.2</Version>
+    <Version>26.12.13</Version>
+    <MusterBuildNumber>345</MusterBuildNumber>
+    <AssemblyVersion>$(Version).$(MusterBuildNumber)</AssemblyVersion>
+    <!-- MSI compares this before removing the older product. Keep it monotonic
+         when the display label in AssemblyVersion moves back. -->
+    <FileVersion>$([System.Version]::Parse('$(Version)').ToString(2)).$(MusterBuildNumber).0</FileVersion>
+    <InformationalVersion>$(Version)+$(MusterBuildNumber)</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../apple/MusterApp/Apps/macOS/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" LogicalName="Muster.WorkspaceMark" />

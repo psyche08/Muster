@@ -95,7 +95,7 @@ fn estimate(
     Some(cost * multiplier / 1_000_000.0)
 }
 /// The estimated cost of one provider request. Context tiers are chosen by
-/// this request's own input, as transcript turns are priced (ADR 0375).
+/// this request's own input, as transcript turns are priced (ADR 0010).
 /// `counts` is `[input including cache, output, cache read, cache write]`.
 pub(crate) fn request_cost(
     model: &str,
@@ -119,7 +119,7 @@ pub(crate) fn reaches_context_tier(model: &str, input: u64) -> bool {
         .any(|t| t["tier"]["type"] == "context" && input > count(&t["tier"], "size"))
 }
 
-/// One CLI turn's usage from the provider's own counts (ADR 0375), with the
+/// One CLI turn's usage from the provider's own counts (ADR 0010), with the
 /// same token and cache semantics as transcript turns. `cost` is the sum of
 /// the turn's per-request estimates, or `None` when one had no price.
 /// `counts` is `[input including cache, output, cache read, cache write]`.
@@ -155,7 +155,7 @@ impl Tracker {
         &self.turn_id
     }
 
-    /// The active turn so far (ADR 0411): when it started and the output
+    /// The active turn so far (ADR 0010): when it started and the output
     /// tokens its requests have reported. A streamed request counts its
     /// latest output once.
     pub(crate) fn progress(&self) -> Option<TurnProgress> {

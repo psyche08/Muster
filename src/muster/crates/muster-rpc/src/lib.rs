@@ -28,7 +28,7 @@ pub enum Error {
     Remote {
         code: v1::error::Code,
         message: String,
-        /// `message` as catalog text, when the peer named it (ADR 0412).
+        /// `message` as catalog text, when the peer named it (ADR 0018).
         /// Boxed to keep the error small.
         text: Option<Box<v1::DisplayText>>,
     },
@@ -413,7 +413,7 @@ async fn proxy(
     // The target needs this daemon's Presence binding only to check a
     // presence proof, and it keeps the binding once installed. Attaching
     // the binding and every accepted roster entry to each forwarded call
-    // made idle forwarding cost tens of kilobytes per call (ADR 0519).
+    // made idle forwarding cost tens of kilobytes per call (ADR 0003).
     envelope.presence_enrollment = if envelope.presence.is_empty() {
         Vec::new()
     } else {

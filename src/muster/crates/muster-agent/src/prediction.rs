@@ -2,7 +2,7 @@
 //!
 //! The Codex and Claude desktop apps show a predicted next user message as
 //! ghost text in an empty composer but keep it in memory only: it is not in
-//! the transcript, the app's stores or the Accessibility tree (ADR 0413). The
+//! the transcript, the app's stores or the Accessibility tree (ADR 0010). The
 //! service therefore asks for its own, the way the apps do, in a temporary
 //! fork it never persists:
 //!
@@ -20,7 +20,7 @@
 //! On a Mac, musterd wraps this predictor: for a Claude Desktop session
 //! already on screen of an unlocked, unattended Mac it reads the app's own
 //! ghost text with one Tab first, and forks only when that gives nothing
-//! (ADR 0442).
+//! (ADR 0007).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -48,7 +48,7 @@ pub struct Request {
     pub transcript_bytes: u64,
 }
 
-/// Why no suggestion could be asked for or read. Display only (ADR 0413):
+/// Why no suggestion could be asked for or read. Display only (ADR 0010):
 /// `composer_suggestion_state` shows it as `unavailable:<class>`.
 pub type Failure = &'static str;
 

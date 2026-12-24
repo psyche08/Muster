@@ -16,7 +16,7 @@ pub fn pids_by_executable(path: &Path) -> Vec<u32> {
 }
 
 /// The executable paths of the running processes whose executable's file
-/// name is `name` (the desk's Flowbar guard, ADR 0429).
+/// name is `name` (the desk's Flowbar guard, ADR 0017).
 pub fn executables_named(name: &str) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
     each_process(|_, path| {
@@ -167,7 +167,7 @@ enum Signer {
 /// The most processes that may stand between the ChatGPT app's main
 /// process and its Codex worker. ChatGPT 26.1212 starts `codex app-server`
 /// from the helper that runs its Node service (`Codex (Aperitif)`), and
-/// Muster's opt-in relay (ADR 0491) stands between that helper and the
+/// Muster's opt-in relay (ADR 0005) stands between that helper and the
 /// worker it starts.
 const MAX_LAUNCHERS: usize = 3;
 
@@ -235,7 +235,7 @@ fn desktop_codex_workers(
     workers
 }
 
-/// Muster's opt-in desktop relay (ADR 0491) in this daemon's own bundle.
+/// Muster's opt-in desktop relay (ADR 0005) in this daemon's own bundle.
 /// It is known by the file it runs, which only Muster's installer writes.
 fn own_relay() -> Option<std::path::PathBuf> {
     let exe = executable(std::process::id())?;
@@ -243,7 +243,7 @@ fn own_relay() -> Option<std::path::PathBuf> {
 }
 
 /// The processes other than this one that have any of `files` open, as
-/// `lsof` finds them by device and inode (ADR 0515). Only files that exist
+/// `lsof` finds them by device and inode (ADR 0005). Only files that exist
 /// are asked about: `lsof` refuses the whole request over a missing one, and
 /// a file can go between the check and the call, so a refused request is
 /// asked once more. `Holders::Unknown` when `lsof` cannot answer.
@@ -343,7 +343,7 @@ pub fn claude_runtime_sessions() -> Vec<(
         let Ok(bytes) = std::fs::read(path) else {
             continue;
         };
-        let Some(registration) = muster_agent::claude_runtime::parse(&bytes, pid) else {
+        let Some(mut registration) = muster_agent::claude_runtime::parse(&bytes, pid) else {
             continue;
         };
         let state = match super::codesign::observe_process_start(pid) {
@@ -359,6 +359,14 @@ pub fn claude_runtime_sessions() -> Vec<(
             Ok(_) => ProcessState::Ended,
             Err(_) => ProcessState::Unknown,
         };
+        // Only an idle interactive worker could be offered End process
+        // (ADR 0008); its children are read for nothing else.
+        if state == ProcessState::Running
+            && registration.idle_since().is_some()
+            && registration.own_interactive()
+        {
+            registration.quiet_children = super::terminate::worker_children_quiet(pid);
+        }
         out.push((registration, state));
     }
     out
@@ -403,7 +411,7 @@ mod bundle_tests {
     use super::*;
 
     /// The Flowbar guard lists processes by their executable's file name
-    /// (ADR 0429): this test binary finds itself, and a name no process has
+    /// (ADR 0017): this test binary finds itself, and a name no process has
     /// finds nothing.
     #[test]
     fn lists_executables_by_file_name() {
@@ -426,7 +434,7 @@ mod bundle_tests {
         assert!(!pids_by_executable(&elsewhere).contains(&std::process::id()));
     }
 
-    /// ADR 0515: a thread is held while another process keeps its lock or
+    /// ADR 0005: a thread is held while another process keeps its lock or
     /// rollout open; this daemon's own handles do not count, and a file
     /// that does not exist is held by nobody.
     #[tokio::test]
@@ -617,7 +625,7 @@ mod codex_worker_tests {
         }
     }
 
-    /// With the relay of ADR 0491 the worker is the relay's child; only the
+    /// With the relay of ADR 0005 the worker is the relay's child; only the
     /// relay in Muster's own bundle stands in between, and it needs no
     /// ChatGPT signature.
     #[test]

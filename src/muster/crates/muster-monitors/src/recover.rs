@@ -1,4 +1,4 @@
-//! Reconnecting a display when none is left active (ADR 0448).
+//! Reconnecting a display when none is left active (ADR 0017).
 //!
 //! The last-display guard ([`crate::disconnect::guard`]) holds only at the
 //! moment of a disconnect. If the displays that stayed go away later (the
@@ -868,7 +868,7 @@ mod tests {
         );
     }
 
-    /// ADR 0448 P1 and P10: input before the anchor never counts, an idle
+    /// archived ADR 0448 P1 and P10: input before the anchor never counts, an idle
     /// time longer than the clock has run reads as no input, and the first
     /// touch after the anchor starts the grace, also for someone who was at
     /// the Mac when the display went away.
@@ -972,7 +972,7 @@ mod tests {
         ));
     }
 
-    /// ADR 0448 P2: a change in the displays listed, a wake, a return to
+    /// archived ADR 0448 P2: a change in the displays listed, a wake, a return to
     /// the console or a cover's release moves the anchor, so input from
     /// before it no longer counts.
     #[test]
@@ -1011,7 +1011,7 @@ mod tests {
         assert_eq!(typing(&mut recovery, &list, at(31.0)), Step::Wait(at(61.0)));
     }
 
-    /// ADR 0448 P2: a display Muster did not disconnect listed asleep ends
+    /// archived ADR 0448 P2: a display Muster did not disconnect listed asleep ends
     /// the episode, so no stale episode waits under a sleeping display.
     #[test]
     fn a_sleeping_display_ends_the_episode() {
@@ -1040,7 +1040,7 @@ mod tests {
         );
     }
 
-    /// ADR 0448 P6 and P7: the built-in entry first, else the newest; one
+    /// archived ADR 0448 P6 and P7: the built-in entry first, else the newest; one
     /// reconnected without coming back goes after the others; one the
     /// helper cannot find is skipped; one out of calls is not picked.
     #[test]
@@ -1064,7 +1064,7 @@ mod tests {
         assert_eq!(pick(&externals, &none, &none, &none).unwrap().uuid, NEW);
     }
 
-    /// Review of ADR 0448: an entry the latest list shows goes before one
+    /// Review of ADR 0017: an entry the latest list shows goes before one
     /// it does not, so a display unplugged after its disconnect is not
     /// tried before one still plugged in. Among the entries listed, and
     /// among those not, the built-in entry first, else the newest; an entry
@@ -1157,7 +1157,7 @@ mod tests {
             typing(&mut recovery, &list, at(501.0)),
             Step::Hold(Hold::GaveUp)
         );
-        // A list with a display active does (ADR 0448 P4).
+        // A list with a display active does (archived ADR 0448 P4).
         assert!(recovery.listed(
             &[seen(BUILT_IN, false, false), seen(EXT, true, false)],
             &mut list,
@@ -1167,7 +1167,7 @@ mod tests {
         assert!(!recovery.listed(&[seen(EXT, true, false)], &mut list, at(601.0)));
     }
 
-    /// Review of ADR 0448: a reconnect that fails, or is refused for the
+    /// Review of ADR 0017: a reconnect that fails, or is refused for the
     /// display itself, moves the entry behind the others, so a display that
     /// cannot come back (the built-in one, say) does not use up the
     /// episode's attempts while another one plugged in was never tried.
@@ -1196,7 +1196,7 @@ mod tests {
     /// Refusals that made no call give the count back. A display the
     /// helper cannot find is skipped and not counted; a display active that
     /// the list did not show holds the episode until the anchor moves, and
-    /// counts against the episode, so it cannot loop (ADR 0448 P3).
+    /// counts against the episode, so it cannot loop (archived ADR 0448 P3).
     #[test]
     fn refusals_give_the_count_back() {
         let mut recovery = Recovery::default();
@@ -1229,7 +1229,7 @@ mod tests {
         assert_eq!(recovery.episode().unwrap().attempts, 2);
     }
 
-    /// ADR 0448 P4: a display that comes online during an episode starts its
+    /// archived ADR 0448 P4: a display that comes online during an episode starts its
     /// attempts over and clears its own count, once.
     #[test]
     fn a_display_coming_online_rearms_once() {
@@ -1275,7 +1275,7 @@ mod tests {
         );
     }
 
-    /// ADR 0448 P9: an answer to an episode that has ended changes no
+    /// archived ADR 0448 P9: an answer to an episode that has ended changes no
     /// episode, but a call it did not make still gives the count back.
     #[test]
     fn answers_to_an_ended_episode_change_no_episode() {
@@ -1311,7 +1311,7 @@ mod tests {
         assert_eq!(recovery.episode().unwrap().attempts, 0);
     }
 
-    /// Review of ADR 0448: the HID adapter caps the idle time at a day
+    /// Review of ADR 0017: the HID adapter caps the idle time at a day
     /// ([`IDLE_CAP`]). In an episode open longer than that, the capped value
     /// must not read as a touch after the anchor, or the first real touch
     /// would reconnect at once instead of starting the grace.

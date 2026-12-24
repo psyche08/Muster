@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the menu bar status item's template PDFs (ADR 0437 §5).
+"""Write the menu bar status item's template PDFs (archived ADR 0437 §5).
 
 Run: python3 scripts/generate-status-glyphs.py
 

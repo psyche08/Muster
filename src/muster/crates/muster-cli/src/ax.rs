@@ -1,4 +1,4 @@
-//! `muster ax`: the AX agent's background commands and settings (ADR 0534).
+//! `muster ax`: the AX agent's background commands and settings (ADR 0024).
 //! Every command is the local owner's request to this Mac's musterd and
 //! prints one JSON object on stdout; a refusal exits non-zero with its
 //! message on stderr and nothing on stdout. A write whose outcome was lost
@@ -232,7 +232,7 @@ pub(crate) async fn run(client: &Client, command: AxCommand) -> anyhow::Result<(
             status(&settings(client, Action::ClearKey, Default::default()).await?)
         }
     };
-    println!("{out}");
+    out!("{out}");
     Ok(())
 }
 

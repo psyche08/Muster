@@ -1,4 +1,4 @@
-//! Host-only Multica bridge state (ADR 0379). What the host executes or trusts
+//! Host-only Multica bridge state (ADR 0014). What the host executes or trusts
 //! for a task, namely the host Multica CLI, the task launchers that carry
 //! Multica credentials, desktop session bindings, task pins and CatBoss
 //! profiles, lives beside the daemon's Multica configuration and never in a

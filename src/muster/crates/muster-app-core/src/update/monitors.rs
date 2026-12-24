@@ -1,4 +1,4 @@
-//! This Mac's displays (ADR 0432, ADR 0434, ADR 0436 §6): the monitors
+//! This Mac's displays (archived ADR 0436 §6): the monitors
 //! watch on this Mac's daemon, the Displays view (`MonitorsView`) the panel
 //! and Settings draw, its two attention rows, and the controls that carry a
 //! value (`MonitorsIntent`).
@@ -6,7 +6,7 @@
 //! musterd sends codes and levels; every line a person reads is decided
 //! here, with `muster-monitors` deciding the apply mode and the detail line
 //! so app-core never restates them. Only this Mac's displays are shown until
-//! ADR 0433: no remote group, no Dim all and no Restore. Brightness, the
+//! a later monitors slice (ADR 0017): no remote group, no Dim all and no Restore. Brightness, the
 //! DDC/CI switch and Disconnect are the owner's own controls; the sharing
 //! switch never gates them.
 
@@ -35,7 +35,7 @@ const DISCONNECTED: &str = "monitors.disconnected.";
 const FAILED: &str = "monitors.failed.";
 const RECONNECT_ROW: &str = "monitors.reconnect.";
 
-// Action ids a shell sends back in `MenuAction` (protocol literals, ADR 0436
+// Action ids a shell sends back in `MenuAction` (protocol literals, ADR 0017
 // §2.6). A shell never reads them. `dismiss` is the menu bar's and
 // `open_muster_settings` the desk module's.
 pub(crate) const DISCONNECT: &str = "disconnect";
@@ -449,7 +449,7 @@ fn panel<'a>(state: &'a State, key: &str) -> Option<&'a v1::MonitorPanel> {
         .find(|p| p.uuid == uuid)
 }
 
-/// A control that carries a value (ADR 0436 §2.5).
+/// A control that carries a value (archived ADR 0436 §2.5).
 pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::MonitorsIntent) {
     use app::monitors_intent::Op as I;
     if !shown(state) {
@@ -496,7 +496,7 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::MonitorsIntent) 
                 }),
             );
         }
-        // musterd's stored setting; nothing dims here until ADR 0433.
+        // musterd's stored setting; nothing dims here until archived ADR 0433.
         Some(I::SetAskBeforeDim(ask)) => write(state, ctx, Op::SetAskBeforeDim(ask)),
         None => {}
     }

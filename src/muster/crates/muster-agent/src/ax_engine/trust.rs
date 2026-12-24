@@ -1,5 +1,5 @@
 //! Whether the daemon may drive a desktop app, and how a refusal is named
-//! (ADR 0414).
+//! (ADR 0006).
 //!
 //! Three facts used to collapse into one "identity check failed": the
 //! daemon's Accessibility trust, a locked screen, and the target's code
@@ -9,7 +9,7 @@
 //! is read again for a short while and then explained by the lock first.
 //!
 //! The lock only explains an untrusted reading. It is never a pre-check:
-//! Locked Use drives apps behind the lock (ADR 0131, ADR 0351).
+//! Locked Use drives apps behind the lock (ADR 0004).
 use std::time::Duration;
 
 use crate::Error;

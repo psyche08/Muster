@@ -37,7 +37,7 @@ struct Current {
     accepting: Arc<std::sync::atomic::AtomicBool>,
     terminal: Option<TerminalLease>,
     manual: Option<(DeviceId, Vec<u8>, Arc<std::sync::atomic::AtomicBool>)>,
-    /// This Mac's own standing unlock (ADR 0511): any member queues on its
+    /// This Mac's own standing unlock (ADR 0004): any member queues on its
     /// own grants. Set from the start, or once a member's lease is kept.
     standing: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -75,13 +75,15 @@ impl std::ops::Deref for Current {
 }
 /// What this Mac's own (unsigned) lease does once the console is unlocked.
 pub(crate) enum LocalJob {
-    /// `/compact` in one conversation (ADR 0087).
+    /// `/compact` in one conversation (ADR 0004).
     Compact(String),
-    /// One operation a task scheduler grant (ADR 0097) or a local dispatch
-    /// grant (ADR 0199) reserved. The job names its grant.
+    /// One operation a task scheduler grant (ADR 0004) or a local dispatch
+    /// grant (ADR 0004) reserved. The job names its grant.
     Scheduled { job: Box<crate::scheduler::Job> },
-    /// The standing unlock (ADR 0511): nothing to run; the console stays
+    /// The standing unlock (ADR 0004): nothing to run; the console stays
     /// unlocked under the cover for members' operations until local input.
+    /// Only the macOS standing unlock starts it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Standing,
 }
 
@@ -138,17 +140,29 @@ enum Command {
         reply: Reply,
     },
     Shutdown,
-    /// A Remote viewer is being admitted (ADR 0533): end the standing
-    /// unlock once nothing runs under it. Sent only by `Owner::end_standing`.
-    EndStanding,
+    /// A Remote viewer is being admitted (ADR 0016) or a desktop update
+    /// needs the console (ADR 0021): end the standing unlock once nothing
+    /// runs under it. Sent only by `Owner::end_standing`.
+    EndStanding {
+        why: &'static str,
+    },
 }
 
 pub struct Owner {
     last_relock: std::sync::Mutex<Option<Instant>>,
     pub(crate) writes: Arc<RwLock<()>>,
     current: std::sync::Mutex<Option<Current>>,
+    /// The daemon is stopping: no lease opens any more. Read and set under
+    /// `current`, so none can open behind the wait for the last one.
+    closing: std::sync::atomic::AtomicBool,
     os: Option<Arc<dyn LockedUseOs>>,
 }
+
+/// How long a stopping daemon waits for Locked Use to relock the console and
+/// take its cover down, from the start of the stop. launchd kills the job 5 s
+/// after it asks it to stop, and a watchdog whose owner is gone leaves the
+/// login in quarantine (ADR 0004), so this leaves the rest a second.
+pub(crate) const STOP_LIMIT: Duration = Duration::from_secs(4);
 
 impl Owner {
     pub fn new(os: Option<Arc<dyn LockedUseOs>>) -> Self {
@@ -156,8 +170,28 @@ impl Owner {
             writes: Arc::new(RwLock::new(())),
             last_relock: Default::default(),
             current: Default::default(),
+            closing: Default::default(),
             os,
         }
+    }
+
+    /// Registers a lease as the live one and hands its owner's runtime back,
+    /// unless the daemon is stopping. A refused runtime is closed in the
+    /// background: dropping it here, inside another one, panics.
+    fn open(
+        &self,
+        runtime: tokio::runtime::Runtime,
+        lease: Current,
+    ) -> Result<tokio::runtime::Runtime, Error> {
+        let mut current = self.current.lock().unwrap();
+        if self.closing.load(std::sync::atomic::Ordering::SeqCst) {
+            runtime.shutdown_background();
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::LOCKED_USE_ENDED
+            )));
+        }
+        *current = Some(lease);
+        Ok(runtime)
     }
 
     fn record_relock(&self) {
@@ -173,7 +207,7 @@ impl Owner {
 
     /// Whether a Locked Use window is open, from its challenge to its end.
     /// Never blocks: while another holder is changing the window it reads as
-    /// open, so a caller that treats it as a cover fails closed (ADR 0426).
+    /// open, so a caller that treats it as a cover fails closed (ADR 0017).
     pub(crate) fn active(&self) -> bool {
         match self.current.try_lock() {
             Ok(current) => current.is_some(),
@@ -361,16 +395,19 @@ impl Owner {
         log::info!("Locked Use: challenge issued");
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
-        *self.current.lock().unwrap() = Some(Current {
-            desktop_turn: crate::desktop_tasks::current().is_some(),
-            receipt: ReceiptWait::new(&daemon, peer, &request),
-            tx,
-            scope: provider.clone().map(|p| (peer, p)),
-            accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            terminal: None,
-            manual: None,
-            standing: Arc::default(),
-        });
+        let runtime = self.open(
+            runtime,
+            Current {
+                desktop_turn: crate::desktop_tasks::current().is_some(),
+                receipt: ReceiptWait::new(&daemon, peer, &request),
+                tx,
+                scope: provider.clone().map(|p| (peer, p)),
+                accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                terminal: None,
+                manual: None,
+                standing: Arc::default(),
+            },
+        )?;
         self.spawn_owner(
             runtime,
             &daemon,
@@ -430,23 +467,26 @@ impl Owner {
         log::info!("Locked Use: terminal session challenge issued");
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
-        *self.current.lock().unwrap() = Some(Current {
-            desktop_turn: crate::desktop_tasks::current().is_some(),
-            receipt: None,
-            tx,
-            scope: manual.then(|| (peer, String::new())),
-            accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            terminal: terminal.clone(),
-            manual: manual.then(|| (peer, c.nonce().to_vec(), Arc::default())),
-            standing: Arc::default(),
-        });
+        let runtime = self.open(
+            runtime,
+            Current {
+                desktop_turn: crate::desktop_tasks::current().is_some(),
+                receipt: None,
+                tx,
+                scope: manual.then(|| (peer, String::new())),
+                accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                terminal: terminal.clone(),
+                manual: manual.then(|| (peer, c.nonce().to_vec(), Arc::default())),
+                standing: Arc::default(),
+            },
+        )?;
         self.spawn_owner(
             runtime, &daemon, os, gate, issued_at, c, peer, None, digest, rx, write, None,
             terminal, None,
         )
     }
 
-    /// Idle compaction on a locked console (ADR 0087): this Mac's own lease
+    /// Idle compaction on a locked console (ADR 0004): this Mac's own lease
     /// for one `/compact` in one conversation, armed by its local switches
     /// instead of a requester's signature. The cover, watchdog, plugin
     /// consumption, observed unlock, local-input stop and confirmed relock
@@ -498,16 +538,19 @@ impl Owner {
         log::info!("Locked Use: unattended idle-compaction lease issued");
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
-        *self.current.lock().unwrap() = Some(Current {
-            desktop_turn: crate::desktop_tasks::current().is_some(),
-            receipt: None,
-            tx,
-            scope: None,
-            accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            terminal: None,
-            manual: None,
-            standing: Arc::default(),
-        });
+        let runtime = self.open(
+            runtime,
+            Current {
+                desktop_turn: crate::desktop_tasks::current().is_some(),
+                receipt: None,
+                tx,
+                scope: None,
+                accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                terminal: None,
+                manual: None,
+                standing: Arc::default(),
+            },
+        )?;
         self.spawn_owner(
             runtime,
             &daemon,
@@ -527,10 +570,11 @@ impl Owner {
         self.ask(|reply| Command::Unattended { reply }).await
     }
 
-    /// This Mac's own standing unlock (ADR 0511): unlock the console under
+    /// This Mac's own standing unlock (ADR 0004): unlock the console under
     /// the cover and keep it so, for members' operations, until local input
     /// ends it with a confirmed relock. Answers once the console is
     /// unlocked; the lease then holds by itself.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) async fn standing(self: &Arc<Self>, daemon: Arc<Daemon>) -> Result<Resp, Error> {
         use sha2::{Digest, Sha256};
         let os = self.os.clone().ok_or_else(|| {
@@ -569,16 +613,19 @@ impl Owner {
         log::info!("Locked Use: standing unlock lease issued");
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
-        *self.current.lock().unwrap() = Some(Current {
-            desktop_turn: false,
-            receipt: None,
-            tx,
-            scope: Some((me, String::new())),
-            accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            terminal: None,
-            manual: None,
-            standing: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        });
+        let runtime = self.open(
+            runtime,
+            Current {
+                desktop_turn: false,
+                receipt: None,
+                tx,
+                scope: Some((me, String::new())),
+                accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                terminal: None,
+                manual: None,
+                standing: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            },
+        )?;
         self.spawn_owner(
             runtime,
             &daemon,
@@ -598,11 +645,12 @@ impl Owner {
         self.ask(|reply| Command::Unattended { reply }).await
     }
 
-    /// Whether this Mac holds its standing unlock now (ADR 0511).
+    /// Whether this Mac holds its standing unlock now (ADR 0004).
     /// What Locked Use holds the console for, read in one step for a Remote
-    /// viewer (ADR 0533): `None` when it holds nothing, `Some(true)` for the
+    /// viewer (ADR 0016): `None` when it holds nothing, `Some(true)` for the
     /// standing unlock and `Some(false)` for any other lease. Unlike
     /// [`Self::active`], contention waits instead of reading as a lease.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn holding(&self) -> Option<bool> {
         self.current
             .lock()
@@ -611,6 +659,7 @@ impl Owner {
             .map(|c| c.standing.load(std::sync::atomic::Ordering::SeqCst))
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn holds_standing(&self) -> bool {
         self.current
             .lock()
@@ -619,23 +668,24 @@ impl Owner {
             .is_some_and(|c| c.standing.load(std::sync::atomic::Ordering::SeqCst))
     }
 
-    /// A Remote viewer is being admitted while this Mac holds its standing
-    /// unlock (ADR 0533). The viewer must never see the desktop that is
-    /// unlocked under the cover, so the lease ends with its ordinary confirmed
-    /// relock once the operations already running under it finish; it takes
-    /// no new ones meanwhile. Any other lease is left alone. Returns whether a
-    /// standing unlock was asked to end.
-    pub(crate) fn end_standing(&self) -> bool {
+    /// Ends this Mac's standing unlock for something that needs the console:
+    /// a Remote viewer being admitted (ADR 0016), which must never see the
+    /// desktop that is unlocked under the cover, or a desktop update (ADR
+    /// 0021). The lease ends with its ordinary confirmed relock once the
+    /// operations already running under it finish; it takes no new ones
+    /// meanwhile. Any other lease is left alone. Returns whether a standing
+    /// unlock was asked to end; asking again changes nothing.
+    pub(crate) fn end_standing(&self, why: &'static str) -> bool {
         self.current
             .lock()
             .unwrap()
             .as_ref()
             .filter(|c| c.standing.load(std::sync::atomic::Ordering::SeqCst))
-            .is_some_and(|c| c.tx.try_send(Command::EndStanding).is_ok())
+            .is_some_and(|c| c.tx.try_send(Command::EndStanding { why }).is_ok())
     }
 
-    /// One operation of a task scheduler grant (ADR 0097) or a local
-    /// dispatch grant (ADR 0199) on a locked console: this Mac's own lease,
+    /// One operation of a task scheduler grant (ADR 0004) or a local
+    /// dispatch grant (ADR 0004) on a locked console: this Mac's own lease,
     /// opened only by the grant's reservation,
     /// for exactly that operation. The lease, its cover, watchdog, input
     /// takeover, one plugin consumption and relock are those of every other
@@ -682,16 +732,19 @@ impl Owner {
         );
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
-        *self.current.lock().unwrap() = Some(Current {
-            desktop_turn: crate::desktop_tasks::current().is_some(),
-            receipt: None,
-            tx,
-            scope: None,
-            accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            terminal: None,
-            manual: None,
-            standing: Arc::default(),
-        });
+        let runtime = self.open(
+            runtime,
+            Current {
+                desktop_turn: crate::desktop_tasks::current().is_some(),
+                receipt: None,
+                tx,
+                scope: None,
+                accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                terminal: None,
+                manual: None,
+                standing: Arc::default(),
+            },
+        )?;
         let digest = reservation.digest();
         self.spawn_owner(
             runtime,
@@ -900,10 +953,27 @@ impl Owner {
         cancel: &CancellationToken,
         timeout: Duration,
     ) -> Result<OwnedRwLockWriteGuard<()>, Error> {
+        // The standing unlock has no end of its own: with nobody at the Mac it
+        // would refuse the update until someone touched it. Asked again while
+        // waiting, because a member's lease can still be kept as one.
+        let drained = async {
+            let write = self.writes.clone().write_owned();
+            tokio::pin!(write);
+            let mut ask = tokio::time::interval(Duration::from_millis(250));
+            loop {
+                tokio::select! {
+                    biased;
+                    write = &mut write => return write,
+                    _ = ask.tick() => {
+                        self.end_standing("a desktop update");
+                    }
+                }
+            }
+        };
         let write = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(Error::Conflict(muster_agent::display!(daemon_errors::UPDATE_CANCELLED_BEFORE_DRAIN))),
-            result = tokio::time::timeout(timeout, self.writes.clone().write_owned()) =>
+            result = tokio::time::timeout(timeout, drained) =>
                 result.map_err(|_| Error::Conflict(muster_agent::display!(daemon_errors::MAC_PROTECTION_UNFINISHED)))?,
         };
         if let Some(os) = &self.os {
@@ -913,9 +983,33 @@ impl Owner {
         Ok(write)
     }
 
+    /// The daemon is stopping: end the live lease and open no other.
+    /// [`Self::finished`] waits for the end.
     pub fn shutdown(&self) {
-        if let Some(tx) = self.current.lock().unwrap().as_ref() {
+        let current = self.current.lock().unwrap();
+        self.closing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(tx) = current.as_ref() {
             let _ = tx.try_send(Command::Shutdown);
+        }
+    }
+
+    /// Waits until the lease [`Self::shutdown`] ended has relocked the
+    /// console, taken its cover down and removed the watchdog's record, or
+    /// until `deadline`. Returns whether it has. The daemon must stay alive
+    /// and keep its plugin listener meanwhile: an owner without them cannot
+    /// confirm the end and leaves the login in quarantine (ADR 0004).
+    pub(crate) async fn finished(&self, deadline: Instant) -> bool {
+        loop {
+            let Some(lease) = self.current.lock().unwrap().clone() else {
+                return true;
+            };
+            if Instant::now() >= deadline {
+                return false;
+            }
+            // Again, in case the lease's mailbox was full the first time.
+            let _ = lease.tx.try_send(Command::Shutdown);
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 
@@ -974,7 +1068,7 @@ impl Owner {
             let (reply, result) = oneshot::channel();
             let admitted = (|| {
                 // A standing unlock queues any member, whatever the lease
-                // was first opened for (ADR 0511).
+                // was first opened for (ADR 0004).
                 let standing = active.standing.load(std::sync::atomic::Ordering::SeqCst);
                 let owner = active
                     .scope

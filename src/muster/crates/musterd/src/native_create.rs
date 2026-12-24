@@ -2,11 +2,11 @@
 //! One UI submission happens while the console is owned; its receipt is the
 //! unique new session whose transcript shows the exact prompt. When that
 //! receipt is not seen while the console is owned, `receipt` looks for it
-//! later from transcripts alone, never touching the desktop (ADR 0097).
+//! later from transcripts alone, never touching the desktop (ADR 0004).
 //! DeepSeek Harness is created through Muster's plugin inside it instead,
 //! without Accessibility and only on a direct request to an unlocked Mac, in
-//! a session named from the operation (ADR 0167). Orca is created through
-//! the runtime interface it serves, on the same terms (ADR 0340).
+//! a session named from the operation (ADR 0012). Orca is created through
+//! the runtime interface it serves, on the same terms (ADR 0011).
 use crate::{Daemon, Error};
 use muster_agent::native_options::valid_name;
 use muster_proto::v1::{self, response::Resp};
@@ -56,14 +56,14 @@ fn well_formed(r: &v1::AgentNativeCreateRequest, providers: &[&str]) -> Result<(
     Ok(())
 }
 
-/// Whether a creation asks for a model or an effort (ADR 0181).
+/// Whether a creation asks for a model or an effort (ADR 0007).
 fn has_options(r: &v1::AgentNativeCreateRequest) -> bool {
     !r.model.is_empty() || !r.effort.is_empty()
 }
 
 /// Whether the provider's sessions are created through a local interface
-/// its app serves rather than its windows (DeepSeek Harness, ADR 0167;
-/// Orca, ADR 0340).
+/// its app serves rather than its windows (DeepSeek Harness, ADR 0012;
+/// Orca, ADR 0011).
 fn through_plugin_app(provider: &str) -> bool {
     muster_agent::route::Route::of_app(provider) == muster_agent::route::Route::Plugin
 }
@@ -85,8 +85,8 @@ pub(crate) async fn create(
         validate(&r)?;
     } else {
         well_formed(&r, &local_interface_providers())?;
-        // Neither the plugin's task contract (ADR 0163) nor Orca's launch
-        // as Muster uses it (ADR 0340) takes a model or an effort.
+        // Neither the plugin's task contract (ADR 0012) nor Orca's launch
+        // as Muster uses it (ADR 0011) takes a model or an effort.
         if has_options(&r) {
             let label = muster_core::apps::app(&r.provider).map_or("These", |app| app.agent_label);
             return Err(muster_agent::native_options::create_refused(format!(
@@ -220,7 +220,9 @@ async fn owned(
         &r.provider,
         true,
         &body,
-        async {
+        // A rejected duplicate never enters this scope. The live ledger
+        // operation binds the form until the provider assigns a session.
+        crate::ax_recovery::guarded(daemon, app.provider(), &r.op_id, "create", async {
             let before: Vec<String> = agent
                 .list(None, usize::MAX)
                 .into_iter()
@@ -263,7 +265,7 @@ async fn owned(
                 }
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
-        },
+        }),
     );
     crate::navigation_restore::run(
         daemon,
@@ -345,7 +347,7 @@ async fn through_plugin(
     }
 }
 
-/// Creation through Orca's runtime interface (ADR 0340, section 11): Orca
+/// Creation through Orca's runtime interface (ADR 0011, section 11): Orca
 /// starts a chat in the workspace at the canonical directory, under its own
 /// default agent, with the prompt as the first message, and names the
 /// session. Nothing is asked of Orca before the link shows a verified
@@ -374,7 +376,7 @@ async fn through_orca(
         })?
         .to_owned();
     // An Orca that is not running is started hidden, and waited for
-    // (ADR 0527).
+    // (ADR 0011).
     let process = bridge.serving_or_start().await?;
     let provider_lock =
         crate::agent_bridge::hold(daemon, app, LockKind::Agent, "create native session").await?;
@@ -446,7 +448,7 @@ async fn through_orca(
     .await
 }
 
-/// Creation through Muster's plugin inside the app (ADR 0167): the plugin's
+/// Creation through Muster's plugin inside the app (ADR 0012): the plugin's
 /// `task.create.v1` makes the session named from the operation in the
 /// canonical directory, then its first message is sent as any prompt is. The
 /// receipt is exact, and a retry of the operation can only name the same
@@ -581,11 +583,14 @@ async fn candidates(
 ) -> Vec<String> {
     agent.rescan().await;
     let mut matches = Vec::new();
+    let excluded: std::collections::HashSet<_> = exclude.iter().collect();
     for s in agent.list(None, usize::MAX) {
-        if exclude.contains(&s.id)
-            || s.provider != provider
-            || s.mode != "code"
-            || std::path::Path::new(&s.cwd) != path
+        if s.provider != provider || s.mode != "code" || excluded.contains(&s.id) {
+            continue;
+        }
+        let actual = std::path::Path::new(&s.cwd);
+        if actual != path
+            && !(provider == "codex" && agent.codex_project_worktree(path, &s.id, actual))
         {
             continue;
         }
@@ -596,8 +601,8 @@ async fn candidates(
     matches
 }
 
-/// The sessions of this provider in this directory now: none of them can be
-/// the receipt of a creation that has not been submitted yet.
+/// Exclude all existing Codex sessions, including managed worktrees whose
+/// project association may only become visible after submission.
 pub(crate) fn baseline(daemon: &Daemon, provider: &str, directory: &str) -> Vec<String> {
     let path = std::path::Path::new(directory);
     daemon
@@ -606,7 +611,10 @@ pub(crate) fn baseline(daemon: &Daemon, provider: &str, directory: &str) -> Vec<
             agent
                 .list(None, usize::MAX)
                 .into_iter()
-                .filter(|s| s.provider == provider && std::path::Path::new(&s.cwd) == path)
+                .filter(|s| {
+                    s.provider == provider
+                        && (provider == "codex" || std::path::Path::new(&s.cwd) == path)
+                })
                 .map(|s| s.id)
                 .collect()
         })

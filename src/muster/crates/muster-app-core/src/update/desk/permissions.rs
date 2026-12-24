@@ -1,4 +1,4 @@
-//! The permissions musterd needs to share this keyboard and mouse (ADR 0436
+//! The permissions musterd needs to share this keyboard and mouse (ADR 0017
 //! §7; menu-bar-ui §4.10). musterd reads every grant for itself and sends
 //! codes; this module names them, says which are required, and offers the
 //! fixes. No Screen Recording row: nothing in sharing needs it.

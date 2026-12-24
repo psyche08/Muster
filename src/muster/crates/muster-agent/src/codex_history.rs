@@ -466,7 +466,7 @@ pub(crate) fn file_change(v: &Value, cwd: Option<&Path>) -> Option<(String, Stri
 /// has), `/` separators and letter case do not matter. `None` when `path`
 /// is not strictly under `root`. The rest keeps the separators `path`
 /// wrote.
-fn relative_to(path: &str, root: &Path) -> Option<String> {
+pub(crate) fn relative_to(path: &str, root: &Path) -> Option<String> {
     let plain = plain_path(path, cfg!(windows));
     let base = plain_path(&root.to_string_lossy(), cfg!(windows));
     let mut rest = Path::new(&plain).components();
@@ -783,8 +783,13 @@ pub(crate) fn project_all(
         "imageView" => {
             let path = v["path"].as_str()?;
             let preview = preview_root.and_then(|root| crate::inline_image::codex(v, Some(root)));
-            let name = Path::new(path).file_name()?.to_string_lossy();
-            let label = if preview.is_some() {
+            // The receiver-bound preview belongs to the user turn. This
+            // record only reports the provider's subsequent view.
+            let uploaded = crate::attachments::viewed_name(Path::new(path));
+            let name = uploaded
+                .map(std::borrow::Cow::Borrowed)
+                .unwrap_or(Path::new(path).file_name()?.to_string_lossy());
+            let label = if preview.is_some() || uploaded.is_some() {
                 "Viewed image"
             } else {
                 crate::inline_image::UNAVAILABLE
@@ -896,7 +901,7 @@ pub(crate) fn project_all(
     });
     Some(std::iter::once(call).chain(result).collect())
 }
-/// Turn usage of a paginated thread (ADR 0375). Its SQLite projection has no
+/// Turn usage of a paginated thread (ADR 0010). Its SQLite projection has no
 /// token records, but the app-server still writes the thread's rollout; read
 /// it incrementally with the transcript tracker and place each summary after
 /// the last item of its turn.
@@ -1885,7 +1890,7 @@ mod item_gap_tests {
         assert_eq!(shown[1].tool_status, "failed");
     }
 
-    /// ADR 0413: a paginated thread's catalog path is the shared history
+    /// ADR 0010: a paginated thread's catalog path is the shared history
     /// database, so its newest turn comes from `thread_turns`, and a store
     /// without that table falls back to the thread's own rollout.
     #[test]

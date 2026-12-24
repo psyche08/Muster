@@ -144,7 +144,7 @@ struct WorkspaceWelcome: View {
 }
 
 /// A session's model and effort with their descriptions: the secondary
-/// entry beside the composer's model menu (ADR 0377), on the Mac and the
+/// entry beside the composer's model menu (ADR 0010), on the Mac and the
 /// phone alike. Opening reads them (a desktop app's picker shows briefly);
 /// a tap chooses by name. What cannot be set is shown with its reason; a
 /// fixed model is shown but not offered.

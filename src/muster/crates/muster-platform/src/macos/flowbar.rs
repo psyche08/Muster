@@ -1,4 +1,4 @@
-//! Whether Flowbar is changing display brightness too (ADR 0432). Flowbar
+//! Whether Flowbar is changing display brightness too (ADR 0017). Flowbar
 //! stays installed on Macs where it hosts other services, and its own
 //! brightness sync (`followBuiltInBrightness`) makes the external displays
 //! follow the built-in one. While that sync is on and Flowbar runs, musterd

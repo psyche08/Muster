@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPU
 
 thread_local! { static CLIENT: OnceCell<IUIAutomation> = const { OnceCell::new() }; }
 /// The longest one UI Automation connection or transaction may wait for
-/// the provider before the call fails (ADR 0414). Without it a hung app
+/// the provider before the call fails (ADR 0006). Without it a hung app
 /// blocks for UIA's default, several seconds per call.
 const UIA_TIMEOUT_MS: u32 = 2000;
 pub(super) fn client() -> WinResult<IUIAutomation> {
@@ -52,7 +52,7 @@ fn unavailable() -> windows::core::Error {
     windows::core::Error::from_hresult(windows::core::HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32))
 }
 /// The window's thread did not answer the hang probe: nothing was read
-/// from or sent to it (ADR 0414).
+/// from or sent to it (ADR 0006).
 fn not_responding() -> windows::core::Error {
     windows::core::Error::from_hresult(windows::core::HRESULT(UIA_E_TIMEOUT as i32))
 }
@@ -100,7 +100,7 @@ impl Element {
                 UIA_ExpandCollapsePatternId,
             ) {
                 // A press toggles a disclosure, as AXPress does on macOS:
-                // Shared Rust picks the direction from its state (ADR 0414).
+                // Shared Rust picks the direction from its state (ADR 0006).
                 use muster_agent::desktop_chat::{Disclosure, toggle_disclosure};
                 let state = pattern.CurrentExpandCollapseState()?;
                 let state = if state == ExpandCollapseState_Expanded {
@@ -198,7 +198,7 @@ pub(crate) fn target_input_generation(_: u32) -> u64 {
     FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 /// Whether focusing a control can bring the app to the front: UIA
-/// `SetFocus` activates the target's window (ADR 0414).
+/// `SetFocus` activates the target's window (ADR 0006).
 pub(crate) const FOCUS_TAKES_FOREGROUND: bool = true;
 
 /// Whether `pid` owns the foreground window now.
@@ -287,7 +287,7 @@ fn cached_string(n: &IUIAutomationElement, id: UIA_PROPERTY_ID) -> String {
 const NODE_CAP: usize = 12000;
 const TIME_CAP: Duration = Duration::from_secs(4);
 
-/// How a snapshot read went, in counts only (ADR 0384).
+/// How a snapshot read went, in counts only (ADR 0005).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Read {
     /// Nodes read, including those of an incomplete read.
@@ -327,6 +327,7 @@ fn read(root: &Element, stats: &mut Read) -> WinResult<(AxTree, Vec<Element>)> {
             UIA_AriaRolePropertyId,
             UIA_AriaPropertiesPropertyId,
             UIA_NamePropertyId,
+            UIA_ClassNamePropertyId,
             UIA_HelpTextPropertyId,
             UIA_AutomationIdPropertyId,
             UIA_IsEnabledPropertyId,
@@ -407,6 +408,11 @@ fn read(root: &Element, stats: &mut Read) -> WinResult<(AxTree, Vec<Element>)> {
                 value,
                 url,
                 identifier: n.CachedAutomationId()?.to_string(),
+                classes: if matches!(role, "AXButton" | "AXPopUpButton") {
+                    cached_string(&n, UIA_ClassNamePropertyId)
+                } else {
+                    String::new()
+                },
                 placeholder: properties
                     .split(';')
                     .find_map(|v| v.strip_prefix("placeholder="))

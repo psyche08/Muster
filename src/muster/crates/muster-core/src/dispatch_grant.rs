@@ -1,4 +1,4 @@
-//! A standing local dispatch grant (ADR 0199): one named local caller may
+//! A standing local dispatch grant (ADR 0004): one named local caller may
 //! create sessions under its granted roots and send to the sessions its own
 //! creations bound, on a locked Mac too. Every rule here is decided before
 //! any desktop action; the daemon only adds this Mac's facts.

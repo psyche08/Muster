@@ -1,4 +1,4 @@
-//! AX navigation for the split approval control (ADR 0481). Only the
+//! AX navigation for the split approval control (ADR 0006). Only the
 //! final decision goes through the normal single-press delivery path.
 use super::*;
 use muster_agent::{control_guard, native_approval};

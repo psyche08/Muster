@@ -161,7 +161,7 @@ async fn runtime_overrides_stale_transcript_and_late_exit_cannot_detach_new_laun
     );
     service.rescan().await;
     assert_eq!(service.session(SESSION).unwrap().state, "ended");
-    // Only a side chat ends (ADR 0383): an exited app process leaves the
+    // Only a side chat ends (ADR 0007): an exited app process leaves the
     // conversation open to a send, which the delivery path resumes.
     service.check_send_target(SESSION).unwrap();
     let replacement = Arc::new(Observed {
@@ -379,6 +379,9 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
         },
         activity: SessionState::Running,
         status_unix: muster_agent::model::parse_ts("2026-09-29T01:00:00Z"),
+        interactive: false,
+        socket_path: None,
+        quiet_children: None,
     };
     service.observe_runtime(vec![], vec![(registration(), ProcessState::Running)]);
     assert_eq!(service.session(SESSION).unwrap().state, "running");

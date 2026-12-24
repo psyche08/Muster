@@ -1,5 +1,5 @@
 //! A new desktop (Code mode) session in the provider's own app on a Mac,
-//! started by its first message (ADR 0150). It is one ledgered operation on
+//! started by its first message (ADR 0007). It is one ledgered operation on
 //! that Mac, run through Locked Use when the Mac is locked, so it goes
 //! through `op_request_from` and settles as OpDone("native_create").
 use super::*;
@@ -10,6 +10,23 @@ use muster_i18n::t;
 /// the registry's answer, so an app joins by its driver saying so.
 pub(crate) fn apps() -> Vec<&'static str> {
     muster_agent::route::creatable()
+}
+
+/// The apps offered on the Mac `device`: Orca only where the Mac says Orca
+/// keeps its data there, since most Macs have no Orca (ADR 0011).
+pub(crate) fn apps_on(state: &State, device: &str) -> Vec<&'static str> {
+    let offers = |service: &str| {
+        crate::render::host_services(state, device)
+            .is_some_and(|(_, s)| s.iter().any(|x| x == service))
+    };
+    apps()
+        .into_iter()
+        .filter(|app| match *app {
+            "orca-ide" => offers(muster_proto::ORCA_IDE_CREATE),
+            "deepseek" => offers(muster_proto::DSH_CREATE),
+            _ => true,
+        })
+        .collect()
 }
 
 /// The members a desktop session can be created on.
@@ -35,20 +52,23 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
     }
     let directory = input.directory.trim().to_owned();
     if !hosts(state).iter().any(|m| m.device_id == input.device_id)
-        || !apps().contains(&input.provider.as_str())
+        || !apps_on(state, &input.device_id).contains(&input.provider.as_str())
         || !directory.starts_with('/')
         || input.prompt.trim().is_empty()
     {
         state.toast(t!(native::CHOOSE_HOST_APP_DIRECTORY_MESSAGE), true);
         return;
     }
-    // A Mac that cannot choose would ignore the model and use its own.
-    if !input.model.trim().is_empty()
-        && crate::render::host_services(state, &input.device_id).is_some_and(|(_, services)| {
-            !services
-                .iter()
-                .any(|s| s == "agent.native_create.options.v1")
-        })
+    // A Mac that cannot choose would ignore the model (for Orca, the agent)
+    // and use its own.
+    let choice = if input.provider == "orca-ide" {
+        muster_proto::ORCA_AGENT_CREATE
+    } else {
+        "agent.native_create.options.v1"
+    };
+    if (!input.model.trim().is_empty() || !input.effort.trim().is_empty())
+        && crate::render::host_services(state, &input.device_id)
+            .is_some_and(|(_, services)| !services.iter().any(|s| s == choice))
     {
         state.toast(t!(native::UPDATE_FOR_MODEL_CHOICE), true);
         return;
@@ -69,10 +89,10 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         provider: input.provider,
         directory,
         prompt: input.prompt,
-        // Empty keeps the Mac app's current choice (ADR 0181, 0389).
+        // Empty keeps the Mac app's current choice (ADRs 0007 and 0020).
         model,
         orca_agent,
-        ..Default::default()
+        effort: input.effort,
     };
     super::operations::op_request_from(
         state,

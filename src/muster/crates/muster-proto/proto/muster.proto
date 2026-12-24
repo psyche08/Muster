@@ -50,12 +50,12 @@ message Error {
   Code code = 1;
   string message = 2;
   // `message` without its kind prefix, as catalog text, when the daemon
-  // named it (ADR 0412 slice 3b). The kind is `code`.
+  // named it (archived ADR 0412 slice 3b). The kind is `code`.
   DisplayText text = 20;
 }
 
 // Display text a daemon sends for the client to show in the client's own
-// language (ADR 0412 slice 3). `key` names an entry of the muster-i18n
+// language (archived ADR 0412 slice 3). `key` names an entry of the muster-i18n
 // catalog ("<domain>.<key>"); `args` fill its {name} placeholders. It travels
 // beside a plain-text field holding the same text in English, which a client
 // shows when its catalog lacks the key (an older app, a newer daemon). Fields
@@ -92,7 +92,7 @@ message OpResult {
   // with AgentSendRequest.release_unconfirmed.
   string unconfirmed = 4;
   // REJECTED or UNKNOWN by a desktop Accessibility failure: what the person
-  // can do next, as a stable key (ADR 0414 D5): retry, wait_for_app,
+  // can do next, as a stable key (archived ADR 0414 D5): retry, wait_for_app,
   // check_app_before_retry, unlock_mac, toggle_accessibility, show_window,
   // show_window_space, leave_input_idle or check_app_view. Clients render
   // their own text for it and ignore a key they do not know. Empty otherwise.
@@ -105,6 +105,8 @@ message OpResult {
 message Request {
   reserved 46; // Removed provider CLI session creation.
   reserved "agent_create";
+  reserved 74; // Removed failure screenshot analysis (ADR 0022).
+  reserved "vision";
   oneof req {
     DeviceInfoRequest device_info = 10;
     DeviceWatchRequest device_watch = 11;
@@ -177,14 +179,13 @@ message Request {
     AgentNativeCreateRequest agent_native_create = 72;
     // Explicit user attestation for the exact original send. Never submits input.
     AgentSendRequest agent_confirm_delivered = 73;
-    VisionRequest vision = 74;
     // Field 74 was this request in the 1.1.20 (110) candidate built from this
     // branch; `vision` landed on `main` with that number first, so organization
     // takes the next one. Only the pre-release installs on the authorized Macs
     // and that OTA build speak the old number, and they are replaced by the
     // next release.
     AgentOrganizeRequest agent_organize = 75;
-    // Local owner only: one task's bounded scheduler grant (ADR 0097).
+    // Local owner only: one task's bounded scheduler grant (ADR 0004).
     // Field 74 was this request on the branch this change comes from;
     // `vision` and `agent_organize` landed on `main` with 74 and 75
     // first, so the grant takes the next one. No released build ever
@@ -195,33 +196,37 @@ message Request {
     MulticaMutation multica_mutation = 79;
     DeviceSetCoverRequest device_set_blackout = 80;
     // Local owner only: a named local service's standing dispatch grant
-    // (ADR 0199).
+    // (ADR 0004).
     AgentDispatchRequest agent_dispatch = 81;
     DesktopSessionRequest desktop_session = 153; // local streaming lease, canceled on disconnect
     NetworkRetryVnetRequest network_retry_vnet = 152; // local only
     NetworkSetAccessModeRequest network_set_access_mode = 154;
-    // Local owner only: voice input's speech-to-text service (ADR 0377).
+    // Local owner only: voice input's speech-to-text service (ADR 0010).
     VoiceInputRequest voice_input = 340;
     // Local owner only: one recording, transcribed by that service.
     TranscribeRequest transcribe = 341;
     AuthorizeLoginKeyRequest authorize_login_key = 342; // local sshd lookup, returns Ack on allow
     // A member who may create agent sessions here browses for the folder
-    // (ADR 0389).
+    // (ADR 0020).
     DirectoryListRequest directory_list = 343;
     // A member who may read agent sessions here prepares and files a problem
-    // report about them (ADR 0391).
+    // report about them (ADR 0022).
     ReportPrepareRequest report_prepare = 344;
     ReportSubmitRequest report_submit = 345;
-    // Local owner only: keyboard-and-mouse sharing between Macs (ADR 0426).
+    // Local owner only: keyboard-and-mouse sharing between Macs (ADR 0017).
     DeskRequest desk = 346;
-    // Local owner only for now: this Mac's display brightness (ADR 0432).
+    // Local owner only for now: this Mac's display brightness (ADR 0017).
     MonitorsRequest monitors = 347;
     // Local owner only: the Input Monitoring prompt, asked by musterd for
-    // itself (ADR 0429). Answers DeviceInfo.
+    // itself (ADR 0017). Answers DeviceInfo.
     DeviceRequestInputMonitoringRequest device_request_input_monitoring = 348;
     AgentHandoffRequest agent_handoff = 349;
     AxRequest ax = 350;
     AxAgentRequest ax_agent = 351;
+    // Ends the OS process serving one session now; the conversation is
+    // kept and the next message starts it again (ADR 0008). Answers
+    // OpResult: result_id stopped | not_running.
+    AgentEndProcessRequest agent_end_process = 352;
   }
 }
 
@@ -260,16 +265,19 @@ message OrcaCreateRequest {
   string catboss_model = 8;
   // The CLI's own model for the new session, as the CLI names it (an alias
   // or an ID); empty keeps the CLI's default. Kept with the session like a
-  // model chosen later (ADR 0377); not with catboss_model. A host without
-  // CLI_CREATE_MODEL ignores it (ADR 0389).
+  // model chosen later (ADR 0010); not with catboss_model. A host without
+  // CLI_CREATE_MODEL ignores it (ADR 0020).
   string model = 9;
 }
 
 // The sub-folders of one folder on the device, for choosing where a new
-// agent session runs (ADR 0389). Names only: no file is listed or read.
+// agent session runs (ADR 0020). Names only: no file is listed or read.
 message DirectoryListRequest {
   string path = 1;   // absolute; "" is the user's home folder
   bool places = 2;   // also list the device's projects and environments
+  // With places and an empty path, return just this app's registered places.
+  // Older hosts return the full listing. Clients filter both responses.
+  string places_provider = 3; // codex | claude
 }
 message DirectoryEntry {
   string name = 1;
@@ -284,6 +292,11 @@ message DirectoryPlace {
   string name = 3;
   string path = 4;
 }
+// Display suggestions only. The desktop app must still confirm each choice.
+message CreationModel {
+  string name = 1;
+  repeated string efforts = 2;
+}
 message DirectoryList {
   string path = 1;   // the folder listed, resolved
   string parent = 2; // "" at the top of its volume
@@ -291,9 +304,10 @@ message DirectoryList {
   repeated DirectoryEntry entries = 4; // folders only, by name; hidden ones left out
   bool truncated = 5;
   repeated DirectoryPlace places = 6;  // when asked for
+  repeated CreationModel creation_models = 7; // only for a scoped provider refresh
 }
 
-// A problem report (ADR 0391): the tails of this device's logs and the
+// A problem report (ADR 0022): the tails of this device's logs and the
 // chosen sessions as text, redacted here. Nothing leaves the device until the
 // prepared report is submitted.
 message ReportPrepareRequest {
@@ -320,6 +334,8 @@ message ReportFiled {
 }
 
 message Response {
+  reserved 74; // Removed failure screenshot analysis (ADR 0022).
+  reserved "vision";
   oneof resp {
     Error error = 1;
     Ack ack = 2;
@@ -352,7 +368,6 @@ message Response {
     MulticaStatus multica = 70;
     MulticaPage multica_page = 71;
     MulticaService multica_service = 78;
-    VisionStatus vision = 74;
     VoiceInputStatus voice_input = 340;
     Transcript transcript = 341;
     DirectoryList directory_list = 342;
@@ -403,7 +418,7 @@ message RpcTiming {
 message DeviceInfoRequest {}
 // Local only: wait for console operations to drain, then hold the update fence.
 message DesktopUpdateLeaseRequest {
-  // The automatic updater asks (ADR 0417): refuse with BUSY, leaving the
+  // The automatic updater asks (ADR 0021): refuse with BUSY, leaving the
   // daemon running, while work is in progress here (a CLI agent turn, a
   // remote desktop). The Settings button leaves it false.
   bool unattended = 1;
@@ -518,7 +533,7 @@ message DeviceInfo {
 message DeviceRequestAccessibilityRequest {}
 message DeviceRequestAutomationRequest {}
 message DeviceRequestScreenRecordingRequest {}
-// Input Monitoring for keyboard-and-mouse sharing (ADR 0429); the answer
+// Input Monitoring for keyboard-and-mouse sharing (ADR 0017); the answer
 // comes back as DeviceState.input_monitoring.
 message DeviceRequestInputMonitoringRequest {}
 
@@ -565,7 +580,7 @@ message DeviceState {
   string ghostty_automation = 13; // granted | missing | not_running | not_installed | unavailable
   // "" where the OS has no such permission; "granted" | "missing" on macOS
   // (Screen Recording: what lets the daemon read an app's window pixels when
-  // a native send fails, ADR 0116).
+  // a native send fails, ADR 0022).
   string screen_recording = 17;
   bool can_retry_vnet = 19; // a failed local adapter open for the current signed address
   bool desktop_host_available = 20; // local package contains its host helper
@@ -573,7 +588,7 @@ message DeviceState {
   DisplayBlackout blackout = 18; // present when this desktop offers the mode
   // "" where the OS has no such permission or the desk input adapter has not
   // read it yet; "granted" | "missing" on macOS, as musterd reads them for
-  // itself (ADR 0429; keyboard-and-mouse sharing): Input Monitoring
+  // itself (ADR 0017; keyboard-and-mouse sharing): Input Monitoring
   // (IOHIDCheckAccess, listen) and Post Event (CGPreflightPostEventAccess,
   // what lets another Mac drive this one).
   string input_monitoring = 22;
@@ -808,19 +823,19 @@ message Policy {
   bool offer_agent = 4;
   bool offer_terminal = 5;
   // Whether this machine offers itself as an external task scheduler's
-  // runtime (`muster acp`, ADR 0009). Off until the owner turns it on: it
+  // runtime (`muster acp`, ADR 0014). Off until the owner turns it on: it
   // lets work this machine's owner did not start run here, so it is a
   // decision to take, not a default to inherit.
   bool offer_tasks = 6;
-  // The web window (ADR 0049); absent is off.
+  // The web window (ADR 0024); absent is off.
   WebWindow web_window = 7;
   optional bool offer_network = 8; // absent retains the existing open-port offer
   ServiceGrants service_grants = 9;
   // Read-only here: written only through DeskRequest. PolicySetRequest
   // ignores it and keeps the stored one. Only the local principal sees it;
-  // other members read it as absent (ADR 0426).
+  // other members read it as absent (ADR 0017).
   DeskPolicy desk = 10;
-  // The standing unlock (ADR 0511). Absent in a PolicySetRequest keeps the
+  // The standing unlock (ADR 0004). Absent in a PolicySetRequest keeps the
   // stored one.
   StandingUnlock standing = 11;
 }
@@ -828,7 +843,7 @@ message Policy {
 // This Mac unlocks itself under the Locked Use cover once it has been locked,
 // with no local input, for `delay_seconds` (10 s to 24 h; 60 by default), or
 // once a member's Locked Use operation has run, and stays so until local
-// input locks it again (ADR 0511). Needs `allow_locked_control`.
+// input locks it again (ADR 0004). Needs `allow_locked_control`.
 message StandingUnlock {
   bool enabled = 1;
   uint32 delay_seconds = 2;
@@ -871,40 +886,40 @@ message PolicySetRequest {
 
 // ------------------------------------------------------------------- desk
 
-// Keyboard-and-mouse sharing between Macs (ADR 0426). Each Mac decides who
+// Keyboard-and-mouse sharing between Macs (ADR 0017). Each Mac decides who
 // may come in, one Mac at a time: its own entries, never a roster scope, and
 // never replicated. Codes and values only, never display text.
 message DeskPolicy {
   // "Share with other Macs", as it is now: on unless this Mac's owner
   // turned it off, it stopped by itself, or Flowbar's Universal Control
-  // holds a default off (ADR 0450). It governs keyboard and mouse, the
-  // clipboard and displays (ADR 0455).
+  // holds a default off (ADR 0017). It governs keyboard and mouse, the
+  // clipboard and displays (ADR 0017).
   bool enabled = 1;
   bool follow_desk_locks = 2;
-  string lock_source = 10; // ADR 0498: empty off, own ID publishes, peer ID follows only that Mac.
+  string lock_source = 10; // ADR 0017: empty off, own ID publishes, peer ID follows only that Mac.
   bool allow_relay = 3;
-  // The sender's clipboard switch, folded into `enabled` (ADR 0455).
+  // The sender's clipboard switch, folded into `enabled` (ADR 0017).
   reserved 4;
   reserved "send_clipboard";
   repeated DeskGrant grants = 5;
   // "" unless sharing stopped by itself or Flowbar holds it off (see
   // enabled_by_default).
   string stopped_reason = 6;
-  // The owner never chose: sharing is on by default (ADR 0450). Then a
+  // The owner never chose: sharing is on by default (ADR 0017). Then a
   // stopped_reason "flowbar" lasts only while Flowbar's Universal Control
   // is connected, and sharing is on again by itself once it is not.
   bool enabled_by_default = 7;
-  // Which interface this Mac's desk uses (ADR 0452): "auto" (Thunderbolt
+  // Which interface this Mac's desk uses (ADR 0017): "auto" (Thunderbolt
   // when both Macs have it, otherwise PeerLink), "thunderbolt", "wifi",
   // "ethernet", "peerlink", or a BSD name such as "bridge0". Never empty.
   string interface = 8;
   // An upgrade started sharing the clipboard with a Mac this Mac shares
-  // with (ADR 0455): the app shows a one-time notice until
+  // with (ADR 0017): the app shows a one-time notice until
   // DeskRequest.dismiss_clipboard_notice. A fresh install never sets it.
   bool clipboard_notice = 9;
 }
 
-// This Mac's entry for `device_id` (ADR 0455). The daemon binds each entry
+// This Mac's entry for `device_id` (ADR 0017). The daemon binds each entry
 // to the member's current pairing when it stores it; the binding never
 // leaves the device.
 message DeskGrant {
@@ -931,7 +946,7 @@ message DeskInvite {
 // Every operation is the local owner's (LocalOnly). Each answers DeskStatus,
 // except `watch: true`, which streams DeskStatus on Event.desk until
 // cancelled and then answers Ack. Fields 12-13 belong to later desk slices
-// (ADR 0429, ADR 0430).
+// (ADR 0017).
 message DeskRequest {
   oneof op {
     bool watch = 1;                  // false answers the status once, with diagnostics
@@ -946,14 +961,14 @@ message DeskRequest {
     DeskOptions set_options = 10;
     DeskLayoutApply apply_layout = 11;
     // One prompt for one missing grant, asked by musterd for itself on an
-    // explicit owner action; never automatic (ADR 0429, input-spec R105).
+    // explicit owner action; never automatic (ADR 0017, input-spec R105).
     // The input-spec mi_request value: 0 Accessibility, 1 Input Monitoring,
     // 2 Listen Event, 3 Post Event. Answers DeskStatus with the values
     // re-read.
     uint32 request_permission = 14;
     bool reset_diagnostics = 15;     // starts a new diagnostics window
-    DeskPlace place = 16;            // one Mac beside another (ADR 0451); answers DeskStatus
-    bool dismiss_clipboard_notice = 17;  // the owner dismissed the one-time notice (ADR 0455)
+    DeskPlace place = 16;            // one Mac beside another (ADR 0017); answers DeskStatus
+    bool dismiss_clipboard_notice = 17;  // the owner dismissed the one-time notice (ADR 0017)
   }
 }
 
@@ -963,10 +978,10 @@ message DeskOptions {
   optional string lock_source = 5;
   optional bool allow_relay = 2;
   // "Send this Mac's clipboard to shared Macs", folded into sharing
-  // (ADR 0455).
+  // (ADR 0017).
   reserved 3;
   reserved "send_clipboard";
-  // DeskPolicy.interface (ADR 0452): "auto", "thunderbolt", "wifi",
+  // DeskPolicy.interface (ADR 0017): "auto", "thunderbolt", "wifi",
   // "ethernet", "peerlink" (alias "vnet") or a BSD name. Any write, even
   // of the same value, forgets what this Mac and its peers learned.
   optional string interface = 4;
@@ -982,7 +997,7 @@ message DeskLayoutApply {
   bool force = 3;               // apply even if the layout changed since `base`
 }
 
-// The owner's one arrangement action (ADR 0451): `device_id` keeps its
+// The owner's one arrangement action (ADR 0017): `device_id` keeps its
 // native arrangement and moves as a whole so that its anchor display (its
 // only built-in display, else its main display) touches the anchor display
 // of `of` on `side`, sliding further only as far as clears the other
@@ -1018,11 +1033,11 @@ message DeskTile {
   DeskRect frame = 3;    // desk coordinates
   // The display's own rectangle in its Mac's coordinates: for an applied
   // tile, at Apply; for a layout tile, from the newest inventory this Mac
-  // holds of that Mac, absent if it holds none (ADR 0451).
+  // holds of that Mac, absent if it holds none (ADR 0017).
   DeskRect local = 4;
-  bool built_in = 5;     // that inventory reports it built in (ADR 0451)
+  bool built_in = 5;     // that inventory reports it built in (ADR 0017)
   // The display's name from the newest inventory this Mac holds of that
-  // Mac; "" when it has none (ADR 0436). Ignored in DeskLayoutApply.
+  // Mac; "" when it has none (ADR 0017). Ignored in DeskLayoutApply.
   string name = 6;
 }
 
@@ -1081,7 +1096,7 @@ enum DeskReason {
   DESK_REASON_SECURE_INPUT = 28;
   DESK_REASON_INTERRUPTED = 29;
   DESK_REASON_INCOMPATIBLE = 30;
-  DESK_REASON_INTERFACE_DOWN = 31;     // the pair's desk is bound to an interface whose lane is down (ADR 0452)
+  DESK_REASON_INTERFACE_DOWN = 31;     // the pair's desk is bound to an interface whose lane is down (ADR 0017)
 }
 
 enum DeskAvailability {
@@ -1105,8 +1120,8 @@ enum DeskPath {
 }
 
 // What another Mac lets this Mac do there, as it last said (informational;
-// that Mac decides each Enter). A Mac with ADR 0455 reports clipboard
-// equal to input; displays stays false until ADR 0433. An available Mac
+// that Mac decides each Enter). A Mac with ADR 0017 reports clipboard
+// equal to input; displays stays false until archived ADR 0433. An available Mac
 // that reports input without clipboard may run an older Muster.
 message DeskRights {
   bool input = 1;
@@ -1128,11 +1143,11 @@ message DeskPeerStatus {
   DeskRights rights_for_you = 9;
   bool accepts_placement = 10;
   DeskPath path = 11;
-  uint32 rtt_us = 12;                 // the desk heartbeat round trip, the peer's hold left out (ADR 0449); 0 when not measured, as for a peer older than ADR 0449
-  DeskLane lane = 13;                 // the pair's desk lane (ADR 0452); absent while the desk service does not run
+  uint32 rtt_us = 12;                 // the desk heartbeat round trip, the peer's hold left out (ADR 0017); 0 when not measured, as for a peer older than archived ADR 0449
+  DeskLane lane = 13;                 // the pair's desk lane (ADR 0017); absent while the desk service does not run
 }
 
-// How the desk reaches one Mac (ADR 0452): over PeerLink, or over a desk
+// How the desk reaches one Mac (ADR 0017): over PeerLink, or over a desk
 // lane bound to one interface.
 message DeskLane {
   string binding = 1;          // this Mac's DeskPolicy.interface
@@ -1168,7 +1183,7 @@ enum DeskInterfaceKind {
   DESK_INTERFACE_KIND_OTHER = 4;
 }
 
-// One of this Mac's interfaces a desk lane may bind (ADR 0452).
+// One of this Mac's interfaces a desk lane may bind (ADR 0017).
 message DeskInterface {
   string name = 1;             // BSD name
   DeskInterfaceKind kind = 2;
@@ -1194,7 +1209,7 @@ message DeskRun {
   string delivered_by = 5;   // the connection peer that delivered it; "" when this Mac wrote it or unknown
 }
 
-// Per-link measurements since the window started (ADR 0428). Codes and
+// Per-link measurements since the window started (ADR 0017). Codes and
 // numbers only. Times are microseconds.
 message DeskDiagnostics {
   repeated DeskLinkDiagnostics links = 1;  // per peer and direction
@@ -1203,7 +1218,7 @@ message DeskDiagnostics {
 
 message DeskLinkDiagnostics {
   string peer = 1;
-  uint32 rtt_us = 2;                        // the desk heartbeat round trip on this link, the peer's hold left out (ADR 0449); 0 when not measured
+  uint32 rtt_us = 2;                        // the desk heartbeat round trip on this link, the peer's hold left out (ADR 0017); 0 when not measured
   DeskPath path = 3;
   DeskPercentiles crossing = 4;             // source: a crossing's start to its Admit
   DeskPercentiles enter_admit = 5;          // source: Enter queued to Admit
@@ -1214,7 +1229,7 @@ message DeskLinkDiagnostics {
   repeated DeskDropCount drops = 10;        // per bucket, nonzero only
   bool inbound = 11;                        // the peer's link: this Mac is its target
   repeated uint64 motion_histogram = 12;    // inter-arrival counts: <2, <4, <8, <16, <32, <64, >=64 ms
-  string carrier = 13;                      // the link's carrier now (ADR 0452): "peerlink", or the lane's interface such as "bridge0"; "" while no link is up
+  string carrier = 13;                      // the link's carrier now (ADR 0017): "peerlink", or the lane's interface such as "bridge0"; "" while no link is up
 }
 
 // Nearest-rank percentiles of the last 4096 samples; max and samples cover
@@ -1230,7 +1245,7 @@ enum DeskCrossingResult {
   DESK_CROSSING_RESULT_UNKNOWN = 0;
   DESK_CROSSING_RESULT_ADMITTED = 1;
   DESK_CROSSING_RESULT_REFUSED = 2;
-  DESK_CROSSING_RESULT_TIMED_OUT = 3;   // no answer within 2 x RTT, at least 300 ms and at most 1 s (ADR 0449)
+  DESK_CROSSING_RESULT_TIMED_OUT = 3;   // no answer within 2 x RTT, at least 300 ms and at most 1 s (ADR 0017)
   DESK_CROSSING_RESULT_LATE_ADMIT = 4;  // an Admit after the timeout, answered with ReleaseAll and Leave
   DESK_CROSSING_RESULT_ABANDONED = 5;   // the link closed or another crossing replaced it
 }
@@ -1288,8 +1303,8 @@ message DeskStatus {
   DeskPermissions permissions = 7;      // absent while no input adapter has read them
   DeskDiagnostics diagnostics = 8;      // one-shot answers only, never on the watch stream
   map<string, uint32> color_slots = 9;  // device id -> identity colour slot
-  repeated DeskInterface interfaces = 10; // this Mac's lane interfaces while the desk wants a lane (ADR 0452)
-  // Where this Mac's input is and whose input is here (ADR 0436): the Mac
+  repeated DeskInterface interfaces = 10; // this Mac's lane interfaces while the desk wants a lane (ADR 0017)
+  // Where this Mac's input is and whose input is here (ADR 0017): the Mac
   // this Mac's keyboard and mouse are on, and the Mac whose keyboard and
   // mouse are on this Mac; "" for none. Both can hold at once (R145).
   string sending_to = 11;
@@ -1299,7 +1314,7 @@ message DeskStatus {
 
 // Why this Mac's input last came home from another Mac when this Mac did
 // not cause it: not a Leave, a pause, a stop, Secure Input or its own
-// share turned off (ADR 0436). Memory only.
+// share turned off (ADR 0017). Memory only.
 message DeskEnd {
   string device_id = 1;
   DeskReason reason = 2;
@@ -1315,7 +1330,7 @@ enum DeskAccess {
 }
 
 // This Mac's keyboard-and-mouse permissions as the input adapter reads them
-// for musterd itself (ADR 0429; input-spec R102-R105). Codes only.
+// for musterd itself (ADR 0017; input-spec R102-R105). Codes only.
 message DeskPermissions {
   DeskAccess accessibility = 1;
   DeskAccess input_monitoring = 2;
@@ -1324,23 +1339,23 @@ message DeskPermissions {
   // A grant reads as given but the adapter measured without it (a tap that
   // failed, key bits cleared, or Post Event granted after the adapter
   // started): macOS caches grants per process, so musterd must restart
-  // (R104; the ADR 0227 full restart).
+  // (R104; the ADR 0018 full restart).
   bool restart_required = 5;
   // The program System Settings lists for these grants: musterd's own
-  // path (ADR 0436).
+  // path (ADR 0017).
   string holder_path = 6;
 }
 
 // --------------------------------------------------------------- monitors
 
-// This Mac's display brightness (ADR 0432): DisplayServices, DDC/CI and a
+// This Mac's display brightness (ADR 0017): DisplayServices, DDC/CI and a
 // software (gamma) scale, set by musterd's monitors helper; and disconnecting
-// and reconnecting this Mac's displays (ADR 0434). Every operation is the
+// and reconnecting this Mac's displays (ADR 0017). Every operation is the
 // local owner's for now; disconnect, connect and forget stay local only, since
 // a remote disconnect could leave a Mac with no display. Each answers
 // MonitorsStatus, except `watch: true`, which streams MonitorsStatus on
 // Event.monitors until cancelled and then answers Ack. Fields 4-7 belong to
-// a later monitors slice (ADR 0433). Codes and values only, never display
+// a later monitors slice (ADR 0017). Codes and values only, never display
 // text.
 message MonitorsRequest {
   oneof op {
@@ -1388,7 +1403,7 @@ enum MonitorWrite {
   MONITOR_WRITE_STALE = 4;     // the DDC level shown was read over a minute ago
 }
 
-// Whether a display can be disconnected now (ADR 0434).
+// Whether a display can be disconnected now (ADR 0017).
 enum MonitorDisconnect {
   MONITOR_DISCONNECT_UNAVAILABLE = 0;   // this macOS has no display configuration call, or not known yet
   MONITOR_DISCONNECT_ALLOWED = 1;
@@ -1446,7 +1461,7 @@ message MonitorsStatus {
   // musterd makes no automatic write while this holds.
   bool flowbar_brightness_sync = 6;
   // The helper has listed the displays in this run of musterd, so an
-  // empty `panels` means no display it can see (ADR 0436).
+  // empty `panels` means no display it can see (ADR 0017).
   bool listed = 7;
 }
 
@@ -1454,7 +1469,7 @@ message MonitorsStatus {
 
 // A loopback port on THIS machine standing for `port` on `device`'s loopback,
 // carried over a forward stream (ARCHITECTURE §3.5) — or, with `window`, for
-// that member's web window (ADR 0049), carried over its "web" service. Local
+// that member's web window (ADR 0024), carried over its "web" service. Local
 // callers only; the member decides for its own side. The call stays open and
 // answers ForwardOpened once the port is listening; cancelling it closes the
 // port and every connection on it.
@@ -1504,7 +1519,7 @@ message TerminalAttachRequest {
 
 // `text`, the style runs and a frame's `cursor_x` count characters (Unicode
 // scalars), one per character of `text`; units past the text are blank cells
-// (ADR 0376). The right half of a wide character is not a character.
+// (ADR 0015). The right half of a wide character is not a character.
 message TerminalLine {
   uint32 index = 1;
   string text = 2;
@@ -1532,7 +1547,7 @@ message TerminalFrame {
   repeated TerminalSource native_sources = 12;
   // How the terminal looks on its own device, on full snapshots when the
   // source can tell (an iTerm2 profile, a Ghostty configuration). Absent:
-  // the client keeps the theme it has, or its default (ADR 0376).
+  // the client keeps the theme it has, or its default (ADR 0015).
   TerminalTheme theme = 13;
   // The program hid the cursor (DECTCEM). Display only.
   bool cursor_hidden = 14;
@@ -1615,7 +1630,7 @@ message AgentSession {
   string transcript_notice = 17; // Rust-owned explanation when local transcript content is unavailable
   // The next message the provider suggests after the newest completed turn
   // (Codex and Claude, desktop and CLI), shown as ghost text in the empty
-  // composer; empty when there is none (ADR 0413).
+  // composer; empty when there is none (ADR 0010).
   string composer_suggestion = 18;
   // Display-only activity of provider-declared descendants: running |
   // waiting_approval | empty (no verified active descendant). Never input authority.
@@ -1631,23 +1646,27 @@ message AgentSession {
   // provider's own transcript metadata: desktop | cli | ide | sdk | exec |
   // muster | empty (unrecorded). Display only; never input authority.
   string launch = 27;
-  // The daemon can archive this session in its own catalog (ADR 0212): a
+  // The daemon can archive this session in its own catalog (ADR 0004): a
   // CLI-started session the provider's desktop app does not list. Provider
   // stores are never written.
   bool muster_archivable = 28;
   // Historical evidence for display only. Superseded by the next submission.
   string last_turn_outcome = 29; // completed | interrupted | failed | empty
   uint64 last_turn_unix = 30;
-  // The running turn so far (ADR 0411), as the host observed it. Absent when
+  // The running turn so far (ADR 0010), as the host observed it. Absent when
   // no turn is running or the host cannot tell. Display only.
   TurnProgress turn_progress = 31;
-  // Display-only diagnosis of composer_suggestion (ADR 0413): empty (not
+  // Display-only diagnosis of composer_suggestion (ADR 0010): empty (not
   // asked: unwatched, running, or unsupported) | pending | ready | empty
   // (the provider had none) | unavailable:<class>. Never input authority.
   string composer_suggestion_state = 32;
+  // Host evidence that End process (ADR 0008) would act now: a live,
+  // idle process that serves only this session and that Muster may end.
+  // An older host never sets it, so clients hide the action.
+  bool process_endable = 33;
 }
 
-// What a running turn has done so far (ADR 0411). Shells never read it:
+// What a running turn has done so far (ADR 0010). Shells never read it:
 // Shared Rust puts it on the turn's live Working block.
 message TurnProgress {
   uint64 started_unix = 1;  // when the turn's prompt was sent or recorded; 0 when unknown
@@ -1732,9 +1751,10 @@ message AgentMessage {
   string tool_call_id = 9; // provider identity for correlating a call and its output
   string tool_status = 10; // provider-recorded running | completed | failed | interrupted; empty if unknown
   repeated InteractionQuestion questions = 13; // Recorded prompts. Only a matching pending interaction can receive an answer.
+  repeated bytes image_sha256 = 14; // source identities aligned with preview_jpegs
   repeated bytes preview_jpegs = 12; // bounded thumbnails in provider order
-  AgentWorkSpan work = 11; // kind "work": a completed turn's collapsed work (ADR 0160)
-  DisplayText text_text = 20; // `text` as catalog text, when Muster wrote it: a Claude card body (ADR 0412)
+  AgentWorkSpan work = 11; // kind "work": a completed turn's collapsed work (ADR 0010)
+  DisplayText text_text = 20; // `text` as catalog text, when Muster wrote it: a Claude card body (ADR 0018)
 }
 
 // The records a `work` outline record stands for. `hash` is SHA-256 over the
@@ -1795,7 +1815,15 @@ message TurnFileChange {
   string open_path = 9; // confined relative path, empty when not previewable
 }
 
+message TranscriptImage {
+  string message_id = 1;
+  uint32 index = 2;
+  bytes sha256 = 3;
+  uint32 offset = 4;
+}
 message AgentMessagesRequest {
+  TranscriptImage image = 11; // when present returns a FileContent chunk, never a page
+
   string session = 1;
   uint32 tail = 2;       // last N; 0 = 50
   string before_id = 3;  // exclusive upper bound, also for validated cached pages
@@ -1803,7 +1831,7 @@ message AgentMessagesRequest {
   string first_id = 5;   // first cached message
   bytes prefix_hash = 6; // hash of cached range excluding after_id
   string diagnostic_id = 7;
-  // Page the outline (ADR 0160): without a valid proof, the last `turns`
+  // Page the outline (ADR 0010): without a valid proof, the last `turns`
   // turns before before_id, at most `tail` records (0 = 200).
   uint32 turns = 8;
   // The records of this work record's span, newest first before before_id;
@@ -1829,7 +1857,7 @@ message PendingInteraction {
   repeated string options = 5;  // exactly what the provider offers
   repeated InteractionQuestion questions = 6;
   bool optional = 7; // Nonblocking provider question; collapsed by default.
-  // The options as a shell shows them (ADR 0412 slice 3b): a shell shows
+  // The options as a shell shows them (archived ADR 0412 slice 3b): a shell shows
   // `label`, styles by `role` and answers with `id`, which is the option
   // string AgentRespond has always carried. Set where Muster wrote the
   // options (a queued message's Send now and Delete); app-core fills it
@@ -1907,6 +1935,13 @@ message AgentRespondRequest {
 }
 
 message AgentInterruptRequest {
+  string op_id = 1;
+  string session = 2;
+}
+
+// End the idle process serving one session (ADR 0008). Never interrupts a
+// turn and never starts a process.
+message AgentEndProcessRequest {
   string op_id = 1;
   string session = 2;
 }
@@ -2014,8 +2049,8 @@ message AgentChatOptions {
   repeated AgentChatOption efforts = 3; // empty when the effort cannot be set through Accessibility
   string effort = 4;                    // the current effort as the app states it
   string note = 5;                      // why efforts cannot be set, when so
-  // The model is fixed for this session (a CatBoss CLI session, ADR 0336):
-  // `models` names it, selected, and a choice is refused (ADR 0377).
+  // The model is fixed for this session (a CatBoss CLI session, ADR 0008):
+  // `models` names it, selected, and a choice is refused (ADR 0010).
   bool model_fixed = 6;
   DisplayText note_text = 20;
 }
@@ -2148,7 +2183,7 @@ message MulticaService {
 }
 
 message MulticaRequest {
-  // ROUTE stores `route` for one provider and nothing else (ADR 0374).
+  // ROUTE stores `route` for one provider and nothing else (ADR 0014).
   enum Action { CHECK = 0; SAVE = 1; INSTALL = 2; PROGRESS = 3; ROUTE = 4; }
   Action action = 1;
   string data_dir = 2;
@@ -2160,9 +2195,9 @@ message MulticaRequest {
   // Read only by ROUTE; SAVE and INSTALL keep the stored routes.
   MulticaRoute route = 8;
 }
-// How new Multica tasks for one provider reach a runtime on this Mac (ADR 0374).
+// How new Multica tasks for one provider reach a runtime on this Mac (ADR 0014).
 message MulticaRoute {
-  // AUTO is the desktop-first policy of ADR 0064. ORCA is Codex only.
+  // AUTO is the desktop-first policy of ADR 0014. ORCA is Codex only.
   enum Kind { AUTO = 0; DESKTOP = 1; CLI = 2; ORCA = 3; CATBOSS = 4; CUSTOM = 5; }
   string provider = 1;
   Kind kind = 2;
@@ -2212,9 +2247,9 @@ message MulticaStatus {
   // Saving a changed root is refused until the attended offline migration is done.
   bool migration_required = 14;
   // Guest Multica CLI version, read-only (`multica --version`); empty when unknown.
-  // Muster never upgrades Multica in place; see ADR 0077.
+  // Muster never upgrades Multica in place; see ADR 0014.
   string version = 15;
-  // Per-provider runtime routes, Codex then Claude (ADR 0374).
+  // Per-provider runtime routes, Codex then Claude (ADR 0014).
   repeated MulticaRouteStatus routes = 16;
   DisplayText message_text = 20;
 }
@@ -2279,7 +2314,7 @@ message MulticaPage {
 // A new desktop (Code mode) session in the provider's own app, from its
 // first message. The scheduler bridge uses it locally; a member with the
 // provider's Agent control uses it remotely, through Locked Use when the Mac
-// is locked (ADR 0150). One submission per op_id; no CLI fallback.
+// is locked (ADR 0007). One submission per op_id; no CLI fallback.
 message AgentNativeCreateRequest {
   string op_id = 1;
   string provider = 2;
@@ -2289,7 +2324,7 @@ message AgentNativeCreateRequest {
   // own picker names them ("Opus 5.5", "High"). Empty keeps the app's current
   // choice. Both are chosen and read back on the new session's form before
   // the first message is sent; one that cannot be chosen or confirmed refuses
-  // the creation and sends nothing (ADR 0181). A Mac without the service
+  // the creation and sends nothing (ADR 0007). A Mac without the service
   // "agent.native_create.options.v1" ignores these fields.
   string model = 5;
   string effort = 6;
@@ -2298,37 +2333,7 @@ message AgentNativeCreateRequest {
   string orca_agent = 7;
 }
 
-// The owner's own vision-capable LLM, which looks at the app window a native
-// send failed in (ADR 0116). Local owner only. The API key is write-only:
-// musterd keeps it in its own login-keychain item and never returns it.
-message VisionRequest {
-  enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; }
-  Action action = 1;
-  bool enabled = 2;
-  string api_format = 3; // openai | anthropic
-  // OpenAI-compatible: the API root with its version path, e.g. /v1.
-  // Anthropic: the host root; requests go to {base_url}/v1/messages.
-  string base_url = 4;
-  string model = 5;
-  // SAVE only; empty keeps the stored key.
-  string api_key = 6;
-}
-message VisionStatus {
-  bool supported = 1;
-  bool enabled = 2;
-  string api_format = 3;
-  string base_url = 4;
-  string model = 5;
-  bool key_stored = 6;
-  // musterd may capture windows (Screen Recording is granted to it).
-  bool screen_recording = 7;
-  // The result of the last SAVE or TEST, or why the feature is unavailable.
-  string message = 8;
-  bool busy = 9; // projected by the app while a request is outstanding
-  DisplayText message_text = 20;
-}
-
-// The AX agent's background commands (ADR 0534): read and act on apps the
+// The AX agent's background commands (ADR 0024): read and act on apps the
 // owner listed in AxAgentRequest.apps, without activating them. Local owner
 // only, never forwarded. Refused while the screen is locked, the Locked Use
 // cover is up or a Locked Use transaction owns the console.
@@ -2339,7 +2344,7 @@ message AxRequest {
     PRESS = 2;     // AXPress
     FOCUS = 3;     // AXFocused = true
     SET_VALUE = 4; // AXValue = text, read back
-    KEY = 5;       // one key to the app's focused element (ADR 0528)
+    KEY = 5;       // one key to the app's focused element (ADR 0006)
   }
   Verb verb = 1;
   // SNAPSHOT: the app's bundle id.
@@ -2423,11 +2428,12 @@ message AxReply {
   AxOutcome outcome = 3;
 }
 
-// The AX agent's LLM endpoint and app list (ADR 0534). Local owner only.
+// The AX agent's LLM endpoint and app list (ADR 0024). Local owner only.
 // The API key is write-only: musterd keeps it in its own login-keychain
 // item and never returns it. SESSION hands the addon a loopback endpoint
 // and a token instead; musterd forwards to base_url with the real key.
-// END_SESSION ends one such session.
+// END_SESSION ends one such session. USE_GATEWAY points the endpoint at a
+// gateway musterd found running on this Mac (AxAgentStatus.gateways).
 message AxAgentRequest {
   enum Action {
     GET = 0;
@@ -2438,6 +2444,7 @@ message AxAgentRequest {
     ALLOW = 5;       // add apps to the list; nothing else changes
     REMOVE = 6;      // take apps off the list; nothing else changes
     END_SESSION = 7; // end the session of session_token
+    USE_GATEWAY = 8; // the endpoint of `gateway`; the model and apps stay
   }
   Action action = 1;
   // SAVE sets only the fields it carries; an absent one keeps its stored
@@ -2458,6 +2465,19 @@ message AxAgentRequest {
   reserved 7;
   // END_SESSION: the token SESSION returned.
   string session_token = 8;
+  // USE_GATEWAY: a name from AxAgentStatus.gateways.
+  string gateway = 9;
+  // USE_GATEWAY: change nothing unless the AX agent was never set up (no
+  // key, the default endpoint) and no gateway filled it in before. The
+  // app's own fill sends it; a button press does not.
+  bool if_unset = 10;
+}
+// A local Anthropic-compatible gateway running on this Mac: CatBoss or
+// Magpie, found through the gateway.json file it writes while it serves.
+message AxAgentGateway {
+  string name = 1;     // catboss | magpie
+  string label = 2;    // its product name, as shown
+  string base_url = 3; // http://127.0.0.1:<port>
 }
 message AxAgentSession {
   // http://127.0.0.1:<port>
@@ -2491,9 +2511,12 @@ message AxAgentStatus {
     UNKNOWN_FORM = 2;  // a form this build cannot decode; CLEAR_KEY resets them
   }
   Settings settings = 11;
+  // Gateways running on this Mac, the preferred first. Only when the
+  // settings are readable.
+  repeated AxAgentGateway gateways = 12;
 }
 
-// Voice input (ADR 0377, ADR 0503): the device's own speech recognizer or
+// Voice input (ADR 0010): the device's own speech recognizer or
 // the owner's own speech-to-text service. Local owner only: a desktop
 // configures its own musterd, a phone its embedded core. With nothing
 // saved, a Mac or an iPhone uses Apple's on-device recognizer. The API key
@@ -2524,11 +2547,11 @@ message VoiceInputPreset {
   string base_url = 4;
   string model = 5;
   string hint = 6;   // English; hint_text names it
-  // Recognized by this device itself (ADR 0503): no base URL, model, key
+  // Recognized by this device itself (ADR 0010): no base URL, model, key
   // or connection test applies.
   bool on_device = 7;
   // The label and hint as catalog text, shown in the client's language
-  // (ADR 0412, ADR 0454).
+  // (ADR 0018, ADR 0010).
   DisplayText label_text = 20;
   DisplayText hint_text = 21;
 }
@@ -2555,7 +2578,7 @@ message Transcript {
   string text = 1;
 }
 
-// Local owner only (ADR 0097). One task's scheduler grant: at most a producer
+// Local owner only (ADR 0004). One task's scheduler grant: at most a producer
 // and a reviewer session of one provider in one directory, bounded quotas and
 // lifetime, its desktop operations under Locked Use while the console is
 // locked. Status, revoke and reconcile never touch the desktop.
@@ -2651,7 +2674,7 @@ message AgentSchedulerStatus {
   repeated string adopted = 19;  // roles whose session was adopted, not created
 }
 
-// A standing grant for one named local service (ADR 0199): it creates
+// A standing grant for one named local service (ADR 0004): it creates
 // sessions under its roots and sends to the sessions its own creations bound,
 // on a locked Mac under this Mac's own scheduled Locked Use lease. Local
 // socket only.

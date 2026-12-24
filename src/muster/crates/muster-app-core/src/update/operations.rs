@@ -150,7 +150,7 @@ pub(super) fn op_request_from(
                     && !info
                         .services
                         .iter()
-                        .any(|s| s == "agent.native_create.orca_agent.v1")
+                        .any(|s| s == muster_proto::ORCA_AGENT_CREATE)
                 {
                     return Err(Error::Unavailable(
                         t!(native::UPDATE_FOR_MODEL_CHOICE).into(),
@@ -226,7 +226,7 @@ pub(super) fn op_request_from(
                 }
                 // A read-only inspection reserves no provider queue: its lease
                 // is scoped to the session's provider, and the target refuses
-                // one that names a queue (ADR 0165).
+                // one that names a queue (ADR 0004).
                 if !matches!(&req, Req::AgentInspect(_)) {
                     operation.provider_queue = provider;
                 }
@@ -546,6 +546,13 @@ pub(super) fn msg_op_done(
     // after navigation. Failure/unknown and subsequent edits survive.
     if what == "input" {
         super::terminals::msg_terminal_input_done(state, ctx, device, response_origin, result);
+        return;
+    }
+    // An End's answer belongs to its row, whatever chat is open (ADR 0008).
+    if what == super::end_process::WHAT {
+        if let Some((_, key)) = response_origin {
+            super::end_process::ended(state, ctx, key, result);
+        }
         return;
     }
     if what == "send"
@@ -957,7 +964,7 @@ pub(super) fn msg_presence_needed(
 
 /// Why a host that does not advertise desktop session creation refuses
 /// one: an older Mac needs an update, while creation exists only on Mac
-/// hosts (ADR 0150, ADR 0384). An empty platform is an older Mac's.
+/// hosts (ADR 0007, ADR 0005). An empty platform is an older Mac's.
 fn native_create_unavailable(platform: &str) -> &'static str {
     if matches!(platform, "" | "macos") {
         muster_i18n::text(k::operations::NATIVE_CREATE_UPDATE_MAC)
@@ -968,7 +975,7 @@ fn native_create_unavailable(platform: &str) -> &'static str {
 
 /// The host's message followed by what the person can do next, in this
 /// client's language, when the result carries a recovery key this client
-/// knows (ADR 0414 D5). Every place that shows the message then shows the
+/// knows (archived ADR 0414 D5). Every place that shows the message then shows the
 /// hint too; an unknown or empty key leaves the message as it is.
 fn add_recovery_hint(result: &mut v1::OpResult) {
     use muster_agent::ax_engine::failure::Recovery;

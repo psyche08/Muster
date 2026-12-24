@@ -1,4 +1,4 @@
-//! The Accessibility engine's decisions (ADR 0343). Nothing here reads or
+//! The Accessibility engine's decisions (ADR 0006). Nothing here reads or
 //! drives the OS: the platform adapter reports facts and performs bounded
 //! actions, and these modules decide order, pacing and outcome.
 pub mod capture;

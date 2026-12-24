@@ -1,5 +1,8 @@
 //! Desktop-first destination policy and native project evidence.
+mod codex_worktree;
+mod routed_project;
 use crate::Error;
+pub use routed_project::RoutedProject;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -7,7 +10,7 @@ pub enum Destination {
     Desktop,
     Cli(PathBuf),
     /// The provider CLI with its model traffic sent to the host's local
-    /// CatBoss gateway and a private CLI profile (ADRs 0336 and 0374).
+    /// CatBoss gateway and a private CLI profile (ADRs 0008 and 0014).
     Gateway {
         program: PathBuf,
         model: String,
@@ -15,7 +18,7 @@ pub enum Destination {
     Unavailable,
 }
 
-/// How new Multica tasks for one provider reach a runtime (ADR 0374).
+/// How new Multica tasks for one provider reach a runtime (ADR 0014).
 /// `Auto` is the desktop-first policy of [`destination`]; every other kind is
 /// an explicit choice that never falls back to another one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -82,7 +85,7 @@ pub struct Inventory {
     /// application inventory cannot be read.
     pub desktop: Option<bool>,
     /// The provider's native CLI. Every route that runs a CLI, `Auto`
-    /// included, needs a native executable (ADR 0374).
+    /// included, needs a native executable (ADR 0014).
     pub cli: Option<PathBuf>,
     pub orca: Option<PathBuf>,
     /// The local CatBoss gateway port, or why the configured one is invalid.
@@ -277,7 +280,7 @@ fn catboss_model(model: &str) -> Option<String> {
 }
 
 /// The console owner observed before choosing a window. Foreground actions
-/// also require the quiet-window proof in ADR 0298.
+/// also require the quiet-window proof in archived ADR 0298.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NativeConsole {
     Covered,
@@ -329,8 +332,8 @@ impl NativeConsole {
     /// Whether a creation admitted in this console may go on in `now`. A
     /// background creation goes on while any other app owns the foreground:
     /// a switch among other apps does not touch the provider. It stops once
-    /// the provider is the active app or no app owns the foreground (ADR 0220,
-    /// rule 1; ADR 0221).
+    /// the provider is the active app or no app owns the foreground (ADR 0007,
+    /// rule 1; ADR 0014).
     pub fn creation_continues(self, now: Self) -> bool {
         match self {
             Self::Background(_) => matches!(now, Self::Background(_)),
@@ -388,6 +391,25 @@ impl NativeConsole {
             _ => Self::Waiting,
         }
     }
+}
+
+/// Secondary evidence for a covered Codex creation if the system-wide
+/// focus query is unavailable. A reported different owner never qualifies.
+pub fn covered_project_window<W: PartialEq>(
+    expected: u32,
+    owner: crate::local_input::Owner,
+    frontmost: bool,
+    windows: &[W],
+    main: Option<&W>,
+    focused: Option<&W>,
+) -> bool {
+    let [only] = windows else {
+        return false;
+    };
+    frontmost
+        && owner == crate::local_input::Owner::Process(expected)
+        && main == Some(only)
+        && focused == Some(only)
 }
 
 /// Only a window allocated by this daemon in this provider process can be
@@ -562,7 +584,7 @@ pub fn multica_issue_prompt(issue: &str, title: &str, body: &str) -> String {
 
 /// A Multica run's working directory is `<workspace>/<run[..8]>/workdir`.
 /// Its native session is created in `<workspace>`, a folder the owner adds
-/// to each app once, never in the per-run directory (ADR 0221).
+/// to each app once, never in the per-run directory (ADR 0014).
 pub fn multica_workspace_directory<'a>(workdir: &'a Path, run: &str) -> Option<&'a Path> {
     use std::path::Component;
     let task = run
@@ -585,7 +607,7 @@ pub fn multica_workspace_directory<'a>(workdir: &'a Path, run: &str) -> Option<&
 }
 
 /// Sent before a Multica first turn that runs in the workspace folder, so
-/// the agent works in the run's own directory (ADR 0221).
+/// the agent works in the run's own directory (ADR 0014).
 pub fn multica_workspace_brief(workdir: &str) -> String {
     format!(
         "This Multica task's working directory is {workdir}. Before anything else, \
@@ -650,6 +672,63 @@ fn selected_codex_project(json: &serde_json::Value) -> Option<&serde_json::Value
     }
 }
 
+/// An empty Codex home can navigate to a project but cannot prove one.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CodexPicker {
+    Empty,
+    Selected(String),
+}
+
+impl CodexPicker {
+    pub fn from_label(value: &str) -> Option<Self> {
+        match value {
+            "Choose project" => Some(Self::Empty),
+            _ => value
+                .strip_prefix("Change project: ")
+                .filter(|name| !name.trim().is_empty())
+                .map(|name| Self::Selected(name.to_owned())),
+        }
+    }
+
+    pub fn home_heading(value: &str, has_empty_picker: impl FnOnce() -> bool) -> bool {
+        match value.trim() {
+            "What should we build in" | "What should we work on in" => true,
+            "What should we build?" => has_empty_picker(),
+            _ => false,
+        }
+    }
+}
+
+/// The update has already happened. Match the informational banner alone,
+/// never an offer to switch models or a question with a dismissal action.
+pub fn claude_upgrade_notice(title: &str, buttons: &[&str]) -> bool {
+    fn version(model: &str) -> Option<(&str, u32, u32)> {
+        let (family, number) = model.split_once(' ')?;
+        let (major, minor) = number.split_once('.')?;
+        matches!(family, "Opus" | "Sonnet" | "Haiku").then_some((
+            family,
+            major.parse().ok()?,
+            minor.parse().ok()?,
+        ))
+    }
+    if buttons != ["Undo", "Dismiss"] {
+        return false;
+    }
+    let Some((session, change)) = title
+        .strip_prefix("Switched “")
+        .and_then(|s| s.strip_suffix('.'))
+        .and_then(|s| s.rsplit_once("” to "))
+    else {
+        return false;
+    };
+    let Some((new, old)) = change.split_once(", the newer version of ") else {
+        return false;
+    };
+    !session.trim().is_empty()
+        && matches!((version(new), version(old)),
+        (Some((a,x,y)), Some((b,u,v))) if a == b && (x,y) > (u,v))
+}
+
 /// Exact registry label for the sidebar action or the new-chat project picker.
 /// The live selection is verified independently after navigation.
 pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
@@ -675,6 +754,47 @@ pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
     Some(label.to_owned())
 }
 
+/// The enclosing project row of a matching new-chat action. Codex gives
+/// local and remote actions the very same accessible name.
+pub struct ProjectRow {
+    pub title: String,
+    pub description: String,
+    pub image_classes: Vec<String>,
+    pub host_labels: Vec<String>,
+}
+
+/// Return the one local action in the original order. The caller has
+/// separately bound the requested directory to a single registry entry.
+/// A host suffix alone cannot establish that an extra row is remote.
+pub fn local_project_action(name: &str, rows: &[ProjectRow]) -> Option<usize> {
+    if name.trim().is_empty() {
+        return None;
+    }
+    let mut local = None;
+    for (index, row) in rows.iter().enumerate() {
+        if row.title != row.description {
+            return None;
+        }
+        let remote = row
+            .image_classes
+            .iter()
+            .flat_map(|v| v.split_whitespace())
+            .any(|class| class == "remoteGlobeBadge" || class.starts_with("remoteGlobeBadge-"));
+        if remote || !row.host_labels.is_empty() {
+            let host = row.title.strip_prefix(name)?.strip_prefix(' ')?;
+            if host.trim().is_empty()
+                || row.host_labels.len() > 1
+                || row.host_labels.first().is_some_and(|label| label != host)
+            {
+                return None;
+            }
+        } else if row.title != name || local.replace(index).is_some() {
+            return None;
+        }
+    }
+    local
+}
+
 /// The picker can only choose a displayed name. Prove its identity before
 /// navigating, including when a form already shows that name.
 pub fn require_codex_project(state: &[u8], cwd: &Path) -> Result<String, Error> {
@@ -692,7 +812,7 @@ pub fn require_codex_project(state: &[u8], cwd: &Path) -> Result<String, Error> 
 
 /// Whether any of the app's local projects has `cwd` among its roots. A
 /// directory none lists cannot be reached without adding a project, which
-/// Muster never does (ADR 0220). Unreadable state proves nothing either way.
+/// Muster never does (ADR 0007). Unreadable state proves nothing either way.
 pub fn codex_lists_directory(bytes: &[u8], cwd: &Path) -> Option<bool> {
     let state: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     let projects = state["local-projects"].as_object()?;
@@ -706,7 +826,7 @@ pub fn codex_lists_directory(bytes: &[u8], cwd: &Path) -> Option<bool> {
 /// The name of the one local Claude environment whose main folder is `cwd`,
 /// read from the app's own `ccd-session-presets.json`. Its extra folders do
 /// not matter: a session started from it runs in the main folder and has the
-/// extra folders attached (ADR 0230). The form shows an environment only by
+/// extra folders attached (ADR 0007). The form shows an environment only by
 /// name, so a name that any other environment also uses names no folder.
 /// Unreadable state or a remote target prove nothing.
 pub fn claude_environment(bytes: &[u8], cwd: &Path) -> Option<String> {
@@ -741,7 +861,7 @@ pub fn claude_environment(bytes: &[u8], cwd: &Path) -> Option<String> {
 
 /// One item of Claude's open environment menu, as the platform read it: the
 /// title of the nearest titled group around it, if any, and every name it
-/// shows (ADR 0506).
+/// shows (ADR 0007).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvironmentItem {
     pub group: Option<String>,
@@ -753,7 +873,7 @@ pub struct EnvironmentItem {
 pub enum EnvironmentStep {
     /// Press this item: the one local environment with the name.
     Press(usize),
-    /// Show the rest of a folded list ("More N") first.
+    /// Open the environment submenu or show the rest of a folded list once.
     Expand(usize),
     /// The menu has not opened yet, or shows no such environment yet.
     Wait,
@@ -765,7 +885,9 @@ pub enum EnvironmentStep {
 /// never stand for a local preset, even one with the same name.
 fn remote_environment_group(title: &str) -> bool {
     let title = title.trim().to_lowercase();
-    ["cloud", "remote", "ssh"].iter().any(|w| title.contains(w))
+    ["cloud", "remote", "ssh", "other machines"]
+        .iter()
+        .any(|w| title.contains(w))
 }
 
 fn folded(labels: &[String]) -> bool {
@@ -793,6 +915,42 @@ pub fn claude_environment_step(
                 .is_none_or(|g| !remote_environment_group(g))
         })
         .collect();
+    // The grouped picker keeps its top level visible while Environments
+    // is open. Recent items, folder commands and other machines must never
+    // compete with a preset, including one named like a command.
+    let command =
+        |i: usize, label: &str| items[i].labels.first().is_some_and(|l| l.trim() == label);
+    let grouped = ["Folders", "Repositories"]
+        .iter()
+        .all(|name| local.iter().any(|&i| command(i, name)));
+    if grouped {
+        let mut choices = local.iter().copied().filter(|&i| {
+            command(i, "Environments") && items[i].group.as_deref() != Some("Environments")
+        });
+        let Some(open) = choices.next() else {
+            return EnvironmentStep::Wait;
+        };
+        if choices.next().is_some() {
+            return EnvironmentStep::Ambiguous;
+        }
+        let in_submenu = |i: usize| items[i].group.as_deref() == Some("Environments");
+        if !local.iter().any(|&i| in_submenu(i)) {
+            return if expanded {
+                EnvironmentStep::Wait
+            } else {
+                EnvironmentStep::Expand(open)
+            };
+        }
+        let mut matches = local
+            .iter()
+            .copied()
+            .filter(|&i| in_submenu(i) && items[i].labels.iter().any(|l| l.trim() == name));
+        return match (matches.next(), matches.next()) {
+            (Some(i), None) => EnvironmentStep::Press(i),
+            (None, _) => EnvironmentStep::Wait,
+            _ => EnvironmentStep::Ambiguous,
+        };
+    }
     let named: Vec<usize> = local
         .iter()
         .copied()
@@ -867,6 +1025,82 @@ fn project_in_directory(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_project_action_needs_one_local_row_and_proven_remote_peers() {
+        let row = |label: &str, badge: bool| ProjectRow {
+            title: label.into(),
+            description: label.into(),
+            host_labels: Vec::new(),
+            image_classes: if badge {
+                vec!["icon remoteGlobeBadge-example".into()]
+            } else {
+                vec![]
+            },
+        };
+        let local = || row("Demo", false);
+        let remote = || row("Demo Test Host", true);
+        let pick = |rows: &[ProjectRow]| local_project_action("Demo", rows);
+        assert_eq!(pick(&[local()]), Some(0));
+        assert_eq!(pick(&[remote(), local()]), Some(1));
+        assert_eq!(pick(&[local(), remote(), row("Demo Other", true)]), Some(0));
+        let host_text = |host: &str| ProjectRow {
+            host_labels: vec![host.into()],
+            ..row("Demo Test Host", false)
+        };
+        assert_eq!(pick(&[host_text("Test Host"), local()]), Some(1));
+        assert_eq!(pick(&[local(), host_text("Other")]), None);
+        assert_eq!(
+            pick(&[
+                local(),
+                ProjectRow {
+                    host_labels: vec!["Test Host".into(), "Test Host".into()],
+                    ..remote()
+                }
+            ]),
+            None
+        );
+        assert_eq!(
+            pick(&[ProjectRow {
+                host_labels: vec!["Test Host".into()],
+                ..local()
+            }]),
+            None
+        );
+        assert_eq!(pick(&[remote()]), None);
+        assert_eq!(pick(&[local(), local()]), None);
+        assert_eq!(pick(&[local(), row("Demo Host", false)]), None);
+        assert_eq!(pick(&[row("Demo", true)]), None);
+        assert_eq!(pick(&[local(), row("Demo2 Host", true)]), None);
+        assert_eq!(
+            pick(&[ProjectRow {
+                description: "Demo Host".into(),
+                ..local()
+            }]),
+            None
+        );
+    }
+
+    #[test]
+    fn only_an_automatic_model_upgrade_with_a_dismiss_action_matches() {
+        let title = "Switched “Example” to Opus 5.6, the newer version of Opus 5.5.";
+        let buttons = ["Undo", "Dismiss"];
+        assert!(claude_upgrade_notice(title, &buttons));
+        for other in [
+            "Switch model?",
+            "Dismiss",
+            "Approve",
+            "Switched “Example” to Opus 5.6.",
+            &title.replace("5.6", "5.4"),
+            &title.replace("Example", ""),
+            &title.replace("5.5.", "5.5?"),
+        ] {
+            assert!(!claude_upgrade_notice(other, &buttons));
+        }
+        assert!(!claude_upgrade_notice(title, &["Confirm", "Dismiss"]));
+        assert!(!claude_upgrade_notice(title, &["Undo", "Dismiss", "Allow"]));
+    }
+
     #[test]
     fn a_foreground_handoff_stops_on_input_or_an_unexpected_owner() {
         use crate::local_input::Owner;
@@ -881,6 +1115,28 @@ mod tests {
             assert!(handoff_arrived(1, 2, front, true).is_err());
         }
         assert!(handoff_arrived(1, 2, Owner::Process(3), false).is_err());
+    }
+
+    #[test]
+    fn codex_picker_distinguishes_navigation_from_destination_evidence() {
+        assert!(CodexPicker::home_heading("What should we build?", || true));
+        assert!(!CodexPicker::home_heading("What should we build?", || {
+            false
+        }));
+        assert!(!CodexPicker::home_heading("Build?", || true));
+        assert!(CodexPicker::home_heading("What should we build in", || {
+            false
+        }));
+        assert_eq!(
+            CodexPicker::from_label("Choose project"),
+            Some(CodexPicker::Empty)
+        );
+        assert_eq!(
+            CodexPicker::from_label("Change project: Example"),
+            Some(CodexPicker::Selected("Example".into()))
+        );
+        assert_eq!(CodexPicker::from_label("Change project: "), None);
+        assert_eq!(CodexPicker::from_label("Choose project Example"), None);
     }
 
     #[test]
@@ -899,6 +1155,22 @@ mod tests {
             Err(Error::Invalid(_))
         ));
     }
+    #[test]
+    fn covered_project_focus_requires_the_unique_frontmost_main_window() {
+        use crate::local_input::Owner::*;
+        let valid = |owner, front, windows: &[u8], focus| {
+            covered_project_window(7, owner, front, windows, Some(&1), focus)
+        };
+        assert!(valid(Process(7), true, &[1], Some(&1)));
+        assert!(!valid(Process(8), true, &[1], Some(&1)));
+        assert!(!valid(Unknown, true, &[1], Some(&1)));
+        assert!(!valid(Process(7), false, &[1], Some(&1)));
+        assert!(!valid(Process(7), true, &[1, 2], Some(&1)));
+        assert!(!valid(Process(7), true, &[1], None));
+        assert!(!valid(Process(7), true, &[1], Some(&2)));
+        assert!(!valid(Process(7), true, &[2], Some(&2)));
+    }
+
     #[test]
     fn covered_codex_keeps_lease_input_scope_and_the_background_owner() {
         use crate::local_input::Owner;
@@ -932,7 +1204,38 @@ mod tests {
     }
 
     /// Issue 6: the menu opened, but Muster only looked under a group titled
-    /// "Local" and reported that the picker never opened (ADR 0506).
+    /// "Local" and reported that the picker never opened (ADR 0007).
+    #[test]
+    fn grouped_environment_picker_opens_once_and_excludes_other_machines_and_recents() {
+        use EnvironmentStep::*;
+        let item = |group: &str, labels: &[&str]| EnvironmentItem {
+            group: Some(group.into()),
+            labels: labels.iter().map(|s| s.to_string()).collect(),
+        };
+        let mut menu = vec![
+            item("Recent", &["Example"]),
+            item("Environment: Current", &["Folders"]),
+            item("Environment: Current", &["Repositories"]),
+            item("Environment: Current", &["Environments"]),
+            item("Environment: Current", &["Open a folder"]),
+        ];
+        assert_eq!(claude_environment_step(&menu, "Example", false), Expand(3));
+        assert_eq!(claude_environment_step(&menu, "Example", true), Wait);
+        menu.push(item("Other machines", &["Example"]));
+        assert_eq!(claude_environment_step(&menu, "Example", true), Wait);
+        menu.push(item(
+            "Environments",
+            &["Example local path", "Example", "/srv/demo"],
+        ));
+        assert_eq!(claude_environment_step(&menu, "Example", true), Press(6));
+        assert_eq!(claude_environment_step(&menu, "Folders", true), Wait);
+        assert_eq!(claude_environment_step(&menu, "Environments", true), Wait);
+        menu.push(item("Environments", &["Example"]));
+        assert_eq!(claude_environment_step(&menu, "Example", true), Ambiguous);
+        menu.push(item("Environment: Current", &["Environments"]));
+        assert_eq!(claude_environment_step(&menu, "Example", false), Ambiguous);
+    }
+
     #[test]
     fn the_local_environment_is_found_whatever_its_group_is_called() {
         use EnvironmentStep::*;

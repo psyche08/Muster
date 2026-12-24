@@ -1,4 +1,4 @@
-# A standalone TCP/UDP port forwarder (ADR 0105). Deliberately outside the
+# A standalone TCP/UDP port forwarder (ADR 0024). Deliberately outside the
 # src/muster workspace: it depends on no Muster crate, and Muster authorizes
 # what reaches it (vnet `net:` scopes and open ports), not the other way round.
 [package]
@@ -22,3 +22,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time",
 
 [lints.clippy]
 all = "warn"
+
+# Same release settings as src/muster (ADR 0018).
+[profile.release]
+debug = 1
+lto = "thin"
+codegen-units = 1

@@ -477,7 +477,7 @@ mod tests {
         assert!(observe(&crate::profile::CODEX_APP, &tree).is_none());
     }
 
-    /// Claude's computer-use access card (ADR 0461) is a group named for
+    /// Claude's computer-use access card (ADR 0020) is a group named for
     /// the request, with an inner group for its heading; its allow buttons
     /// carry scope words rather than "Allow once".
     fn computer_use_fixture(allow: &str) -> AxTree {

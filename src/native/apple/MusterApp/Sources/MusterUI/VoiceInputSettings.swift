@@ -1,7 +1,8 @@
+#if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
 
-/// Voice input for the composer's microphone (ADR 0377, ADR 0503), on the
+/// Voice input for the composer's microphone (ADR 0010), on the
 /// Mac and the phone alike: this device's own speech recognizer, which is
 /// the default and needs nothing set up, or the owner's own speech-to-text
 /// service. Presets come from Shared Rust and fill the fields; the key field
@@ -150,7 +151,7 @@ struct VoiceInputSettings: View {
     }
 }
 
-/// The composer's mic before voice input is set up (ADR 0389): the same
+/// The composer's mic before voice input is set up (ADR 0020): the same
 /// settings as Settings › General, in a sheet that closes once Rust reports
 /// the microphone available.
 struct VoiceSetupSheet: View {
@@ -180,3 +181,4 @@ struct VoiceSetupSheet: View {
         #endif
     }
 }
+#endif

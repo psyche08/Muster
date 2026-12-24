@@ -1,4 +1,4 @@
-//! When and where a lane is dialed (ADR 0452).
+//! When and where a lane is dialed (ADR 0017).
 //!
 //! - A kick (this Mac's interface came up or was touched by a member port's
 //!   link event, a new offer arrived, a lane was lost) starts a burst: an

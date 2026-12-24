@@ -362,15 +362,13 @@ async fn pair_sync_forward_and_revoke() {
     drop((large_send, large_recv));
 
     // Network changes on both ends cause simultaneous reconnect attempts.
-    // Neither a UI click nor a new RPC is needed to restore the link.
-    admin
-        .connection_to(&joiner_id)
-        .unwrap()
-        .close(0u32.into(), b"test lost link");
-    joiner
-        .connection_to(&admin_id)
-        .unwrap()
-        .close(0u32.into(), b"test lost link");
+    // Neither a UI click nor a new RPC is needed to restore the link. Both
+    // ends are taken before either closes: once the admin's close reaches
+    // the joiner, `connection_to` no longer returns the closed connection.
+    let admin_link = admin.connection_to(&joiner_id).unwrap();
+    let joiner_link = joiner.connection_to(&admin_id).unwrap();
+    admin_link.close(0u32.into(), b"test lost link");
+    joiner_link.close(0u32.into(), b"test lost link");
     admin.network_changed();
     joiner.network_changed();
     wait_for("automatic reconnect", Duration::from_secs(8), || {
@@ -688,7 +686,7 @@ async fn vnet_only_member_accepts_datagrams_and_refuses_service_streams() {
 /// A device that has just learnt of its removal still has that removal's
 /// membership enforcement pending when it pairs again. Its roster then lists
 /// nobody, but the link to the admin it is joining through must stay open
-/// until the admin's roster arrives (ADR 0380).
+/// until the admin's roster arrives (ADR 0001).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn membership_enforcement_spares_a_join_in_progress() {
     let (relay, relay_task) = spawn_relay().await;

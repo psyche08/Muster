@@ -1,5 +1,5 @@
 //! Native question form adapter. The transcript supplies the exact questions;
-//! only controls in the verified session's visible AX form can receive answers.
+//! Only the verified session can receive a card press or a plain wrap-up reply.
 use super::*;
 use muster_agent::ax_engine::question::{self, Form};
 use muster_agent::questions::{AnswerPlan, remaining_matches, validate};
@@ -162,9 +162,9 @@ fn submit_application_focus(
 
 /// The conversation's web area as a question form is looked for in it:
 /// one capture, read with `Reading::Form` under the form plan, and the
-/// element of each node for the presses (ADR 0343 plan 6.2). The panels
+/// element of each node for the presses (ADR 0006 plan 6.2). The panels
 /// hold no question form, and one file open in Claude's side panel filled
-/// the node limit (ADR 0307). Proposals, wrap-ups and earlier questions
+/// the node limit (ADR 0006). Proposals, wrap-ups and earlier questions
 /// are in the transcript, which is read.
 ///
 /// Electron replaces a card's elements while it turns a page, and a walk
@@ -422,14 +422,19 @@ impl NativeAppController {
         Ok(tree)
     }
 
-    async fn locate_form(
+    async fn locate_submit(
         &self,
         pending: &PendingInteraction,
         generation: u64,
         question: &InteractionQuestion,
     ) -> Result<(Tree, Form), Error> {
-        self.locate_controls(pending, generation, question, false)
-            .await
+        let (tree, form) = self
+            .locate_controls(pending, generation, question, true)
+            .await?;
+        Ok((
+            tree,
+            form.ok_or_else(|| Error::Unavailable("The submit control is missing".into()))?,
+        ))
     }
 
     async fn locate_controls(
@@ -438,6 +443,47 @@ impl NativeAppController {
         generation: u64,
         question: &InteractionQuestion,
         require_submit: bool,
+    ) -> Result<(Tree, Option<Form>), Error> {
+        let mut nodes = 0;
+        let result = self
+            .wait_for_controls(pending, generation, question, require_submit, &mut nodes)
+            .await;
+        let Err(error @ Error::Unavailable(_)) = result else {
+            return result.map(|(tree, form)| (tree, Some(form)));
+        };
+        self.question_guard(pending, generation)?;
+        let Some(tool) = self.recover_view(Stage::Question, generation, nodes).await else {
+            return Err(error);
+        };
+        // Never re-enter the opener, page navigation or previous answers.
+        let tree = self.fresh_question_tree(pending, generation)?;
+        self.question_guard(pending, generation)?;
+        let form = if tool == Tool::Form {
+            tree.recovered_form(pending, question, cards(self.profile), require_submit)
+        } else {
+            tree.ready_form(pending, question, cards(self.profile), require_submit)
+        };
+        match form {
+            Some(form) => Ok((tree, Some(form))),
+            None if !require_submit
+                && tool == Tool::Form
+                && self.profile.controls().pages.code
+                    == Some(muster_agent::profile::CodePage::DesktopId)
+                && muster_agent::claude_cards::is_wrap(pending) =>
+            {
+                Ok((tree, None))
+            }
+            None => Err(error),
+        }
+    }
+
+    async fn wait_for_controls(
+        &self,
+        pending: &PendingInteraction,
+        generation: u64,
+        question: &InteractionQuestion,
+        require_submit: bool,
+        nodes: &mut usize,
     ) -> Result<(Tree, Form), Error> {
         let mut step = Step::new(
             if require_submit {
@@ -456,6 +502,7 @@ impl NativeAppController {
             }
             step.check()?;
             let tree = self.fresh_question_tree(pending, generation)?;
+            *nodes = tree.nodes.len();
             self.controls_step(&step, &tree, pending, question, require_submit)?;
             let matched_at = Instant::now();
             let form = tree.ready_form(pending, question, cards(self.profile), require_submit);
@@ -623,9 +670,33 @@ impl NativeAppController {
         // Locate each requested question. This is admission for the next
         // action, not a selected-value or provider-receipt confirmation.
         tokio::time::sleep(Duration::from_millis(200)).await;
-        let (mut tree, mut form) = self
-            .locate_form(pending, generation, &plan.question)
+        let (mut tree, form) = self
+            .locate_controls(pending, generation, &plan.question, false)
             .await?;
+        let Some(mut form) = form else {
+            // First page of one plain wrap-up only. An action or a partially
+            // visible card still requires its own unique native control.
+            let reply = tree
+                .missing_wrap_reply(pending, plan, cards(self.profile))
+                .ok_or_else(|| {
+                    Error::Unavailable(
+                        "Claude's reply controls are missing or ambiguous; nothing was submitted"
+                            .into(),
+                    )
+                })?;
+            self.question_guard(pending, generation)?;
+            if !muster_agent::control_guard::current_delivery().is_some_and(|d| d.not_started()) {
+                return Err(Error::Conflict(
+                    "Cannot verify the original submission state".into(),
+                ));
+            }
+            log::info!("ax_recovery provider=claude stage=Question route=wrap_reply");
+            Box::pin(self.send_prompt_locked(reply, Some(pending), Draft::Keep, Some(generation)))
+                .await?;
+            return Ok(FilledQuestion::Immediate {
+                needs_submit: false,
+            });
+        };
         if tree.answers_on_press(&form, cards(self.profile), pending, plan) {
             let choice = plan
                 .question
@@ -986,7 +1057,7 @@ impl NativeAppController {
     }
 
     /// Activates the form's own Submit, Next or Back. Claude's card commands
-    /// take focus on AXPress without acting (ADR 0017, ADR 0134), so such a
+    /// take focus on AXPress without acting (ADR 0006), so such a
     /// profile focuses the exact control and sends one Space.
     fn activate_question_command(
         &self,
@@ -1182,14 +1253,14 @@ impl NativeAppController {
                     // value or provider acknowledgement. A missing Submit is
                     // an explicit failure, not silently reported as dispatched.
                     let (tree, form) = self
-                        .locate_controls(&pending, generation, &plan.question, true)
+                        .locate_submit(&pending, generation, &plan.question)
                         .await?;
                     self.submit_question_page(&pending, generation, &plan.question, &tree, &form)?;
                 }
                 FilledQuestion::Immediate { .. } => {}
                 FilledQuestion::Form(_, _) if final_page => {
                     let (tree, form) = self
-                        .locate_controls(&pending, generation, &plan.question, true)
+                        .locate_submit(&pending, generation, &plan.question)
                         .await?;
                     self.submit_question_page(&pending, generation, &plan.question, &tree, &form)?;
                 }

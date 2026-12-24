@@ -104,6 +104,8 @@ internal static class NewSessionDialogTests
                 Check(device.Text == "Test Mac" && provider.Text == "Claude app" && !catboss.Visible && !catboss.Checked,
                       "CatBoss resets when the provider is not a CLI");
                 Check(prompt.Visible && !places.Visible && !models.Visible && !create.Enabled, "an app session needs its first message");
+                Check(directory.Text == "" && model.Text == "", "the previous target's inputs were cleared");
+                directory.Text = "/Users/example/project";
                 prompt.Text = " ";
                 Check(!create.Enabled, "blank first message");
                 prompt.Text = "Synthetic first message";

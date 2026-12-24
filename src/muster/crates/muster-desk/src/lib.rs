@@ -1,5 +1,5 @@
-//! Universal Control's portable desk input model (ADR 0422) and desk engine
-//! (ADR 0423).
+//! Universal Control's portable desk input model (ADR 0017) and desk engine
+//! (ADR 0017).
 //!
 //! The specification is `docs/DESK_INPUT_SPEC.md`; requirement numbers
 //! (R..) in this crate's doc comments point into it. This crate is the
@@ -41,10 +41,10 @@
 //! Written clean-room from the specification and its allowed sources only
 //! (R1–R3).
 //!
-//! `arrange`, `doc` and `run` are open modules (ADR 0425). So are
+//! `arrange`, `doc` and `run` are open modules (ADR 0017). So are
 //! `admission`, per-target admission of desk visitors, and `wire`, the
-//! `desk.v1` framing and conversions (ADR 0428), and `clipboard`, the clips
-//! a desk shares, their transfer and its gate (ADR 0431).
+//! `desk.v1` framing and conversions (ADR 0017), and `clipboard`, the clips
+//! a desk shares, their transfer and its gate (ADR 0017).
 
 pub mod admission;
 pub mod arrange;

@@ -1,4 +1,4 @@
-//! Idle compaction (ADR 0083): once a desktop Code conversation has been idle
+//! Idle compaction (ADR 0007): once a desktop Code conversation has been idle
 //! for [`IDLE`], send its provider's `/compact` once, while the provider's
 //! one-hour prompt cache is still warm, so the next turn starts from a short
 //! summary instead of re-reading the whole conversation. Opt-in per Mac.

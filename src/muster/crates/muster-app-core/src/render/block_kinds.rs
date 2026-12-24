@@ -1,4 +1,4 @@
-//! The `ChatBlock` kinds a conversation's timeline carries (ADR 0416).
+//! The `ChatBlock` kinds a conversation's timeline carries (ADR 0009).
 //!
 //! Every shell draws each listed kind on purpose: Apple in
 //! `ConversationBlock` and `WorkingGroup`, and Android

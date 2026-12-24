@@ -1,5 +1,5 @@
 //! Join an already loaded desktop writer, without resuming or subscribing.
-//! A connection is consumed by a single ledgered send (ADR 0476).
+//! A connection is consumed by a single ledgered send (ADR 0005).
 use crate::{
     AgentService, Error, control_guard,
     unconfirmed::{Origin, WriteGuard},
@@ -87,8 +87,8 @@ pub async fn connect_owner(path: &Path) -> Option<(UnixStream, u32)> {
 pub(crate) type Socket = WebSocketStream<UnixStream>;
 
 /// Where a desktop's app-server serves Muster: the opt-in relay first, then
-/// the managed daemon (ADR 0476).
-pub(crate) async fn endpoint(home: &Path) -> (&'static str, std::path::PathBuf) {
+/// the managed daemon (ADR 0005).
+pub async fn endpoint(home: &Path) -> (&'static str, std::path::PathBuf) {
     let private = home.join("muster-desktop/owner.sock");
     if tokio::fs::try_exists(&private).await.unwrap_or(false) {
         ("relay", private)
@@ -160,6 +160,7 @@ pub enum IpcIssue {
     Thread,
     NotLoaded,
     Launch,
+    NativeDesktop,
     Listener,
     PrivateDirectory,
 }
@@ -176,6 +177,7 @@ impl IpcIssue {
             Self::Timeout => crate::display!(agents::IPC_TIMEOUT),
             Self::Thread => crate::display!(agents::IPC_THREAD),
             Self::NotLoaded => crate::display!(agents::IPC_NOT_LOADED),
+            Self::NativeDesktop => crate::display!(agents::IPC_NATIVE_DESKTOP),
             Self::Launch => crate::display!(agents::IPC_LAUNCH),
             Self::Listener => crate::display!(agents::IPC_LISTENER),
             Self::PrivateDirectory => crate::display!(agents::IPC_PRIVATE_DIRECTORY),

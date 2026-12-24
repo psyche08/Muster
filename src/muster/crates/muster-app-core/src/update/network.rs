@@ -153,7 +153,7 @@ pub(super) fn load_basics(state: &mut State, ctx: &Ctx) {
             }
         });
     }
-    // Sharing and this Mac's displays (ADR 0436): beside the device watch,
+    // Sharing and this Mac's displays (ADR 0017): beside the device watch,
     // on a macOS desktop.
     super::desk::open_watch(state, ctx);
     super::monitors::open_watch(state, ctx);
@@ -222,7 +222,7 @@ pub(super) fn desktop_update_intent(
 }
 
 /// `attended`: the person pressed Check, so a Windows Installer patch that
-/// failed earlier is offered again (ADR 0418).
+/// failed earlier is offered again (ADR 0021).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn begin_update_check(state: &mut State, ctx: &Ctx, attended: bool) {
     state.desktop_update.error.clear();
@@ -768,7 +768,7 @@ pub(super) fn intent_request_accessibility(state: &mut State, ctx: &Ctx) {
         log::debug!("accessibility is a desktop matter; ignored");
         return;
     }
-    // Already granted: no system prompt and no Settings pane (ADR 0227).
+    // Already granted: no system prompt and no Settings pane (ADR 0018).
     if state
         .self_info
         .as_ref()
@@ -921,12 +921,16 @@ pub(super) fn msg_update_checked(
         Ok(Some(candidate)) => {
             state.desktop_update.version = candidate.version();
             state.desktop_update.status = "available".into();
+            log::info!("desktop update check completed: available");
             state.desktop_update.can_download = true;
             state.update_candidate = Some(candidate);
         }
-        Ok(None) => state.desktop_update.status = "current".into(),
+        Ok(None) => {
+            state.desktop_update.status = "current".into();
+            log::info!("desktop update check completed: current");
+        }
         // Settings shows the error only while it is open; app.log keeps it
-        // for the unattended checks nobody watches (ADR 0458).
+        // for the unattended checks nobody watches (ADR 0021).
         Err(e) => {
             log::warn!("desktop update check failed: {e}");
             state.desktop_update.status = "error".into();
@@ -978,7 +982,7 @@ pub(super) fn msg_update_lease(
             );
         }
         // Work is in progress on this Mac: keep the downloaded update and
-        // try again on the next tick, without an error (ADR 0417).
+        // try again on the next tick, without an error (ADR 0021).
         Err(LeaseError::Busy(reason)) => {
             log::info!("unattended update deferred: {reason}");
             state.desktop_update.status = "deferred".into();

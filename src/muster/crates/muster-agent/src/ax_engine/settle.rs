@@ -1,9 +1,9 @@
 //! Reading again after a delivering action that has no provider receipt
-//! (ADR 0414).
+//! (ADR 0006).
 //!
 //! A send is confirmed by the provider's own record, but Stop and an
 //! approval press have none: an `AXPress` can succeed and do nothing, as
-//! it does on several web controls (ADR 0343), or apply on a later turn of
+//! it does on several web controls (ADR 0006), or apply on a later turn of
 //! the app's run loop. After such a press the bound view is read again
 //! every [`INTERVAL`] for at most [`BUDGET`], and the effect the action
 //! should have is looked for. Nothing here presses again: a view that read
@@ -12,7 +12,7 @@
 //! press unjudged.
 //!
 //! The rule follows the re-observation Orca performs after an action
-//! (ADR 0414), with Muster's own captures and a longer budget. No Orca
+//! (ADR 0006), with Muster's own captures and a longer budget. No Orca
 //! code is copied.
 use std::time::Duration;
 

@@ -1,5 +1,5 @@
 # Why a conversation's model or effort cannot be chosen, as the daemon
-# reports it beside the options (AgentChatOptions.note; ADR 0412 slice 3).
+# reports it beside the options (AgentChatOptions.note; archived ADR 0412 slice 3).
 
 [cli_no_effort]
 en = "The CLI offers no effort choice for this model"

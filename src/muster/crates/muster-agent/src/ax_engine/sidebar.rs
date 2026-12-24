@@ -1,4 +1,4 @@
-//! The session list of an app, found on captures (ADR 0343 D2, D3).
+//! The session list of an app, found on captures (archived ADR 0343 D2, D3).
 //!
 //! Two captures, as the live scan made two walks: one of the app's shell,
 //! which finds the areas that hold a session list and reads nothing a list
@@ -9,6 +9,7 @@
 //! candidates by name; `list`, the whole look as a flow on a host (D8),
 //! keeps those the app says can be pressed.
 pub mod nested;
+pub mod visibility;
 
 use std::time::Duration;
 
@@ -30,7 +31,7 @@ pub struct Rules<'a> {
     /// `in_window` rule, where the app has one, then says which landmark
     /// is the list.
     pub one_window: bool,
-    /// The main landmark is kept and not read (ADR 0307).
+    /// The main landmark is kept and not read (ADR 0006).
     pub skip_main: bool,
 }
 
@@ -83,7 +84,7 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
         } = self.rules.controls.sessions;
         let in_window = self.rules.in_window();
         // A transcript never holds the session list, and a long one would
-        // use up the node ceiling before the list is reached (ADR 0307).
+        // use up the node ceiling before the list is reached (ADR 0006).
         if self
             .rules
             .controls
@@ -99,7 +100,7 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
         }
         // Only an app whose conversation views are web areas of their own
         // may have them left out: where one web area holds both the list
-        // and the conversation, leaving it out hides the list (ADR 0091).
+        // and the conversation, leaving it out hides the list (ADR 0009).
         if separate_conversation_views
             && in_window.is_none()
             && node.role == "AXWebArea"
@@ -328,6 +329,53 @@ pub fn rows(
     found
 }
 
+/// A project and Recents can each show the same catalog entry. This
+/// chooses a locator only. The destination still needs an exact thread ID.
+fn mirrored_recent(area: &Capture, query: &Query, candidates: &[usize]) -> Option<usize> {
+    let [a, b] = *candidates else { return None };
+    if !area.complete() || !native_sidebar::title_usable(query.title, query.title_is_unique) {
+        return None;
+    }
+    let tree = &area.tree;
+    let section = |index: usize| {
+        let row = &tree.nodes[index];
+        if row.role != "AXButton"
+            || row.title != query.title
+            || !row.url.is_empty()
+            || (!row.description.is_empty() && row.description != query.title)
+            || area.facts[index].enabled == Some(false)
+        {
+            return None;
+        }
+        let group = tree.ancestors(index).find(|&i| {
+            tree.nodes[i]
+                .children
+                .iter()
+                .any(|&child| tree.nodes[child].role == "AXHeading")
+        })?;
+        let parent = tree.nodes[group].parent?;
+        let mut headings = tree.nodes[group]
+            .children
+            .iter()
+            .map(|&i| &tree.nodes[i])
+            .filter(|node| node.role == "AXHeading");
+        let name = headings.next()?.label();
+        if headings.next().is_some()
+            || !tree
+                .ancestors(group)
+                .any(|i| tree.nodes[i].subrole == "AXLandmarkNavigation")
+        {
+            return None;
+        }
+        Some((parent, name))
+    };
+    match (section(a)?, section(b)?) {
+        ((x, "Projects"), (y, "Recents")) if x == y => Some(b),
+        ((x, "Recents"), (y, "Projects")) if x == y => Some(a),
+        _ => None,
+    }
+}
+
 /// One capture of a look, as a trace describes it.
 #[derive(Clone, Copy, Debug)]
 pub struct Walk {
@@ -435,7 +483,7 @@ pub fn list<H: AxHost + ?Sized>(
     }
     // No list beside the main landmark: the sidebar is hidden, an alert
     // stands in for it, or the app moved it. The main landmark is read
-    // too (ADR 0307).
+    // too (ADR 0006).
     let mut second = look(&mut *host, false)?;
     let mut passes = first.passes;
     passes.append(&mut second.passes);
@@ -543,6 +591,16 @@ fn pass<H: AxHost + ?Sized>(
             if !listed {
                 listing.candidates.push(row);
             }
+        }
+        if rules.one_window
+            && rules.controls.pages.code == Some(crate::profile::CodePage::Thread)
+            && navigation.len() == 1
+            && listing.complete
+            && listing.candidates.len() == 2
+            && crate::ax_recovery::expanded()
+            && let Some(recent) = mirrored_recent(&area, query, &found.candidates)
+        {
+            listing.candidates.retain(|node| node.index() == recent);
         }
         listing.asked += asked;
         listing.complete &= area.complete();
@@ -779,7 +837,7 @@ mod tests {
         // The link whose labels are the title and "Running".
         assert_eq!(found.candidates, [45]);
         assert_eq!(capture.tree.nodes[45].role, "AXLink");
-        // This build names the "more" control as a whole (ADR 0343 D12).
+        // This build names the "more" control as a whole (archived ADR 0343 D12).
         assert_eq!(capture.tree.nodes[738].title, "Show more sessions");
         assert_eq!(found.more, [738]);
     }
@@ -1095,6 +1153,78 @@ AXApplication title="ChatGPT"
         AXLink url="app://-/index.html#_r_3_"
         AXLink title="Only one" url="app://-/index.html#_r_4_"
 "#;
+
+    const MIRROR: &str = r#"
+AXGroup/AXLandmarkNavigation id="app-shell-sidebar"
+  AXGroup
+    AXHeading title="Projects"
+    AXGroup
+      AXButton title="Wanted"
+  AXGroup
+    AXHeading title="Recents"
+    AXList
+      AXButton title="Wanted" desc="Wanted"
+"#;
+
+    #[tokio::test]
+    async fn region_recovery_can_locate_the_unique_recent_mirror() {
+        use crate::ax_recovery::{self, Advisor, Request, Run, Stage, Tool};
+        struct Regions;
+        #[async_trait::async_trait]
+        impl Advisor for Regions {
+            async fn choose(&self, _: Request) -> Result<Tool, &'static str> {
+                Ok(Tool::Regions)
+            }
+        }
+        let locate = || {
+            let mut host = ReplayHost::new(vec![tree(MIRROR)]);
+            let found = list(
+                &mut host,
+                &CODEX,
+                true,
+                &query("thread", "Wanted"),
+                |_| None,
+                |_| None,
+                LONG,
+            )
+            .unwrap();
+            origins(&host, &found.candidates)
+        };
+        assert_eq!(locate(), [Some(4), Some(8)]);
+        Run::new(std::sync::Arc::new(Regions), "codex", "thread", false)
+            .scope(async {
+                assert_eq!(
+                    ax_recovery::request("codex", "thread", Stage::Navigation, 0).await,
+                    Some(Tool::Regions)
+                );
+                assert_eq!(locate(), [Some(8)]);
+            })
+            .await;
+    }
+
+    #[test]
+    fn only_complete_project_and_recent_mirrors_are_locators() {
+        let mut area = Capture::recorded(tree(MIRROR), 1);
+        let mut q = query("thread", "Wanted");
+        let pick = |area: &Capture, q: &Query| mirrored_recent(area, q, &[4, 8]);
+        assert_eq!(pick(&area, &q), Some(8));
+        assert_eq!(mirrored_recent(&area, &q, &[8, 4]), Some(8));
+        assert_eq!(mirrored_recent(&area, &q, &[4, 8, 4]), None);
+        q.title_is_unique = false;
+        assert_eq!(pick(&area, &q), None);
+        q.title_is_unique = true;
+        area.stop = Some(ScanStop::NodeLimit);
+        assert_eq!(pick(&area, &q), None);
+        area.stop = None;
+        area.facts[8].enabled = Some(false);
+        assert_eq!(pick(&area, &q), None);
+        area.facts[8].enabled = None;
+        area.tree.nodes[4].url = "app://-/thread/other".into();
+        assert_eq!(pick(&area, &q), None);
+        area.tree.nodes[4].url.clear();
+        area.tree.nodes[2].title = "Recents".into();
+        assert_eq!(pick(&area, &q), None);
+    }
 
     #[test]
     fn a_title_two_rows_share_or_none_names_no_row() {

@@ -1,4 +1,4 @@
-// Muster's file protection system extension (ADR 0378).
+// Muster's file protection system extension (ADR 0023).
 //
 // An Endpoint Security client: for every AUTH event on a watched path it
 // asks Shared Rust (muster-fileguard-ffi) for a verdict and answers the
@@ -16,7 +16,7 @@
 // takes only the engine's own locks, which nothing holds across file I/O or
 // the scan of process roots.
 //
-// While a rule has tree: entries (ADR 0525), a second client without path
+// While a rule has tree: entries (ADR 0023), a second client without path
 // muting feeds the engine's process tree from fork, exec and exit
 // notifications; the engine fills in the processes already running.
 
@@ -35,15 +35,18 @@
 // Root-owned (0700) and protected by a built-in rule of the engine.
 static const char *const kStateDir = "/Library/Application Support/dev.linsheng.muster.fileguard";
 static NSString *const kAppIdentifier = @"dev.linsheng.muster";
-// The managed preference a configuration profile forces the rules with
-// (ADR 0501; muster_fileguard::POLICY_DOMAIN, POLICY_KEY).
+// The managed preferences a configuration profile forces the rules with
+// (ADR 0023; muster_fileguard::POLICY_DOMAIN, POLICY_FILE_KEY, POLICY_KEY):
+// the policy file's path, or, from a profile of an earlier build, the rule
+// set itself.
 static NSString *const kPolicyDomain = @"dev.linsheng.muster.fileguard";
+static NSString *const kPolicyFileKey = @"FileAccessPolicyPlist";
 static NSString *const kPolicyKey = @"FileAccessPolicy";
 static const gid_t kAdminGroup = 80;
 
 static MusterFileGuard *gEngine;
 static os_log_t gLog;
-// Every message is written from this queue (ADR 0526), so that nothing
+// Every message is written from this queue (ADR 0023), so that nothing
 // answering the kernel, holding gConfig or serving XPC waits for logging.
 // The arguments are captured where Log is called.
 static dispatch_queue_t gLogQueue;
@@ -74,7 +77,7 @@ static const unichar kPrefix = 'p';
 static const unichar kAncestorLiteral = 'a';
 static bool gClearScheduled;
 static int64_t gClearDelayMs;
-// The process tree's client (ADR 0525): started the first time a rule
+// The process tree's client (ADR 0023): started the first time a rule
 // needs it, and kept until the extension exits.
 static es_client_t *gTreeClient;
 static bool gTreeRetryScheduled;
@@ -183,7 +186,7 @@ static inline MfgProcess Describe(const es_process_t *p) {
 // The hot path: no allocation here, and none in Rust unless it denies or
 // audits (or a name has a character with more than three combining marks).
 // Every AUTH message is answered exactly once, before anything is logged;
-// Rust hands a denial's record to its own thread (ADR 0526).
+// Rust hands a denial's record to its own thread (ADR 0023).
 static void Judge(es_client_t *client, const es_message_t *message) {
     if (message->action_type != ES_ACTION_TYPE_AUTH) {
         return;
@@ -327,7 +330,7 @@ static void Judge(es_client_t *client, const es_message_t *message) {
     }
 }
 
-// MARK: - Process tree (ADR 0525)
+// MARK: - Process tree (ADR 0023)
 
 // The tree client's handler: NOTIFY events only, nothing to answer.
 static void Track(const es_message_t *message) {
@@ -535,36 +538,49 @@ static void CheckRoots(void) {
 
 static NSString *gPolicyError = @"";
 
-// The rule set a configuration profile forces, read again every time: a
+// The rules a configuration profile forces, read again every time: a
 // profile installed or removed in System Settings changes the managed
-// preferences without telling this process. Only a forced value counts;
-// one written to the domain any other way changes nothing.
+// preferences without telling this process, and the policy file it names
+// changes without telling it either. Only a forced value counts; one
+// written to the domain any other way changes nothing.
 static void CheckManagedPolicy(void) {
     CFStringRef domain = (__bridge CFStringRef)kPolicyDomain;
+    CFStringRef fileKey = (__bridge CFStringRef)kPolicyFileKey;
     CFStringRef key = (__bridge CFStringRef)kPolicyKey;
     CFPreferencesAppSynchronize(domain);
-    bool present = false;
-    NSData *policy = nil;
-    if (CFPreferencesAppValueIsForced(key, domain)) {
-        id value = CFBridgingRelease(CFPreferencesCopyAppValue(key, domain));
-        present = value != nil;
-        if ([value isKindOfClass:NSString.class]) {
-            policy = [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding];
-        } else if ([value isKindOfClass:NSData.class]) {
-            policy = value;
-        } else if (value && [NSJSONSerialization isValidJSONObject:value]) {
-            policy = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
-        }
-    }
     MfgBuffer error = {NULL, 0};
-    int32_t result = muster_fileguard_apply_managed(gEngine, policy.bytes, policy.length, present, &error);
+    int32_t result;
+    const char *source;
+    if (CFPreferencesAppValueIsForced(fileKey, domain)) {
+        id value = CFBridgingRelease(CFPreferencesCopyAppValue(fileKey, domain));
+        // Not a string: an empty path, which the engine refuses and reports.
+        NSString *path = [value isKindOfClass:NSString.class] ? value : @"";
+        result = muster_fileguard_apply_policy_file(gEngine, path.UTF8String, &error);
+        source = "read from the policy file a profile names";
+    } else {
+        bool present = false;
+        NSData *policy = nil;
+        if (CFPreferencesAppValueIsForced(key, domain)) {
+            id value = CFBridgingRelease(CFPreferencesCopyAppValue(key, domain));
+            present = value != nil;
+            if ([value isKindOfClass:NSString.class]) {
+                policy = [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding];
+            } else if ([value isKindOfClass:NSData.class]) {
+                policy = value;
+            } else if (value && [NSJSONSerialization isValidJSONObject:value]) {
+                policy = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
+            }
+        }
+        result = muster_fileguard_apply_managed(gEngine, policy.bytes, policy.length, present, &error);
+        source = present ? "forced by a profile" : "released";
+    }
     NSString *message = [[NSString alloc] initWithData:Take(error) encoding:NSUTF8StringEncoding] ?: @"";
     if (result < 0 && ![message isEqualToString:gPolicyError]) {
         Log(OS_LOG_TYPE_ERROR, "the profile's file access policy was not applied: %{public}@", message);
     }
     gPolicyError = result < 0 ? message : @"";
     if (result == 1) {
-        Log(OS_LOG_TYPE_DEFAULT, "file access policy %{public}s", present ? "forced by a profile" : "released");
+        Log(OS_LOG_TYPE_DEFAULT, "file access policy %{public}s", source);
         // The engine already decides by the new rules.
         SyncWatchList();
         ForgetCachedAnswers();

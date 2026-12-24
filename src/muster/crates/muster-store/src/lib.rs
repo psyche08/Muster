@@ -169,6 +169,12 @@ impl Store {
         Ok(())
     }
 
+    /// Deletes `key`; whether it was there.
+    pub fn kv_delete(&self, key: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.execute("DELETE FROM kv WHERE key = ?1", params![key])? > 0)
+    }
+
     // ---------------------------------------------------------------- roster
 
     /// Appends entries not yet stored; the roster is append-only so nothing

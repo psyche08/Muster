@@ -65,7 +65,7 @@ import muster.app.NewSessionBrowser
 import muster.app.NewSessionPlace
 import muster.app.NewSessionView
 
-// The one way to start an agent session (ADR 0389): a device, any provider
+// The one way to start an agent session (ADR 0020): a device, any provider
 // it offers (a native CLI or a desktop app), a folder typed, picked from
 // recent folders, projects and environments, or browsed on that device, and
 // an optional model. Rust owns every choice; this screen keeps only the text
@@ -129,7 +129,15 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                     DropdownMenuItem(
                         text = { Text(if (d.isSelf) stringResource(R.string.new_session_this_device_named, d.name) else d.name) },
                         trailingIcon = { if (d.deviceId == form.deviceId) Icon(Icons.Default.Check, selected) },
-                        onClick = { dismiss(); core.newSessionSelect(d.deviceId) },
+                        onClick = {
+                            dismiss()
+                            if (d.deviceId != form.deviceId) {
+                                directory = ""
+                                model = ""
+                                catboss = false
+                            }
+                            core.newSessionSelect(d.deviceId)
+                        },
                     )
                 }
             }
@@ -139,7 +147,15 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                         text = { Text(p.label) },
                         leadingIcon = { Icon(if (p.kind == "app") Icons.Default.Web else Icons.Default.Terminal, null) },
                         trailingIcon = { if (p.id == form.provider) Icon(Icons.Default.Check, selected) },
-                        onClick = { dismiss(); core.newSessionSelect(form.deviceId, p.id) },
+                        onClick = {
+                            dismiss()
+                            if (p.id != form.provider) {
+                                directory = ""
+                                model = ""
+                                catboss = false
+                            }
+                            core.newSessionSelect(form.deviceId, p.id)
+                        },
                     )
                 }
             }
@@ -159,39 +175,41 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                 form.placesList.forEach { place -> PlaceRow(place, directory == place.path) { directory = place.path } }
             }
 
-            SectionHeader(stringResource(R.string.chat_options_model))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MusterTextField(model, { model = it }, Modifier.weight(1f),
-                    label = stringResource(if (catboss) R.string.new_session_catboss_model else R.string.new_session_model_default), singleLine = true)
-                if (form.modelsList.isNotEmpty() && !catboss) {
-                    var open by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, stringResource(R.string.new_session_choose_model)) }
-                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.new_session_provider_default)) }, onClick = { open = false; model = "" })
-                            form.modelsList.forEach { name ->
-                                DropdownMenuItem(text = { Text(name) }, onClick = { open = false; model = name })
+            if (!form.fixedTarget) {
+                SectionHeader(stringResource(R.string.chat_options_model))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MusterTextField(model, { model = it }, Modifier.weight(1f),
+                        label = stringResource(if (catboss) R.string.new_session_catboss_model else R.string.new_session_model_default), singleLine = true)
+                    if (form.modelsList.isNotEmpty() && !catboss) {
+                        var open by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, stringResource(R.string.new_session_choose_model)) }
+                            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.new_session_provider_default)) }, onClick = { open = false; model = "" })
+                                form.modelsList.forEach { name ->
+                                    DropdownMenuItem(text = { Text(name) }, onClick = { open = false; model = name })
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (cli) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.new_session_use_catboss), Modifier.weight(1f))
-                    Switch(checked = catboss, onCheckedChange = { catboss = it })
+                if (cli) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.new_session_use_catboss), Modifier.weight(1f))
+                        Switch(checked = catboss, onCheckedChange = { catboss = it })
+                    }
                 }
+                Text(
+                    stringResource(if (catboss) R.string.new_session_catboss_hint else R.string.new_session_model_hint),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(
-                stringResource(if (catboss) R.string.new_session_catboss_hint else R.string.new_session_model_hint),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             if (provider?.needsPrompt == true) {
                 SectionHeader(stringResource(R.string.new_session_first_message))
                 MusterTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minHeight = 100.dp)
                 Text(
-                    stringResource(R.string.new_session_first_message_hint),
+                    stringResource(if (form.requiresUnlocked) R.string.new_session_unlocked else R.string.new_session_first_message_hint),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

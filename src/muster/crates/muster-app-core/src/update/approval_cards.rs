@@ -73,9 +73,9 @@ pub(super) fn refresh(
     }
     chat.approval_refresh_attempted = true;
     // A running worker is read only in case its file hint missed a card
-    // (ADR 0109). That guess never unlocks a locked Mac: a session that
+    // (ADR 0009). That guess never unlocks a locked Mac: a session that
     // reports a pending approval is read through Locked Use, as before
-    // (ADR 0521).
+    // (ADR 0004).
     if chat.session.state != "waiting_approval" {
         let route = desktop_chats::chat_route(state, &device);
         let op_id = state.op_id();
@@ -177,8 +177,8 @@ pub(super) fn finished(
             return;
         }
         // A running worker is read on entry only in case it holds a card its
-        // file hint missed (ADR 0109). Without a reported pending approval,
-        // a failed read tells the user nothing to act on (ADR 0213).
+        // file hint missed (ADR 0009). Without a reported pending approval,
+        // a failed read tells the user nothing to act on (ADR 0006).
         if chat.session.state != "waiting_approval" {
             log::info!("permission-card read for a running worker failed: {error}");
             return;

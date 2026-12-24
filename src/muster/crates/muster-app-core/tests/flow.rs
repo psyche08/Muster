@@ -736,6 +736,7 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
         &core_b,
         It::OpenFile(app::OpenFile {
             path: "README.md".into(),
+            ..Default::default()
         }),
     );
     let vm = shell_b
@@ -748,6 +749,7 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
         &core_b,
         It::OpenFile(app::OpenFile {
             path: "../secret".into(),
+            ..Default::default()
         }),
     );
     shell_b

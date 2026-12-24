@@ -3,7 +3,7 @@
 // `Tests/FlowbarTests/UniversalControlTests.swift`, MIT License, Copyright
 // (c) 2026 Sheng. The full MIT notice is in docs/third-party/flowbar-MIT.txt.
 
-//! The `desk.v1` wire (ADR 0428; desk-and-displays §4.2, §4.3): framing,
+//! The `desk.v1` wire (ADR 0017; desk-and-displays §4.2, §4.3): framing,
 //! frame bounds and the conversion between `muster_proto::desk::v1` and this
 //! crate's types.
 //!
@@ -32,7 +32,7 @@
 //! tiles), with a field of the wrong length or with a missing rectangle, is
 //! a protocol error and is dropped whole. Layout validation (overlap, sizes)
 //! is the replica's, so that a stop in the run register is never held back
-//! by a layout that cannot be adopted yet (ADR 0425).
+//! by a layout that cannot be adopted yet (ADR 0017).
 //!
 //! Nothing here panics on any input, and nothing allocates more than one
 //! frame's worth beyond what the caller hands in.

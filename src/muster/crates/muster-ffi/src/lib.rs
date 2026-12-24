@@ -127,11 +127,11 @@ struct ConfigJson {
     allow_loopback: bool,
     #[serde(default)]
     version: String,
-    /// The display language the shell resolved (ADR 0412); absent = English.
+    /// The display language the shell resolved (ADR 0018); absent = English.
     #[serde(default)]
     locale: Option<String>,
     /// Where a phone app was installed from, as the OS reports it:
-    /// `"testflight"` turns the update reminder off (ADR 0417); anything
+    /// `"testflight"` turns the update reminder off (ADR 0021); anything
     /// else, or absent, is the download page or a development build.
     #[serde(default)]
     install_source: String,
@@ -382,6 +382,19 @@ pub extern "C" fn muster_version() -> *const c_char {
 pub extern "C" fn muster_desktop_update_startup() {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     muster_app_core::desktop_update::startup();
+}
+
+/// Claim a verified Windows update restart before the normal startup check.
+#[unsafe(no_mangle)]
+pub extern "C" fn muster_desktop_take_update_restart() -> u8 {
+    #[cfg(windows)]
+    {
+        u8::from(muster_app_core::desktop_update::msi::take_restart())
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
 }
 
 /// The one desktop startup coordinator: the first look and the Start button

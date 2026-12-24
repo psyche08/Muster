@@ -1,4 +1,4 @@
-//! Idle compaction on this Mac (ADR 0083, ADR 0087). Off until the local owner
+//! Idle compaction on this Mac (ADR 0007, ADR 0004). Off until the local owner
 //! turns it on (`muster debug idle-compact on`). Shared Rust picks the
 //! conversations; this loop adds this Mac's facts and takes the same provider
 //! queue, navigation and native write as a send. Only missing Accessibility
@@ -76,7 +76,7 @@ pub(crate) async fn compact(daemon: &Arc<Daemon>, id: &str) -> Result<(), Error>
             crate::locked_use::navigation_is_covered()?,
             Arc::new(_app),
             Default::default(),
-            operation,
+            crate::ax_recovery::guarded(daemon, app.provider(), id, "compact", operation),
         )
         .await;
     }
@@ -158,7 +158,7 @@ async fn once(daemon: &Arc<Daemon>, tracker: &mut muster_agent::idle_compact::Tr
 }
 
 /// A locked Mac: this Mac's own Locked Use lease unlocks under cover, runs
-/// `/compact` and locks again (ADR 0087).
+/// `/compact` and locks again (ADR 0004).
 #[cfg(target_os = "macos")]
 async fn locked(
     daemon: &Arc<Daemon>,

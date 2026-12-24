@@ -52,8 +52,8 @@ const STDERR_GRACE: Duration = Duration::from_secs(1);
 pub(crate) const INSTRUCTIONS: &str = "Answer only the user's side question. The inherited main conversation is reference material, not a task to continue. Do not perform actions or change files.";
 static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
-/// Only a side chat ends: its End is explicit and durable (ADR 0215, ADR
-/// 0383). An ordinary session whose app or worker process exited is still
+/// Only a side chat ends: its End is explicit and durable (ADR 0007, ADR
+/// 0007). An ordinary session whose app or worker process exited is still
 /// resumable, so that process evidence never makes it read-only.
 pub fn ended(s: &AgentSession) -> bool {
     is_child(&s.id) && (s.state == "ended" || s.process_state == "ended" || s.archived)
@@ -318,7 +318,7 @@ fn claude_error(why: &NoAnswer, bytes: u64) -> Error {
 
 /// One answer from a fork of a Claude Code session that is never persisted,
 /// runs no tools, MCP servers or slash commands, and answers `input` as its
-/// prompt; side chat and composer predictions (ADR 0413) share it. Nothing
+/// prompt; side chat and composer predictions (ADR 0010) share it. Nothing
 /// starts when `cwd` is gone: Claude resumes a session only in its folder.
 pub(crate) async fn claude_fork(
     program: &Path,
@@ -661,7 +661,7 @@ mod tests {
         );
     }
 
-    /// A side chat is not a list row (ADR 0383): while it answers, its
+    /// A side chat is not a list row (ADR 0007): while it answers, its
     /// parent's row shows the work, and `list` still holds the child.
     #[tokio::test]
     async fn an_answering_side_chat_shows_on_its_parents_row() {

@@ -9,6 +9,7 @@ mod app_rpc;
 pub mod attachments;
 pub mod ax_agent;
 pub mod ax_engine;
+pub mod ax_recovery;
 mod cache;
 pub mod catalog;
 mod changes;
@@ -21,7 +22,7 @@ pub mod claude_runtime;
 pub mod cli;
 pub mod cloud;
 pub mod codex;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 pub mod codex_approvals;
 pub mod codex_global_state;
 mod codex_history;
@@ -47,6 +48,7 @@ pub mod local_path;
 pub mod model;
 mod muster_archive;
 pub mod native_approval;
+pub mod native_code_answer;
 pub mod native_code_send;
 pub mod native_identity;
 pub mod native_key;
@@ -60,6 +62,7 @@ pub mod native_step;
 pub mod native_tree;
 pub mod orca_ide;
 pub mod organization;
+pub mod owner_endpoint;
 pub mod places;
 pub mod plugin_control;
 pub mod prediction;
@@ -81,7 +84,6 @@ pub mod transcript;
 pub mod unconfirmed;
 mod usage;
 pub mod viewer;
-pub mod vision;
 pub mod voice;
 
 use std::collections::{HashMap, HashSet};
@@ -106,6 +108,8 @@ mod service;
 pub use crate::config::AgentConfig;
 pub use crate::error::Error;
 pub use crate::event::Event;
+#[cfg(target_os = "macos")]
+pub use crate::service::EndDeps;
 
 struct Open {
     history_index: muster_proto::history::Index,
@@ -115,7 +119,7 @@ struct Open {
     meta: model::SessionMeta,
     custom_title: bool,
     notice: String,
-    /// The viewer's running turn as of its last read (ADR 0411).
+    /// The viewer's running turn as of its last read (ADR 0010).
     progress: Option<muster_proto::v1::TurnProgress>,
     messages: Vec<Message>,
     last_used: Instant,
@@ -139,6 +143,44 @@ struct RuntimeObservation {
     process_state: ProcessState,
     /// The verified worker's launch (`ProcessIdentity::start`).
     start: u64,
+    /// What Claude Code's registry said of the session's own worker; `None`
+    /// for every other observation, a Codex worker's or a subagent's.
+    claude: Option<ClaudeWorker>,
+}
+
+/// A Claude desktop worker as its registration and the process probe
+/// described it. Only this can offer End process on an app session
+/// (ADR 0008), and only as a hint: the End itself reads it all again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ClaudeWorker {
+    /// An interactive worker on its own peer socket.
+    interactive: bool,
+    /// When it last turned idle, in unix seconds; `None` unless idle.
+    idle_since: Option<u64>,
+    /// Whether all its children are git's fsmonitor wrapper.
+    quiet_children: Option<bool>,
+    /// That nothing else holds the session: no prompt or question waits for
+    /// the person, no desktop write is unconfirmed, and no other app owns
+    /// it. Read only for a worker that is otherwise [`Self::ready`].
+    unheld: bool,
+}
+
+impl ClaudeWorker {
+    /// How long a worker must have been idle before End process is offered.
+    const IDLE_FOR: u64 = 600;
+
+    /// Whether the worker itself could be ended at `now` (unix seconds).
+    fn ready(&self, now: u64) -> bool {
+        self.interactive
+            && self.quiet_children == Some(true)
+            && self
+                .idle_since
+                .is_some_and(|since| now >= since.saturating_add(Self::IDLE_FOR))
+    }
+
+    fn endable(&self, now: u64) -> bool {
+        self.ready(now) && self.unheld
+    }
 }
 
 /// A cloud session as last listed, and its transcript once someone read it.
@@ -162,7 +204,7 @@ pub struct CatalogSnapshot {
 }
 
 /// The catalog the pages of every watching client are built from, built
-/// once for all of them (`AgentService::watched_catalog`, ADR 0514).
+/// once for all of them (`AgentService::watched_catalog`, ADR 0009).
 #[derive(Default)]
 struct CatalogFeed {
     /// Open [`CatalogWatch`]es.
@@ -230,7 +272,7 @@ impl Prediction {
             _ => None,
         }
     }
-    /// `AgentSession.composer_suggestion_state` (ADR 0413).
+    /// `AgentSession.composer_suggestion_state` (ADR 0010).
     fn state(&self) -> String {
         match &self.outcome {
             None => "pending".into(),
@@ -275,11 +317,16 @@ pub struct AgentService {
     #[cfg(any(windows, target_os = "macos"))]
     desktop_writes: Mutex<HashMap<String, Arc<unconfirmed::WriteGuard>>>,
     /// The children that run a turn Muster continued in a thread while its
-    /// desktop app is closed, by session (ADR 0515).
+    /// desktop app is closed, by session (ADR 0005).
     #[cfg(target_os = "macos")]
     resumed_turns: Mutex<HashMap<String, Arc<cli::runtime::process::Process>>>,
-    /// Codex desktop approvals answered over IPC (ADR 0517).
-    #[cfg(any(windows, target_os = "macos"))]
+    /// One End process of a desktop app's worker at a time (ADR 0008): a
+    /// second End of the same worker waits for the first, then reads it
+    /// again rather than signalling it twice.
+    #[cfg(target_os = "macos")]
+    ending: tokio::sync::Mutex<()>,
+    /// Codex desktop approvals answered over IPC (ADR 0005).
+    #[cfg(target_os = "macos")]
     desktop_approvals: codex_approvals::DesktopApprovals,
     open_locks: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     chatgpt_catalog: Mutex<chat_catalog::LocalCatalog>,

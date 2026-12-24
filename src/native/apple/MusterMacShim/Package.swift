@@ -2,7 +2,7 @@
 // MusterMacShim: what musterd needs from the OS in-process and cannot get from
 // Rust alone (ARCHITECTURE §3.9): the Secure Enclave signer here; the Locked
 // Use console adapters (Sources/LockedUse), the notice panel
-// (Sources/Notice) and the vision helpers (Sources/Vision) are compiled by
+// (Sources/Notice) and the keychain helpers (Sources/Keychain) are compiled by
 // muster-platform's build.rs. The library is
 // static so musterd stays one binary.
 //

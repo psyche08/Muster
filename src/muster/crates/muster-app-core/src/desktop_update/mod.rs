@@ -1,8 +1,10 @@
 //! Shared desktop updater. Velopack owns bundle replacement on macOS and
-//! Windows Installer applies signed patches to an MSI installation (ADR
-//! 0418); Muster owns network policy, signed-feed validation, downgrade
+//! Windows Installer applies verified MSI major upgrades (ADR
+//! 0021); Muster owns network policy, signed-feed validation, downgrade
 //! policy and UI state.
 pub mod auto;
+#[cfg(target_os = "macos")]
+mod background;
 pub mod msi;
 use muster_i18n::t;
 use p256::{
@@ -38,7 +40,7 @@ pub struct Lease {
 #[derive(Debug)]
 pub enum LeaseError {
     /// An unattended request found work in progress (a CLI turn, a remote
-    /// desktop); the next tick asks again (ADR 0417). Not an error to show.
+    /// desktop); the next tick asks again (ADR 0021). Not an error to show.
     Busy(String),
     Failed(String),
 }
@@ -92,7 +94,7 @@ impl Drop for Lease {
 }
 
 /// An update found by [`check`]: a Velopack release, or a Windows Installer
-/// patch for an MSI installation. Both keep their source and checksums
+/// package for an MSI installation. Both keep their source and checksums
 /// inside Rust; the shell sees only the version.
 pub enum Candidate {
     Velopack {
@@ -132,10 +134,14 @@ impl Candidate {
 impl Prepared {
     /// Starts the relauncher (Velopack's, or the Windows Installer waiter).
     /// The shell then shuts down cleanly.
-    pub fn apply(&self) -> Result<(), String> {
+    pub fn apply(&self, _foreground: bool) -> Result<(), String> {
         match self {
             Self::Velopack { manager, update } => {
-                verify_cached(&update.TargetFullRelease)?;
+                let _locator = verify_cached(&update.TargetFullRelease)?;
+                #[cfg(target_os = "macos")]
+                if !_foreground {
+                    return background::install(&_locator, &update.TargetFullRelease.FileName);
+                }
                 manager
                     .wait_exit_then_apply_updates(
                         update.as_ref(),
@@ -151,7 +157,7 @@ impl Prepared {
 }
 /// `attended`: the person pressed Check, rather than the hourly schedule.
 pub fn check(attended: bool) -> Result<Option<Candidate>, String> {
-    // An MSI installation is serviced only through signed patches; the
+    // An MSI installation is serviced only through MusterUpdate; the
     // Velopack feed would replace files Windows Installer owns.
     if let Some(installed) = msi::installed()? {
         return msi::check(installed, attended).map(|found| found.map(Candidate::Msi));
@@ -172,10 +178,12 @@ pub fn check(attended: bool) -> Result<Option<Candidate>, String> {
         UpdateCheck::RemoteIsEmpty => Err(t!(desktop_update::NO_RELEASE)),
     }
 }
-fn verify_cached(asset: &VelopackAsset) -> Result<(), String> {
+fn verify_cached(asset: &VelopackAsset) -> Result<velopack::locator::VelopackLocator, String> {
     let locator =
         auto_locate_app_manifest(LocationContext::FromCurrentExe).map_err(|e| e.to_string())?;
-    verify_file(&locator.get_packages_dir().join(&asset.FileName), asset).map_err(|e| e.to_string())
+    verify_file(&locator.get_packages_dir().join(&asset.FileName), asset)
+        .map_err(|e| e.to_string())?;
+    Ok(locator)
 }
 fn verify_file(path: &Path, asset: &VelopackAsset) -> Result<(), Error> {
     verify_digest(path, asset.Size, &asset.SHA256)

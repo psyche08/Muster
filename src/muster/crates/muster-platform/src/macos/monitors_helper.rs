@@ -9,10 +9,10 @@
 // aLoneDisplayCannotBeDisconnected), under the MIT License; the copyright
 // notice and license text are in docs/third-party/flowbar-MIT.txt.
 
-//! `muster-panel --monitors` (ADR 0432): the long-lived helper that makes
+//! `muster-panel --monitors` (ADR 0017): the long-lived helper that makes
 //! musterd's display calls. musterd's own main thread serves the window
-//! server (ADR 0164), and a gamma table lasts only as long as the process
-//! that set it (ADR 0223 decision 4), so a separate, long-lived process owns
+//! server (ADR 0018), and a gamma table lasts only as long as the process
+//! that set it (archived ADR 0223 decision 4), so a separate, long-lived process owns
 //! them. It speaks [`crate::monitors_wire`] on stdin and stdout; musterd's
 //! side is [`super::monitors_client`].
 //!
@@ -23,12 +23,12 @@
 //!   the reconfiguration callback, and makes every DisplayServices and gamma
 //!   call. It never creates or uses an IOAVService. A DisplayServices read-back waits on a timer, not in a sleep, so
 //!   the main thread keeps answering pings.
-//! - **The display configuration** (ADR 0434) runs on the main thread too:
+//! - **The display configuration** (ADR 0017) runs on the main thread too:
 //!   it reads the active list, runs the last-display guard
 //!   (`muster_monitors::disconnect::guard`) and makes the call in one turn,
 //!   so nothing the helper does comes between the check and the call. The
 //!   transaction completes for the login session only. A reconnect musterd
-//!   makes by itself because no display was left active (ADR 0448) is
+//!   makes by itself because no display was left active (ADR 0017) is
 //!   refused in that same turn if any display is active now.
 //! - **One serial DDC worker thread** moves DDC/CI frames over IOAVService
 //!   I2C. Framing and the reply check are `muster-monitors::ddc`'s. Each
@@ -630,7 +630,7 @@ impl Configurator for Cg {
 /// displays musterd already disconnected as gone. A reconnect resolves the
 /// display by UUID, or by its last ID when the UUID no longer does, and
 /// makes no call for a display that is active already. A recovery's
-/// reconnect (ADR 0448) makes no call while any other display is active,
+/// reconnect (ADR 0017) makes no call while any other display is active,
 /// counted by ID, so an active display with no readable UUID, or one that
 /// came back since musterd's list, stops it too.
 fn configure(system: &dyn Configurator, request: &Configuration) -> Body {
@@ -1980,7 +1980,7 @@ mod tests {
         assert_eq!(back.calls(), []);
     }
 
-    /// ADR 0448: a recovery's reconnect reads the active IDs again in the
+    /// ADR 0017: a recovery's reconnect reads the active IDs again in the
     /// same turn as the call and makes no call while any display is active:
     /// one musterd listed, one plugged back since, or one with no readable
     /// UUID. A person's reconnect is not held back.
@@ -2018,7 +2018,7 @@ mod tests {
         assert_eq!(replugged.calls(), [(1, true)]);
     }
 
-    /// ADR 0448: with no display active the recovery's call is made, found
+    /// ADR 0017: with no display active the recovery's call is made, found
     /// by UUID or by its last ID; a display active already is answered with
     /// no call, and one that cannot be found is unknown.
     #[test]

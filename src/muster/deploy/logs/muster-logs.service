@@ -1,4 +1,4 @@
-# The log collector (ADR 0228, 0391, 0394): plain HTTP on loopback behind
+# The log collector (ADR 0022): plain HTTP on loopback behind
 # nginx on v.linsheng.dev, which serves muster-logs-cdn.linsheng.dev to
 # Cloudflare and names each client in X-Real-IP. Nothing but the local proxy can reach it. When
 # /etc/muster/logs.env configures problem reports, it files them over HTTPS
@@ -29,7 +29,7 @@ LimitNOFILE=65536
 
 # Hardening: the only writable place is the state directory, and the
 # listener is loopback only (--plain refuses any other address).
-# No IPAddressDeny=any / IPAddressAllow=localhost any more (ADR 0391):
+# No IPAddressDeny=any / IPAddressAllow=localhost any more (ADR 0022):
 # problem reports go out to api.github.com, systemd filters by address, not
 # by name, and GitHub's addresses change. A host that never files reports
 # can restore the filter with a drop-in (README, "Outbound network").

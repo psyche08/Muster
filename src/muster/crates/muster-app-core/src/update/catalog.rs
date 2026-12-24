@@ -390,7 +390,7 @@ pub(super) fn result(
             state
                 .agents_search_sessions
                 .extend(page.sessions.into_iter().filter(|s| {
-                    // Side chats are found through their parent (ADR 0383).
+                    // Side chats are found through their parent (ADR 0007).
                     s.device_id == device
                         && muster_agent::catalog::listed(s)
                         && !existing.contains(&(s.device_id.clone(), s.id.clone()))
@@ -623,7 +623,7 @@ mod paging_regressions {
         assert!(state.agents.sessions.is_empty());
     }
     /// An older host still pages and finds side chats; they stay under
-    /// their parent (ADR 0383).
+    /// their parent (ADR 0007).
     #[test]
     fn side_chats_never_join_continuation_pages_or_search_results() {
         const PARENT: &str = "11111111-1111-4111-8111-111111111111";

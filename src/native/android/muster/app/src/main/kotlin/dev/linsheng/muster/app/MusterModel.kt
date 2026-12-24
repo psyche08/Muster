@@ -48,7 +48,7 @@ class MusterModel(application: Application) : AndroidViewModel(application) {
             dir = application.filesDir.resolve("muster").apply { mkdirs() }.absolutePath,
             name = Build.MODEL,
             version = appVersion(application),
-            // The language this app's catalog resolved, so Rust text matches it (ADR 0412).
+            // The language this app's catalog resolved, so Rust text matches it (ADR 0018).
             locale = application.getString(R.string.core_locale),
         ),
         keys,

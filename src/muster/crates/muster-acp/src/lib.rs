@@ -1,5 +1,5 @@
 //! muster-acp: the Agent Client Protocol surface an external task scheduler
-//! drives when it launches Muster as its runtime command (ADR 0009).
+//! drives when it launches Muster as its runtime command (ADR 0014).
 //!
 //! The scheduler owns the queue, the working directory and the reporting; it
 //! spawns this command in that directory and speaks newline-delimited

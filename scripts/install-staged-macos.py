@@ -88,14 +88,34 @@ def stop(deadline):
     wait_for(gone, deadline, "previous daemon or launch job did not exit")
 
 
-def start(deadline, target, sha):
+def gui_is_frontmost():
+    # Read AppKit directly. No System Events automation permission is needed.
+    try:
+        reply = run("/usr/bin/osascript", "-l", "JavaScript", "-e",
+                    "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.frontmostApplication.executableURL.path.js",
+                    check=False, timeout=2)
+        return reply.returncode == 0 and reply.stdout.strip() == str(GUI)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def reopen(foreground):
+    if foreground:
+        run("open", APP)
+    elif not processes(GUI):
+        # musterd has the same bundle ID. Its ordinary reopen handoff
+        # starts the GUI in front and loses the hidden launch options.
+        run("open", "-n", "-g", "-j", APP)
+
+
+def start(deadline, target, sha, foreground):
     run("launchctl", "bootstrap", DOMAIN, PLIST)
     def running():
         pid = job_pid()
         if pid in processes(APP / DAEMON) and matches(info(), target, sha):
             return pid
     pid = wait_for(running, deadline, "replacement daemon not ready")
-    run("open", "-g", APP)
+    reopen(foreground)
     wait_for(lambda: processes(GUI), deadline, "Muster GUI did not start")
     return pid
 
@@ -140,12 +160,13 @@ def install(a):
             raise ValueError("Copied bundle failed commit verification")
         if a.before_stop:
             run(a.before_stop.resolve(), timeout=120)
+        foreground = gui_is_frontmost()
         deadline = time.monotonic() + 60
         try:
             stop(deadline)
             APP.rename(previous)
             candidate.rename(APP)
-            pid = start(deadline, target, a.commit)
+            pid = start(deadline, target, a.commit, foreground)
             if pid == old_pid:
                 raise RuntimeError("Outgoing PID was reused")
             ticket = dict(nonce=secrets.token_hex(24), pid=pid, peer=peer,
@@ -165,12 +186,12 @@ def install(a):
                 if APP.exists():
                     APP.rename(stage / "failed.app")
                 previous.rename(APP)
-                start(recovery, target, old_sha.removesuffix("-dirty"))
+                start(recovery, target, old_sha.removesuffix("-dirty"), foreground)
             elif not job_pid():
                 stop(recovery)
-                start(recovery, target, old_sha.removesuffix("-dirty"))
+                start(recovery, target, old_sha.removesuffix("-dirty"), foreground)
             else:
-                run("open", "-g", APP)
+                reopen(foreground)
             raise
     finally:
         # Leave the original bundle available if automatic recovery itself failed.

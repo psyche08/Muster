@@ -1,5 +1,5 @@
 # Desktop startup answers the C ABI gives the shell's startup page
-# (muster-ffi, ADR 0412).
+# (muster-ffi, ADR 0018).
 
 [allow_background_service]
 en = "Allow the musterd background service in System Settings > General > Login Items & Extensions, then try again"

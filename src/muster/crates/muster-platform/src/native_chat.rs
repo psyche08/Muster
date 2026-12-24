@@ -1,4 +1,4 @@
-//! Desktop Chat mode (docs/DESKTOP_CHAT_MODE.md): the Claude app's
+//! Desktop Chat mode (docs/CONVERSATION_WORKBENCH.md): the Claude app's
 //! "Claude" mode and the ChatGPT app's ChatGPT mode, driven through
 //! platform accessibility APIs. This file reads the element tree into a snapshot and
 //! presses what Shared Rust (`muster_agent::desktop_chat`) picked from it.
@@ -258,7 +258,7 @@ fn require_chat_process(app: ChatApp) -> Result<(u32, u64), Error> {
         )
     })?;
     // UIPI drops input to a process above this daemon's integrity level:
-    // a Definite refusal instead of presses that do nothing (ADR 0414).
+    // a Definite refusal instead of presses that do nothing (ADR 0006).
     if os::elevated(pid) {
         return Err(Error::Unavailable(
             format!(
@@ -1457,16 +1457,8 @@ impl ChatDriver {
             .write
             .try_lock()
             .map_err(|_| Error::Conflict("Another native operation is in progress".into()))?;
-        if text.is_empty()
-            || text.len() > 64 * 1024
-            || text
-                .chars()
-                .any(|c| c.is_control() && c != '\n' && c != '\t')
-        {
-            return Err(Error::Invalid(
-                "text must be 1 byte to 64 KiB without control characters".into(),
-            ));
-        }
+        let normalized = muster_agent::native_send::composer_text(text, false)?;
+        let text = normalized.as_ref();
         if self.state.lock().unwrap().unknown.contains(session) {
             // Refused before any input: this request is definitely not sent.
             return Err(Error::Conflict(
@@ -1695,7 +1687,7 @@ impl ChatDriver {
         self.check_identity()?;
         muster_agent::control_guard::delivery_attempt();
         // A Stop that reported an error may still have fired: the ledger
-        // keeps it undecided, never "not sent" (ADR 0414).
+        // keeps it undecided, never "not sent" (ADR 0006).
         elements[stop].press().map_err(|code| {
             muster_agent::ax_engine::failure::unknown_outcome(format!(
                 "Stop reported an error ({code}) and may have taken effect; check the app before pressing it again"

@@ -2,7 +2,7 @@
 //! `agentSession.options`.
 //!
 //! The answer's shape comes from Orca 1.4.278's installed code and is not
-//! confirmed on a running instance (ADR 0340, "To confirm on a running
+//! confirmed on a running instance (ADR 0011, "To confirm on a running
 //! instance"): what does not fit it is refused, never guessed at. The keys
 //! a choice is set under ([`MODEL`], [`EFFORT`]) are unconfirmed too; Orca
 //! refuses a key it does not know before it changes anything.

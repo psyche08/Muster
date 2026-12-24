@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- English, the default language (ADR 0412). Every entry but the untranslatable ones has a
+<!-- English, the default language (ADR 0018). Every entry but the untranslatable ones has a
      Simplified Chinese counterpart in values-zh-rCN/strings.xml with the same format arguments. -->
 <resources>
     <!-- The same in both languages. -->
     <string name="app_name" translatable="false">Muster</string>
     <string name="network_relay" translatable="false">Relay</string>
 
-    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0412). Not display text. -->
+    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0018). Not display text. -->
     <string name="core_locale">en</string>
 
     <!-- Shared words -->
@@ -66,6 +66,9 @@
     <string name="agent_state_idle">idle</string>
     <string name="agent_state_ended">ended</string>
     <string name="agent_state_unknown">unknown</string>
+    <string name="agent_end_process">End process</string>
+    <string name="agent_end_process_confirm_title">End this session\'s process?</string>
+    <string name="agent_end_process_confirm_body">The conversation is kept, and sending a message starts it again. Loops and scheduled tasks in this session stop.</string>
 
     <!-- A conversation -->
     <string name="chat_actions">Conversation actions</string>
@@ -200,6 +203,7 @@
     <string name="new_session_catboss_hint">The session runs through the CatBoss gateway on that device with this model.</string>
     <string name="new_session_model_hint">Leave empty for the provider\'s own default. The list shows models this provider offered before.</string>
     <string name="new_session_first_message">First message</string>
+    <string name="new_session_unlocked">Unlock the Mac before creating this session. The app must be ready to receive the first message.</string>
     <string name="new_session_first_message_hint">Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.</string>
     <string name="new_session_folders">Folders</string>
     <string name="new_session_up_to">Up to %1$s</string>

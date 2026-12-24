@@ -1,14 +1,153 @@
-# Mobile conversation workbench
+# Conversation view and workbench
+
+Decisions: [ADR 0010](adr/0010-conversation-view.md). Command execution:
+[ADR 0015](adr/0015-terminals.md).
 
 > Privacy note: operational identities in this record are anonymized examples; see [public content policy](PUBLIC_CONTENT.md). Technical outcomes and acceptance limits are unchanged.
 
-Mobile conversation pages use the shared session chrome with direct tabs:
+This document describes an opened session in every Muster app: its chrome,
+the conversation, the composer, the command workbench, and the desktop apps'
+Chat mode. Session lists, history sources and caches are in
+[CHAT_CATALOG.md](CHAT_CATALOG.md). Message layout limits, turn accounting
+and the provider registry are in [AGENT_INTERFACE.md](AGENT_INTERFACE.md).
+
+## Session chrome
+
+Conversation pages use the shared session chrome with direct tabs:
 Conversation, Trace, Subagents, Sessions and Terminal
-([ADR 0106](adr/0106-deepseek-harness-session-adaptation.md)).
-The iOS shell retains native navigation bars and confirmation/result sheets.
-The trace page itself is shared with the Mac: a time overview, a turn-grouped
-ledger and a record inspector, styled after DeepSeek Harness's Trajectory page;
-see [ADR 0086](adr/0086-dsh-session-chrome-and-trace.md).
+([ADR 0012](adr/0012-deepseek-harness.md)). The tabs scroll horizontally;
+empty views stay visible, and Terminal is disabled when Rust reports it
+unavailable. Creating and ending a side chat sit beside the Conversation
+tab. The iOS shell keeps native navigation bars and confirmation and result
+sheets. The trace page is shared with the Mac: a time overview, a
+turn-grouped ledger and a record inspector, styled after DeepSeek Harness's
+Trajectory page. Focus, filtering and inspection are linked, and the trace
+never invents timing.
+
+On Apple the session header's style menu offers the Codex, Claude and
+DeepSeek conversation styles. The choice is a local display preference: it
+selects no agent or model, sends no intent and keeps the draft. Every Apple
+session surface takes its type from `ChatFont` in `ChatStyle.swift`. macOS
+uses Codex desktop's default sizes and line heights; iOS maps each role to a
+Dynamic Type style. The same menu, Settings › Appearance and the iOS "…"
+menu switch messages between rendered text and raw selectable source
+(`conversationRendering`).
+
+## Conversation
+
+Shared Rust projects the transcript into timeline blocks: user messages, a
+turn's work, the final Markdown answer, cards and turn summaries. Shells
+render the blocks and own only disclosure choices and the viewport.
+
+- **Turns.** Each completed turn's work is one collapsed group. Expanding a
+  group whose records are not loaded fetches them on demand, from memory,
+  then the disk cache, then the host; a span over 2,000 records loads its
+  newest 2,000 and says how many steps it leaves out. The running turn is
+  never collapsed.
+- **Window.** Opening a session shows its latest ten turns. Load earlier and
+  Load newer add ten turns at a time, at most 200 records a step. A browsed
+  window holds at most 1,000 records; the end the reader moved away from is
+  dropped. The latest button and an authoritative reset return to the tail.
+- **Work rows.** Recorded reasoning and tool rows show in a turn's work.
+  Reasoning and changed-file summaries start collapsed. A tool row's title is
+  the provider's description, else a short excerpt of its command, path or
+  query.
+- **Cards.** Codex questions show where they were asked; their controls
+  appear only while that call is pending. Claude's optional wrap-up shows
+  open on Apple: a subdued recap, the question and the provider's buttons.
+- **Uploads.** The user turn shows the draft and attachment names. New
+  uploads can carry bounded previews bound to the session, filename and
+  content. Older uploads keep their names. Codex's encoded leading spaces
+  are accounted for when retiring pending rows. Delivery still requires a
+  provider receipt ([ADR 0025](adr/0025-reply-and-upload-display.md)).
+- **Media.** Images that Claude, Codex and DeepSeek record arrive as small
+  JPEG previews inline. Opening an image on Apple fetches and verifies
+  the original from its session. A preview-only fallback is marked as
+  truncated ([ADR 0026](adr/0026-original-conversation-images.md)).
+  To share a local image up to 512 KiB outside a session, run
+  `python3 scripts/export-session-image.py /path/to/image.png` in the
+  workspace and link the printed path. An old absolute Mac image link
+  resolves to that exported copy on updated viewers (ADR 0029).
+  Apple file previews add zoom, selectable
+  text and line navigation. Model fallback, handoff and provider activity
+  show as information.
+- **Mermaid.** A complete top-level `mermaid` fence renders as a diagram on
+  Apple, offline, with the bundled script. Other shells show it as code.
+- **Apple lists.** iOS and macOS recycle rows in collection views that host
+  the same SwiftUI blocks. Scrolling within 160 pt of the top asks for one
+  earlier page per gesture. The reader's row and its offset are kept when
+  history arrives, rows resize or replies stream.
+- **Desktop chat history.** A desktop chat that the daemon has not yet
+  observed reports unavailable history, not an empty conversation.
+
+### Turn footers and progress
+
+Every finished turn ends with a footer: time, model, input and output
+tokens, cache hits and an estimated cost. How usage is read and priced is
+in [AGENT_INTERFACE.md](AGENT_INTERFACE.md#turn-accounting). While a turn
+runs, its Working group, or the live marker, shows
+`title · tokens · clock`: output tokens from the provider and a stopwatch the
+shell draws from the turn's start. "Needs you" and "Subagents need
+attention" markers do not spin.
+
+## Composer
+
+The composer sits below the conversation with one toolbar, in this order on
+macOS and iOS: attach, side chat, model menu, effort menu, microphone, Send
+or Stop. On a phone the effort sits inside the model menu. On the Mac,
+Return sends and Shift+Return inserts a newline; text still being composed
+by an input method is never sent, and Command+Return still sends.
+
+- **Model and effort.** The menu names the current model whenever Rust knows
+  it. A CLI session reads its options when its chat opens, while its CLI
+  child is running; any session reads them when the menu opens. A desktop
+  app session reads them only when asked, because a read may drive the app
+  ([Model and reasoning effort](#model-and-reasoning-effort) below).
+- **Suggestions.** The placeholder shows the predicted next prompt when
+  there is one, else the app's own placeholder. Tab in an empty composer, or
+  **Use**, copies it into the draft. A suggestion belongs to one turn and is
+  hidden while the session runs. `composer_suggestion_state` explains an
+  empty one, and `muster agent-watch` prints it. Sources:
+
+  | Session | Source |
+  | --- | --- |
+  | Codex desktop thread | An ephemeral fork of the newest completed turn, one low-effort turn |
+  | Claude desktop session | The app's own suggestion when it has one, else a print-mode fork without tools ([ADR 0007](adr/0007-native-desktop-sessions.md)) |
+  | Codex CLI run by Muster | `thread/sample` on the session's own app-server |
+  | Claude CLI run by Muster | The CLI's own prompt suggestion, paused while no client watches |
+
+  Forks and samples are never saved and never write the source session.
+- **Queued messages.** A queued message offers Send now and Delete when the
+  provider can do them. Phones show one button per option. A delete is
+  confirmed when no queue item carries the message any more; a Claude delete
+  needs an empty composer and clears only the exact returned text. Two
+  queued messages with the same text cannot be acted on.
+- **Drafts.** Apple editors keep keystrokes in the native buffer. Editing
+  alone sends no intent, writes nothing to disk and publishes no new view
+  model. The shell attaches the buffer to the next action with
+  `ComposerAction`, and Shared Rust saves it before navigation, a session or
+  device switch, or an app restart or update. A failed save keeps the page
+  and its input. There is no periodic or per-keystroke save, so an abrupt
+  exit can lose edits made since the last switch. Sending captures the
+  submitted revision in memory; only a matching Applied or Duplicate receipt
+  clears it, and failed or unknown outcomes and newer revisions survive.
+
+### Voice input
+
+The microphone records one 16 kHz mono WAV clip of at most 120 s. On macOS
+and iOS the default provider recognizes speech on the device
+(`SFSpeechRecognizer`), with no endpoint, model or key; the app asks for the
+microphone and then Speech Recognition before it records. The locale is the
+configured one, else Simplified Chinese for a Chinese system and English
+otherwise. DeepSeek, OpenAI and a custom OpenAI-compatible endpoint are
+available on every platform. Their requests use HTTPS, or HTTP to loopback,
+and carry at most 6 MiB of audio. The key is write-only and stays in the
+transcribing device's keychain. Voice settings are local only, so a remote
+member can neither read them nor spend the key. The transcript is appended
+to the draft of the chat that recorded it. Settings › General › Voice input
+configures it.
+
+## Command workbench
 
 A complete top-level `sh`, `bash`, `shell`, or `zsh` Markdown fence in a user or
 assistant text message can be reviewed for execution. Rust projects the original
@@ -54,19 +193,289 @@ Unreturned/unknown records are preserved; a full set must be resolved before
 another command starts. tmux pane identity is checked before reading or closing
 it, including after a tmux server restart.
 
+## Desktop Chat mode
+
+Besides Code sessions (Claude Code in the Claude app, Codex threads in the
+ChatGPT app), Muster reaches the apps' ordinary conversations: the Claude
+app's "Claude" mode and the ChatGPT app's ChatGPT mode. These conversations
+have no transcript on disk, so the target Mac reads and drives them through
+Accessibility only. Every Muster app (iPhone, iPad, Mac) has a **Chat** tab,
+left of Agents and Terminals, with Claude and ChatGPT at its top. The list
+shows the conversations from a Mac the core picked. The ChatGPT list comes
+from the app's own directory on disk; see
+[CHAT_CATALOG.md](CHAT_CATALOG.md#desktop-chats-directory).
+
+### Listing, opening and sending
+
+- **Listing.** Host probes (`AgentChats`, `agent.view`) are read-only.
+  Entering or returning to the Chat tab refreshes the full history
+  (`full_history`, `agent.control`) on the picked Mac. Under that provider's
+  queue it switches to Chat mode, opens Claude's View all page, and drains
+  explicit history paging controls. Stable conversation ids are preferred;
+  repeated titles without ids stay ambiguous. An incomplete Accessibility
+  snapshot, unsupported paging or a timeout gives a warning, never a
+  complete list.
+- **Opening** a conversation (`AgentChatOpen`, `agent.control`) switches the
+  app to Chat mode if needed, presses that conversation's sidebar entry and
+  waits until the page shows it. The conversation must be on screen to be
+  read, so opening changes what the Mac shows. Opening needs an unlocked
+  console and a steady local input counter; a title-only entry must be
+  unique in the sidebar.
+- **New chat** opens an empty `<provider>-chat-new` session in Muster
+  without touching the Mac. Its first send switches the app to Chat mode,
+  presses New chat, drafts and sends; that send also works through Locked
+  Use. The send answers with the conversation it became, and the chat view
+  follows it. If the app has not named the conversation within ten seconds,
+  the message is still sent and the view says it will appear in the list.
+- **Sending and Stop** use the Code-mode write rules
+  ([ADR 0005](adr/0005-desktop-writers.md)): the page must resolve to the
+  requested conversation before drafting and again before the press,
+  exactly one prompt field and one send button, the exact draft echoed, the
+  local input counter unchanged, and no automatic retry after a press whose
+  outcome is unknown. When the echoed draft has no send button, Muster
+  focuses the prompt through Accessibility once and looks again, because
+  Claude shows its send button only while the prompt has focus. It waits up
+  to 2 s for one enabled send button, because ChatGPT enables Send a moment
+  after the draft lands. After a send the page is observed for 60 s even
+  without a watcher, so the reply and ChatGPT's automatic title are
+  recorded.
+- **Scope.** Chats have no approvals or question cards. Files and Git are
+  hidden because a chat has no working directory. Chats take text only:
+  Rust offers no attachments for them and the daemon rejects any.
+- **Locked Use** needs a requester with an enrolled presence key. Only
+  phones enrol one, so a desktop cannot send to a locked Mac
+  ([ADR 0004](adr/0004-locked-use.md)).
+
+### The picked Mac
+
+Every Mac signed in to the same account lists the same conversations under
+the same ids, so the core asks every reachable desktop (`AgentChats`, after
+`DeviceInfo` shows `agent.chat`) and picks one
+(`muster-app-core/src/chat_hosts.rs`). The app must be running and not held
+by an agent operation. Preferred are, in order: the app already in Chat
+mode, then no agent session of that app running (`agent_working`), then no
+chat operation in progress, then the nearest (this Mac first). The picked
+Mac is kept while it stays usable and is named in the list's footer; when
+it is not, another is picked and a toast says why. With no usable Mac, the
+list says why for each one.
+
+On a Mac the Chat and Agents tabs are split: the list on the left quarter,
+the conversation on the right, and a welcome page there until a
+conversation is chosen. The core names the tab a screen belongs to
+(`ViewModel.workspace`); the shell only lays it out. Agents is the default
+root after network activation, and the legacy Home intent maps to it.
+
+### One lock per app per Mac
+
+Agent operations (send, answer, stop, and the session selection before
+them) and chat operations (open, send, model and effort) drive the same
+app, so each takes that app's lock for its whole duration and releases it
+when done, success or failure (`muster-agent/src/desktop_lock.rs`).
+
+- The lock is a file in
+  `~/Library/Application Support/Muster/desktop-locks/<app>.lock`, shared by
+  every daemon of the user; a development daemon with `$MUSTER_DIR` uses the
+  same directory. It is created atomically (a private file hard-linked into
+  place) and removed only by its holder, identified by a random token.
+- It expires after at most five minutes, so a daemon that dies holding it
+  blocks nothing longer. An expired lock is moved aside, checked and only
+  then removed, so a fresh lock placed meanwhile survives.
+- An agent operation waits up to 30 s for the app. A chat operation waits
+  up to 20 s behind another chat operation but fails at once with `BUSY`
+  when an agent operation holds the app. The client then picks another Mac
+  and opens the conversation there, once. A chat send that meets `BUSY`
+  moves the chat view to another Mac without resending; the draft stays in
+  the composer and the user sends again.
+- The catalog reports `busy` (`agent` or `chat`), so a list never picks a
+  held Mac.
+
+### Agents return to Code
+
+Before an agent session is selected, its app is brought back to its Code
+(Codex) mode: from Chat mode, from its settings, and from a dialog over the
+page. Claude's `/settings/…` pages are left through Go › Code and ChatGPT's
+settings through "Back to app". Of a dialog, only its Close or Dismiss
+button is pressed; a dialog without one, such as a delete confirmation, is
+left alone and the selection fails. Chat operations leave settings and
+dialogs the same way on their way to Chat mode. An app that shows no mode
+these rules know is not touched.
+
+### Session ids and messages
+
+Session ids are `claude-chat-<uuid>` from claude.ai's `/chat/<uuid>` page
+and `codex-chat-<id>` from a ChatGPT `/c/<id>` URL or the sidebar link
+marked current; otherwise the id is derived from the title. The Claude
+app's sidebar lists titles while its pages carry ids: opening a title-only
+row answers with the page's own session, and the list shows that id from
+then on. A ChatGPT title-only conversation renamed on screen (same opening
+message) keeps its id while the daemon runs.
+
+Messages are what the page renders, parsed in Shared Rust
+(`muster-agent/src/desktop_chat.rs`): controls and status regions are
+skipped, and lists and headings become Markdown. Message ids are positional
+(`ax<generation>-<index>`), so a streaming reply updates in place; a page
+that no longer matches the known prefix starts a new generation and
+watchers reload. A shorter snapshot (a partial walk) changes nothing. The
+daemon reads the page every second only while an agent watch is open, and
+otherwise every three seconds for process liveness only. History is what
+the app currently renders; it is kept in memory and not saved. A ChatGPT
+turn can still carry a localized "thought for" line from the page.
+
+### App rules
+
+These are the Accessibility shapes the parser and the drivers expect. They
+follow the apps' current versions and change with them.
+
+- **Claude:** a Mode radio group ("Claude" / "Code", which can read "Code,
+  working"); a "New" sidebar button; recents are title buttons, each with a
+  "More options for <title>" menu; the prompt is "Write your prompt to
+  Claude". Turns are articles with a "You said:" heading.
+- **ChatGPT:** "Switch mode, current mode: …" opens a menu whose entries
+  read "ChatGPT Create, learn, and explore" and "Codex Build, debug, and
+  ship". The sidebar has Pinned, Projects and Recents. Project rows carry
+  "Project actions for …" and are not chats; a project's chats are listed
+  under it. A conversation row carries "Chat actions" and "Pin chat". The
+  new chat page offers Chat and Work: Muster selects Chat before a new
+  chat's first message and refuses to send from a Work page. Turns are split
+  at "You said:" and "ChatGPT said:"; the disclaimer and the "Latest
+  response" landmark are not message text.
+
+### Model and reasoning effort
+
+Coding sessions also expose **Model and effort** in the conversation menu
+on Apple, Android and HarmonyOS. The core requires `agent.options.v1` from
+the Mac before sending the options RPCs for a coding session; older hosts
+show an update request. Read-only and cloud sessions have no entry. The
+daemon resolves and selects the requested native session, keeps its
+controller, and holds the same provider queue as other native operations.
+Reads and writes require an unlocked, idle console. The native adapter
+scopes all controls to that session's web area, rejects incomplete or
+ambiguous menus, and reads back the selection before reporting success.
+Model names and independent effort-menu choices come from the live enabled
+entries. Unsupported controls are explained in the panel instead of
+reporting a change.
+
+The chat view's model button reads the choices from the app on the Mac
+(`AgentChatOptions`, `agent.control`, unlocked console): it shows the
+conversation, opens the picker next to its prompt, reads it and closes it
+without a new choice. Choosing a model (`AgentChatSetOptions`) presses that
+entry and is confirmed by the picker's label (Claude) or a fresh read
+(ChatGPT). Names come from the app's own list; a description is display
+only.
+
+- **Claude:** models in the main list can be chosen. The effort is read
+  from "Effort <level>". Its levels and "More models" are submenus that open
+  on hover only: AXPress, AXShowMenu and focus leave them closed, so they
+  are not offered for an existing conversation.
+- **ChatGPT:** the models behind "Select model" can be chosen. The effort is
+  the "Power" slider, read from the panel's status (for example "Medium, 2
+  of 5."). It moves with the arrow keys and exposes no settable value. Its
+  nested parts all span the whole track, so AXPress on the track clicks its
+  centre and lands on the middle level. While Power is below the middle
+  level, Muster offers one effort choice, "Middle": it reads the level
+  again, presses the track only if still lower, and confirms the middle
+  level. At or above the middle nothing is offered, and a "Middle" request
+  changes nothing, because a centre click would lower it. Any other effort
+  is refused before anything moves. The slider has no AXSlider element:
+  its real thumb is hidden from Accessibility, and keyboard control lives
+  on the "Power" menu item. The app's picker marks every Power option as
+  not requiring explicit selection, so no per-option buttons appear.
+
+Any other effort change in either app would need synthetic keyboard or
+pointer input, which the Accessibility-only rule excludes; such a request is
+refused before anything moves on the Mac, with the app's reason.
+
+A new desktop session can also be created with a model and effort; the
+form-picker rules for that are part of native session creation
+([ADR 0007](adr/0007-native-desktop-sessions.md)).
+
+### Diagnostics
+
+On the Mac:
+
+- `muster debug ax-chat Claude|ChatGPT` gives a read-only report of mode,
+  sidebar, conversation and composer.
+- `muster debug ax-chat-options Claude|ChatGPT` opens and closes the model
+  picker, listing entries and Accessibility actions.
+- `muster debug ax-chat-mode "<Claude|ChatGPT> <chat|code>"` switches the
+  app's mode either way under the navigation guards.
+- Saved `muster debug ax-dump` output can be parsed with
+  `MUSTER_AX_DUMP=<file> MUSTER_AX_APP=claude|codex cargo test -p muster-agent dump_file -- --ignored --nocapture`.
+- `muster chats`, `chat-open`, `chat-options` and `chat-set` exercise the
+  RPCs.
+
+On Windows, `muster debug ax-code` is a read-only report, in counts and
+flags only, of what the Codex desktop thread adapter sees: Codex processes
+and windows, the snapshot, dialogs, page address kinds, the composer
+verdict, Chat actions buttons, and Send and Stop buttons. It presses,
+focuses and copies nothing, and only the PC's own user can run it
+([ADR 0005](adr/0005-desktop-writers.md)). On a Windows host Muster only
+sends prompts to Codex desktop threads: clients offer no Stop, cards, model
+choice, organization or completion there, and the Windows daemon refuses
+them. Chat-mode conversations are not limited this way.
+
+## Display cache and update boundaries
+
+Shared Rust keeps display-only session lists and messages in
+`view-cache-v1`, scoped by network, source host and session (chat catalogs
+by network and provider). Pending questions, permissions and send results
+are never restored from the cache. Entering a conversation renders its
+cache at once, then establishes the watch before synchronizing. The request
+carries the first and last ids and a hash of the cached prefix; the server
+returns the mutable last message plus new messages in bounded pages. A
+missing cursor or rewritten prefix invalidates the cached range. Older
+peers ignore the proof and return their usual tail. Archived agent sessions
+are excluded from restored caches and live catalogs; an ordinary ended
+session stays visible until it is archived. Cache writes coalesce streaming
+updates and use private files; memory and disk are each bounded to 64 MiB.
+Cache or disk errors never authorize an operation or prevent a live
+refresh.
+
+Rendering coalesces reducer events within a 16 ms frame. Unchanged
+presentation metadata and an unchanged chat-content revision produce no
+encoded snapshot or shell callback. Chat timelines are reused until
+messages or running state change, and hidden conversations are left out of
+other screens. Round-trip time and uptime alone do not invalidate the agent
+and chat workspaces; their latest values stay in Rust and appear on detail
+pages. Permission, lock, cover, membership and connection changes still
+invalidate at once. Unchanged Apple message blocks skip body and Markdown
+evaluation. Changed message caches are encoded once per frame, with an
+explicit flush before switching conversations or terminating; repeated
+identical events do not rewrite the cache.
+
+The Agent and Chat lists keep only their displayed sections and selection
+ids. Row closures capture the core and scalar presentation values rather
+than the whole view model or catalog. `ChatView` receives only chat data,
+so SwiftUI row comparison does not traverse unrelated session arrays.
+
 ## Validation
 
-The isolated real-tmux test covers an occupied original shell, literal working
-directory characters, nonzero exit status, recorded output after reconnect/end,
-duplicate prevention, directory-change rejection, initiating-device persistence,
-and bounded large output. Reducer tests cover original-conversation delivery and
-unknown outcomes. Handler tests cover terminal control/read access and routing.
-Device installation, provider receipt, physical mobile UI and OTA verification
-are separate release gates; compilation alone does not establish them.
-
-Mac-C 1.0.72 acceptance exercised the same Shared Rust intents against an
-installed daemon and a dedicated independent Codex CLI conversation. Both normal
-completion and a deliberately still-generating provider returned exactly one
-result and received an acknowledgement; the latter visibly waited before sending.
-See [release evidence](validation/DESKTOP-RELEASES-2026-09-29-TO-10-26.md#2026-10-20-mobile-conversation-workbench-and-mac-c-acceptance-1072--build-63)
-for installation, publication, and untested native/physical-device boundaries.
+- Conversation view, composer and voice tests are listed in
+  [ADR 0010](adr/0010-conversation-view.md#verification).
+- Command workbench: the isolated real-tmux test covers an occupied
+  original shell, literal working directory characters, nonzero exit
+  status, recorded output after reconnect and end, duplicate prevention,
+  directory-change rejection, initiating-device persistence and bounded
+  large output. Reducer tests cover original-conversation delivery and
+  unknown outcomes. Handler tests cover terminal control and read access and
+  routing. An installed-daemon run against an independent Codex CLI
+  conversation returned exactly one result for both a normal completion and
+  a still-generating provider, which visibly waited before sending; see the
+  [release evidence](validation/DESKTOP-RELEASES-2026-09-29-TO-10-26.md#2026-10-20-mobile-conversation-workbench-and-mac-c-acceptance-1072--build-63).
+- Desktop Chat mode: Rust unit and integration tests cover the parser on
+  fixtures modelled on the observed trees (ChatGPT's mode menu, project
+  rows and Chat/Work page, and the Claude app's sidebar), session ids,
+  transcript growth and reset, title aliasing and rename following, the
+  service projection, the platform gate, and the app-core list, open, live
+  update, model choice, new chat and follow flow against a fake daemon.
+  `desktop_lock` tests cover one holder at a time, the capped expiry and
+  takeover, and agents waiting for chats while chats give way to agents.
+  Live runs on a Mac listed, opened and read conversations, chose models,
+  sent one message through each app, and exercised the ChatGPT Middle rule
+  and the lock between agent and chat operations.
+- Not verified live: leaving Claude's or ChatGPT's settings and closing a
+  dialog (unit tests only), the Mac split view and Chat tab on a screen, a
+  Locked Use chat send from a phone, and model and effort changes for
+  existing coding sessions. Device installation, provider receipt, physical
+  mobile UI and OTA verification are separate release gates; compilation
+  alone does not establish them.

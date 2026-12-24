@@ -1,4 +1,4 @@
-//! One Accessibility port per target process (ADR 0343 D1).
+//! One Accessibility port per target process (archived ADR 0343 D1).
 //!
 //! A target app answers Accessibility requests on its main thread, one at a
 //! time. Two walks of the same app therefore never ran in parallel; they

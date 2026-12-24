@@ -53,6 +53,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -225,7 +227,7 @@ fun MusterRoot(model: MusterModel) {
         }
     }
     if (chatOptions) ChatOptionsSheet(core, vm.chat) { chatOptions = false }
-    // The phone update reminder (ADR 0417): Rust decides when it shows and
+    // The phone update reminder (ADR 0021): Rust decides when it shows and
     // what it says; "Update" has Rust open the download page.
     if (vm.hasAppUpdate()) {
         val prompt = vm.appUpdate
@@ -315,8 +317,12 @@ private fun title(vm: ViewModel): String = when (vm.screen) {
 @Composable
 private fun ChatActions(core: MusterCore, vm: ViewModel, options: () -> Unit) {
     val chat = vm.chat
-    if (!chat.canChooseModel && !chat.canBrowseFiles && !chat.canInterrupt) return
+    if (!chat.canChooseModel && !chat.canBrowseFiles && !chat.canInterrupt && chat.endProcessKey.isEmpty()) return
     var open by remember { mutableStateOf(false) }
+    // End process (ADR 0008): the row key Rust offered when the confirmation opened, empty while it is closed. The
+    // question closes when the chat stops offering that key, and only that key is sent (ADR 0019).
+    var ending by remember { mutableStateOf("") }
+    LaunchedEffect(chat.endProcessKey) { if (ending != chat.endProcessKey) ending = "" }
     IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_actions)) }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         if (chat.canChooseModel) {
@@ -329,6 +335,29 @@ private fun ChatActions(core: MusterCore, vm: ViewModel, options: () -> Unit) {
         if (chat.canInterrupt) {
             DropdownMenuItem(text = { Text(stringResource(R.string.common_stop)) }, onClick = { open = false; core.agentInterrupt() })
         }
+        if (chat.endProcessKey.isNotEmpty()) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.agent_end_process)) }, onClick = { open = false; ending = chat.endProcessKey })
+        }
+    }
+    if (ending.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { ending = "" },
+            title = { Text(stringResource(R.string.agent_end_process_confirm_title)) },
+            text = { Text(stringResource(R.string.agent_end_process_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val key = ending
+                    ending = ""
+                    if (key.isNotEmpty() && key == chat.endProcessKey) core.agentEndProcess(key)
+                }) { Text(stringResource(R.string.agent_end_process), color = MaterialTheme.colorScheme.error) }
+            },
+            // Cancel is the default: it takes focus, and back or a tap outside also cancels.
+            dismissButton = {
+                val cancel = remember { FocusRequester() }
+                TextButton(onClick = { ending = "" }, modifier = Modifier.focusRequester(cancel)) { Text(stringResource(R.string.common_cancel)) }
+                LaunchedEffect(cancel) { runCatching { cancel.requestFocus() } }
+            },
+        )
     }
 }
 

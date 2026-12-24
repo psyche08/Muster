@@ -1,4 +1,4 @@
-//! Where a new agent session can run (ADR 0389): the sub-folders of one
+//! Where a new agent session can run (ADR 0020): the sub-folders of one
 //! folder, and the folders the device's own apps already name — Codex
 //! projects and Claude environments. Folder names only; nothing inside a
 //! folder is read beyond whether it holds `.git`.
@@ -75,11 +75,12 @@ pub fn list(path: &str, home: Option<&Path>) -> Result<v1::DirectoryList, String
         entries,
         truncated,
         places: Vec::new(),
+        creation_models: Vec::new(),
     })
 }
 
 /// Codex projects with one local root, from the app's global state
-/// (`local-projects`, as in ADR 0066/0297; read by `codex_global_state`).
+/// (`local-projects`, as in ADR 0007; read by `codex_global_state`).
 pub fn codex_projects(projects: &serde_json::Value) -> Vec<v1::DirectoryPlace> {
     let Some(projects) = projects.as_object() else {
         return Vec::new();
@@ -105,7 +106,7 @@ pub fn codex_projects(projects: &serde_json::Value) -> Vec<v1::DirectoryPlace> {
     places
 }
 
-/// Local Claude environments, each named for its main folder (ADR 0230),
+/// Local Claude environments, each named for its main folder (ADR 0007),
 /// from the app's `ccd-session-presets.json`. "This computer" names none.
 pub fn claude_environments(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
     let Ok(state) = serde_json::from_slice::<serde_json::Value>(bytes) else {
@@ -145,23 +146,121 @@ pub fn claude_environments(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
 }
 
 /// The device's projects and environments, from the apps' own state files.
-pub fn known() -> Vec<v1::DirectoryPlace> {
+pub fn known(provider: &str) -> Vec<v1::DirectoryPlace> {
     let mut places = Vec::new();
-    if let Some(projects) = crate::codex::home()
-        .and_then(|home| crate::codex_global_state::global(&home, "local-projects"))
+    if matches!(provider, "" | "codex")
+        && let Some(projects) = crate::codex::home()
+            .and_then(|home| crate::codex_global_state::global(&home, "local-projects"))
     {
         places.extend(codex_projects(&projects));
     }
     #[cfg(target_os = "macos")]
-    if let Some(bytes) = std::env::var_os("HOME").and_then(|home| {
-        std::fs::read(
-            PathBuf::from(home).join("Library/Application Support/Claude/ccd-session-presets.json"),
-        )
-        .ok()
-    }) {
+    if matches!(provider, "" | "claude")
+        && let Some(bytes) = std::env::var_os("HOME").and_then(|home| {
+            std::fs::read(
+                PathBuf::from(home)
+                    .join("Library/Application Support/Claude/ccd-session-presets.json"),
+            )
+            .ok()
+        })
+    {
         places.extend(claude_environments(&bytes));
     }
     places
+}
+
+/// Codex's own local list, projected into the names used by the desktop
+/// model submenu. No prompt templates, descriptions or account data leave
+/// the device. A missing catalog never prevents a directory refresh.
+pub fn creation_models(provider: &str) -> Vec<v1::CreationModel> {
+    if provider != "codex" {
+        return Vec::new();
+    }
+    let Some(home) = crate::codex::home() else {
+        return Vec::new();
+    };
+    let path = home.join("models_cache.json");
+    if !path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= 8 << 20)
+    {
+        return Vec::new();
+    }
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let mut bytes = Vec::new();
+    if file.take(8 << 20).read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
+    codex_models(&bytes)
+}
+
+fn codex_models(bytes: &[u8]) -> Vec<v1::CreationModel> {
+    let Ok(data) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Vec::new();
+    };
+    let mut out = Vec::<v1::CreationModel>::new();
+    for item in data["models"].as_array().into_iter().flatten().take(128) {
+        let Some(label) = item["display_name"].as_str() else {
+            continue;
+        };
+        let Some(rest) = label.strip_prefix("GPT-") else {
+            continue;
+        };
+        if item["visibility"] != "list"
+            || rest.is_empty()
+            || label.len() > 80
+            || !rest
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b". -".contains(&c))
+        {
+            continue;
+        }
+        let name = format!("GPT-{}", rest.replace('-', " "));
+        if out.iter().any(|m| m.name == name) {
+            continue;
+        }
+        let mut efforts = Vec::new();
+        let levels = item["supported_reasoning_levels"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let ultra = levels.iter().any(|v| v["effort"] == "ultra");
+        for level in levels {
+            // The desktop Power menu uses different labels from the CLI.
+            let text = match level["effort"].as_str() {
+                Some("low") => "Light",
+                Some("medium") => "Standard",
+                Some("high") => "Extended",
+                Some("xhigh") => "Extra High",
+                Some("ultra") => "Ultra",
+                Some("max") if !ultra => "Max",
+                _ => continue,
+            };
+            if !efforts.iter().any(|s| s == text) {
+                efforts.push(text.to_owned());
+            }
+        }
+        out.push(v1::CreationModel { name, efforts });
+    }
+    out
+}
+#[cfg(test)]
+#[test]
+fn catalog_contains_only_visible_models_and_desktop_levels() {
+    let models=codex_models(br#"{"models":[
+      {"display_name":"GPT-8-Example","visibility":"list","supported_reasoning_levels":[{"effort":"medium"},{"effort":"high"},{"effort":"max"},{"effort":"ultra"},{"effort":"persistent"}]},
+      {"display_name":"GPT-8 Example","visibility":"list"},
+      {"display_name":"GPT-7 Hidden","visibility":"hide"},
+      {"display_name":"GPT-7 Other","visibility":"list","supported_reasoning_levels":[{"effort":"low"}]}
+    ]}"#);
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0].name, "GPT-8 Example");
+    assert_eq!(models[0].efforts, ["Standard", "Extended", "Ultra"]);
+    assert_eq!(models[1].efforts, ["Light"]);
+    assert!(codex_models(b"invalid").is_empty());
 }
 
 #[cfg(test)]

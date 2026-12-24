@@ -1,4 +1,4 @@
-//! What one desktop app needs code for (ADR 0341): the per-app half of a
+//! What one desktop app needs code for (ADR 0013): the per-app half of a
 //! provider, beside the data half its profile carries. The service asks a
 //! provider's driver instead of comparing the provider to a known app, so
 //! an app whose profile says everything needs no driver at all.
@@ -213,7 +213,7 @@ pub(crate) trait AppDriver: Send + Sync {
     }
 
     /// Whether a finished turn of a watched session gets a suggested
-    /// next prompt (ADR 0413).
+    /// next prompt (ADR 0010).
     fn predicts(&self) -> bool {
         false
     }

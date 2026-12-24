@@ -77,7 +77,7 @@ pub enum Request {
         key: String,
     },
     /// One request to `url`, made by the browser as itself — with the session
-    /// the person is already signed in with (ADR 0049). It opens no tab and
+    /// the person is already signed in with (ADR 0024). It opens no tab and
     /// touches nothing on screen. The browser keeps the credentials: the
     /// caller supplies no cookie and receives none.
     Fetch {

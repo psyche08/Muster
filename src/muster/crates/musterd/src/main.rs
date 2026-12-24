@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use clap::Parser;
 use musterd::{Daemon, DaemonConfig, parse_kind};
 
-/// Whether this build pins the device kind to `server` (ADR 0404): a
+/// Whether this build pins the device kind to `server` (ADR 0003): a
 /// release Linux daemon is controlled only and signs with the TPM. The
 /// `linux-test-device` feature lifts both, for tests and CI only.
 const CONTROLLED_ONLY: bool = cfg!(all(
@@ -15,6 +15,9 @@ const CONTROLLED_ONLY: bool = cfg!(all(
 ));
 
 const DEFAULT_KIND: &str = if CONTROLLED_ONLY { "server" } else { "desktop" };
+/// Past this size `musterd.log` becomes `musterd.log.1`. A busy desktop
+/// writes a few MiB a day, so the pair holds about a week and a half.
+const DAEMON_LOG_LIMIT: u64 = 16 << 20;
 
 #[derive(Parser, Debug)]
 #[command(name = "musterd", about = "Muster device daemon")]
@@ -28,7 +31,8 @@ struct Args {
     #[arg(long)]
     dir: Option<PathBuf>,
     /// Log to a file in the platform's log directory (macOS:
-    /// ~/Library/Logs/Muster/musterd.log) instead of stderr; for launchd
+    /// ~/Library/Logs/Muster/musterd.log, with the previous 16 MiB in
+    /// musterd.log.1) instead of stderr; for launchd
     #[arg(long)]
     log: bool,
     /// Unix socket path (default <dir>/musterd.sock)
@@ -45,7 +49,7 @@ struct Args {
     #[arg(long, default_value = "")]
     name: String,
     /// desktop | phone | server. Linux is always `server`: a controlled-only
-    /// device that serves and never acts on other devices (ADR 0404).
+    /// device that serves and never acts on other devices (ADR 0003).
     #[arg(long, default_value = DEFAULT_KIND)]
     kind: String,
     /// Bring up the vnet TUN (needs CAP_NET_ADMIN on Linux)
@@ -70,7 +74,7 @@ struct Args {
     #[arg(long)]
     loopback: bool,
     /// Upload new log lines, redacted, once an hour to this collector
-    /// (ADR 0228). Release builds default to muster-logs-cdn.linsheng.dev; debug
+    /// (ADR 0022). Release builds default to muster-logs-cdn.linsheng.dev; debug
     /// builds upload only when given one. $MUSTER_LOG_UPLOAD sets it too
     /// ("off" turns it off).
     #[arg(long)]
@@ -79,7 +83,7 @@ struct Args {
     #[arg(long)]
     no_log_upload: bool,
     /// Keep the bundled price catalog: no daily check of the published one
-    /// (ADR 0390). $MUSTER_PRICE_REFRESH=off does the same.
+    /// (ADR 0013). $MUSTER_PRICE_REFRESH=off does the same.
     #[arg(long)]
     no_price_refresh: bool,
 }
@@ -109,7 +113,7 @@ fn main() -> anyhow::Result<()> {
     // `Contents/MacOS`, each one registered with Launch Services as a second
     // running application under the app's bundle id, which is how the app's
     // windows went missing from the Accessibility API. They are the
-    // `muster-panel` helper in `Contents/Helpers` now (ADR 0128).
+    // `muster-panel` helper in `Contents/Helpers` now (ADR 0018).
     //
     // The daemon itself is still registered that way, and with the
     // registration comes a window-server connection whose event queue the
@@ -117,11 +121,11 @@ fn main() -> anyhow::Result<()> {
     // `block_on` never reads it, so the window server flags the daemon
     // unresponsive and Activity Monitor shows it "Not Responding". Inside the
     // bundle the runtime moves to its own thread and the main thread serves
-    // that queue until the runtime ends the process (ADR 0164).
+    // that queue until the runtime ends the process (ADR 0018).
     //
     // The registration also lets Launch Services deliver "open Muster" to the
     // daemon instead of the app, which then showed no window. The main thread
-    // hands those requests to the app (ADR 0185).
+    // hands those requests to the app (ADR 0018).
     #[cfg(target_os = "macos")]
     if let Some(events) = muster_platform::macos::events::AppEvents::take() {
         let setup = MainThread {
@@ -144,7 +148,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// What the main thread set up in AppKit before the runtime started
-/// (ADR 0164, ADR 0185).
+/// (ADR 0018).
 #[derive(Clone, Copy)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 struct MainThread {
@@ -198,16 +202,15 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         if create_dir {
             std::fs::create_dir_all(&dir)?;
         }
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("musterd.log"))?;
+        // Kept to two files (ADR 0022); env_logger writes one record per
+        // call, so a record never spans them.
+        let file = muster_paths::RotatingFile::open(dir.join("musterd.log"), DAEMON_LOG_LIMIT)?;
         logger.target(env_logger::Target::Pipe(Box::new(file)));
     }
     logger.init();
     // The launcher's RUST_LOG decides what the log keeps, over the "info"
     // default. Say so in the log itself when it hides the INFO lines a
-    // diagnosis reads (ADR 0384): a Windows daemon started by hand once
+    // diagnosis reads (ADR 0005): a Windows daemon started by hand once
     // logged warnings only, with nothing to say why.
     if let Some(level) = quieter_than_info(log::max_level()) {
         log::log!(
@@ -218,9 +221,9 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     }
     // The Dock tile went in `main`, before the runtime started: the
     // prohibited activation policy is recorded as `BackgroundOnly`, which has
-    // no tile (ADR 0132's outcome, now through AppKit; ADR 0164). A refusal is
+    // no tile (archived ADR 0132's outcome, now through AppKit; ADR 0018). A refusal is
     // logged rather than fatal, as before. So is a reopen handler that could
-    // not be installed (ADR 0185): the daemon runs, and opening Muster while
+    // not be installed (ADR 0018): the daemon runs, and opening Muster while
     // no app process runs shows no window, as before.
     if let Some(main_thread) = main_thread {
         if main_thread.left_the_dock {
@@ -266,7 +269,7 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         config.agent = None;
     }
     // Orca's sessions are read where this Mac keeps them, and controlled
-    // whenever its runtime answers: there is no owner's switch (ADR 0502).
+    // whenever its runtime answers: there is no owner's switch (ADR 0011).
     if let Some(agent) = config.agent.as_mut() {
         agent.orca.home = muster_agent::orca_ide::store::home();
         if let (Some(orca), Some(home)) = (&agent.orca.home, std::env::home_dir()) {
@@ -292,9 +295,9 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
             agent.orca_claude_home = separate_agent_dir(claude, agent.claude_home.as_deref());
         }
     }
-    // Composer suggestions (ADR 0413): one temporary Codex or Claude fork
+    // Composer suggestions (ADR 0010): one temporary Codex or Claude fork
     // per completed turn of a watched desktop session. The daemon reads
-    // Claude Desktop's own suggestion first when it safely can (ADR 0442).
+    // Claude Desktop's own suggestion first when it safely can (ADR 0007).
     if let Some(agent) = config.agent.as_mut() {
         agent.predictor = Some(std::sync::Arc::new(
             muster_agent::prediction::Providers::default(),
@@ -354,19 +357,19 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         std::env::var("MUSTER_LOG_UPLOAD").ok(),
         !cfg!(debug_assertions),
     );
-    // A daily check of the published price catalog (ADR 0390);
+    // A daily check of the published price catalog (ADR 0013);
     // `MUSTER_PRICE_REFRESH=off` keeps the bundled one.
     config.price_refresh = !args.no_price_refresh
         && !std::env::var("MUSTER_PRICE_REFRESH")
             .is_ok_and(|v| matches!(v.trim(), "off" | "0" | "false" | "no"));
-    // Problem reports go to the collector beside the log uploads (ADR 0391):
+    // Problem reports go to the collector beside the log uploads (ADR 0022):
     // $MUSTER_REPORT_URL, else the production collector in a release build.
     config.report_url = match std::env::var("MUSTER_REPORT_URL") {
         Ok(url) if matches!(url.trim(), "off" | "0" | "false" | "no") => None,
         Ok(url) if !url.trim().is_empty() => Some(url.trim().to_string()),
         _ => (!cfg!(debug_assertions)).then(|| muster_logs::report::DEFAULT_URL.to_string()),
     };
-    // Keyboard-and-mouse sharing with the macOS input adapter (ADR 0429); a
+    // Keyboard-and-mouse sharing with the macOS input adapter (ADR 0017); a
     // daemon on another system, or one that does not listen, ignores it.
     config.desk = true;
     let daemon = Daemon::start(config).await?;

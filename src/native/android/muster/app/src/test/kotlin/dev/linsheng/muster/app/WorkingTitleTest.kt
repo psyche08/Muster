@@ -5,7 +5,7 @@ import muster.app.ChatTurnProgress
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Rust's token label and the running turn's clock beside its Working title (ADR 0411). */
+/** Rust's token label and the running turn's clock beside its Working title (ADR 0010). */
 class WorkingTitleTest {
     @Test fun elapsedTimeIsAStopwatchAndNeverNegative() {
         assertEquals(

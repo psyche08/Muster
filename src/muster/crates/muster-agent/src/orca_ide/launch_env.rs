@@ -1,4 +1,4 @@
-//! Orca's launch settings for its terminal agents (ADR 0462): the
+//! Orca's launch settings for its terminal agents (ADR 0011): the
 //! environment Orca gives each agent it starts, kept in the active
 //! profile's `profile-state.db` as part of the `settings` document. Muster
 //! reads one value from it, `agentDefaultEnv.claude.CLAUDE_CONFIG_DIR`, so

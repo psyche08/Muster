@@ -1,4 +1,4 @@
-# Words and messages several domains share (ADR 0412). A domain-specific
+# Words and messages several domains share (ADR 0018). A domain-specific
 # entry belongs in that domain's file instead.
 
 [retry]

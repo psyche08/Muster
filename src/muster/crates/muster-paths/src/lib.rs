@@ -14,6 +14,10 @@
 
 use std::path::PathBuf;
 
+pub mod log_file;
+
+pub use log_file::RotatingFile;
+
 /// The state directory: `$MUSTER_DIR`, else the platform's default; `None`
 /// when neither the environment nor a home directory says.
 pub fn state_dir() -> Option<PathBuf> {

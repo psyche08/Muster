@@ -1,5 +1,5 @@
 // The status item's three pre-core states, Rust's mode, badge and label
-// after, and its right-click menu (ADR 0437 §6).
+// after, and its right-click menu (archived ADR 0437 §6).
 #if os(macOS)
 import AppKit
 import Combine

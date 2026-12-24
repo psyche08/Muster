@@ -1,7 +1,7 @@
 // One reading of the console session dictionary, shared by the Locked Use
 // sampler (Console.m, muster_console_sample) and the desk input shim
 // (Input/DeskInput.m, muster_input_console), so that the two never disagree
-// (docs/DESK_INPUT_SPEC.md R74, ADR 0424). Header-only: each translation
+// (docs/DESK_INPUT_SPEC.md R74, ADR 0017). Header-only: each translation
 // unit that includes it gets its own internal copy, so the static library
 // exports no new symbol.
 #ifndef MUSTER_CONSOLE_SESSION_H

@@ -1,4 +1,4 @@
-// The status item's template images (ADR 0437 §5, menu-bar-ui §2.3): the
+// The status item's template images (archived ADR 0437 §5, menu-bar-ui §2.3): the
 // mark, a mode marker and a badge, composited from the template PDFs in
 // Resources/StatusGlyphs (scripts/generate-status-glyphs.py). The menu bar
 // tints template images, so nothing here has a colour.

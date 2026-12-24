@@ -70,7 +70,7 @@ impl Step {
     /// counts: a read that started in time decides even when it ends after
     /// the deadline. A read that re-proves its scope can take a large part
     /// of the budget, and throwing its answer away turned a menu that had
-    /// closed into a timeout (ADR 0194). `read` re-checks its own scope;
+    /// closed into a timeout (ADR 0007). `read` re-checks its own scope;
     /// authorization is checked before every read and after every miss.
     pub async fn until<T, F>(
         &self,

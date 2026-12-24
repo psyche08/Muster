@@ -8,7 +8,7 @@
 // License, Copyright (c) 2026 Sheng. The full MIT notice is in
 // docs/third-party/flowbar-MIT.txt.
 
-//! Clipboard sharing (ADR 0431; desk-and-displays §4.2, §4.3, §6.3, §10):
+//! Clipboard sharing (ADR 0017; desk-and-displays §4.2, §4.3, §6.3, §10):
 //! what a clip is, which copies a Mac sends, how one travels, and the two
 //! halves of the gate around it. Pure: the pasteboard is a [`Board`] the
 //! caller supplies (the helper `muster-panel --desk-pasteboard` on macOS, a
@@ -44,7 +44,7 @@
 //! **The gate** (§6.3), both halves:
 //! - the sender exports to a peer only while [`SendGate::allows`]: this Mac
 //!   takes part and is neither locked nor covered, it shares with the peer
-//!   (`authorize(peer, Desk(Clipboard))`, ADR 0455), the peer declared
+//!   (`authorize(peer, Desk(Clipboard))`, ADR 0017), the peer declared
 //!   [`Features::CLIP`], and the peer's latest `Status` is `AVAILABLE` and
 //!   grants this Mac the clipboard (it shares back), and over a relayed
 //!   path also admits over one;
@@ -769,7 +769,7 @@ impl Iterator for Sender {
 #[derive(Clone, Copy, Debug)]
 pub struct Fence<'a> {
     /// `authorize(peer, Desk(Clipboard))` on this Mac, with a fresh
-    /// `TargetState`: this Mac's entry for the peer shares (ADR 0455), and
+    /// `TargetState`: this Mac's entry for the peer shares (ADR 0017), and
     /// this Mac is on, running, unlocked and uncovered.
     pub authorized: bool,
     /// This Mac's run register.
@@ -777,7 +777,7 @@ pub struct Fence<'a> {
     /// The peer's last `Status` on this Mac's link to it, if one came.
     pub peer: Option<&'a PeerStatus>,
     /// The clip came over PeerLink on a relayed path, or one not known to
-    /// be direct; a desk lane is never relayed (ADR 0452, ADR 0455).
+    /// be direct; a desk lane is never relayed (ADR 0017).
     pub relayed: bool,
     /// This Mac's `allow_relay`.
     pub allow_relay: bool,
@@ -940,7 +940,7 @@ impl Receiver {
 /// The sender's half of the gate (§6.3) for one peer, as it stands now.
 #[derive(Clone, Copy, Debug)]
 pub struct SendGate<'a> {
-    /// `DeskPolicy.enabled`: "Share with other Macs" (ADR 0455).
+    /// `DeskPolicy.enabled`: "Share with other Macs" (ADR 0017).
     pub enabled: bool,
     /// This Mac's run register's `active`.
     pub run_active: bool,
@@ -950,20 +950,20 @@ pub struct SendGate<'a> {
     /// The privacy cover, Locked Use or the blackout.
     pub covered: bool,
     /// `authorize(peer, Desk(Clipboard))` on this Mac: its entry for the
-    /// peer shares (ADR 0455).
+    /// peer shares (ADR 0017).
     pub granted: bool,
     /// The peer's `Hello.features`.
     pub peer_features: Features,
     /// The peer's latest `Status`, if one came.
     pub peer: Option<&'a PeerStatus>,
     /// This Mac's link to the peer is on PeerLink over a relayed path, or
-    /// one not known to be direct; a desk lane is never relayed (ADR 0452).
+    /// one not known to be direct; a desk lane is never relayed (ADR 0017).
     pub relayed: bool,
 }
 
 impl SendGate<'_> {
     /// Whether this Mac may send a copy to the peer now. The peer must
-    /// share back (ADR 0455): its `Status` grants this Mac the clipboard,
+    /// share back (ADR 0017): its `Status` grants this Mac the clipboard,
     /// which a Mac that does not share with this one, or an older Mac whose
     /// own clipboard right is off, does not, and whose fence would refuse
     /// the clip. Over a relayed path the peer must also admit over one.
@@ -985,7 +985,7 @@ impl SendGate<'_> {
 
 /// Whether this Mac runs its pasteboard helper (desk-and-displays §3): only
 /// while it takes part in the desk (on, running, with no stop reason) and
-/// it shares with at least one Mac it added (ADR 0455). Each direction of a
+/// it shares with at least one Mac it added (ADR 0017). Each direction of a
 /// pair needs this Mac's entry for the other to share, as sender or as
 /// receiver, so without one no clip goes either way.
 pub fn helper_wanted(

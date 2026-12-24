@@ -12,6 +12,7 @@ import muster.app.Intent
 import muster.app.Lifecycle
 import muster.app.Screen
 import muster.app.ViewModel
+import muster.app.agentEndProcess
 import muster.app.agentLoadEarlier
 import muster.app.agentLoadWork
 import muster.app.agentRespond
@@ -80,7 +81,7 @@ data class MusterConfig(
     val version: String = "",
     /**
      * The display language the app's own catalog resolved, as a BCP 47 tag
-     * ("en", "zh-Hans"; ADR 0412), so Rust text matches the shell's. Empty
+     * ("en", "zh-Hans"; ADR 0018), so Rust text matches the shell's. Empty
      * leaves the core's default (English).
      */
     val locale: String = "",
@@ -263,7 +264,7 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
     /** device "*" for every device, "" for the current target. */
     fun openAgents(device: String = "") = send(intent { openAgents = openAgents { deviceId = device } })
     /**
-     * The new-session form (ADR 0389): a device or provider was chosen (empty
+     * The new-session form (ADR 0020): a device or provider was chosen (empty
      * keeps Rust's choice, and an empty select on opening starts on the
      * device the Agents screen shows), a folder opened ("" is home), or the
      * session asked for.
@@ -279,7 +280,7 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
                 this.model = model; this.prompt = prompt; this.catboss = catboss
             }
         })
-    /** Settings › Voice input (ADR 0377): get, save, test or clear the key. */
+    /** Settings › Voice input (ADR 0010): get, save, test or clear the key. */
     fun voiceInput(request: VoiceInputRequest) = send(intent { voiceInput = request })
     fun openAgent(session: String, device: String = "") =
         send(intent { openAgent = openAgent { this.session = session; deviceId = device } })
@@ -310,11 +311,13 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
             }
         })
     fun agentInterrupt() = send(intent { agentInterrupt = muster.app.AgentInterrupt.getDefaultInstance() })
+    /** End process (ADR 0008): the row key `ChatView.endProcessKey` offered when the confirmation opened. */
+    fun agentEndProcess(rowKey: String) = send(intent { agentEndProcess = agentEndProcess { this.rowKey = rowKey } })
     fun setDeviceLockedUse(on: Boolean, device: String) = send(intent { setDeviceLockedUse = muster.app.SetDeviceLockedUse.newBuilder().setOn(on).setDeviceId(device).build() })
     fun cancelLockedUse() = send(intent { cancelLockedUse = muster.app.CancelLockedUse.getDefaultInstance() })
     fun agentLoadEarlier(all: Boolean = false, latest: Boolean = false, newer: Boolean = false) = send(intent { agentLoadEarlier = agentLoadEarlier { this.all = all; this.latest = latest; this.newer = newer } })
 
-    /** Loads a collapsed turn's steps when its Worked group is expanded (ADR 0160). */
+    /** Loads a collapsed turn's steps when its Worked group is expanded (ADR 0010). */
     fun agentLoadWork(block: String) = send(intent { agentLoadWork = agentLoadWork { this.block = block } })
 
     fun openTerminals(device: String = "") = send(intent { openTerminals = openTerminals { deviceId = device } })
@@ -324,7 +327,7 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
     fun terminalText(text: String) = send(intent { terminalText = terminalText { this.text = text } })
     /** Clipboard text for the terminal; the core types it while `TerminalView.canPaste` holds. */
     fun terminalPaste(text: String) = send(intent { terminalPaste = terminalPaste { this.text = text } })
-    /** The answer to the phone update reminder (ADR 0417): `AppUpdateAction.Action` values. */
+    /** The answer to the phone update reminder (ADR 0021): `AppUpdateAction.Action` values. */
     fun appUpdate(action: Int) = send(intent { appUpdateAction = appUpdateAction { actionValue = action } })
     fun codeAction(action: Int, id: String = "") = send(intent { codeAction = codeAction { actionValue = action; this.id = id; autoReturn = true } })
     fun sessionTerminal(action: Int) = send(intent { sessionTerminalAction = sessionTerminalAction { actionValue = action } })
@@ -345,7 +348,7 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
     /** Diagnostics the shell read, saved by a member under /tmp/muster-reports; the result is a toast. */
     fun uploadDiagnostics(device: String, kind: String = "performance", data: ByteArray) =
         send(intent { uploadDiagnostics = uploadDiagnostics { deviceId = device; this.kind = kind; this.data = ByteString.copyFrom(data) } })
-    /** The display language changed while the core runs (ADR 0412): the app catalog's `core_locale` tag. */
+    /** The display language changed while the core runs (ADR 0018): the app catalog's `core_locale` tag. */
     fun setLocale(tag: String) = send(intent { setLocale = tag })
 
     /** kind 1 APNs, 2 FCM, 3 HarmonyOS. */

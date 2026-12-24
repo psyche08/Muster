@@ -1,4 +1,4 @@
-//! Voice input (ADR 0377, ADR 0503): a recording made in the composer turns
+//! Voice input (ADR 0010): a recording made in the composer turns
 //! into text, either with the device's own speech recognizer or with the
 //! owner's own speech-to-text service.
 //!
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::display_text::{self, Key, Text, k};
-use crate::vision::{bounded, checked_base_url, redact};
+use crate::owner_endpoint::{bounded, checked_base_url, redact};
 
 /// The largest recording accepted. Two minutes of 16 kHz mono 16-bit WAV is
 /// 3.84 MB; DeepSeek's ASR tool takes at most 8 MiB and 120 s.
@@ -29,7 +29,7 @@ pub const MAX_TEXT: usize = 20_000;
 const MAX_MODEL: usize = 200;
 
 /// Whether this build's shell can recognize speech on the device itself:
-/// the Apple shells run Apple's Speech framework as an effect (ADR 0503).
+/// the Apple shells run Apple's Speech framework as an effect (ADR 0010).
 pub const ON_DEVICE: bool = cfg!(any(target_os = "macos", target_os = "ios"));
 
 /// Who turns a recording into text, and for a service the request and
@@ -44,7 +44,7 @@ pub enum Format {
     /// DeepSeek's ASR tool, `{base}/v1/tools/asr`: multipart `file` only;
     /// 16-bit PCM WAV or Ogg Opus, at most 120 s; the language is detected.
     DeepSeek,
-    /// Apple's speech recognizer on this device (ADR 0503): no endpoint,
+    /// Apple's speech recognizer on this device (ADR 0010): no endpoint,
     /// model or key. The shell recognizes the recording as an effect, in
     /// the locale [`recognition_locale`] picks.
     Apple,
@@ -95,7 +95,7 @@ impl Format {
 }
 
 /// A starting point the settings screen offers. Its label and hint are
-/// catalog text (ADR 0454): the settings screen shows them in the app's
+/// catalog text (ADR 0010): the settings screen shows them in the app's
 /// language, which the daemon that sends them cannot know.
 pub struct Preset {
     pub id: &'static str,
@@ -117,8 +117,8 @@ impl Preset {
 }
 
 /// The presets, in the order they are offered (see [`offered`]); the first
-/// offered is the default for a device with nothing saved (ADR 0389, ADR
-/// 0503): Apple's on-device recognizer where the shell has one, else
+/// offered is the default for a device with nothing saved (ADR 0020, ADR
+/// 0010): Apple's on-device recognizer where the shell has one, else
 /// DeepSeek. DeepSeek's values are its published ASR tool
 /// (api-docs.deepseek.com, "Speech to Text"); a 16 kHz mono WAV sent to it
 /// in this multipart shape was transcribed on 2026-12-07.
@@ -179,9 +179,9 @@ pub struct Config {
 }
 
 impl Config {
-    /// What a device with nothing saved uses (ADR 0503): Apple's on-device
+    /// What a device with nothing saved uses (ADR 0010): Apple's on-device
     /// recognizer, on and needing no key, where the shell has one; else
-    /// nothing until the owner sets up a service (ADR 0389).
+    /// nothing until the owner sets up a service (ADR 0020).
     pub fn initial(on_device: bool) -> Self {
         if on_device {
             Self {
@@ -194,9 +194,9 @@ impl Config {
         }
     }
 
-    /// The endpoint a recording goes to; the base URL follows the vision
-    /// rule (HTTPS, or HTTP to this machine; no credentials, query or
-    /// fragment). The on-device recognizer has none.
+    /// The endpoint a recording goes to; the base URL follows
+    /// [`checked_base_url`] (HTTPS, or HTTP to this machine; no
+    /// credentials, query or fragment). The on-device recognizer has none.
     pub fn endpoint(&self) -> Result<url::Url, String> {
         let suffix = self
             .format
@@ -247,7 +247,7 @@ impl Config {
     }
 }
 
-/// The locale the on-device recognizer is asked for (ADR 0503), as a BCP 47
+/// The locale the on-device recognizer is asked for (ADR 0010), as a BCP 47
 /// tag: the language set in the voice settings (an ISO-639 code) where one
 /// is, else the app's display language. A code this table does not name is
 /// passed as it is; the recognizer reports when it has no such locale.
@@ -566,14 +566,14 @@ mod tests {
         }
         // A device with nothing saved starts from the first preset it
         // offers: the on-device recognizer where the shell has one (ADR
-        // 0503), else DeepSeek (ADR 0389).
+        // 0010), else DeepSeek (ADR 0020).
         assert_eq!(offered(true).next().unwrap().id, "apple");
         assert_eq!(offered(false).next().unwrap().id, "deepseek");
         assert!(offered(false).all(|p| !p.format.on_device()));
         assert_eq!(offered(true).count(), PRESETS.len());
     }
 
-    /// ADR 0503: with nothing saved, an Apple device turns voice input on
+    /// ADR 0010: with nothing saved, an Apple device turns voice input on
     /// with its own recognizer, which needs no endpoint, model or key.
     #[test]
     fn the_on_device_recognizer_is_the_default_and_needs_no_key() {
@@ -642,7 +642,7 @@ mod tests {
                 assert_eq!(text.english, text_in(Locale::En, key), "{}", preset.id);
                 assert_eq!(text.named.unwrap().key, key.name(), "{}", preset.id);
             }
-            // A Chinese screen shows Chinese under the picker (ADR 0454).
+            // A Chinese screen shows Chinese under the picker (ADR 0010).
             let hint = text_in(Locale::ZhHans, preset.hint);
             assert!(
                 hint.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),

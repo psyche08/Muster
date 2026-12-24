@@ -1,8 +1,9 @@
-//! The AX agent's rules (ADR 0534): which apps it may drive, what a
+//! The AX agent's rules (ADR 0024): which apps it may drive, what a
 //! snapshot shows, which writes a node takes, how references and operation
 //! ids work, and what the loopback gateway forwards. musterd applies them;
 //! the platform adapter only reads and acts on elements it is told to.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
@@ -132,17 +133,19 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn base_url(&self) -> &str {
+    /// The API root in use. A root saved with its `/v1`, before SAVE took
+    /// it off, reads without it (see [`without_v1`]).
+    pub fn base_url(&self) -> Cow<'_, str> {
         if self.base_url.is_empty() {
-            DEFAULT_BASE_URL
+            Cow::Borrowed(DEFAULT_BASE_URL)
         } else {
-            &self.base_url
+            without_v1(&self.base_url)
         }
     }
 
     /// The checked API root.
     pub fn endpoint(&self) -> Result<url::Url, Error> {
-        crate::vision::checked_base_url(self.base_url())
+        crate::owner_endpoint::checked_base_url(&self.base_url())
             .map_err(|why| Error::Invalid(display!(ax::BAD_BASE_URL, why = why)))
     }
 
@@ -151,11 +154,12 @@ impl Config {
     /// its value, so a client never writes back one it read before another
     /// client changed it. The app list changes only through
     /// [`Config::allowed`] and [`Config::removed`], so a client holding an
-    /// old list cannot write it back.
+    /// old list cannot write it back. A root entered with its `/v1` is
+    /// stored without it.
     pub fn saved(&self, r: &v1::AxAgentRequest) -> Result<Config, Error> {
-        let base_url = match r.base_url.as_deref().map(str::trim) {
-            Some(DEFAULT_BASE_URL) => String::new(),
-            Some(base_url) => base_url.to_owned(),
+        let base_url = match r.base_url.as_deref().map(|base| without_v1(base.trim())) {
+            Some(base_url) if base_url == DEFAULT_BASE_URL => String::new(),
+            Some(base_url) => base_url.into_owned(),
             None => self.base_url.clone(),
         };
         let next = Config {
@@ -204,14 +208,15 @@ impl Config {
     /// endpoint must carry a new key when one is stored, so a key never
     /// reaches a host the owner did not save it for. The roots are
     /// compared as the gateway uses them (parsed, without a trailing
-    /// slash), so another spelling of the same root is no move.
+    /// slash or a final `/v1`), so another spelling of the same root is
+    /// no move.
     pub fn moves_endpoint(&self, next: &Config) -> bool {
         self.root() != next.root()
     }
 
     fn root(&self) -> String {
         self.endpoint().map_or_else(
-            |_| self.base_url().to_owned(),
+            |_| self.base_url().into_owned(),
             |url| url.as_str().trim_end_matches('/').to_owned(),
         )
     }
@@ -232,7 +237,7 @@ impl Config {
         let (message, message_text) = message.map(Text::split).unwrap_or_default();
         v1::AxAgentStatus {
             supported,
-            base_url: self.base_url().to_owned(),
+            base_url: self.base_url().into_owned(),
             model: self.model.clone(),
             auth: self.auth.name().to_owned(),
             key_stored,
@@ -253,6 +258,119 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// `base` without the `/v1` that ends its path. The gateway puts `/v1/…`
+/// under the API root itself, so a root entered with its `/v1`, as
+/// OpenAI-style settings and many gateways write it, would send every
+/// request to `/v1/v1/…`, which answers 404. Repeated, so the result is a
+/// fixed point. Every other path, and what is not a URL, stays as it is
+/// for [`crate::owner_endpoint::checked_base_url`] to judge.
+fn without_v1(base: &str) -> Cow<'_, str> {
+    let Ok(mut url) = url::Url::parse(base) else {
+        return Cow::Borrowed(base);
+    };
+    let mut root = url.path().trim_end_matches('/');
+    if !root.ends_with("/v1") {
+        return Cow::Borrowed(base);
+    }
+    while let Some(rest) = root.strip_suffix("/v1") {
+        root = rest.trim_end_matches('/');
+    }
+    let root = root.to_owned();
+    url.set_path(&root);
+    Cow::Owned(url.as_str().trim_end_matches('/').to_owned())
+}
+
+/// The local gateways the AX agent can use (ADR 0024 §5), preferred
+/// first: CatBoss, the company build of Magpie, before Magpie. Each writes
+/// `~/.config/<name>/gateway.json` while it serves.
+pub const GATEWAYS: &[(&str, &str)] = &[("catboss", "CatBoss"), ("magpie", "Magpie")];
+
+/// The key a gateway fill stores. CatBoss and Magpie take any key while
+/// they hold no gateway keys of their own; one that holds some refuses it,
+/// and the owner enters one of its keys instead.
+pub const GATEWAY_KEY: &str = "muster-ax-agent";
+
+/// The longest `gateway.json` read.
+const MAX_GATEWAY_FILE: u64 = 64 * 1024;
+
+/// What a gateway's `gateway.json` says; the rest of it is ignored.
+#[derive(Deserialize)]
+struct GatewayFile {
+    addr: String,
+    #[serde(default)]
+    pid: u32,
+}
+
+/// The product name of the gateway called `name`.
+pub fn gateway_label(name: &str) -> Option<&'static str> {
+    GATEWAYS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, label)| *label)
+}
+
+/// The API root a gateway's `gateway.json` names, when the process that
+/// wrote it is alive and it listens where this Mac reaches it over
+/// loopback: a loopback address, or every address (then 127.0.0.1 or
+/// ::1). A gateway on a LAN address only is left out: an owner endpoint
+/// takes HTTP only to loopback. A file left behind by a gateway that quit
+/// names a process that is gone.
+pub fn gateway_root(file: &[u8], alive: impl FnOnce(u32) -> bool) -> Option<String> {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+    let file: GatewayFile = serde_json::from_slice(file).ok()?;
+    let addr: SocketAddr = file.addr.trim().parse().ok()?;
+    if addr.port() == 0 || file.pid == 0 {
+        return None;
+    }
+    let ip = match addr.ip() {
+        ip if ip.is_loopback() => ip,
+        IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
+        IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
+        _ => return None,
+    };
+    if !alive(file.pid) {
+        return None;
+    }
+    let root = format!("http://{}", SocketAddr::new(ip, addr.port()));
+    crate::owner_endpoint::checked_base_url(&root).ok()?;
+    Some(root)
+}
+
+/// The gateways running under `config_dir` (the owner's `~/.config`),
+/// preferred first.
+pub fn local_gateways(
+    config_dir: &std::path::Path,
+    alive: impl Fn(u32) -> bool,
+) -> Vec<v1::AxAgentGateway> {
+    GATEWAYS
+        .iter()
+        .filter_map(|&(name, label)| {
+            let file = read_gateway_file(&config_dir.join(name).join("gateway.json"))?;
+            Some(v1::AxAgentGateway {
+                name: name.into(),
+                label: label.into(),
+                base_url: gateway_root(&file, &alive)?,
+            })
+        })
+        .collect()
+}
+
+/// A regular file of at most [`MAX_GATEWAY_FILE`] bytes. Anything else, a
+/// pipe whose open would wait for a writer included, is no gateway.
+fn read_gateway_file(path: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_GATEWAY_FILE + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_GATEWAY_FILE).then_some(bytes)
 }
 
 /// A model name, or empty for the SDK's default.
@@ -575,7 +693,7 @@ pub enum Acted {
 /// What a key the platform sent did. A key posted through the
 /// Accessibility call returns success with no sign of delivery, and
 /// macOS 27.3 delivered none to an AppKit window behind the frontmost app
-/// (ADR 0528): unless `frontmost`, its outcome is unknown, and the agent
+/// (ADR 0006): unless `frontmost`, its outcome is unknown, and the agent
 /// reads the app again instead of assuming it landed.
 pub fn key_sent(route: crate::native_key::Route, frontmost: bool) -> Acted {
     match route {
@@ -791,6 +909,74 @@ pub fn token_matches(given: &str, live: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_gateway_is_reached_over_loopback_while_its_process_lives() {
+        let file = |addr: &str| format!(r#"{{"addr":"{addr}","pid":42,"serves":"app"}}"#);
+        let alive = |pid| pid == 42;
+        let root = |addr: &str| gateway_root(file(addr).as_bytes(), alive);
+        assert_eq!(
+            root("127.0.0.1:3425").as_deref(),
+            Some("http://127.0.0.1:3425")
+        );
+        assert_eq!(root("[::1]:3425").as_deref(), Some("http://[::1]:3425"));
+        // Listening everywhere (`catboss lan on`): reached on loopback.
+        assert_eq!(
+            root("0.0.0.0:3425").as_deref(),
+            Some("http://127.0.0.1:3425")
+        );
+        assert_eq!(root("[::]:3425").as_deref(), Some("http://[::1]:3425"));
+        // Only a LAN address: plain HTTP would leave this Mac.
+        assert_eq!(root("192.168.1.20:3425"), None);
+        assert_eq!(root("127.0.0.1:0"), None);
+        assert_eq!(root("localhost:3425"), None);
+        // A file left behind by a gateway that quit.
+        assert_eq!(
+            gateway_root(file("127.0.0.1:3425").as_bytes(), |_| false),
+            None
+        );
+        assert_eq!(
+            gateway_root(br#"{"addr":"127.0.0.1:3425"}"#, |_| true),
+            None
+        );
+        assert_eq!(gateway_root(b"not json", |_| true), None);
+    }
+
+    #[test]
+    fn catboss_is_preferred_and_odd_files_are_no_gateway() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, body: &[u8]| {
+            std::fs::create_dir_all(dir.path().join(name)).unwrap();
+            std::fs::write(dir.path().join(name).join("gateway.json"), body).unwrap();
+        };
+        assert!(local_gateways(dir.path(), |_| true).is_empty());
+        write("magpie", br#"{"addr":"127.0.0.1:4000","pid":7}"#);
+        write("catboss", br#"{"addr":"127.0.0.1:3425","pid":7}"#);
+        let found = local_gateways(dir.path(), |_| true);
+        let names: Vec<_> = found
+            .iter()
+            .map(|g| (g.name.as_str(), g.label.as_str(), g.base_url.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("catboss", "CatBoss", "http://127.0.0.1:3425"),
+                ("magpie", "Magpie", "http://127.0.0.1:4000"),
+            ]
+        );
+        // Too long to be a gateway's own file.
+        let mut long = br#"{"addr":"127.0.0.1:3425","pid":7,"pad":""#.to_vec();
+        long.extend(std::iter::repeat_n(b'x', 70 * 1024));
+        long.extend(br#""}"#);
+        write("catboss", &long);
+        assert_eq!(local_gateways(dir.path(), |_| true).len(), 1);
+        // A directory where the file should be.
+        std::fs::remove_file(dir.path().join("magpie/gateway.json")).unwrap();
+        std::fs::create_dir(dir.path().join("magpie/gateway.json")).unwrap();
+        assert!(local_gateways(dir.path(), |_| true).is_empty());
+        assert_eq!(gateway_label("catboss"), Some("CatBoss"));
+        assert_eq!(gateway_label("other"), None);
+    }
+
     fn node(depth: u32, role: &str) -> Node {
         Node {
             depth,
@@ -950,7 +1136,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(
-            (saved.base_url(), saved.model.as_str()),
+            (&*saved.base_url(), saved.model.as_str()),
             (DEFAULT_BASE_URL, "")
         );
         assert!(config.moves_endpoint(&saved));
@@ -995,6 +1181,67 @@ mod tests {
             };
             assert!(gateway.moves_endpoint(&moved), "{other}");
         }
+    }
+
+    /// A root entered with its `/v1` is the same root: the gateway adds
+    /// `/v1/…` itself. One saved that way before keeps its key, and its
+    /// requests reach `/v1/messages`, not `/v1/v1/messages`.
+    #[test]
+    fn a_root_entered_with_its_v1_is_the_same_root() {
+        let config = Config::default();
+        let save = |base_url: &str| {
+            config
+                .saved(&v1::AxAgentRequest {
+                    base_url: Some(base_url.into()),
+                    ..Default::default()
+                })
+                .unwrap()
+                .base_url
+        };
+        for (entered, stored) in [
+            ("http://127.0.0.1:3425/v1", "http://127.0.0.1:3425"),
+            (" http://127.0.0.1:3425/v1/ ", "http://127.0.0.1:3425"),
+            ("http://127.0.0.1:3425/v1/v1", "http://127.0.0.1:3425"),
+            (
+                "https://gateway.example.com/anthropic/v1",
+                "https://gateway.example.com/anthropic",
+            ),
+            ("https://api.anthropic.com/v1", ""),
+        ] {
+            assert_eq!(save(entered), stored, "{entered}");
+        }
+        // Only a final `/v1` segment goes.
+        for kept in [
+            "https://gateway.example.com/apiv1",
+            "https://gateway.example.com/v1beta",
+            "https://gateway.example.com/v2",
+            "https://gateway.example.com/v1/anthropic",
+            "https://v1.example.com",
+        ] {
+            assert_eq!(save(kept), kept);
+        }
+        // Saved before SAVE took the `/v1` off: read without it, so the
+        // root that SAVE now stores is no move and needs no new key.
+        let before = Config {
+            base_url: "http://127.0.0.1:3425/v1".into(),
+            ..Default::default()
+        };
+        let root = Config {
+            base_url: "http://127.0.0.1:3425".into(),
+            ..Default::default()
+        };
+        assert_eq!(before.base_url(), "http://127.0.0.1:3425");
+        assert_eq!(
+            before.status(true, true, None).base_url,
+            "http://127.0.0.1:3425"
+        );
+        assert!(!before.moves_endpoint(&root));
+        assert!(!before.moves_sessions(&root, false));
+        let upstream = gateway_upstream(&before.endpoint().unwrap(), "/v1/messages");
+        assert_eq!(
+            upstream.map(String::from).as_deref(),
+            Some("http://127.0.0.1:3425/v1/messages")
+        );
     }
 
     #[test]

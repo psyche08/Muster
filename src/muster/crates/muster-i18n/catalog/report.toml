@@ -1,4 +1,4 @@
-# Problem reports (update/report.rs, ADR 0412).
+# Problem reports (update/report.rs, ADR 0018).
 
 [choose_device]
 en = "Choose a device that takes problem reports"

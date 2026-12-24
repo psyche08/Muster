@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
-  <!-- Simplified Chinese for Strings.resx (ADR 0412): the same keys and the same {0} placeholders. -->
+  <!-- Simplified Chinese for Strings.resx (ADR 0018): the same keys and the same {0} placeholders. -->
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
     <xsd:element name="root" msdata:IsDataSet="true">
@@ -99,6 +99,15 @@
   <data name="agent_directory" xml:space="preserve">
     <value>Agent 目录</value>
   </data>
+  <data name="agent_end_process" xml:space="preserve">
+    <value>结束进程</value>
+  </data>
+  <data name="agent_end_process_confirm_body" xml:space="preserve">
+    <value>对话会保留，发送消息时会重新启动。这个会话里的循环和定时任务会停止。</value>
+  </data>
+  <data name="agent_end_process_confirm_title" xml:space="preserve">
+    <value>结束这个会话的进程？</value>
+  </data>
   <data name="agent_expand_replies" xml:space="preserve">
     <value>展开回复</value>
   </data>
@@ -174,7 +183,7 @@
     <value>本机 Chrome</value>
   </data>
   <data name="browser_register_host" xml:space="preserve">
-    <value>请在解压后的 Muster 安装包中运行 Apply-Update.cmd，以注册本机宿主程序。</value>
+    <value>请安装或修复 Muster MSI，以注册本机宿主程序。</value>
   </data>
   <data name="browser_remote_chrome" xml:space="preserve">
     <value>Remote Chrome</value>
@@ -928,6 +937,9 @@
   </data>
   <data name="new_session_places" xml:space="preserve">
     <value>最近、项目与环境</value>
+  </data>
+  <data name="new_session_unlocked" xml:space="preserve">
+    <value>请先解锁目标 Mac，并确保应用可以接收首条消息。</value>
   </data>
   <data name="new_session_prompt_help" xml:space="preserve">
     <value>在那台 Mac 上的应用中打开新会话并发送这条消息。若那台 Mac 已锁定，Muster 会检查你的锁屏操作权限。</value>

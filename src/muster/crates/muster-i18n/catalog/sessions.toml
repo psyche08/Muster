@@ -1,5 +1,5 @@
 # The Agents session list: its sections, each row's activity hint, search
-# and organizing (muster-app-core catalog.rs, update/catalog.rs; ADR 0412).
+# and organizing (muster-app-core catalog.rs, update/catalog.rs; ADR 0018).
 
 [pin]
 en = "Pin"
@@ -135,3 +135,17 @@ zh-Hans = "继续上次"
 [needs_answer]
 en = "Waiting for you"
 zh-Hans = "等你处理"
+
+# End process (ADR 0008).
+[end_process]
+en = "End process"
+zh-Hans = "结束进程"
+note = "Action on a session row or open chat: ends the idle process serving it."
+
+[process_ended]
+en = "Process ended. Sending a message starts it again."
+zh-Hans = "进程已结束，发送消息时会重新启动。"
+
+[nothing_was_running]
+en = "Nothing was running."
+zh-Hans = "没有正在运行的进程。"

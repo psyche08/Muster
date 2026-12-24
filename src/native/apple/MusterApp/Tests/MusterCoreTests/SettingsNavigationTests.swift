@@ -1,4 +1,4 @@
-// Settings pages as Rust state (ADR 0438 §1): the sidebar's categories and
+// Settings pages as Rust state (archived ADR 0438 §1): the sidebar's categories and
 // the one-shot `settings_section`.
 #if canImport(SwiftUI)
 import MusterCore
@@ -49,7 +49,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertLessThan(visible.firstIndex(of: .displays)!, visible.firstIndex(of: .fileProtection) ?? visible.count)
     }
 
-    /// ADR 0534 D5: the AX agent alone is enough for Integrations on a Mac
+    /// archived ADR 0534 D5: the AX agent alone is enough for Integrations on a Mac
     /// desktop, never in an embedded (phone) core or on iOS.
     func testIntegrationsShowsWhenOnlyTheAXAgentIsSupported() {
         var vm = ViewModel()
@@ -57,7 +57,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(AxAgentSettings.shows(vm))
 
         vm.axAgent = Muster_V1_AxAgentStatus.with { $0.supported = true }
-        XCTAssertFalse(vm.vision.supported || vm.multica.supported)
+        XCTAssertFalse(vm.multica.supported)
         #if os(macOS)
         XCTAssertTrue(AxAgentSettings.shows(vm))
         XCTAssertTrue(SettingsCategory.visible(vm).contains(.integrations))

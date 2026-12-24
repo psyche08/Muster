@@ -2,11 +2,11 @@
 //! Launch Services registers as an application anyway.
 //!
 //! `musterd` runs from `Muster.app/Contents/MacOS`, so it is registered under
-//! the app's bundle id and given a window-server connection (ADR 0132). The
+//! the app's bundle id and given a window-server connection (ADR 0018). The
 //! window server then expects that connection's event queue to be read on the
 //! main thread, and a process that never reads it is flagged unresponsive —
 //! which Activity Monitor shows as "Not Responding" whatever the process type
-//! (ADR 0164). [`AppEvents::serve`] reads it.
+//! (ADR 0018). [`AppEvents::serve`] reads it.
 //!
 //! The loop is `nextEventMatchingMask:` and `sendEvent:` only, not
 //! `-[NSApplication run]`: `run` installs AppKit's default Apple Event
@@ -14,7 +14,7 @@
 //! shutdown whenever anything asked "Muster" to quit and resolved to the
 //! daemon's record. The two requests that must not end at the daemon's
 //! record — reopen and a `muster:` link — get handlers of their own, which
-//! hand them to the app ([`AppEvents::hand_launches_to_the_app`], ADR 0185).
+//! hand them to the app ([`AppEvents::hand_launches_to_the_app`], ADR 0018).
 
 use std::ffi::{CStr, c_void};
 use std::marker::PhantomData;
@@ -117,7 +117,7 @@ impl AppEvents {
     }
 
     /// Leave the Dock: set the activation policy to prohibited, which Launch
-    /// Services records as `BackgroundOnly` (ADR 0123's outcome, without
+    /// Services records as `BackgroundOnly` (ADR 0018's outcome, without
     /// `TransformProcessType`). `false` if the policy is not prohibited
     /// afterwards.
     pub fn leave_the_dock(&self) -> bool {
@@ -126,7 +126,7 @@ impl AppEvents {
 
     /// Hand the reopen and `muster:` link requests that Launch Services
     /// delivers to this process's record to the app, which has the windows
-    /// (ADR 0185). Call before [`AppEvents::serve`]; `false` if an Apple Event
+    /// (ADR 0018). Call before [`AppEvents::serve`]; `false` if an Apple Event
     /// handler could not be installed.
     pub fn hand_launches_to_the_app(&self) -> bool {
         super::handoff::install()

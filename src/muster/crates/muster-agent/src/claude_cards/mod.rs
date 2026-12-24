@@ -37,7 +37,7 @@ pub fn immediate(q: &InteractionQuestion) -> bool {
     matches!(q.id.as_str(), WRAP_QUESTION | OFFER_QUESTION) || q.id.starts_with(PROPOSAL_QUESTION)
 }
 /// The catalog name of an action option's label (`action:<action>`), which
-/// the client shows in its own language (ADR 0412). The option's own label
+/// the client shows in its own language (ADR 0018). The option's own label
 /// is the English, for clients that do not know the name.
 pub fn action_label(action: &str) -> Option<muster_i18n::Key> {
     use muster_i18n::k::claude_cards;
@@ -119,7 +119,7 @@ fn normalized_reply(s: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-fn reply_text(v: &str) -> bool {
+pub(crate) fn reply_text(v: &str) -> bool {
     static INVISIBLE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\p{Default_Ignorable_Code_Point}").unwrap()
     });

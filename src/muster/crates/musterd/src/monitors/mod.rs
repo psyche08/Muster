@@ -4,8 +4,8 @@
 // MIT License; the copyright notice and license text are in
 // docs/third-party/flowbar-MIT.txt.
 
-//! This Mac's display brightness (ADR 0432) and the displays it
-//! disconnected (ADR 0434). One actor owns everything
+//! This Mac's display brightness (ADR 0017) and the displays it
+//! disconnected (ADR 0017). One actor owns everything
 //! `muster-monitors` decides with: the controller, the quiet rules, the
 //! restore record, the display inventory and the monitors helper
 //! (`muster-panel --monitors`). It is the only writer of the monitors
@@ -21,7 +21,7 @@
 //!   `monitors.ask_before_dim`. A committed level is recorded when it
 //!   arrives; a restore still pending after a revert finishes once the
 //!   displays have settled.
-//! - **Quiet rules**: session signals (ADR 0427), the display list and the
+//! - **Quiet rules**: session signals (ADR 0017), the display list and the
 //!   covers feed [`Quiet`]; no DDC request goes out while it pauses DDC.
 //! - **Covers** (§7.4): before the privacy cover, Locked Use or a blackout
 //!   goes up, [`Monitors::raise`] stops the helper and waits for it to exit.
@@ -30,7 +30,7 @@
 //! - **Flowbar** (§10): while Flowbar runs with its brightness sync on, the
 //!   status says so and nothing is written automatically; what a person asks
 //!   for is still written.
-//! - **Disconnect and reconnect** (ADR 0434, §7.6): local only. musterd
+//! - **Disconnect and reconnect** (ADR 0017, §7.6): local only. musterd
 //!   checks its own list, records the display in kv `monitors.disconnected`
 //!   (by UUID, the last ID as a hint) and only then asks the helper, which
 //!   reads the active list again and runs the configuration in one
@@ -39,7 +39,7 @@
 //!   a display list shows it active again. The ping allows 10 s while a
 //!   configuration runs, and no DDC request goes out from the moment one is
 //!   queued until 3 s after the last one ends (§7.3).
-//! - **Recovery** ([`recover`], ADR 0448): when a list shows no display
+//! - **Recovery** ([`recover`], ADR 0017): when a list shows no display
 //!   active and a display this Mac disconnected could come back, musterd
 //!   reconnects one by itself once someone is at the Mac, within bounds.
 //! - **Local operations**: Request/Response 347 `MonitorsRequest`, and
@@ -114,7 +114,7 @@ pub(crate) trait Env: Send + Sync + 'static {
     /// Whether Flowbar runs with its brightness sync on. It may block.
     fn flowbar_brightness_sync(&self) -> bool;
     /// How long ago the last keyboard or pointer event was, at most
-    /// [`muster_monitors::recover::IDLE_CAP`] (ADR 0448). It must not block.
+    /// [`muster_monitors::recover::IDLE_CAP`] (ADR 0017). It must not block.
     fn input_idle(&self) -> Duration;
 }
 
@@ -122,7 +122,7 @@ pub(crate) trait Env: Send + Sync + 'static {
 struct System;
 
 // The recovery reads an idle time at the adapter's cap as no input, not as a
-// touch a day ago (ADR 0448).
+// touch a day ago (ADR 0017).
 #[cfg(target_os = "macos")]
 const _: () = assert!(
     muster_platform::macos::input::USER_INPUT_IDLE_CAP.as_secs()
@@ -290,7 +290,7 @@ impl Monitors {
         }
     }
 
-    /// A session signal, from the signals thread (ADR 0427).
+    /// A session signal, from the signals thread (ADR 0017).
     pub(crate) fn session(&self, signal: SessionSignal) {
         let _ = self.tx.send(Msg::Session(signal));
     }
@@ -360,7 +360,7 @@ impl Monitors {
         log.await.unwrap_or_default()
     }
 
-    /// The recovery's state and latest events (ADR 0448), as
+    /// The recovery's state and latest events (ADR 0017), as
     /// `muster debug monitors-recovery` prints them.
     pub(crate) async fn recovery_text(&self) -> String {
         let (reply, text) = oneshot::channel();
@@ -542,7 +542,7 @@ enum Cut {
 struct ConfigRequest {
     uuid: String,
     enabled: bool,
-    /// A reconnect the recovery asked for, and its episode (ADR 0448).
+    /// A reconnect the recovery asked for, and its episode (ADR 0017).
     recover: Option<u64>,
 }
 
@@ -1393,7 +1393,7 @@ impl Actor {
             self.disconnected = reconciled;
         }
         // Every display listed, the disconnected ones included, decides
-        // whether one must come back (ADR 0448).
+        // whether one must come back (ADR 0017).
         changed |= self.recovery_listed(&displays, now);
         if changed {
             self.save_disconnected();
@@ -1987,7 +1987,7 @@ impl Actor {
     // ---- disconnect and reconnect (§7.6)
 
     /// Queues a disconnect or reconnect. None is sent while a cover is up
-    /// (a display change would count against it, ADR 0223) or without a
+    /// (a display change would count against it, ADR 0004) or without a
     /// running helper. DDC pauses from here (§7.3).
     fn queue_config(&mut self, request: ConfigRequest, reply: Reply, now: Mono) {
         let refused = if self.quiet.frozen().is_some() {
@@ -2295,7 +2295,7 @@ impl Actor {
                 log::info!("monitors: Flowbar syncs brightness; not putting {uuid}'s level back");
             }
         }
-        // Before the list and the configuration it may ask for (ADR 0448).
+        // Before the list and the configuration it may ask for (ADR 0017).
         self.recover(now);
         let HelperState::Running { helper, .. } = &self.helper else {
             return;
@@ -2330,7 +2330,7 @@ impl Actor {
     /// or not: it only lists them, and nothing is put back until they have
     /// settled awake. While no display is active the ones this Mac
     /// disconnected may read asleep for as long as that lasts, and the
-    /// recovery needs the helper (ADR 0448). After a crash, once the backoff
+    /// recovery needs the helper (ADR 0017). After a crash, once the backoff
     /// has passed.
     fn may_start(&self, now: Mono) -> bool {
         self.quiet.frozen().is_none()

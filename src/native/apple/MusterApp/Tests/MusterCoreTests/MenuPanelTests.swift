@@ -1,4 +1,4 @@
-// The menu bar panel (ADR 0437 §7, §8): its frame, its sections and their
+// The menu bar panel (archived ADR 0437 §7, §8): its frame, its sections and their
 // order, keyboard and VoiceOver order, the intents its buttons send, the
 // inline confirmation, and Pause Sharing and Quit's nonce and 2 s bound.
 #if os(macOS)
@@ -266,7 +266,7 @@ final class MenuPanelModelTests: XCTestCase {
 
     /// The confirmation draws Rust's text; the confirm button keeps the
     /// action's role and asks nothing more. No "Don't ask again" is offered,
-    /// even when a Confirm offers it: grants never do (ADR 0436), and S13
+    /// even when a Confirm offers it: grants never do (ADR 0017), and S13
     /// adds it for Dim all.
     func testInlineConfirmTextIsRustsAndOffersNoDontAsk() {
         let allow = PanelFixtures.invite.actions[0]

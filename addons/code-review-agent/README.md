@@ -1,13 +1,14 @@
 # review-agent
 
+Decisions: [ADR 0024](../../docs/adr/0024-add-ons.md).
+
 An event-driven code review agent built on the
 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), with
-an optional second reviewer on the
+optional further reviewers on the
 [Codex SDK](https://developers.openai.com/codex/sdk), kept as an addon beside
-Muster ([ADR 0507](../../docs/adr/0507-code-review-agent-addon.md),
-[ADR 0537](../../docs/adr/0537-review-agent-two-reviewers-sessions-knowledge-and-app.md)).
-It does not depend on any Muster crate, and it is built and released as its
-own app: no Muster package contains it.
+Muster ([ADR 0024](../../docs/adr/0024-add-ons.md)). It does not depend on any
+Muster crate, and it is built and released as its own app: no Muster package
+contains it.
 
 - **Event-driven**: an external CLI, CI job, git hook or webhook relay calls
   `review-agent emit <event>`; events are queued in SQLite and handled at once
@@ -62,7 +63,7 @@ own app: no Muster package contains it.
 
 ## Using a Claude plan's monthly credits
 
-Since 2026-10-07, Max, Ultra and Team plans include monthly API credits
+Max, Ultra and Team plans include monthly API credits
 ([support article](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)).
 They cover the Agent SDK when it runs with an **API key from the Claude Console
 organization linked to the plan**. To use them:
@@ -202,7 +203,7 @@ app prints, and requests with another `Host` header are refused.
 
 ### The macOS app
 
-`Review Agent.app` ([ADR 0539](../../docs/adr/0539-review-agent-native-macos-app.md),
+`Review Agent.app` ([ADR 0024](../../docs/adr/0024-add-ons.md),
 source in [`macos/`](macos)) is the same app in native windows, for macOS 14
 or later. It runs the engine inside it (`Contents/Resources/engine`) as
 `review-agent app --shell` and shows what the engine's API serves; the

@@ -83,7 +83,7 @@ internal sealed class DeviceTabs : Panel
     }
 }
 
-// The device switcher above Agents and Terminals (ADR 0389). Rust orders the
+// The device switcher above Agents and Terminals (ADR 0020). Rust orders the
 // devices (this one, online, offline) and says when there are too many for a
 // menu; then a searchable list grouped by presence opens instead.
 internal static class DeviceMenu

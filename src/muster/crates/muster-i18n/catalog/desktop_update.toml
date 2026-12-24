@@ -61,15 +61,11 @@ zh-Hans = "更新服务返回 {status}"
 en = "The update feed is too large"
 zh-Hans = "更新清单过大"
 
-# The Windows Installer servicing channel (ADR 0418).
+# The Windows Installer servicing channel (ADR 0021).
 
 [msi_wrong_product]
 en = "The Windows update feed is for a different Muster installation"
 zh-Hans = "Windows 更新清单不属于这个 Muster 安装"
-
-[msi_no_patch_for_baseline]
-en = "Muster {version} cannot be installed as an update on this PC, which was set up from the {baseline} installer. An administrator needs to run Install-MsiChannel.ps1 once with the {version} MSI."
-zh-Hans = "这台电脑由 {baseline} 安装包安装，无法直接更新到 Muster {version}。需要管理员用 {version} 的 MSI 运行一次 Install-MsiChannel.ps1。"
 
 [msi_apply_failed]
 en = "Windows Installer did not apply this update (code {code}). Details: {log}. Check for updates to try again."

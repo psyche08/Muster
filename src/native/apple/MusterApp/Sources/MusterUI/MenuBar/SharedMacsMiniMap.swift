@@ -1,5 +1,5 @@
 // The mini map of the shared Macs' displays in
-// Settings › Shared Macs (ADR 0437 §7, ADR 0438 §5, ADR 0436 §10,
+// Settings › Shared Macs (archived ADR 0437 §7, archived ADR 0438 §5, archived ADR 0436 §10,
 // menu-bar-ui §3.1, §6.6 and §11.1). Tiles come from Rust's
 // DeskLayoutView in its order: filled with the Mac's identity colour,
 // dashed while PAUSED (that Mac or this one is not sharing, or not shared)

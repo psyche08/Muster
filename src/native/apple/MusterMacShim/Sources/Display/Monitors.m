@@ -8,11 +8,11 @@
 // MIT License; the copyright notice and license text are in
 // docs/third-party/flowbar-MIT.txt. The registry-location route to a
 // display's IOAVService and the MCDP29xx provider class come from Muster's
-// own DDC adapter of ADR 0222
+// own DDC adapter of archived ADR 0222
 // (`git show 1826043a:src/native/apple/MusterMacShim/Sources/LockedUse/Dimming.m`).
 //
 // OS adapters only: the display calls of the monitors helper,
-// `muster-panel --monitors` (ADR 0432, ADR 0434). Rust decides everything:
+// `muster-panel --monitors` (ADR 0017). Rust decides everything:
 // which display to read or write and when (muster-monitors, in musterd), the
 // DDC/CI frames and whether a reply counts (muster-monitors::ddc), whether a
 // level verified (muster-platform's monitors_helper), and whether a display
@@ -81,7 +81,7 @@ static void load(void) {
 
 // ColorSync's display lookups assert that the process is already connected
 // to the window server and do not connect it themselves; a CoreGraphics
-// display call does (ADR 0222).
+// display call does (ADR 0004).
 static void connect_window_server(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ (void)CGMainDisplayID(); });
@@ -434,7 +434,7 @@ bool muster_monitors_gamma_read(uint32_t display, float *red, float *green, floa
 }
 
 // Sets the display's transfer table. macOS puts the ColorSync table back
-// when this process ends, however it ends (ADR 0223 decision 4).
+// when this process ends, however it ends (archived ADR 0223 decision 4).
 bool muster_monitors_gamma_write(uint32_t display, const float *red, const float *green, const float *blue,
                                  uint32_t count) {
     return CGSetDisplayTransferByTable(display, count, red, green, blue) == kCGErrorSuccess;
@@ -534,7 +534,7 @@ static MusterDdc *channel_for(io_service_t proxy) {
     return ddc;
 }
 
-// ADR 0222's route: the framebuffer at `location`, then the external
+// ADR 0004's route: the framebuffer at `location`, then the external
 // DCPAVServiceProxy that follows it in the service plane. Returns the proxy,
 // retained, or MACH_PORT_NULL.
 static io_service_t proxy_at_location(const char *location) {

@@ -1,4 +1,4 @@
-// The menu bar panel's window (ADR 0437 §7, menu-bar-ui §2.1): a
+// The menu bar panel's window (archived ADR 0437 §7, menu-bar-ui §2.1): a
 // non-activating NSPanel under the status button that takes key focus
 // while another app stays frontmost, sized by PanelFrame from its content,
 // and closed by a second click on the item, Esc, a click outside, losing

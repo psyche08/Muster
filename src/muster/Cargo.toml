@@ -76,10 +76,16 @@ tun = { version = "0.7", features = ["async"] }
 all = "warn"
 
 # Line tables keep file:line in panics and backtraces; full variable info
-# cost a quarter of a clean test build and 3 GB per target dir (ADR 0186).
+# cost a quarter of a clean test build and 3 GB per target dir (ADR 0001).
 # `CARGO_PROFILE_DEV_DEBUG=full` restores it for a debugger session.
 [profile.dev]
 debug = "line-tables-only"
 
+# Release executables are linked whole: cross-crate thin LTO over a single
+# codegen unit per crate trims duplicated monomorphized code (ADR 0018).
+# Symbols are stripped when a platform packages them, not here: on Windows
+# `strip` would also drop the PDBs.
 [profile.release]
 debug = 1
+lto = "thin"
+codegen-units = 1

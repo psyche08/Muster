@@ -1,4 +1,4 @@
-//! macOS launcher diagnostics (ADR 0496). Records are never routing inputs.
+//! macOS launcher diagnostics (ADR 0005). Records are never routing inputs.
 use super::{IpcIssue, Path, fs, io};
 use muster_agent::codex_writer::probe;
 
@@ -23,7 +23,7 @@ fn record(dir: &Path, issue: Option<IpcIssue>) -> io::Result<()> {
 // The caller holds the exclusive lock on this user's private directory.
 pub(super) fn note(path: &Path, issue: Option<IpcIssue>) {
     if let Some(reason) = issue {
-        eprintln!("Muster desktop IPC unavailable ({reason:?}). Using desktop stdio.");
+        eprintln!("Muster: using desktop stdio ({reason:?}).");
     }
     if let Some(dir) = path.parent() {
         let _ = record(dir, issue);
@@ -35,13 +35,15 @@ pub(super) fn status() -> io::Result<()> {
     if !cli.is_file() {
         println!("Bundled Codex CLI missing. Check the ChatGPT installation.");
     }
-    let dir = muster_agent::codex::home()
-        .ok_or_else(|| io::Error::other("Missing Codex home"))?
-        .join("muster-desktop");
+    let home = muster_agent::codex::home().ok_or_else(|| io::Error::other("Missing Codex home"))?;
+    let dir = home.join("muster-desktop");
     if let Ok(bytes) = fs::read(dir.join("last-launch.json"))
         && let Ok(issue) = serde_json::from_slice::<Option<IpcIssue>>(&bytes)
     {
         match issue {
+            Some(IpcIssue::NativeDesktop) => {
+                println!("Last launch: {}", IpcIssue::NativeDesktop.reason())
+            }
             Some(issue) => println!("Last launch used desktop stdio. {}", issue.reason()),
             None => println!("Last launch passed the IPC check."),
         }
@@ -49,7 +51,9 @@ pub(super) fn status() -> io::Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    match rt.block_on(probe(&dir.join("owner.sock"), signed)) {
+    let (kind, socket) = rt.block_on(muster_agent::codex_writer::endpoint(&home));
+    println!("Checking {kind} IPC only. This does not verify ChatGPT Remote.");
+    match rt.block_on(probe(&socket, signed)) {
         Ok(()) => println!("Live desktop IPC ready. Thread eligibility is checked on send."),
         Err(issue) => println!("Live desktop IPC unavailable. {}", issue.reason()),
     }

@@ -1,6 +1,6 @@
 // The app's delegate: it owns the model, starts the core once at launch,
 // whether or not a window ever opens, puts Muster in the menu bar, and
-// keeps the app running with every window closed (ADR 0437 §1, §6). What
+// keeps the app running with every window closed (archived ADR 0437 §1, §6). What
 // it creates lives in MusterUI; this file only wires it.
 import AppKit
 import MusterCore

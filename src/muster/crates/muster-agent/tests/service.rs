@@ -106,7 +106,7 @@ fn codex_service(home: &std::path::Path) -> std::sync::Arc<AgentService> {
 /// Codex Desktop opens a side conversation by forking the thread and
 /// attaching the fork to it; the fork carries its parent's name. It has no
 /// row in the app's list, so it must not make the parent's row unnameable
-/// (ADR 0461): every action that selects the session by its row was refused.
+/// (ADR 0020): every action that selects the session by its row was refused.
 #[tokio::test]
 async fn a_codex_side_chat_sharing_its_parents_name_leaves_the_parent_nameable() {
     let dir = tempfile::tempdir().unwrap();
@@ -831,8 +831,8 @@ async fn command_line_claude_sessions_are_refused_before_any_desktop_lookup() {
 /// The 2026-12-10 report: a Codex CLI in an Orca terminal pane held the
 /// thread, the Codex app was not running, and the phone's prompt failed
 /// with "not visible in its native app". The catalog keeps the thread on
-/// the Codex app's route (ADR 0212), and the refusal for a closed app says
-/// where the session was started (ADR 0445).
+/// the Codex app's route (ADR 0004), and the refusal for a closed app says
+/// where the session was started (ADR 0007).
 #[tokio::test]
 async fn a_codex_thread_started_in_a_terminal_names_the_terminal_when_the_app_is_closed() {
     let dir = tempfile::tempdir().unwrap();
@@ -1131,7 +1131,7 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
     );
     assert!(posted.body.unwrap().contains("And the tests"));
     // A stopped worker ended a turn, not the conversation: the list shows
-    // the turn's outcome, and a prompt still goes to the provider (ADR 0383).
+    // the turn's outcome, and a prompt still goes to the provider (ADR 0007).
     let stopped = "cloud:claude:session_cloud2";
     assert_eq!(by_id(stopped).state, "ended");
     assert_eq!(by_id(stopped).last_turn_outcome, "interrupted");
@@ -1580,7 +1580,7 @@ async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
     assert!(listed(&service, cli).is_some());
 }
 
-/// Side chats live under their parent (ADR 0383): neither Muster's journal
+/// Side chats live under their parent (ADR 0007): neither Muster's journal
 /// child nor a Codex thread its parent attached is a catalog row, and both
 /// remain the parent's sub-sessions. The attached thread's activity shows
 /// on the parent's row, and lookups that are not lists still find it.
@@ -1703,4 +1703,183 @@ async fn side_chats_are_sub_sessions_never_catalog_rows() {
         })
         .map(|s| s.id);
     assert_eq!(owner.as_deref(), Some(ATTACHED));
+}
+
+/// ADR 0008, amending archived ADR 0212: Muster's archive of a CLI session also ends
+/// its idle child, and leaves the child of a session that is busy alone.
+/// Only the fixture's own children are ever signalled.
+#[cfg(unix)]
+#[tokio::test]
+async fn archiving_a_cli_session_ends_its_child_only_when_idle() {
+    use muster_agent::cli::{Action, runtime::NativeRuntime};
+    use muster_proto::v1::{AgentOrganizeRequest, agent_organize_request::Action as Organize};
+    use std::collections::HashMap;
+    let dir = tempfile::tempdir().unwrap();
+    let fixture =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+    let runtime = NativeRuntime::with_programs(
+        &dir.path().join("cli"),
+        HashMap::from([("claude".to_owned(), fixture)]),
+    )
+    .unwrap();
+    let config = AgentConfig {
+        codex_home: None,
+        claude_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: None,
+        poll: Duration::from_secs(60),
+        rescan: Duration::from_secs(60),
+        muster_archive: Some(dir.path().join("muster/session-archive.json")),
+        cli_runtime: Some(runtime),
+        ..AgentConfig::default()
+    };
+    let service = AgentService::start(config);
+    let cli = service.cli_source().unwrap().clone();
+    let (idle_cwd, busy_cwd) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let idle = cli
+        .create(
+            idle_cwd.path().to_str().unwrap(),
+            "claude",
+            "create-idle",
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+    let busy = cli
+        .create(
+            busy_cwd.path().to_str().unwrap(),
+            "claude",
+            "create-busy",
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+    // A model read starts a child that runs no turn; a send leaves the
+    // other session's turn waiting on a prompt.
+    cli.model_options(&idle, None).await.unwrap();
+    cli.operation(&busy, "send", Action::Send("hello".into()))
+        .await
+        .unwrap();
+    let pid = |cwd: &std::path::Path| -> i32 {
+        std::fs::read_to_string(cwd.join("provider-requests.jsonl"))
+            .unwrap()
+            .lines()
+            .find_map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).unwrap()["pid"].as_i64()
+            })
+            .unwrap() as i32
+    };
+    let alive = |pid: i32| unsafe { libc::kill(pid, 0) == 0 };
+    let (idle_pid, busy_pid) = (pid(idle_cwd.path()), pid(busy_cwd.path()));
+    cli.discover().await.unwrap();
+    assert!(service.session(&idle).unwrap().process_endable);
+    assert!(!service.session(&busy).unwrap().process_endable);
+
+    let request = |session: &str| AgentOrganizeRequest {
+        session: session.into(),
+        action: Organize::Archive as i32,
+        ..Default::default()
+    };
+    assert!(service.archives_in_muster(&request(&idle)));
+    assert_eq!(service.organize(request(&idle)).await.unwrap(), idle);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while alive(idle_pid) {
+        assert!(
+            Instant::now() < deadline,
+            "the archived session's child outlived it"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!cli.session(&idle).unwrap().process_endable);
+    assert!(service.list(None, 0).iter().all(|s| s.id != idle));
+
+    assert_eq!(service.organize(request(&busy)).await.unwrap(), busy);
+    assert!(alive(busy_pid), "a busy session's child was ended");
+    assert_eq!(cli.session(&busy).unwrap().process_state, "running");
+}
+
+#[tokio::test]
+async fn transcript_image_reassembles_original_only_in_its_session_and_slot() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use muster_proto::{attachments::IMAGE_CHUNK, v1::TranscriptImage};
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let day = dir.path().join("sessions/2026/09/24");
+    std::fs::create_dir_all(&day).unwrap();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let other = "22222222-2222-4222-8222-222222222222";
+    let mut img = image::RgbImage::new(1200, 720);
+    let mut seed = 7u32;
+    for byte in img.as_mut() {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        *byte = (seed >> 24) as u8;
+    }
+    let mut output = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut output, image::ImageFormat::Png).unwrap();
+    let bytes = output.into_inner();
+    assert!(bytes.len() > 2 * IMAGE_CHUNK);
+    for session in [id, other] {
+        let mut file =
+            std::fs::File::create(day.join(format!("rollout-2026-09-24T10-00-00-{session}.jsonl")))
+                .unwrap();
+        writeln!(
+            file,
+            r#"{{"type":"session_meta","payload":{{"id":"{session}","cwd":"/example"}}}}"#
+        )
+        .unwrap();
+        writeln!(file, r#"{{"type":"turn_context","payload":{{}}}}"#).unwrap();
+        let part = if session == id {
+            serde_json::json!({"type":"input_image","image_url":format!("data:image/png;base64,{}",STANDARD.encode(&bytes))})
+        } else {
+            serde_json::json!({"type":"input_text","text":"Sample"})
+        };
+        writeln!(file, "{}",serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[part]}})).unwrap();
+    }
+    let service = codex_service(dir.path());
+    service.rescan().await;
+    let rows = service.messages(id, 10, None).await.unwrap().0;
+    let row = rows.iter().find(|m| !m.preview_jpegs.is_empty()).unwrap();
+    assert!(row.preview_jpegs[0].len() <= 16 * 1024);
+    let mut query = TranscriptImage {
+        message_id: row.id.clone(),
+        sha256: row.image_sha256[0].clone(),
+        ..Default::default()
+    };
+    assert_eq!(query.sha256, Sha256::digest(&bytes).to_vec());
+    assert!(service.transcript_image(other, &query).await.is_err());
+    for bad in [
+        TranscriptImage {
+            message_id: "missing".into(),
+            ..query.clone()
+        },
+        TranscriptImage {
+            index: 1,
+            ..query.clone()
+        },
+        TranscriptImage {
+            sha256: vec![0; 32],
+            ..query.clone()
+        },
+        TranscriptImage {
+            offset: 17,
+            ..query.clone()
+        },
+        TranscriptImage {
+            offset: 3 * IMAGE_CHUNK as u32,
+            ..query.clone()
+        },
+    ] {
+        assert!(service.transcript_image(id, &bad).await.is_err());
+    }
+    let mut assembled = Vec::new();
+    loop {
+        let part = service.transcript_image(id, &query).await.unwrap();
+        assembled.extend(part.content);
+        if !part.truncated {
+            break;
+        }
+        query.offset = assembled.len() as u32;
+    }
+    assert!(assembled == bytes);
 }

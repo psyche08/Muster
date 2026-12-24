@@ -1,5 +1,5 @@
-//! The forced mask beside Locked Use in the Settings device list (ADR 0171,
-//! ADR 0212). The Mac persists the preference, refuses to turn it on while
+//! The forced mask beside Locked Use in the Settings device list (ADR 0004).
+//! The Mac persists the preference, refuses to turn it on while
 //! locked and alone reports whether every screen is covered; this core only
 //! bridges the tap and the next status poll with a short pending state.
 use super::*;
@@ -9,7 +9,7 @@ use std::time::Instant;
 
 /// How long a requested change shows as pending without the Mac reporting it.
 const PENDING: Duration = Duration::from_secs(12);
-/// The plain status a Mac from before ADR 0412 slice 3 reports while the
+/// The plain status a Mac from before archived ADR 0412 slice 3 reports while the
 /// mask is off; newer Macs name `device_blackout.mac_off` in `status_text`.
 const MAC_OFF: &str = "已关闭"; // i18n: protocol (musterd status)
 

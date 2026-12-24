@@ -2,7 +2,7 @@
 import CoreGraphics
 import MusterCore
 
-/// How the arrangement sheet maps desk points onto its canvas (ADR 0438
+/// How the arrangement sheet maps desk points onto its canvas (ADR 0017
 /// §5). Scaling is presentation: Rust sends every rect in desk points and
 /// the extent they fill, and the canvas fits that extent with 24 pt of
 /// padding, centred. `scale` is what `DragTile.canvas_scale` carries, so
@@ -52,7 +52,7 @@ struct ArrangementCanvas: Equatable {
     }
 }
 
-/// A tile being dragged (ADR 0438 §5). The canvas is held as it was when
+/// A tile being dragged (archived ADR 0438 §5). The canvas is held as it was when
 /// the drag began, so the extent Rust recomputes under the drag never
 /// rescales the canvas beneath the pointer, and the tile is drawn at the
 /// raw position while Rust answers with the snapped one and its guides.
@@ -112,7 +112,7 @@ struct ArrangementDrag: Equatable {
 enum ArrangementNudge: CaseIterable {
     case left, right, up, down
 
-    /// The step in desk points: 1, or 10 with Shift (ADR 0438 §5).
+    /// The step in desk points: 1, or 10 with Shift (archived ADR 0438 §5).
     static func step(shift: Bool) -> Double { shift ? 10 : 1 }
 
     /// The selected tile's position after one press.

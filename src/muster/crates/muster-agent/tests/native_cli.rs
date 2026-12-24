@@ -30,7 +30,7 @@ async fn wait_prompt(source: &Source, id: &str) -> muster_proto::v1::PendingInte
 }
 /// Refreshes until the journal shows a turn boundary with `text`. A provider
 /// acknowledges an interrupt before it reports the turn's end, and the end
-/// is journaled after that (ADR 0385).
+/// is journaled after that (ADR 0001).
 async fn wait_turn(source: &Source, id: &str, text: &str) {
     let request = AgentMessagesRequest {
         session: id.into(),
@@ -195,7 +195,7 @@ async fn rust_runtime_owns_both_cli_protocols_and_persists_sessions() {
         if agent == "codex" {
             assert!(requests.contains("thread/resume"));
         } else {
-            // ADR 0410: the first child started the conversation under the
+            // ADR 0008: the first child started the conversation under the
             // name Muster journaled, and the child after the restart resumed
             // that same name.
             let argv: Vec<Vec<String>> = requests
@@ -304,7 +304,7 @@ async fn question_cards_validate_options_and_route_exact_answers() {
 
 /// A session's environment has to reach the process that does the work: an
 /// external scheduler's per-task credential is what lets the agent act on its
-/// own issue, and the daemon cannot hold it (ADR 0009 §7).
+/// own issue, and the daemon cannot hold it (archived ADR 0009 §7).
 #[tokio::test]
 async fn a_sessions_environment_reaches_its_provider_child() {
     let dir = tempfile::tempdir().unwrap();
@@ -386,7 +386,7 @@ async fn child_path(env: HashMap<String, String>) -> String {
 }
 
 /// A daemon started by launchd has only the system directories on its PATH.
-/// The child gets the user's directories in front of it (ADR 0329), so the
+/// The child gets the user's directories in front of it (ADR 0008), so the
 /// tools a session runs are found as in a login shell; the daemon's own
 /// entries follow in their order.
 #[tokio::test]
@@ -511,7 +511,7 @@ async fn opens_a_pre_cutover_session_and_expires_its_old_prompt() {
     let source = Source::new(runtime, events);
     source.discover().await.unwrap();
     // A turn journaled as running by an earlier daemon has no child here:
-    // it does not hold back an automatic update (ADR 0417).
+    // it does not hold back an automatic update (ADR 0021).
     assert_eq!(source.running_turns(), 0);
     let id = "orca:686f73742d61:636c692d61";
     let page = source
@@ -876,7 +876,7 @@ fn frames(cwd: &std::path::Path) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// ADR 0377: a CLI session lists its CLI's own models, journals a choice
+/// ADR 0010: a CLI session lists its CLI's own models, journals a choice
 /// by name, and runs the next turn — also after a restart — with it.
 #[tokio::test]
 async fn cli_model_and_effort_are_chosen_journaled_and_applied() {
@@ -990,7 +990,7 @@ async fn cli_model_and_effort_are_chosen_journaled_and_applied() {
     }
 }
 
-/// A CatBoss session's model is fixed at creation (ADR 0336): it is shown
+/// A CatBoss session's model is fixed at creation (ADR 0008): it is shown
 /// read-only and a choice is refused without starting the child.
 #[tokio::test]
 async fn a_catboss_sessions_model_is_shown_fixed() {
@@ -1028,7 +1028,7 @@ async fn a_catboss_sessions_model_is_shown_fixed() {
     source.shutdown();
 }
 
-/// ADR 0377: Codex saves a thread only with its first turn, so reading a
+/// ADR 0010: Codex saves a thread only with its first turn, so reading a
 /// new session's options must not start one that a restart could never
 /// resume. Before the first send the configuration names the model.
 #[tokio::test]
@@ -1085,7 +1085,7 @@ async fn reading_options_never_starts_a_codex_thread() {
     }
 }
 
-/// ADR 0377: switching to a model that lacks the current effort replaces
+/// ADR 0010: switching to a model that lacks the current effort replaces
 /// the effort in the journal and in the CLI, so the next turn runs the one
 /// shown: Codex's default for the model, else the nearest lower level.
 #[tokio::test]
@@ -1147,7 +1147,7 @@ async fn a_model_change_replaces_an_effort_the_new_model_lacks() {
     }
 }
 
-/// ADR 0413: a watched CLI session shows the CLI's own suggestion after a
+/// ADR 0010: a watched CLI session shows the CLI's own suggestion after a
 /// completed turn (Codex `thread/sample`, Claude `--prompt-suggestions`);
 /// a send takes it away, and a Claude child nobody watches pauses them.
 #[tokio::test]
@@ -1245,7 +1245,7 @@ async fn a_watched_cli_session_gets_the_clis_own_suggestion() {
     }
 }
 
-/// ADR 0475: two event subscribers and repeated snapshot reads use one
+/// ADR 0005: two event subscribers and repeated snapshot reads use one
 /// host journal. The test provider records every frame it receives.
 #[tokio::test]
 async fn thirty_viewer_switches_and_racing_answers_use_one_codex_turn() {

@@ -12,7 +12,7 @@ from pathlib import Path
 
 HOME = re.compile(r"/(?:Users|home)/([^/\s\"'<>`\\]+)")
 EMAIL = re.compile(r"(?<![\w/])[\w.+%-]+@([\w.-]+\.[A-Za-z]{2,})")
-# "Shared" is macOS's /Users/Shared folder, not a person (ADR 0378).
+# "Shared" is macOS's /Users/Shared folder, not a person (ADR 0023).
 SAFE_USERS = {"developer", "demo", "me", "test", "user", "alice", "bob", "example", "Shared"}
 RESERVED = ("example.com", "example.org", "example.net", "example.invalid")
 RULES = {

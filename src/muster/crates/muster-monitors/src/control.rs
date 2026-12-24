@@ -647,7 +647,7 @@ impl Controller {
     /// Drops every stored level that waits to be put back (at start, on a
     /// plug or after a revert) and keeps what a person asked for. musterd
     /// calls it while another app changes brightness too (Flowbar's
-    /// brightness sync, ADR 0432), so Muster makes no automatic write.
+    /// brightness sync, ADR 0017), so Muster makes no automatic write.
     /// Returns the displays whose stored level was dropped.
     pub fn drop_reapplies(&mut self) -> Vec<String> {
         let mut dropped = Vec::new();

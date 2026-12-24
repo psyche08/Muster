@@ -1,4 +1,4 @@
-//! Problem reports (ADR 0391): what the owner chose to publish (the tails of
+//! Problem reports (ADR 0022): what the owner chose to publish (the tails of
 //! this device's logs and the sessions they picked), redacted on the device,
 //! signed with the device key and sent to the collector, which files them as
 //! an issue in the owner's private repository.
@@ -22,6 +22,7 @@ use muster_core::identity::{sign_domain, verify_domain};
 use muster_core::{DeviceId, PublicKey};
 use serde::{Deserialize, Serialize};
 
+use crate::collect::Source;
 use crate::redact::Redactor;
 use crate::upload::Identity;
 use crate::wire::{self, WireError};
@@ -31,7 +32,7 @@ pub const MAGIC: &[u8; 4] = b"MRPT";
 pub const CONTENT_TYPE: &str = "application/x-muster-report";
 /// Where the collector takes reports.
 pub const PATH: &str = "/v1/reports";
-/// The production collector's report endpoint (ADR 0394).
+/// The production collector's report endpoint (ADR 0022).
 pub const DEFAULT_URL: &str = "https://muster-logs-cdn.linsheng.dev/v1/reports";
 
 /// Files in one report at most: the logs and a handful of sessions.
@@ -113,6 +114,26 @@ pub fn valid_name(name: &str) -> bool {
 
 fn malformed(text: impl Into<String>) -> WireError {
     WireError::Malformed(text.into())
+}
+
+/// How many bytes of each source's end a report reads: `max` per stream.
+/// A rotated file, listed before its successor, adds only what the files
+/// after it lack, so a stream that just rotated still shows its recent
+/// history and one that did not shows no more than its current file.
+pub fn tail_budgets(sources: &[Source], max: u64) -> Vec<u64> {
+    sources
+        .iter()
+        .enumerate()
+        .map(|(at, source)| {
+            let later: u64 = sources[at + 1..]
+                .iter()
+                .filter(|s| s.stream == source.stream)
+                .filter_map(|s| std::fs::metadata(&s.path).ok())
+                .map(|meta| meta.len())
+                .sum();
+            max.saturating_sub(later)
+        })
+        .collect()
 }
 
 /// The last `max` bytes of a log file, from its first whole line.
@@ -377,5 +398,27 @@ mod tests {
             "first line\nsecond line\nthird\n"
         );
         assert_eq!(log_tail(&path, 10).unwrap(), "third\n");
+    }
+
+    #[test]
+    fn a_rotated_log_fills_only_what_its_successor_lacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let sources = crate::collect::default_sources(dir.path());
+        std::fs::write(dir.path().join("musterd.log.1"), "x".repeat(50)).unwrap();
+        std::fs::write(dir.path().join("musterd.log"), "y".repeat(30)).unwrap();
+        std::fs::write(dir.path().join("app.log.1"), "z".repeat(50)).unwrap();
+        std::fs::write(dir.path().join("app.log"), "w".repeat(150)).unwrap();
+        let budgets: Vec<(String, u64)> = sources
+            .iter()
+            .zip(tail_budgets(&sources, 100))
+            .map(|(s, b)| (s.path.file_name().unwrap().to_string_lossy().into(), b))
+            .collect();
+        let budget = |name: &str| budgets.iter().find(|(n, _)| n == name).unwrap().1;
+        assert_eq!(budget("musterd.log.1"), 70);
+        assert_eq!(budget("musterd.log"), 100);
+        assert_eq!(budget("app.log.1"), 0);
+        assert_eq!(budget("app.log"), 100);
+        // Absent files take nothing from what comes before them.
+        assert_eq!(budget("l4forwarder.log.1"), 100);
     }
 }

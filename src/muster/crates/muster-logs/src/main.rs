@@ -1,13 +1,13 @@
-//! muster-logs: the log collector (ADR 0228), behind nginx and Cloudflare as
-//! muster-logs-cdn.linsheng.dev (ADR 0394).
+//! muster-logs: the log collector (ADR 0022), behind nginx and Cloudflare as
+//! muster-logs-cdn.linsheng.dev (ADR 0022).
 //!
 //!   muster-logs serve --plain --root /var/lib/muster-logs   (127.0.0.1:9180, behind nginx)
 //!   muster-logs serve --listen 0.0.0.0:9444 --cert fullchain.pem --key privkey.pem --root …
 //!   muster-logs check-config --cert fullchain.pem --key privkey.pem
 //!
-//! Problem reports (ADR 0391) are filed in the private GitHub repository
+//! Problem reports (ADR 0022) are filed in the private GitHub repository
 //! that `MUSTER_LOGS_GITHUB_REPO` (`owner/name`) names, as the GitHub App
-//! saved in `<root>/github-app.json` (ADR 0395). Until the owner sets the
+//! saved in `<root>/github-app.json` (ADR 0022). Until the owner sets the
 //! App up at `/setup/github` (loopback only, over an SSH tunnel), a
 //! `MUSTER_LOGS_GITHUB_TOKEN` is used if there is one; otherwise
 //! `POST /v1/reports` answers 503. `MUSTER_LOGS_GITHUB_API` and

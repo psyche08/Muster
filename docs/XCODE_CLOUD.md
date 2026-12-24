@@ -16,7 +16,7 @@ team `89LGY6BD53`.
   using XcodeGen 2.46.0. Review and commit the generated project and plists.
 - Intended trigger: changes on `main`; archive `MusteriOS` without automatic
   TestFlight external testing or distribution. External beta distribution is
-  opt-in for an explicitly selected build; see [ADR 0024](adr/0024-cloud-external-testing-opt-in.md).
+  opt-in for an explicitly selected build; see [ADR 0021](adr/0021-updates-and-distribution.md).
   Do not run automatic distribution for pull requests or archive `MusterMac`.
 - Initial Cloud version: 1.0.44, starting at Cloud build 1. Previous manual
   uploads are in the 1.0.43 train. Always inspect existing builds before upload.
@@ -40,9 +40,9 @@ or removing TestFlight metadata files does not apply the hosted setting. Old
 RUNNING records require separate cancellation; changing future post-actions does
 not cancel them. Keep GitHub Actions disabled independently.
 
-Application status (2026-10-22): this policy is accepted, but the hosted change
-and old-run cancellations remain pending App Store Connect browser login.
-No new Cloud build has verified this default yet.
+Status: the policy is decided, but no readback has confirmed the hosted change
+or the cancellation of old runs, and no Cloud build has verified this default
+yet. Applying it needs a signed-in App Store Connect browser session.
 
 ## Public beta metadata (explicit opt-in)
 
@@ -79,7 +79,3 @@ separate acceptance step.
   It cannot admit testers until Apple approves a build.
 - `TestFlight/WhatToTest.en-US.txt` and `WhatToTest.zh-Hans.txt` provide Cloud
   uploads with version-independent test instructions. Keep them current.
-
-The PR #90 landing script merged successfully (`6711f018`), with no GitHub checks
-reported, then its worktree-GC step failed with "not a git repository". No worktree
-or branch was removed manually. This does not invalidate the merged commit.

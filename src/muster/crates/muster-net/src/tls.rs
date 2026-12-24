@@ -19,7 +19,7 @@ use rustls::{DigitallySignedStruct, DistinguishedName, SignatureAlgorithm, Signa
 use crate::Error;
 
 pub const ALPN: &[u8] = b"muster/1";
-/// A desk lane (ADR 0452): a connection of its own on a socket bound to one
+/// A desk lane (ADR 0017): a connection of its own on a socket bound to one
 /// interface. A PeerLink endpoint never accepts it, nor a lane PeerLink.
 pub const LANE_ALPN: &[u8] = b"muster-lane/1";
 pub const SERVER_NAME: &str = "muster";
@@ -542,7 +542,7 @@ mod tests {
         }
     }
 
-    /// The lane verifier admits members only (ADR 0452): an open invite
+    /// The lane verifier admits members only (ADR 0017): an open invite
     /// admits no stranger to a lane port, and a lane dial is pinned to a
     /// member that must still be one. PeerLink's verifier admits both.
     #[test]

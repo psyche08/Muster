@@ -1,4 +1,4 @@
-//! The menu bar summary and its ambient session feed (ADR 0435).
+//! The menu bar summary and its ambient session feed (ADR 0017).
 //!
 //! On a macOS desktop the status item's panel answers "does anything need
 //! me?" without the main window. Shared Rust projects all of it: the icon's
@@ -35,7 +35,7 @@ pub(crate) const DEVICE_CAP: usize = 6;
 /// Sessions whose acknowledged failure the viewer remembers.
 pub(crate) const SEEN_CAP: usize = 500;
 const SEEN_FILE: &str = "menu-seen.json";
-/// Attention rows the viewer dismissed (ADR 0436 §7), in the same store.
+/// Attention rows the viewer dismissed (archived ADR 0436 §7), in the same store.
 const DISMISSED_FILE: &str = "menu-dismissed.json";
 
 // Action ids a shell sends back in `MenuAction` (protocol literals). A shell
@@ -389,7 +389,7 @@ pub(super) fn panel(state: &mut State, ctx: &Ctx, panel: app::MenuPanel) {
         subscriptions::refresh(ctx, state.menu.focus_id);
         // The person is looking: a host that refused is asked again.
         state.menu_watches.retain(|_, watch| !watch.refused);
-        // And this Mac's displays are read again (ADR 0436 §4).
+        // And this Mac's displays are read again (archived ADR 0436 §4).
         super::monitors::list_on_open(state, ctx);
     }
     state.menu.panel_open = panel.open;
@@ -401,7 +401,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, action: app::MenuAction) {
     if !state.menu.supported {
         return;
     }
-    // Sharing's and displays' rows and buttons are their modules' (ADR 0436
+    // Sharing's and displays' rows and buttons are their modules' (ADR 0017
     // §2.5).
     if super::desk::owns(&action.row_key) {
         super::desk::action(state, ctx, &action.row_key, &action.action_id);
@@ -608,7 +608,7 @@ fn service_state(state: &State) -> ServiceState {
         return ServiceState::ServiceStarting;
     };
     // The card stands for the main window's setup page while that page is
-    // open for a missing Accessibility grant (ADR 0227), so Open Muster
+    // open for a missing Accessibility grant (ADR 0018), so Open Muster
     // always lands on it. A page the owner closed is closed here too, and
     // the panel keeps its sessions. A grant that landed and waits for its
     // restart is the page's business; it does not hide the panel's body.
@@ -622,7 +622,7 @@ fn service_state(state: &State) -> ServiceState {
     ServiceState::ServiceReady
 }
 
-/// Rows that need the person (ADR 0436 §7). While the service is not
+/// Rows that need the person (archived ADR 0436 §7). While the service is not
 /// ready only its card shows. Otherwise FAILED rows come first, then the
 /// kinds in the ADR's order, then the newest, then by key.
 fn attention_rows(state: &State, service: ServiceState, now: u64) -> Vec<app::MenuAttentionRow> {
@@ -633,7 +633,7 @@ fn attention_rows(state: &State, service: ServiceState, now: u64) -> Vec<app::Me
         return Vec::new();
     }
     let mut rows = super::desk::attention_rows(state, now);
-    // ADR 0497. A migration notice must not take focus or displace an
+    // ADR 0017. A migration notice must not take focus or displace an
     // actionable row. Keep the underlying sharing policy untouched.
     rows.retain(|item| item.row.kind() != AttentionKind::AttentionClipboardNotice);
     rows.extend(super::monitors::attention_rows(state));
@@ -651,7 +651,7 @@ fn attention_rows(state: &State, service: ServiceState, now: u64) -> Vec<app::Me
     rows.into_iter().map(|item| item.row).collect()
 }
 
-/// The attention kinds in the order ADR 0436 §7 lists them.
+/// The attention kinds in the order archived ADR 0436 §7 lists them.
 fn attention_rank(kind: AttentionKind) -> u8 {
     match kind {
         AttentionKind::AttentionService => 0,
@@ -730,7 +730,7 @@ struct Feed {
 }
 
 /// What a session shows in the panel, if anything. Waiting is never working
-/// (ADR 0411): only the host's `running` makes a row WORKING, and process
+/// (ADR 0010): only the host's `running` makes a row WORKING, and process
 /// liveness alone makes none. `child_row_waits` says that a waiting
 /// descendant is a row of its own, so this session does not repeat it.
 fn session_kind(
@@ -817,7 +817,7 @@ fn sessions(state: &State) -> Feed {
     let mut offline = Vec::new();
     for (device, sessions) in &state.menu_sessions {
         let host = host_name(state, device, sessions);
-        // ADR 0366: an offline host's activity cannot be confirmed. Its
+        // ADR 0009: an offline host's activity cannot be confirmed. Its
         // sessions are counted in one notice, never shown as working.
         let host_offline = state.offline(device);
         let covered = ancestors_of_waiting_rows(sessions);
@@ -923,7 +923,7 @@ fn session_row(
     }
 }
 
-/// A running turn's clock and tokens as the host reported them (ADR 0411).
+/// A running turn's clock and tokens as the host reported them (ADR 0010).
 /// Nothing unknown is shown: no clock without a start, no count before a
 /// response reports usage.
 fn progress(session: &v1::AgentSession) -> Option<app::ChatTurnProgress> {
@@ -964,7 +964,7 @@ fn summary(service: ServiceState, feed: &Feed) -> String {
     }
 }
 
-/// Every member of the network in ADR 0389's order: this device, then the
+/// Every member of the network in ADR 0020's order: this device, then the
 /// online ones, then the offline ones, by name.
 fn device_rows(state: &State) -> (Vec<app::MenuDeviceRow>, Option<app::More>) {
     let mut rows: Vec<_> = state

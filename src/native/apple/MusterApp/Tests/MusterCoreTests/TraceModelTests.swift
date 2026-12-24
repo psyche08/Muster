@@ -1,6 +1,9 @@
-// Pure-model tests for the DSH-aligned trace page (ADR 0083). Foundation +
+// Pure-model tests for the DSH-aligned trace page (ADR 0007). Foundation +
 // MusterCore/MusterUI only: no SwiftUI, so these run on Linux CI.
 import XCTest
+#if canImport(SwiftUI)
+import ImageIO
+#endif
 import MusterCore
 @testable import MusterUI
 
@@ -167,6 +170,19 @@ final class TraceModelTests: XCTestCase {
     }
 
     #if canImport(SwiftUI)
+    func testTranscriptImageKeepsOriginalDimensionsBeyond4096() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 5120, height: 128, bitsPerComponent: 8,
+                                              bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let data = NSMutableData()
+        let output = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(output))
+        let original = try XCTUnwrap(fullSizeRaster(data as Data))
+        XCTAssertEqual(original.width, 5120)
+        XCTAssertEqual(original.height, 128)
+    }
+
     func testPreviewDetectsImageWithoutTreatingSourceOrBinaryAsAnImage() throws {
         XCTAssertFalse(previewableImage(Data("let message = 42".utf8)))
         XCTAssertFalse(previewableImage(Data([0, 1, 255, 42])))

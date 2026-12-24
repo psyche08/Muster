@@ -68,7 +68,7 @@ internal static class Program
         var sent = new List<Intent>();
         using (var menu = new ContextMenuStrip())
         {
-            AgentRowMenu.Populate(menu, row, sent.Add);
+            AgentRowMenu.Populate(menu, row, sent.Add, _ => throw new InvalidOperationException("End was not offered"));
             foreach (ToolStripItem item in menu.Items) item.PerformClick();
             Check(sent.Count == 3 && sent[0].AgentOrganize.Action == Organize.Pin
                 && sent[1].AgentOrganize.Action == Organize.Archive
@@ -81,9 +81,27 @@ internal static class Program
         row.Organizing = true;
         using (var menu = new ContextMenuStrip())
         {
-            AgentRowMenu.Populate(menu, row, sent.Add);
+            AgentRowMenu.Populate(menu, row, sent.Add, _ => throw new InvalidOperationException("End was not offered"));
             Check(menu.Items.Count == 2 && menu.Items[0].Text == "Unpin" && !menu.Items[0].Enabled
                 && menu.Items[1].Enabled, "pending organization and independent parent navigation");
+        }
+        // End process (ADR 0008) asks first and sends only the row key captured when the menu was built.
+        row.CanEndProcess = true;
+        var asked = new List<string>();
+        bool confirm = false;
+        using (var menu = new ContextMenuStrip())
+        {
+            AgentRowMenu.Populate(menu, row, sent.Add, key => { asked.Add(key); return confirm; });
+            var end = menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "End process");
+            Check(end == menu.Items[^1] && end.Enabled, "End process is the last row action");
+            row.Key = "reissued-row-key";
+            sent.Clear();
+            end.PerformClick();
+            Check(asked.SequenceEqual(["issued-row-key"]) && sent.Count == 0, "a declined End sends nothing");
+            confirm = true;
+            end.PerformClick();
+            Check(asked.Count == 2 && asked[1] == "issued-row-key" && sent.Count == 1
+                && sent[0].AgentEndProcess.RowKey == "issued-row-key", "a confirmed End sends the captured key");
         }
         Console.WriteLine("Passed catalog row actions.");
     }

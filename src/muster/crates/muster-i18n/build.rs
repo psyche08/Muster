@@ -1,4 +1,4 @@
-//! Compiles the display-string catalog (`catalog/*.toml`, ADR 0412) into
+//! Compiles the display-string catalog (`catalog/*.toml`, ADR 0018) into
 //! typed key constants and one text table per locale. The TOML files are the
 //! one source: the binary carries the compiled tables and never reads a
 //! catalog at runtime.
@@ -130,7 +130,7 @@ fn main() {
     }
     if !problems.is_empty() {
         panic!(
-            "display-string catalog (ADR 0412):\n  {}",
+            "display-string catalog (ADR 0018):\n  {}",
             problems.join("\n  ")
         );
     }

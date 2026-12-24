@@ -2,7 +2,7 @@
 import MusterCore
 import SwiftUI
 
-/// Report a problem (ADR 0391). Rust owns the devices, sessions and every
+/// Report a problem (ADR 0022). Rust owns the devices, sessions and every
 /// step. The chosen device redacts its log tails and the chosen sessions and
 /// returns them for review; nothing leaves that device until Publish files
 /// the report as an issue in the owner's private repository.

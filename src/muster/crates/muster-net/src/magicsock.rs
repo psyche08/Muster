@@ -53,7 +53,7 @@ const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 /// CPU-starved test run.
 const STALL: Duration = Duration::from_secs(1);
 
-/// Detects ticks that come after a stall (ADR 0385).
+/// Detects ticks that come after a stall (ADR 0001).
 struct Pace {
     last: Instant,
 }
@@ -848,7 +848,7 @@ impl MagicSock {
     /// a peer's pong, its own loopback probe) are read by quinn's receive
     /// task, which was not scheduled either: after the stall they may be
     /// sitting unread in the socket buffer. Time the process could not run
-    /// is not held against the relay, the peer or the socket (ADR 0385).
+    /// is not held against the relay, the peer or the socket (ADR 0001).
     fn forgive_stall(&self, gap: Duration, now: Instant) {
         let later = |at: &mut Instant| *at = (*at + gap).min(now);
         if let Some((_, sent)) = self.local_probe.lock().unwrap().as_mut() {
@@ -1495,7 +1495,7 @@ mod tests {
         assert_eq!(pace.stall(late + Duration::from_millis(200)), None);
     }
 
-    /// ADR 0385: the relay answers a keepalive, and the process then stops
+    /// ADR 0001: the relay answers a keepalive, and the process then stops
     /// running for longer than the keepalive deadline before quinn's receive
     /// task reads the answer. The driver that resumes first must not drop the
     /// registration over an answer that is waiting in the socket buffer.

@@ -1,6 +1,6 @@
 // Run with Node and the TypeScript compiler bundled with DevEco Studio.
 // Tests the running turn's clock and Rust's token label beside a Working
-// title (entry/src/main/ets/view/WorkingTitle.ts, ADR 0411).
+// title (entry/src/main/ets/view/WorkingTitle.ts, ADR 0010).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

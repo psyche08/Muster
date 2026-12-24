@@ -1,5 +1,5 @@
 // What the menu bar panel shows and does, apart from AppKit and SwiftUI
-// (ADR 0437 §7, menu-bar-ui §3 and §11). The views observe this model, never
+// (archived ADR 0437 §7, menu-bar-ui §3 and §11). The views observe this model, never
 // MusterModel: it republishes `menu_bar`, `desk` and `monitors` only when
 // they change, so a chat push does not redraw the panel. Every decision it
 // makes is about presentation (which section, which row has focus, which
@@ -410,7 +410,7 @@ public final class MenuPanelModel: ObservableObject {
 
     /// Sends the action as Intent.menu_action with its carrier's key, then
     /// does what its presentation asks. "Don't ask again" is never offered
-    /// here: S13's Dim all adds it, and grants never ask it (ADR 0436).
+    /// here: S13's Dim all adds it, and grants never ask it (ADR 0017).
     private func perform(_ action: Muster_App_PanelAction, rowKey: String) {
         host.menuAction(rowKey, action.id)
         switch action.presentation {

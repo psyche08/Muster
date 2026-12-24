@@ -1,4 +1,4 @@
-//! macOS file protection settings (ADR 0378).
+//! macOS file protection settings (ADR 0023).
 //!
 //! Shared Rust owns the whole page: what the extension's install state
 //! means, the rule draft and its validation (muster-fileguard), when to ask
@@ -7,21 +7,22 @@
 //! a rule is valid or what an install state means.
 //!
 //! The draft can also leave as a configuration profile that forces it (ADR
-//! 0501): the core writes the profile and asks the shell to open it, and
+//! 0023): the core writes the profile and asks the shell to open it, and
 //! the extension reads the policy once System Settings installs it.
 //!
 //! Before the extension is installed the page edits a draft of its own,
-//! which starts as the default policy (ADR 0522): the agents' folders,
+//! which starts as the default policy (ADR 0023): the agents' folders,
 //! with the processes to stop still to be listed. Installed as a profile
 //! first, it is in force from the extension's first event. For a Mac an
 //! MDM server manages, the page also saves the profile that allows the
 //! extension and grants it Full Disk Access, for the server to deliver.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
-    Allowed, ClientState, DEFAULT_PATHS, DroppedRule, ExtensionStatus, Field, Imported, Listed,
+    Allowed, ClientState, DroppedRule, EventRecord, ExtensionStatus, Field, Imported, Listed,
     MAX_POLICY_NAME, Mode, Operation, Others, READ_GUARDS, Rule, RuleError, RuleSet, Scope,
     SigningTeam, access_profile, import_policy, policy_profile,
 };
@@ -37,15 +38,15 @@ use super::*;
 /// expected to act in System Settings.
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const POLLS: u32 = 60;
-const MAX_SHOWN_EVENTS: usize = 20;
 /// System Settings › General › Device Management, where a downloaded
 /// profile waits to be installed.
 const DEVICE_MANAGEMENT_URL: &str =
     "x-apple.systempreferences:com.apple.Profiles-Settings.extension";
 const PROFILE_FILE: &str = "Muster File Access Policy.mobileconfig"; // i18n: a file name, not shown as text
 const ACCESS_PROFILE_FILE: &str = "Muster File Protection Access.mobileconfig"; // i18n: a file name, not shown as text
-/// MSanta's policy on this Mac, which the default policy and an import
-/// with no file read (ADR 0525).
+const POLICY_EXPORT_FILE: &str = "Muster File Protection Policy.json"; // i18n: a file name, not shown as text
+/// MSanta's policy on this Mac, which an import with no file reads (ADR
+/// 0023).
 const MSANTA_POLICY: &str = "~/Library/Application Support/MSanta/consumer-policy.json"; // i18n: a path, not shown as text
 /// The kinds of an editor's identity row (FileGuardIdentityView.kind).
 const KIND_TEAM: &str = "team"; // i18n: a protocol literal
@@ -83,6 +84,8 @@ pub enum Request {
     Profile(Vec<u8>),
     /// Save this profile for an MDM server and show where it is.
     AccessProfile(Vec<u8>),
+    /// Save this rule set and show where it is.
+    Policy(Vec<u8>),
 }
 
 #[derive(Debug)]
@@ -113,13 +116,17 @@ pub struct FileGuard {
     /// extension reports them forced.
     profile: Option<Vec<Rule>>,
     /// The default policy, resolved on this Mac: the draft while the
-    /// extension has no rules (ADR 0522); MSanta's policy here when there
-    /// is one (ADR 0525).
-    defaults: Option<Vec<Rule>>,
+    /// extension has no rules (ADR 0023). Only a build that carries one
+    /// has one.
+    defaults: Vec<Rule>,
+    /// The rule set the defaults were read from, as the app reported it;
+    /// None until it has.
+    bundled: Option<Vec<u8>>,
     /// Where the defaults came from, said while the draft is them.
     defaults_note: String,
     /// MSanta's policy file on this Mac, when there is one to import.
     local_policy: Option<String>,
+    looked_for_local: bool,
 }
 
 impl FileGuard {
@@ -132,15 +139,10 @@ impl FileGuard {
         resolve: &dyn Fn(&str) -> Resolved,
     ) -> Option<Request> {
         let kind = Action::try_from(action.action).ok()?;
-        if self.defaults.is_none() {
+        if !self.looked_for_local {
+            self.looked_for_local = true;
             let local = resolve(MSANTA_POLICY).path;
             self.local_policy = Path::new(&local).is_file().then_some(local);
-            let (rules, note) = default_rules(self.local_policy.as_deref(), resolve);
-            self.defaults = Some(rules);
-            self.defaults_note = note;
-            if !self.loaded && !self.dirty {
-                self.draft = self.base_rules();
-            }
         }
         match kind {
             Action::Refresh => {
@@ -249,7 +251,6 @@ impl FileGuard {
                         self.profile = Some(set.rules.clone());
                         self.polls_left = POLLS;
                         Some(Request::Profile(policy_profile(
-                            &set,
                             muster_i18n::text(k::file_guard::PROFILE_NAME),
                             muster_i18n::text(k::file_guard::PROFILE_DESCRIPTION),
                         )))
@@ -275,6 +276,16 @@ impl FileGuard {
                 .map(Request::AccessProfile)
             }
             Action::ExportAccessProfile => None,
+            Action::ExportPolicy if self.can_export_policy() => {
+                match RuleSet::new(self.base_revision, self.draft.clone()).normalize() {
+                    Ok(set) => Some(Request::Policy(set.to_json())),
+                    Err(error) => {
+                        self.policy_export_failed(&error.message);
+                        None
+                    }
+                }
+            }
+            Action::ExportPolicy => None,
         }
     }
 
@@ -291,7 +302,7 @@ impl FileGuard {
             Some(status) if status.managed || !status.rules.rules.is_empty() => {
                 status.rules.rules.clone()
             }
-            _ => self.defaults.clone().unwrap_or_default(),
+            _ => self.defaults.clone(),
         }
     }
 
@@ -304,6 +315,17 @@ impl FileGuard {
 
     fn access_profile_failed(&mut self, error: &str) {
         self.message = t!(file_guard::ACCESS_PROFILE_FAILED, error = error);
+    }
+
+    fn policy_exported(&mut self, path: &Path) {
+        self.message = t!(
+            file_guard::POLICY_EXPORTED,
+            path = path.display().to_string()
+        );
+    }
+
+    fn policy_export_failed(&mut self, error: &str) {
+        self.message = t!(file_guard::POLICY_EXPORT_FAILED, error = error);
     }
 
     fn profile_failed(&mut self, error: &str) {
@@ -339,7 +361,14 @@ impl FileGuard {
         }
     }
 
-    pub fn effect_result(&mut self, step: Step, result: &app::EffectResult) -> Option<Request> {
+    /// `resolve` as for [`FileGuard::intent`]: a status reads the default
+    /// policy this build carries, whose paths are resolved on this Mac.
+    pub fn effect_result(
+        &mut self,
+        step: Step,
+        result: &app::EffectResult,
+        resolve: &dyn Fn(&str) -> Resolved,
+    ) -> Option<Request> {
         if self.busy == Some(step) {
             self.busy = None;
         }
@@ -351,11 +380,12 @@ impl FileGuard {
         };
         match step {
             Step::Status => {
-                self.observe(facts);
+                self.observe(facts, resolve);
                 if !result.ok && !error.is_empty() {
                     self.message = error;
+                    return None;
                 }
-                None
+                self.apply_profile_draft()
             }
             Step::Activate | Step::Deactivate => {
                 let outcome = if result.ok {
@@ -392,15 +422,25 @@ impl FileGuard {
         }
     }
 
-    fn observe(&mut self, facts: app::FileGuardFacts) {
+    fn observe(&mut self, facts: app::FileGuardFacts, resolve: &dyn Fn(&str) -> Resolved) {
         self.status = None;
         self.status_error.clear();
+        if self.bundled.as_deref() != Some(facts.default_policy.as_slice()) {
+            let (rules, note) = default_rules(&facts.default_policy, resolve);
+            self.defaults = rules;
+            self.defaults_note = note;
+            self.bundled = Some(facts.default_policy.clone());
+            if !self.loaded && !self.dirty {
+                self.draft = self.base_rules();
+            }
+        }
         if facts.reachable {
             match ExtensionStatus::parse(&facts.status) {
                 Ok(status) => {
-                    // The profile handed to System Settings is in force:
-                    // the draft it carried is no longer a change.
-                    if status.managed && self.profile.as_ref() == Some(&status.rules.rules) {
+                    // The profile handed to System Settings is in force with
+                    // the draft it was installed for: no longer a change.
+                    let forced = status.managed || !status.policy_file.is_empty();
+                    if forced && self.profile.as_ref() == Some(&status.rules.rules) {
                         self.profile = None;
                         if self.dirty && self.draft == status.rules.rules {
                             self.dirty = false;
@@ -427,6 +467,30 @@ impl FileGuard {
             self.outcome = None;
         }
         self.facts = Some(facts);
+    }
+
+    /// The profile handed to System Settings is in place and names the
+    /// policy file the extension writes (ADR 0023): the draft it was
+    /// installed for is applied, which writes it there. A draft changed
+    /// since stays a change for the user to apply.
+    fn apply_profile_draft(&mut self) -> Option<Request> {
+        let status = self.status.as_ref()?;
+        if status.managed || status.policy_file.is_empty() || !status.editable {
+            return None;
+        }
+        if self.busy.is_some() || self.editor.is_some() {
+            return None;
+        }
+        let rules = self.profile.take()?;
+        if self.draft != rules {
+            return None;
+        }
+        let set = RuleSet::new(self.base_revision + 1, rules)
+            .normalize()
+            .ok()?;
+        self.dirty = true;
+        self.message.clear();
+        self.request(Step::Apply, set.to_json())
     }
 
     /// Ask again while the user is expected to act in System Settings.
@@ -485,7 +549,7 @@ impl FileGuard {
     }
 
     /// No extension runs to ask: the draft is the page's own, for a
-    /// profile installed before the extension (ADR 0522).
+    /// profile installed before the extension (ADR 0023).
     fn local(&self) -> bool {
         match self.phase().0 {
             Phase::NotInstalled | Phase::AwaitingApproval => true,
@@ -511,7 +575,8 @@ impl FileGuard {
                     && self.status.as_ref().is_some_and(|s| s.editable)))
     }
 
-    /// A profile forces the rules: only a newer profile replaces them.
+    /// A profile that carries the rules, or names a policy file the
+    /// extension does not write, leaves nothing to apply from here.
     fn can_apply(&self) -> bool {
         self.can_edit() && !self.local() && self.dirty && self.editor.is_none() && !self.managed()
     }
@@ -520,13 +585,31 @@ impl FileGuard {
         self.status.as_ref().is_some_and(|s| s.managed)
     }
 
-    /// The draft as a profile: whoever may manage the rules, once there is
-    /// a rule that stops something.
+    /// The profile that names the policy file (ADR 0023), installed with
+    /// the draft: whoever may manage the rules, once there is a rule that
+    /// stops something, until a profile names one. Only for this build's
+    /// extension: one of an earlier build does not read a policy file, and
+    /// drops the rules of a profile it cannot read.
     fn can_install_profile(&self) -> bool {
-        self.can_edit() && self.editor.is_none() && self.draft.iter().any(|r| !r.inert())
+        self.can_edit()
+            && self.editor.is_none()
+            && self.draft.iter().any(|r| !r.inert())
+            && self
+                .status
+                .as_ref()
+                .is_none_or(|s| s.policy_file.is_empty())
+            && self.facts.as_ref().is_none_or(|facts| {
+                self.enabled_version()
+                    .is_none_or(|version| version == facts.bundle_version)
+            })
     }
 
     /// A signed build can describe its own extension for an MDM server.
+    /// The rules shown, to carry as a site build's default policy.
+    fn can_export_policy(&self) -> bool {
+        self.busy.is_none() && self.editor.is_none() && !self.draft.is_empty()
+    }
+
     fn can_export_access_profile(&self) -> bool {
         self.busy.is_none()
             && self
@@ -623,8 +706,15 @@ impl FileGuard {
                 if !status.load_error.is_empty() {
                     notes.push(t!(file_guard::RULES_UNREADABLE, error = status.load_error));
                 }
-                if status.managed {
+                if status.managed && status.policy_file.is_empty() {
                     notes.push(t!(file_guard::MANAGED));
+                } else if status.managed {
+                    notes.push(t!(
+                        file_guard::POLICY_FILE_MANAGED,
+                        path = status.policy_file
+                    ));
+                } else if !status.policy_file.is_empty() {
+                    notes.push(t!(file_guard::POLICY_FILE, path = status.policy_file));
                 }
                 if !status.policy_error.is_empty() {
                     notes.push(t!(file_guard::POLICY_REFUSED, error = status.policy_error));
@@ -741,24 +831,11 @@ impl FileGuard {
             } else {
                 self.message.clone()
             },
-            events: self
+            event_groups: self
                 .status
-                .iter()
-                .flat_map(|s| s.events.iter().rev())
-                .take(MAX_SHOWN_EVENTS)
-                .map(|e| app::FileGuardEventView {
-                    time: ago(now_ms, e.unix_ms),
-                    path: e.path.clone(),
-                    operation: label(e.operation).into(),
-                    process: if e.signing_id.is_empty() {
-                        e.process.clone()
-                    } else {
-                        format!("{} ({})", e.process, e.signing_id)
-                    },
-                    denied: e.decision == muster_fileguard::Decision::Deny,
-                    rule: e.rule.clone(),
-                })
-                .collect(),
+                .as_ref()
+                .map(|s| event_groups(&s.events, now_ms))
+                .unwrap_or_default(),
             operations: Operation::ALL
                 .into_iter()
                 .map(|op| app::FileGuardOperationView {
@@ -778,6 +855,7 @@ impl FileGuard {
                 t!(file_guard::INSTALL_PROFILE)
             },
             can_export_access_profile: self.can_export_access_profile(),
+            can_export_policy: self.can_export_policy(),
             refused_hint: muster_i18n::text(k::file_guard::REFUSED_HINT).into(),
             shows_rules: phase == Phase::Active || self.local(),
             import_local_label: if self.local_policy.is_some() && self.can_edit() {
@@ -1013,7 +1091,7 @@ fn label(op: Operation) -> &'static str {
     }
 }
 
-/// The draft's rules as policies (ADR 0525): a rule joins the first
+/// The draft's rules as policies (ADR 0023): a rule joins the first
 /// earlier policy it is the same policy as ([`Rule::same_policy`]); a rule
 /// without a policy name is a policy of its own.
 fn policies(rules: &[Rule]) -> Vec<Vec<&Rule>> {
@@ -1036,8 +1114,8 @@ fn policy_ids(rules: &[Rule], id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// How the editor shows an entry of a block or allow list.
-fn identity_view(listed: &Listed) -> app::FileGuardIdentityView {
+/// How the editor shows an entry of `rule`'s block or allow list.
+fn identity_view(rule: &Rule, listed: &Listed) -> app::FileGuardIdentityView {
     let (kind, team, value) = match &listed.who {
         Allowed::Team(team) => (KIND_TEAM, String::new(), team.clone()),
         Allowed::Signing { team, id } => (
@@ -1060,6 +1138,7 @@ fn identity_view(listed: &Listed) -> app::FileGuardIdentityView {
         team,
         value,
         tree: listed.tree,
+        note: rule.entry_note(listed).to_string(),
     }
 }
 
@@ -1119,8 +1198,16 @@ fn policy_view(group: &[&Rule]) -> app::FileGuardRuleView {
                 subtree: r.scope == Scope::Subtree,
             })
             .collect(),
-        block: rule.refused.iter().map(identity_view).collect(),
-        allow: rule.allowed.iter().map(identity_view).collect(),
+        block: rule
+            .refused
+            .iter()
+            .map(|l| identity_view(rule, l))
+            .collect(),
+        allow: rule
+            .allowed
+            .iter()
+            .map(|l| identity_view(rule, l))
+            .collect(),
         others_blocked: rule.others == Others::Block,
         title: if rule.policy.is_empty() {
             rule.path.clone()
@@ -1131,7 +1218,7 @@ fn policy_view(group: &[&Rule]) -> app::FileGuardRuleView {
 }
 
 /// A new policy: on, every operation, reading included, stopping only the
-/// processes it will list (ADR 0522, ADR 0525).
+/// processes it will list (ADR 0023).
 fn new_rule_view() -> app::FileGuardRuleView {
     app::FileGuardRuleView {
         enabled: true,
@@ -1143,41 +1230,33 @@ fn new_rule_view() -> app::FileGuardRuleView {
     }
 }
 
-/// The default policy on this Mac (ADR 0525): the policy MSanta enforces
-/// here when there is one Muster can read, as an import adds it; otherwise
-/// a rule for each of [`DEFAULT_PATHS`], resolved as a typed path is,
-/// listing nobody yet (ADR 0522). A path this Mac cannot hold a rule for is
-/// left out. With the rules, what the page says about where they came from.
-fn default_rules(local: Option<&str>, resolve: &dyn Fn(&str) -> Resolved) -> (Vec<Rule>, String) {
-    if let Some(bytes) = local.and_then(|path| std::fs::read(path).ok())
-        && let Ok(imported) = import_into(&[], &bytes, resolve)
-        && !imported.rules.is_empty()
-    {
-        let mut note = vec![t!(
-            file_guard::DEFAULTS_FROM_MSANTA,
-            policies = imported.policies,
-            paths = imported.rules.len()
-        )];
-        note.extend(imported.skipped_notice());
-        return (imported.rules, sentences(&note));
+/// The default policy (ADR 0023): the rule set this Muster.app carries,
+/// added as an import adds it, so its paths move to this Mac's home folder
+/// and those this Mac cannot hold a rule for are named. A build that
+/// carries none, as GitHub's, has none. With the rules, what the page says
+/// about where they came from.
+fn default_rules(bundled: &[u8], resolve: &dyn Fn(&str) -> Resolved) -> (Vec<Rule>, String) {
+    if bundled.is_empty() {
+        return (Vec::new(), String::new());
     }
-    let rules = DEFAULT_PATHS
-        .iter()
-        .map(|path| {
-            let id = path
-                .rsplit('/')
-                .next()
-                .unwrap_or_default()
-                .trim_start_matches('.');
-            Rule::default_for(id.to_string(), resolve(path).path)
-        })
-        .filter_map(|rule| rule.normalize().ok())
-        .collect();
-    let rules = RuleSet::new(0, rules)
-        .normalize()
-        .map(|set| set.rules)
-        .unwrap_or_default();
-    (rules, String::new())
+    match import_into(&[], bundled, resolve) {
+        Ok(imported) => {
+            let mut note = Vec::new();
+            if !imported.rules.is_empty() {
+                note.push(t!(
+                    file_guard::DEFAULTS_FROM_BUILD,
+                    policies = imported.policies,
+                    paths = imported.rules.len()
+                ));
+            }
+            note.extend(imported.skipped_notice());
+            (imported.rules, sentences(&note))
+        }
+        Err(error) => (
+            Vec::new(),
+            t!(file_guard::DEFAULT_POLICY_UNREADABLE, error = error),
+        ),
+    }
 }
 
 /// What an import made of a policy file, merged into the draft.
@@ -1245,7 +1324,7 @@ fn rehome(path: &str, home: &str) -> String {
 }
 
 /// Adds the policies in `bytes` (an MSanta policy document or a Muster
-/// rule set, [`import_policy`]) to `draft` (ADR 0525). A policy replaces a
+/// rule set, [`import_policy`]) to `draft` (ADR 0023). A policy replaces a
 /// draft policy of the same name, and a path replaces a draft rule at the
 /// same path and scope; each path is resolved and checked as a typed one,
 /// with another account's home moved to this one's. What cannot be used
@@ -1391,12 +1470,25 @@ fn template_rule(
             message: t!(file_guard::UNKNOWN_OPERATION, key = key),
         })?);
     }
-    let list = |entries: &[app::FileGuardIdentityView], field| -> Result<Vec<Listed>, RuleError> {
-        entries
-            .iter()
-            .filter_map(|entry| listed_entry(entry, field, resolve))
-            .collect()
-    };
+    // Each entry's note, keyed as muster-fileguard keys it.
+    let mut notes = BTreeMap::new();
+    let mut list =
+        |entries: &[app::FileGuardIdentityView], field| -> Result<Vec<Listed>, RuleError> {
+            let mut listed = Vec::new();
+            for entry in entries {
+                let Some(entry_listed) = listed_entry(entry, field, resolve) else {
+                    continue;
+                };
+                let entry_listed = entry_listed?;
+                if !entry.note.trim().is_empty() {
+                    notes.insert(entry_listed.who.to_string(), entry.note.trim().to_string());
+                }
+                listed.push(entry_listed);
+            }
+            Ok(listed)
+        };
+    let refused = list(&typed.block, Field::Refused)?;
+    let allowed = list(&typed.allow, Field::Allowed)?;
     Ok(Rule {
         id: String::new(),
         policy: name,
@@ -1414,10 +1506,11 @@ fn template_rule(
         } else {
             Others::Allow
         },
-        refused: list(&typed.block, Field::Refused)?,
-        allowed: list(&typed.allow, Field::Allowed)?,
+        refused,
+        allowed,
         allow_platform_binaries: typed.allow_platform_binaries,
         note: typed.note.trim().to_string(),
+        notes,
     })
 }
 
@@ -1689,7 +1782,7 @@ fn volumes_below(path: &str) -> Vec<String> {
 /// only guard. The kernel names each one relative to the root of the
 /// process that mounted it, so a volume mounted from inside a chroot made
 /// before the extension started or before the rule existed shows under a
-/// shorter name and may be missed here (ADR 0378).
+/// shorter name and may be missed here (ADR 0023).
 #[cfg(target_os = "macos")]
 fn mount_points() -> Vec<String> {
     // SAFETY: with a null buffer getfsstat only counts the mounts.
@@ -1723,6 +1816,79 @@ fn mount_points() -> Vec<String> {
     Vec::new()
 }
 
+/// The extension's records folded by the program that made them (ADR
+/// 0023): an app's by its bundle (signing) ID, so its helpers fold in with
+/// it, any other program's by its path. The group with the newest record
+/// comes first, and each holds its records newest first.
+fn event_groups(events: &[EventRecord], now_ms: u64) -> Vec<app::FileGuardEventGroupView> {
+    let mut groups: Vec<app::FileGuardEventGroupView> = Vec::new();
+    let mut counts: Vec<(usize, usize)> = Vec::new();
+    for e in events.iter().rev() {
+        let key = if e.signing_id.is_empty() {
+            &e.process
+        } else {
+            &e.signing_id
+        };
+        let at = match groups.iter().position(|g| &g.key == key) {
+            Some(at) => at,
+            None => {
+                let app = app_bundle(&e.process);
+                groups.push(app::FileGuardEventGroupView {
+                    key: key.clone(),
+                    title: program_name(app.unwrap_or(&e.process)),
+                    process: e.process.clone(),
+                    signing_id: e.signing_id.clone(),
+                    app: app.unwrap_or_default().into(),
+                    time: ago(now_ms, e.unix_ms),
+                    ..Default::default()
+                });
+                counts.push((0, 0));
+                groups.len() - 1
+            }
+        };
+        let denied = e.decision == muster_fileguard::Decision::Deny;
+        if denied {
+            counts[at].0 += 1;
+        } else {
+            counts[at].1 += 1;
+        }
+        groups[at].events.push(app::FileGuardEventView {
+            time: ago(now_ms, e.unix_ms),
+            path: e.path.clone(),
+            operation: label(e.operation).into(),
+            process: e.process.clone(),
+            denied,
+            rule: e.rule.clone(),
+        });
+    }
+    for (group, (blocked, logged)) in groups.iter_mut().zip(counts) {
+        group.denied = blocked > 0;
+        let parts = [
+            (blocked > 0).then(|| t!(file_guard::GROUP_BLOCKED, count = blocked)),
+            (logged > 0).then(|| t!(file_guard::GROUP_LOGGED, count = logged)),
+        ];
+        group.summary = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    }
+    groups
+}
+
+/// The app bundle an executable runs from: the innermost `.app` above its
+/// `Contents` folder, so a helper app inside another is named for itself.
+fn app_bundle(process: &str) -> Option<&str> {
+    let end = process.rfind(".app/Contents/")? + ".app".len();
+    Some(&process[..end])
+}
+
+/// What Finder calls a program: an app's name without `.app`, or an
+/// executable's file name.
+fn program_name(path: &str) -> String {
+    let name = path
+        .rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or(path);
+    name.strip_suffix(".app").unwrap_or(name).to_string()
+}
+
 fn ago(now_ms: u64, then_ms: u64) -> String {
     let seconds = now_ms.saturating_sub(then_ms) / 1000;
     match seconds {
@@ -1748,7 +1914,7 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, action: app::FileGuardAction)
 }
 
 pub(super) fn effect_result(state: &mut State, ctx: &Ctx, step: Step, result: app::EffectResult) {
-    let request = state.file_guard.effect_result(step, &result);
+    let request = state.file_guard.effect_result(step, &result, &resolve_path);
     perform(state, ctx, request);
 }
 
@@ -1781,10 +1947,7 @@ fn perform(state: &mut State, ctx: &Ctx, request: Option<Request>) {
         }
         Some(Request::AccessProfile(profile)) => {
             // Downloads, where an administrator looks for a file to upload.
-            let folder = std::env::var_os("HOME")
-                .map(|home| Path::new(&home).join("Downloads"))
-                .filter(|folder| folder.is_dir())
-                .unwrap_or_else(std::env::temp_dir);
+            let folder = downloads();
             let path = folder.join(ACCESS_PROFILE_FILE);
             match write_profile(&path, &profile) {
                 // Shown, not opened: System Settings would only refuse it.
@@ -1800,6 +1963,24 @@ fn perform(state: &mut State, ctx: &Ctx, request: Option<Request>) {
                     );
                 }
                 Err(error) => state.file_guard.access_profile_failed(&error.to_string()),
+            }
+        }
+        Some(Request::Policy(rules)) => {
+            let folder = downloads();
+            let path = folder.join(POLICY_EXPORT_FILE);
+            match write_profile(&path, &rules) {
+                Ok(()) => {
+                    state.file_guard.policy_exported(&path);
+                    effect(
+                        state,
+                        ctx,
+                        EffectKind::Other,
+                        app::effect::Ef::OpenUrl(app::OpenUrl {
+                            url: file_url(&folder),
+                        }),
+                    );
+                }
+                Err(error) => state.file_guard.policy_export_failed(&error.to_string()),
             }
         }
         Some(Request::Profile(profile)) => {
@@ -1831,6 +2012,14 @@ fn perform(state: &mut State, ctx: &Ctx, request: Option<Request>) {
             Msg::FileGuardPoll
         });
     }
+}
+
+/// The user's Downloads folder, else the temporary folder.
+fn downloads() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .map(|home| Path::new(&home).join("Downloads"))
+        .filter(|folder| folder.is_dir())
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 /// Replaces the file atomically, readable by its owner alone: the rules
@@ -1881,6 +2070,7 @@ pub(crate) fn view(state: &State) -> Option<app::FileGuardView> {
 mod tests {
     use super::*;
     use app::file_guard_facts::Installed;
+    use muster_fileguard::{POLICY_FILE, POLICY_FILE_KEY};
     use muster_i18n::Key;
 
     fn act(action: Action) -> app::FileGuardAction {
@@ -1956,6 +2146,7 @@ mod tests {
             others: Others::Block,
             allowed: vec!["team:ABCDE12345".parse().unwrap()],
             allow_platform_binaries: false,
+            notes: Default::default(),
             refused: Vec::new(),
             note: String::new(),
         }
@@ -1977,6 +2168,37 @@ mod tests {
             .collect()
     }
 
+    /// The default policy a site build carries, exported on another Mac:
+    /// the coding agents' folders, every operation, nobody listed yet.
+    fn site_policy() -> Vec<u8> {
+        let inert = |id: &str, path: &str| Rule {
+            id: id.into(),
+            path: path.into(),
+            operations: Operation::ALL.to_vec(),
+            others: Others::Allow,
+            allowed: Vec::new(),
+            ..stored_rule()
+        };
+        RuleSet::new(
+            3,
+            vec![
+                inert("r1", "/Users/alice/.claude"),
+                inert("r2", "/Users/alice/.codex"),
+            ],
+        )
+        .normalize()
+        .unwrap()
+        .to_json()
+    }
+
+    /// Facts from a build that carries [`site_policy`].
+    fn site_build(facts: app::FileGuardFacts) -> app::FileGuardFacts {
+        app::FileGuardFacts {
+            default_policy: site_policy(),
+            ..facts
+        }
+    }
+
     /// An identity row as an editor fills it.
     fn row(kind: &str, team: &str, value: &str, tree: bool) -> app::FileGuardIdentityView {
         app::FileGuardIdentityView {
@@ -1984,6 +2206,7 @@ mod tests {
             team: team.into(),
             value: value.into(),
             tree,
+            note: String::new(),
         }
     }
 
@@ -2041,14 +2264,19 @@ mod tests {
         );
     }
 
-    /// Before the extension, the default policy is the draft; once a
-    /// process is listed it leaves as a profile, and the extension starts
-    /// under it (ADR 0522).
+    /// Before the extension, the default policy a site build carries is
+    /// the draft, moved to this Mac's home folder; once a process is listed
+    /// it leaves as a profile, and the extension starts under it (ADR
+    /// 0023).
     #[test]
     fn the_default_policy_installs_as_a_profile_before_the_extension() {
         let mut guard = FileGuard::default();
         guard.intent(&act(Action::Refresh), &home);
-        guard.effect_result(Step::Status, &answer(true, not_installed()));
+        guard.effect_result(
+            Step::Status,
+            &answer(true, site_build(not_installed())),
+            &home,
+        );
         let view = guard.view(0);
         assert_eq!(view.state, Phase::NotInstalled as i32);
         assert!(view.shows_rules && view.can_edit && !view.can_apply && !view.dirty);
@@ -2056,8 +2284,8 @@ mod tests {
             all_paths(&view),
             ["/Users/example/.claude", "/Users/example/.codex"]
         );
-        // With no MSanta policy here to start from, every operation of the
-        // processes still to be listed (ADR 0525).
+        // As exported: every operation, of the processes still to be
+        // listed.
         assert!(view.rules.iter().all(|r| {
             r.enabled
                 && !r.others_blocked
@@ -2069,14 +2297,17 @@ mod tests {
                 .summary
                 .contains(&t!(file_guard::REFUSES_NOBODY))
         );
-        assert_eq!(view.message, "");
+        assert_eq!(
+            view.message,
+            t!(file_guard::DEFAULTS_FROM_BUILD, policies = 2, paths = 2)
+        );
         assert_eq!(view.import_local_label, "");
         // Nothing to force until a process is listed.
         assert!(!view.can_install_profile);
         assert_eq!(guard.intent(&act(Action::InstallProfile), &home), None);
 
         // A bare team ID is a team.
-        edit(&mut guard, "claude", &home);
+        edit(&mut guard, "r1", &home);
         let mut typed = guard.view(0).editor.expect("the editor");
         typed.block = vec![row("team", "", "abcde12345", true)];
         save_rule(&mut guard, typed, &home);
@@ -2089,37 +2320,60 @@ mod tests {
         else {
             panic!("no profile");
         };
-        assert!(
-            String::from_utf8(profile)
-                .unwrap()
-                .contains("tree:team:ABCDE12345")
-        );
+        // The profile names the policy file; the rules go there.
+        let profile = String::from_utf8(profile).unwrap();
+        assert!(profile.contains(&format!("<key>{POLICY_FILE_KEY}</key>")));
+        assert!(profile.contains(POLICY_FILE));
+        assert!(!profile.contains("ABCDE12345"));
         assert_eq!(guard.view(0).message, t!(file_guard::PROFILE_OPENED_FIRST));
 
-        // The extension starts with the profile's rules in force.
-        let forced = with_status(running(ClientState::Running, guard.draft.clone()), |s| {
-            s.managed = true;
+        // The extension starts with the profile in place and the policy
+        // file seeded from the rules in force, none yet: the draft the
+        // profile was installed for is applied, which writes it there.
+        let started = with_status(running(ClientState::Running, Vec::new()), |s| {
+            s.policy_file = POLICY_FILE.into();
         });
-        guard.effect_result(Step::Status, &answer(true, forced));
+        let Some(Request::Effect(Step::Apply, rules)) =
+            guard.effect_result(Step::Status, &answer(true, started), &home)
+        else {
+            panic!("the draft was not applied");
+        };
+        let rules = RuleSet::parse(&rules).unwrap().rules;
+        assert_eq!(rules, guard.draft);
+        let applied = app::FileGuardFacts {
+            applied: true,
+            ..Default::default()
+        };
+        guard.effect_result(Step::Apply, &answer(true, applied), &home);
+        let in_file = with_status(running(ClientState::Running, rules), |s| {
+            s.policy_file = POLICY_FILE.into();
+        });
+        guard.effect_result(Step::Status, &answer(true, in_file), &home);
         let view = guard.view(0);
         assert_eq!(view.state, Phase::Active as i32);
         assert!(!view.dirty);
         assert_eq!(view.message, t!(file_guard::RULES_APPLIED));
-        assert_eq!(view.install_profile_label, t!(file_guard::UPDATE_PROFILE));
+        assert!(
+            view.detail
+                .contains(&t!(file_guard::POLICY_FILE, path = POLICY_FILE))
+        );
+        // Nothing left to install: the next change is an apply.
+        assert!(!view.can_install_profile);
+        assert!(!guard.wants_poll());
     }
 
     #[test]
     fn an_extension_without_rules_shows_the_default_policy_unapplied() {
         let mut guard = FileGuard::default();
         guard.intent(&act(Action::Refresh), &home);
-        let empty = running(ClientState::Running, Vec::new());
-        guard.effect_result(Step::Status, &answer(true, empty.clone()));
+        let empty = site_build(running(ClientState::Running, Vec::new()));
+        guard.effect_result(Step::Status, &answer(true, empty.clone()), &home);
         let view = guard.view(0);
         assert_eq!(view.rules.len(), 2);
         assert!(!view.dirty && !view.can_apply && !view.can_install_profile);
         // Rules in force replace it; removing them all is a change.
         let rules = running(ClientState::Running, vec![stored_rule()]);
-        guard.effect_result(Step::Status, &answer(true, rules));
+        guard.effect_result(Step::Status, &answer(true, rules), &home);
         assert_eq!(guard.view(0).rules.len(), 1);
         guard.intent(
             &app::FileGuardAction {
@@ -2135,7 +2389,7 @@ mod tests {
         assert_eq!(guard.view(0).rules.len(), 1);
         // A profile that forces no rules is shown as it is.
         let forced = with_status(empty, |s| s.managed = true);
-        guard.effect_result(Step::Status, &answer(true, forced));
+        guard.effect_result(Step::Status, &answer(true, forced), &home);
         assert!(guard.view(0).rules.is_empty());
     }
 
@@ -2210,7 +2464,7 @@ mod tests {
         );
         assert!(guard.view(0).busy);
         assert_eq!(
-            guard.effect_result(Step::Status, &answer(true, facts)),
+            guard.effect_result(Step::Status, &answer(true, facts), &home),
             None
         );
         guard
@@ -2218,7 +2472,7 @@ mod tests {
 
     /// The draft leaves as a profile that forces it; the page waits for
     /// the extension to report it forced and then offers only a newer
-    /// profile (ADR 0501).
+    /// profile (ADR 0023).
     #[test]
     fn the_draft_installs_as_a_profile_the_extension_then_forces() {
         let mut guard = refreshed(running(ClientState::Running, Vec::new()));
@@ -2235,24 +2489,31 @@ mod tests {
             panic!("no profile");
         };
         let profile = String::from_utf8(profile).unwrap();
-        assert!(profile.contains("<key>FileAccessPolicy</key>"));
-        assert!(profile.contains("/Users/example/Contracts"));
+        assert!(profile.contains(&format!("<key>{POLICY_FILE_KEY}</key>")));
+        assert!(!profile.contains("/Users/example/Contracts"));
         assert_eq!(guard.view(0).message, t!(file_guard::PROFILE_OPENED));
         // Waiting for the extension to read it, though the page is active.
         assert!(guard.wants_poll());
 
-        let forced = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
-            s.managed = true;
+        // The extension seeded the policy file with the rules in force,
+        // which are the draft: nothing to apply.
+        let in_file = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
+            s.policy_file = POLICY_FILE.into();
         });
-        guard.effect_result(Step::Status, &answer(true, forced));
+        assert_eq!(
+            guard.effect_result(Step::Status, &answer(true, in_file), &home),
+            None
+        );
         assert!(!guard.wants_poll());
         let view = guard.view(0);
         assert_eq!(view.message, t!(file_guard::RULES_APPLIED));
-        assert!(view.detail.contains(&t!(file_guard::MANAGED)));
-        assert_eq!(view.install_profile_label, t!(file_guard::UPDATE_PROFILE));
-        assert!(view.can_edit && view.can_install_profile);
+        assert!(
+            view.detail
+                .contains(&t!(file_guard::POLICY_FILE, path = POLICY_FILE))
+        );
+        assert!(view.can_edit && !view.can_install_profile);
 
-        // A change to forced rules goes out as a newer profile, never an apply.
+        // A change is an apply, which the extension writes to the file.
         guard.intent(
             &app::FileGuardAction {
                 action: Action::Remove as i32,
@@ -2261,9 +2522,51 @@ mod tests {
             },
             &same,
         );
-        assert!(guard.view(0).dirty);
-        assert!(!guard.view(0).can_apply);
+        assert!(guard.view(0).dirty && guard.view(0).can_apply);
+        assert!(matches!(
+            guard.intent(&act(Action::Apply), &same),
+            Some(Request::Effect(Step::Apply, _))
+        ));
+    }
+
+    /// A profile of an earlier build carries the rules itself: a change goes
+    /// out as the profile that names the policy file, never an apply.
+    #[test]
+    fn rules_an_earlier_profile_carries_change_by_updating_the_profile() {
+        let forced = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
+            s.managed = true;
+        });
+        let mut guard = refreshed(forced.clone());
+        let view = guard.view(0);
+        assert!(view.detail.contains(&t!(file_guard::MANAGED)));
+        assert_eq!(view.install_profile_label, t!(file_guard::UPDATE_PROFILE));
+        assert!(view.can_edit && view.can_install_profile && !view.can_apply);
         assert_eq!(guard.intent(&act(Action::Apply), &same), None);
+
+        // Not while the enabled extension is another build's: one of an
+        // earlier build would drop the rules of a profile it cannot read.
+        let older = app::FileGuardFacts {
+            installed: vec![Installed {
+                version: "160".into(),
+                ..installed(true, false)
+            }],
+            ..forced
+        };
+        let guard = refreshed(older);
+        assert!(!guard.view(0).can_install_profile);
+
+        // A policy file the extension does not write only reads.
+        let elsewhere = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
+            s.managed = true;
+            s.policy_file = "/Library/Managed/policy.plist".into();
+        });
+        let guard = refreshed(elsewhere);
+        let view = guard.view(0);
+        assert!(view.detail.contains(&t!(
+            file_guard::POLICY_FILE_MANAGED,
+            path = "/Library/Managed/policy.plist"
+        )));
+        assert!(!view.can_install_profile && !view.can_apply);
     }
 
     #[test]
@@ -2321,7 +2624,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            guard.effect_result(Step::Activate, &answer(true, needs_approval)),
+            guard.effect_result(Step::Activate, &answer(true, needs_approval), &home),
             Some(Request::Effect(Step::Status, Vec::new()))
         );
         guard.effect_result(
@@ -2337,6 +2640,7 @@ mod tests {
                     ..Default::default()
                 },
             ),
+            &home,
         );
         let view = guard.view(0);
         assert_eq!(view.state, Phase::AwaitingApproval as i32);
@@ -2357,6 +2661,7 @@ mod tests {
         guard.effect_result(
             Step::Status,
             &answer(true, running(ClientState::NotPermitted, Vec::new())),
+            &home,
         );
         let view = guard.view(0);
         assert_eq!(view.state, Phase::NeedsFullDiskAccess as i32);
@@ -2372,6 +2677,7 @@ mod tests {
         guard.effect_result(
             Step::Status,
             &answer(true, running(ClientState::Running, vec![stored_rule()])),
+            &home,
         );
         let view = guard.view(0);
         assert_eq!(view.state, Phase::Active as i32);
@@ -2427,7 +2733,7 @@ mod tests {
             .encode_to_vec(),
             ..Default::default()
         };
-        guard.effect_result(Step::Activate, &refused);
+        guard.effect_result(Step::Activate, &refused, &home);
         guard.effect_result(
             Step::Status,
             &answer(
@@ -2439,6 +2745,7 @@ mod tests {
                     ..Default::default()
                 },
             ),
+            &home,
         );
         let view = guard.view(0);
         assert_eq!(view.state, Phase::Error as i32);
@@ -2559,7 +2866,7 @@ mod tests {
         let editor = guard.view(0).editor.expect("a new rule's editor");
         assert!(editor.paths.is_empty());
         // A new policy stops only the processes it lists, in everything
-        // they do there (ADR 0522, ADR 0525).
+        // they do there (ADR 0023).
         assert!(!editor.others_blocked);
         assert_eq!(editor.operations.len(), Operation::ALL.len());
 
@@ -2644,7 +2951,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            guard.effect_result(Step::Apply, &answer(true, applied)),
+            guard.effect_result(Step::Apply, &answer(true, applied), &home),
             Some(Request::Effect(Step::Status, Vec::new()))
         );
         assert!(!guard.view(0).dirty);
@@ -2669,11 +2976,12 @@ mod tests {
             error: "cannot store rules".into(),
             ..Default::default()
         };
-        guard.effect_result(Step::Apply, &refused);
+        guard.effect_result(Step::Apply, &refused, &home);
         // The status that follows does not overwrite unsent edits.
         guard.effect_result(
             Step::Status,
             &answer(true, running(ClientState::Running, vec![stored_rule()])),
+            &home,
         );
         let view = guard.view(0);
         assert!(view.dirty && view.rules.is_empty());
@@ -2685,42 +2993,88 @@ mod tests {
     }
 
     #[test]
-    fn recent_records_are_shown_newest_first() {
+    fn recent_records_fold_by_the_program_that_made_them() {
         let mut facts = running(ClientState::Running, vec![stored_rule()]);
         let mut status = ExtensionStatus::parse(&facts.status).unwrap();
-        for (i, decision) in [
-            muster_fileguard::Decision::Audit,
-            muster_fileguard::Decision::Deny,
+        let app = "/Applications/Example.app/Contents/MacOS/Example";
+        let helper = "/Applications/Example.app/Contents/Frameworks/Example Helper.app/Contents/MacOS/Helper";
+        for (i, (decision, process, signing_id)) in [
+            (muster_fileguard::Decision::Audit, "/bin/rm", ""),
+            (muster_fileguard::Decision::Deny, app, "com.example.app"),
+            (muster_fileguard::Decision::Deny, "/bin/rm", ""),
+            (muster_fileguard::Decision::Audit, helper, "com.example.app"),
+            (muster_fileguard::Decision::Deny, app, "com.example.app"),
         ]
         .into_iter()
         .enumerate()
         {
             status.events.push(muster_fileguard::EventRecord {
-                unix_ms: 1_000_000 + i as u64 * 120_000,
+                unix_ms: 1_000_000 + i as u64 * 60_000,
                 decision,
                 operation: Operation::Delete,
                 path: format!("/Users/example/Contracts/{i}"),
-                process: "/bin/rm".into(),
-                signing_id: "com.apple.rm".into(),
+                process: process.into(),
+                signing_id: signing_id.into(),
                 team_id: String::new(),
                 pid: 7,
                 rule: "r1".into(),
             });
         }
         facts.status = status.to_json();
-        let view = refreshed(facts).view(1_000_000 + 180_000);
-        assert_eq!(view.events.len(), 2);
-        assert!(view.events[0].denied);
+        let view = refreshed(facts).view(1_000_000 + 300_000);
+        let groups = &view.event_groups;
+        assert_eq!(groups.len(), 2, "{groups:?}");
+
+        let example = &groups[0];
+        assert_eq!(example.key, "com.example.app");
+        assert_eq!(example.title, "Example");
+        assert_eq!(example.app, "/Applications/Example.app");
+        assert_eq!(example.process, app);
+        assert!(example.denied);
+        assert_eq!(example.time, t!(file_guard::MINUTES_AGO, minutes = 1));
         assert_eq!(
-            view.events[0].time,
-            t!(file_guard::MINUTES_AGO, minutes = 1)
+            example.summary,
+            format!(
+                "{} · {}",
+                t!(file_guard::GROUP_BLOCKED, count = 2),
+                t!(file_guard::GROUP_LOGGED, count = 1)
+            )
         );
-        assert_eq!(view.events[0].process, "/bin/rm (com.apple.rm)");
-        assert_eq!(view.events[0].operation, t!(file_guard::OP_DELETE));
+        let paths: Vec<_> = example.events.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(
-            view.events[1].time,
-            t!(file_guard::MINUTES_AGO, minutes = 3)
+            paths,
+            [
+                "/Users/example/Contracts/4",
+                "/Users/example/Contracts/3",
+                "/Users/example/Contracts/1"
+            ]
         );
+        assert_eq!(
+            example.events[1].process, helper,
+            "a helper folds in by its ID"
+        );
+        assert!(!example.events[1].denied);
+        assert_eq!(example.events[0].operation, t!(file_guard::OP_DELETE));
+
+        let rm = &groups[1];
+        assert_eq!((rm.key.as_str(), rm.title.as_str()), ("/bin/rm", "rm"));
+        assert!(rm.app.is_empty());
+        assert_eq!(rm.events.len(), 2);
+        assert_eq!(rm.time, t!(file_guard::MINUTES_AGO, minutes = 3));
+        assert_eq!(rm.events[1].time, t!(file_guard::MINUTES_AGO, minutes = 5));
+    }
+
+    #[test]
+    fn a_program_is_named_for_its_own_app() {
+        let helper = "/Applications/A.app/Contents/Frameworks/B Helper.app/Contents/MacOS/B";
+        assert_eq!(
+            app_bundle(helper),
+            Some("/Applications/A.app/Contents/Frameworks/B Helper.app")
+        );
+        assert_eq!(program_name(app_bundle(helper).unwrap()), "B Helper");
+        assert_eq!(app_bundle("/usr/bin/cat"), None);
+        assert_eq!(program_name("/usr/bin/cat"), "cat");
+        assert_eq!(app_bundle("/Applications/Odd.app"), None);
     }
 
     #[test]
@@ -2982,6 +3336,7 @@ mod tests {
             others: Others::Block,
             allowed: vec!["team:ABCDE12345".parse().unwrap()],
             allow_platform_binaries: true,
+            notes: Default::default(),
             refused: vec!["tree:team:ZZZZZ99999".parse().unwrap()],
             note: "shared drafts".into(),
         };
@@ -3209,7 +3564,7 @@ mod tests {
     }
 
     /// One policy keeps several paths; the page edits and removes it as
-    /// one, and the extension stores a rule per path (ADR 0525).
+    /// one, and the extension stores a rule per path (ADR 0023).
     #[test]
     fn a_policy_protects_several_paths_and_is_changed_as_one() {
         let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
@@ -3310,8 +3665,63 @@ mod tests {
         assert_eq!(guard.view(0).rules.len(), 1);
     }
 
+    /// Each list entry keeps the note typed for it, on every path of its
+    /// policy; an entry taken off a list takes its note with it.
+    #[test]
+    fn list_entries_keep_their_notes() {
+        let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
+        edit(&mut guard, "", &home);
+        let mut typed = guard.view(0).editor.unwrap();
+        typed.paths = [at("~/Agents"), at("~/Notes")].concat();
+        typed.others_blocked = true;
+        let noted = |note: &str, entry| app::FileGuardIdentityView {
+            note: note.into(),
+            ..entry
+        };
+        typed.block = vec![noted(" Helper ", row("team", "", "ZZZZZ99999", true))];
+        typed.allow = vec![
+            noted("ChatGPT", row("team", "", "ABCDE12345", true)),
+            row("path", "", "/usr/libexec/sshd-session", true),
+        ];
+        save_rule(&mut guard, typed, &home);
+        let view = guard.view(0);
+        assert!(view.editor.is_none(), "{}", view.editor_error);
+        let notes = |list: &[app::FileGuardIdentityView]| {
+            list.iter()
+                .map(|e| (e.value.clone(), e.note.clone()))
+                .collect::<Vec<_>>()
+        };
+        let policy = &view.rules[1];
+        assert_eq!(
+            notes(&policy.block),
+            [("ZZZZZ99999".into(), "Helper".into())]
+        );
+        assert_eq!(
+            notes(&policy.allow),
+            [
+                ("ABCDE12345".to_string(), "ChatGPT".to_string()),
+                ("/usr/libexec/sshd-session".into(), String::new()),
+            ]
+        );
+        assert_eq!(guard.draft.len(), 3);
+        for rule in &guard.draft[1..] {
+            assert_eq!(rule.notes["team:ABCDE12345"], "ChatGPT");
+            assert_eq!(rule.notes["team:ZZZZZ99999"], "Helper");
+        }
+
+        edit(&mut guard, &policy.id, &home);
+        let mut typed = guard.view(0).editor.unwrap();
+        assert_eq!(typed.allow[0].note, "ChatGPT");
+        typed.allow.remove(0);
+        save_rule(&mut guard, typed, &home);
+        assert!(guard.view(0).editor.is_none());
+        for rule in &guard.draft[1..] {
+            assert_eq!(rule.notes.keys().collect::<Vec<_>>(), ["team:ZZZZZ99999"]);
+        }
+    }
+
     /// An MSanta policy joins the draft as a policy, at this account's
-    /// home; what Muster cannot keep here is named (ADR 0525).
+    /// home; what Muster cannot keep here is named (ADR 0023).
     #[test]
     fn an_msanta_policy_is_imported_into_the_draft() {
         let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
@@ -3378,10 +3788,11 @@ mod tests {
         assert!(sent.rules[0].uses_tree());
     }
 
-    /// With MSanta's policy on this Mac, the default policy is it, not yet
-    /// applied, and it can be imported again (ADR 0525).
+    /// A build that carries no default policy, as GitHub's, starts with
+    /// none, even with MSanta's policy on this Mac: that is offered as an
+    /// import (ADR 0023).
     #[test]
-    fn the_default_policy_is_msanta_s_when_this_mac_has_one() {
+    fn a_build_without_a_default_policy_starts_empty() {
         let dir = tempfile::tempdir().unwrap();
         let local = dir.path().join("consumer-policy.json");
         std::fs::write(&local, MSANTA).unwrap();
@@ -3395,38 +3806,78 @@ mod tests {
         };
         let mut guard = FileGuard::default();
         guard.intent(&act(Action::Refresh), &resolve);
-        guard.effect_result(Step::Status, &answer(true, not_installed()));
+        guard.effect_result(Step::Status, &answer(true, not_installed()), &resolve);
         let view = guard.view(0);
-        assert!(!view.dirty);
-        assert_eq!(view.rules.len(), 1, "{:?} {}", view.rules, view.message);
-        assert_eq!(view.rules[0].name, "Agents");
+        assert!(view.rules.is_empty() && !view.dirty && view.can_edit);
+        assert_eq!(view.message, "");
+        assert!(!view.can_export_policy);
         assert_eq!(view.import_local_label, t!(file_guard::IMPORT_LOCAL));
-        assert_eq!(
-            view.message,
-            sentences(&[
-                t!(file_guard::DEFAULTS_FROM_MSANTA, policies = 1, paths = 2),
-                t!(
-                    file_guard::IMPORT_SKIPPED,
-                    items = t!(
-                        file_guard::MISSING_FOLDER,
-                        path = "/Users/example/Missing/notes.txt"
-                    )
-                )
-            ])
-        );
-        // Forced first as a profile, because it stops processes.
-        assert!(view.can_install_profile);
 
-        // Imported again from this Mac: the same policy, replaced.
         import(&mut guard, b"", &resolve);
         let view = guard.view(0);
         assert_eq!(view.rules.len(), 1);
+        assert_eq!(view.rules[0].name, "Agents");
         assert!(
             view.message
                 .starts_with(&t!(file_guard::IMPORTED, policies = 1, paths = 2)),
             "{}",
             view.message
         );
+
+        // A default policy this build cannot read is named, not guessed.
+        let mut guard = FileGuard::default();
+        let broken = app::FileGuardFacts {
+            default_policy: b"{".to_vec(),
+            ..not_installed()
+        };
+        guard.effect_result(Step::Status, &answer(true, broken), &home);
+        let view = guard.view(0);
+        assert!(view.rules.is_empty());
+        assert!(
+            view.message
+                .starts_with(&t!(file_guard::DEFAULT_POLICY_UNREADABLE, error = "")),
+            "{}",
+            view.message
+        );
+    }
+
+    /// The rules shown export as a rule set, which a site build carries as
+    /// its default policy: another Mac reads it back, in its own home
+    /// folder, notes included (ADR 0023).
+    #[test]
+    fn the_rules_shown_export_as_another_mac_s_default_policy() {
+        let mut noted = stored_rule();
+        noted.path = "/Users/alice/Contracts".into();
+        noted
+            .notes
+            .insert("team:ABCDE12345".into(), "Example Corp (Editor)".into());
+        let mut guard = refreshed(running(ClientState::Running, vec![noted]));
+        assert!(guard.view(0).can_export_policy);
+        let Some(Request::Policy(exported)) = guard.intent(&act(Action::ExportPolicy), &same)
+        else {
+            panic!("nothing exported");
+        };
+        assert_eq!(RuleSet::parse(&exported).unwrap().rules, guard.draft);
+
+        let mut other = FileGuard::default();
+        let facts = app::FileGuardFacts {
+            default_policy: exported,
+            ..not_installed()
+        };
+        other.effect_result(Step::Status, &answer(true, facts), &home);
+        let view = other.view(0);
+        assert_eq!(all_paths(&view), ["/Users/example/Contracts"]);
+        assert_eq!(
+            view.rules[0].allow[0].note, "Example Corp (Editor)",
+            "{:?}",
+            view.rules[0]
+        );
+        assert!(!view.dirty);
+
+        // Nothing to export while the editor is open.
+        edit(&mut guard, "", &same);
+        assert!(!guard.view(0).can_export_policy);
+        assert_eq!(guard.intent(&act(Action::ExportPolicy), &same), None);
     }
 
     #[test]

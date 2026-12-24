@@ -1,4 +1,4 @@
-// The menu bar panel's content (ADR 0437 §7, menu-bar-ui §3 and §6): a
+// The menu bar panel's content (archived ADR 0437 §7, menu-bar-ui §3 and §6): a
 // fixed header, one scroll view with the sections in their fixed order, and
 // a fixed footer. Rust orders, caps and counts every list; the view draws
 // them as they come and filters nothing.
@@ -381,7 +381,7 @@ struct SessionsSection: View {
 }
 
 /// A session: the whole row opens it in the main window. A WORKING row
-/// shows its tokens and clock, and says them (ADR 0411).
+/// shows its tokens and clock, and says them (ADR 0010).
 struct MenuSessionRowView: View {
     let row: Muster_App_MenuSessionRow
     var focus: FocusState<PanelFocusID?>.Binding
@@ -592,7 +592,7 @@ enum PanelGlyphs {
     }
 
     /// A session's glyph: a question for NEEDS_*, a static ring for WORKING
-    /// (ADR 0411: nothing spins).
+    /// (ADR 0010: nothing spins).
     static func session(_ kind: Muster_App_MenuSessionKind) -> (symbol: String, role: MusterColorRole) {
         switch kind {
         case .menuSessionNeedsApproval, .menuSessionSubagentNeedsYou: ("questionmark.circle", .attention)

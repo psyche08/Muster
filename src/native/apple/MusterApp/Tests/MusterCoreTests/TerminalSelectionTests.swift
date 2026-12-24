@@ -62,7 +62,7 @@ final class TerminalSelectionTests: XCTestCase {
         XCTAssertEqual(layout.column(ofCharacter: 3), 3)
         XCTAssertEqual(layout.column(ofCharacter: 6), 6, "past the text each character is one blank cell")
         XCTAssertEqual(layout.width(ofCharacter: 0), 2)
-        // No widths (a core from before ADR 0376): one cell per character.
+        // No widths (a core from before archived ADR 0376): one cell per character.
         XCTAssertEqual(TerminalRowLayout(text: "中a", cellWidths: []).columns, [0, 1])
         XCTAssertEqual(TerminalRowLayout(text: "a✓", cellWidths: []).cells, 2)
     }

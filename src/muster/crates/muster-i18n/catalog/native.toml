@@ -1,5 +1,5 @@
 # Creating a desktop (Code mode) session in a Mac app (update/native_create.rs,
-# ADR 0150, ADR 0412).
+# ADR 0007, ADR 0018).
 
 [choose_host_app_directory_message]
 en = "Choose an available Mac, an app, an absolute directory and a first message"

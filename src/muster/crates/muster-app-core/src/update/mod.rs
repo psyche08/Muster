@@ -40,6 +40,7 @@ pub(crate) mod desk;
 mod desktop_chats;
 mod desktop_session;
 pub(crate) mod device_blackout;
+mod end_process;
 pub(crate) mod file_guard;
 mod files;
 pub(crate) mod handoff;
@@ -60,7 +61,6 @@ mod side_chat;
 mod terminals;
 #[cfg(test)]
 mod tests;
-mod vision;
 pub(crate) mod voice;
 
 pub(crate) use agents::flush_chat_cache;
@@ -90,7 +90,7 @@ pub enum Msg {
     UpdateLease(Result<crate::desktop_update::Lease, crate::desktop_update::LeaseError>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     UpdateTick(u64),
-    /// The phone download page's published build (ADR 0417).
+    /// The phone download page's published build (ADR 0021).
     AppUpdateChecked(Result<crate::app_update::Release, String>),
     BrowserStatus {
         device: String,
@@ -114,18 +114,22 @@ pub enum Msg {
         what: &'static str,
         result: Result<Option<v1::NetworkStatus>, Error>,
     },
-    /// A problem report prepared for review (ADR 0391).
+    /// A problem report prepared for review (ADR 0022).
     ReportPrepared {
         seq: u64,
         device: String,
         result: Result<v1::ReportPrepared, Error>,
     },
-    /// A problem report filed, or why not (ADR 0391).
+    /// A problem report filed, or why not (ADR 0022).
     ReportFiled {
         seq: u64,
         result: Result<v1::ReportFiled, Error>,
     },
-    /// A folder listing for the new-session form (ADR 0389).
+    NewSessionPlaces {
+        seq: u64,
+        result: Result<new_session::SessionPlaces, Error>,
+    },
+    /// A folder listing for the new-session form (ADR 0020).
     NewSessionListed {
         seq: u64,
         device: String,
@@ -199,11 +203,10 @@ pub enum Msg {
         message: Vec<u8>,
     },
     Multica(Result<v1::MulticaStatus, Error>),
-    Vision(Result<v1::VisionStatus, Error>),
     /// An AX agent request's answer, and after a failed change the
     /// settings as musterd then holds them.
     AxAgent(Result<v1::AxAgentStatus, Error>, Option<v1::AxAgentStatus>),
-    /// Time to ask the file protection extension again (ADR 0378).
+    /// Time to ask the file protection extension again (ADR 0023).
     FileGuardPoll,
     VoiceInput(Result<v1::VoiceInputStatus, Error>),
     Transcript {
@@ -244,7 +247,7 @@ pub enum Msg {
         device: String,
         result: Result<v1::AgentSessionPage, Error>,
     },
-    /// Sharing's status from the desk watch `epoch` (ADR 0436).
+    /// Sharing's status from the desk watch `epoch` (ADR 0017).
     Desk {
         epoch: u64,
         status: Box<v1::DeskStatus>,
@@ -263,7 +266,7 @@ pub enum Msg {
         quit: u64,
         result: Result<Box<v1::DeskStatus>, Error>,
     },
-    /// This Mac's displays from the monitors watch `epoch` (ADR 0436).
+    /// This Mac's displays from the monitors watch `epoch` (ADR 0017).
     Monitors {
         epoch: u64,
         status: Box<v1::MonitorsStatus>,
@@ -285,7 +288,7 @@ pub enum Msg {
         result: Result<Box<v1::MonitorsStatus>, Error>,
     },
     /// An arrangement Apply's answer for draft `draft`; `conflict` when
-    /// musterd refused it because the layout changed (ADR 0436 §10).
+    /// musterd refused it because the layout changed (archived ADR 0436 §10).
     DeskApplied {
         draft: u64,
         conflict: bool,
@@ -295,7 +298,7 @@ pub enum Msg {
         epoch: u64,
         windows: Vec<app::SubscriptionWindow>,
     },
-    /// The menu bar's ambient feed (ADR 0435): its own path, so a reload of
+    /// The menu bar's ambient feed (ADR 0017): its own path, so a reload of
     /// the main list never drops it. `menu_epoch` names the feed watch.
     MenuCatalog {
         device: String,
@@ -315,7 +318,7 @@ pub enum Msg {
         session: String,
         earlier: bool,
         reset: bool,
-        /// The page came from a server that pages outlines (ADR 0160).
+        /// The page came from a server that pages outlines (ADR 0010).
         outline: bool,
         result: Result<(Vec<v1::AgentMessage>, bool), Error>,
     },
@@ -392,7 +395,7 @@ pub enum Msg {
         token: CancellationToken,
         device: String,
         session: String,
-        event: v1::agent_event::Ev,
+        event: Box<v1::agent_event::Ev>,
     },
     WatchEnded {
         what: &'static str,
@@ -522,7 +525,6 @@ pub fn init(state: &mut State, ctx: &Ctx) {
     load_basics(state, ctx);
     multica::request(state, ctx, v1::MulticaRequest::default());
     multica::start_discovery(state, ctx);
-    vision::request(state, ctx, v1::VisionRequest::default());
     ax_agent::request(state, ctx, v1::AxAgentRequest::default());
     voice::request(state, ctx, v1::VoiceInputRequest::default());
     app_update::launch(state, ctx);
@@ -588,10 +590,9 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             }
         }
         It::Multica(request) => multica::request(state, ctx, request),
-        It::Vision(request) => vision::request(state, ctx, request),
         It::AxAgent(request) => ax_agent::request(state, ctx, request),
         It::FileGuard(action) => file_guard::intent(state, ctx, action),
-        // Display only: every later render uses it (ADR 0412).
+        // Display only: every later render uses it (ADR 0018).
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
         It::VoiceInput(request) => voice::request(state, ctx, request),
         It::VoiceTranscribe(t) => voice::transcribe(state, ctx, t),
@@ -673,6 +674,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::ResolveAgentSend(r) => send_recovery::resolve(state, ctx, r),
         It::AgentRespond(r) => agents::intent_agent_respond(state, ctx, r),
         It::AgentInterrupt(_) => agents::intent_agent_interrupt(state, ctx),
+        It::AgentEndProcess(a) => end_process::intent(state, ctx, a),
         It::AgentLoadEarlier(load) => agents::intent_agent_load_earlier(state, ctx, load),
         It::AgentLoadWork(load) => agents::intent_agent_load_work(state, ctx, &load.block),
         It::OpenTerminals(r) => terminals::intent_open_terminals(state, ctx, r),
@@ -685,7 +687,10 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::TerminalCreate(c) => terminals::intent_terminal_create(state, ctx, c),
         It::TerminalResize(r) => terminals::intent_terminal_resize(state, ctx, r),
         It::OpenFiles(o) => open_files(state, ctx, o.path),
-        It::OpenFile(o) => open_file(state, ctx, o.path),
+        It::OpenFile(o) => match o.image {
+            Some(image) => files::open_image(state, ctx, image, o.preview),
+            None => open_file(state, ctx, o.path),
+        },
         It::OpenChange(o) => open_change(state, o),
         It::OpenFileLink(o) => files::intent_open_file_link(state, ctx, o),
         It::OpenGit(o) => open_git(state, ctx, o.diff_commit),
@@ -811,7 +816,6 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
             multica::request(state, ctx, v1::MulticaRequest::default());
         }
         if screen == Screen::Settings {
-            vision::request(state, ctx, v1::VisionRequest::default());
             ax_agent::request(state, ctx, v1::AxAgentRequest::default());
             voice::request(state, ctx, v1::VoiceInputRequest::default());
         }
@@ -878,7 +882,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::BrowserResult { device, result } => network::msg_browser_result(state, device, result),
         Msg::Policy(Ok(policy)) => {
             // Sharing is written through DeskRequest, not the Access page:
-            // a change to it alone keeps an open allowlist draft (ADR 0436).
+            // a change to it alone keeps an open allowlist draft (ADR 0017).
             let access = |p: &v1::Policy| v1::Policy {
                 desk: None,
                 ..p.clone()
@@ -1037,8 +1041,10 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         ),
         Msg::MulticaPage { generation, result } => multica::apply_page(state, generation, result),
         Msg::Multica(result) => multica::apply_result(state, result),
-        Msg::Vision(result) => vision::apply_result(state, result),
-        Msg::AxAgent(result, now) => ax_agent::apply_result(state, result, now),
+        Msg::AxAgent(result, now) => {
+            ax_agent::apply_result(state, result, now);
+            ax_agent::fill_from_gateway(state, ctx);
+        }
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
         Msg::VoiceInput(result) => voice::apply_result(state, result),
         Msg::Transcript {
@@ -1237,7 +1243,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             session,
             event,
-        } => agents::msg_agent_event(state, ctx, token, device, session, event),
+        } => agents::msg_agent_event(state, ctx, token, device, session, *event),
         Msg::WatchEnded {
             what,
             device,
@@ -1255,6 +1261,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             result,
         } => report::prepared(state, seq, device, result),
         Msg::ReportFiled { seq, result } => report::filed(state, seq, result),
+        Msg::NewSessionPlaces { seq, result } => new_session::refreshed(state, seq, result),
         Msg::NewSessionListed {
             seq,
             device,

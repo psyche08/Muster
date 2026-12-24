@@ -5,7 +5,9 @@ namespace Muster.Windows;
 
 internal static class AgentRowMenu
 {
-    public static void Populate(ContextMenuStrip menu, AgentCatalogRow row, Action<Intent> send)
+    // `confirmEnd` asks before End process (ADR 0008), since this menu has no owner window. It gets the row key
+    // captured here and answers true only when the user confirmed and Rust still offers End for that key (ADR 0019).
+    public static void Populate(ContextMenuStrip menu, AgentCatalogRow row, Action<Intent> send, Func<string, bool> confirmEnd)
     {
         void Item(string label, Intent intent, bool enabled)
         {
@@ -25,5 +27,15 @@ internal static class AgentRowMenu
         if (row.Session.ParentSessionId.Length > 0)
             Item(L.T("chat_open_parent"), new() { OpenAgent = new()
                 { Session = row.Session.ParentSessionId, DeviceId = row.Session.DeviceId } }, true);
+        if (row.CanEndProcess)
+        {
+            string key = row.Key;
+            var end = new ToolStripMenuItem(L.T("agent_end_process"));
+            end.Click += (_, _) =>
+            {
+                if (confirmEnd(key)) send(new() { AgentEndProcess = new() { RowKey = key } });
+            };
+            menu.Items.Add(end);
+        }
     }
 }

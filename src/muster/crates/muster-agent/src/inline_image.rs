@@ -6,12 +6,87 @@ use sha2::{Digest, Sha256};
 use std::io::{Cursor, Read};
 use std::path::{Component, Path};
 
-pub(crate) const INPUT_LIMIT: usize = 12 * 1024 * 1024;
+use crate::model::Preview;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+pub(crate) const INPUT_LIMIT: usize = muster_proto::attachments::IMAGE_LIMIT;
 pub(crate) const MAX_PREVIEWS: usize = 8;
 const JPEG_LIMIT: usize = 16 * 1024;
 pub(crate) const UNAVAILABLE: &str = "Image preview unavailable";
 
-fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+// Bounded, process-local source snapshots. Access always goes through a
+// message freshly resolved by the service, never through a client hash alone.
+struct Source {
+    preview: Preview,
+    data: Arc<[u8]>,
+}
+static RECENT: Mutex<VecDeque<Source>> = Mutex::new(VecDeque::new());
+const BUDGET: usize = 48 << 20;
+
+// During a cold projection retain only the requested source, even if a
+// later image in the same history would evict it before poll() returns.
+type PendingRead = (Preview, Option<Arc<[u8]>>);
+thread_local! {
+    static READING: std::cell::RefCell<Option<PendingRead>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn recover(preview: Preview, read: impl FnOnce()) -> Option<Arc<[u8]>> {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            READING.take();
+        }
+    }
+    let _clear = Clear;
+    READING.set(Some((preview, None)));
+    read();
+    READING.take()?.1
+}
+
+fn remember(preview: &Preview, bytes: &[u8]) {
+    if READING.with_borrow(|read| read.as_ref().is_some_and(|(p, _)| p != preview)) {
+        return;
+    }
+    let data: Arc<[u8]> = bytes.into();
+    READING.with_borrow_mut(|read| {
+        if let Some((_, captured)) = read {
+            *captured = Some(data.clone());
+        }
+    });
+    let mut recent = RECENT.lock().unwrap();
+    recent.retain(|s| s.preview != *preview);
+    recent.push_back(Source {
+        preview: preview.clone(),
+        data,
+    });
+    let mut total = 0;
+    let keep = recent
+        .iter()
+        .rev()
+        .take(256)
+        .take_while(|s| {
+            total += s.data.len() + s.preview.jpeg.len();
+            total <= BUDGET
+        })
+        .count();
+    let drop_count = recent.len() - keep;
+    recent.drain(..drop_count);
+}
+
+pub(crate) fn original(preview: &Preview) -> Option<Arc<[u8]>> {
+    let mut recent = RECENT.lock().unwrap();
+    let index = recent.iter().position(|s| s.preview == *preview)?;
+    let source = recent.remove(index)?;
+    let data = source.data.clone();
+    recent.push_back(source);
+    Some(data)
+}
+
+pub(crate) fn thumbnail(bytes: &[u8]) -> Option<Preview> {
+    if bytes.len() > INPUT_LIMIT {
+        return None;
+    }
     let format = image::guess_format(bytes).ok()?;
     if !matches!(
         format,
@@ -36,20 +111,25 @@ fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
             .encode_image(&small)
             .ok()?;
         if jpeg.len() <= JPEG_LIMIT {
-            return Some(jpeg);
+            let preview = Preview {
+                jpeg,
+                sha256: Sha256::digest(bytes).into(),
+            };
+            remember(&preview, bytes);
+            return Some(preview);
         }
     }
     None
 }
 
-fn from_base64(data: &str) -> Option<Vec<u8>> {
+fn from_base64(data: &str) -> Option<Preview> {
     if data.len() > INPUT_LIMIT.div_ceil(3) * 4 {
         return None;
     }
     thumbnail(&STANDARD.decode(data).ok()?)
 }
 
-fn embedded_url(url: &str) -> Option<Vec<u8>> {
+fn embedded_url(url: &str) -> Option<Preview> {
     let (header, data) = url.split_once(',')?;
     if !header.starts_with("data:image/") || !header.ends_with(";base64") {
         return None;
@@ -60,7 +140,7 @@ fn embedded_url(url: &str) -> Option<Vec<u8>> {
 // Traverse relative components with no-follow opens. A concurrent rename or
 // symlink substitution cannot redirect an already opened directory descriptor.
 #[cfg(unix)]
-fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
+pub(crate) fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
     use std::ffi::CString;
     use std::os::{
         fd::{AsRawFd, FromRawFd},
@@ -89,7 +169,7 @@ fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
 }
 
 #[cfg(windows)]
-fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
+pub(crate) fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
     use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
     let root = root.canonicalize().ok()?;
@@ -116,11 +196,11 @@ fn scoped_file(root: &Path, rel: &Path) -> Option<std::fs::File> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn scoped_file(_: &Path, _: &Path) -> Option<std::fs::File> {
+pub(crate) fn scoped_file(_: &Path, _: &Path) -> Option<std::fs::File> {
     None
 }
 
-fn read_image(root: &Path, rel: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_image(root: &Path, rel: &Path) -> Option<Vec<u8>> {
     if !rel.components().all(|p| matches!(p, Component::Normal(_))) {
         return None;
     }
@@ -136,15 +216,21 @@ fn read_image(root: &Path, rel: &Path) -> Option<Vec<u8>> {
     (bytes.len() <= INPUT_LIMIT).then_some(bytes)
 }
 
-fn codex_file(path: &Path, cwd: &Path) -> Option<Vec<u8>> {
+/// A preview of an image under the session directory `cwd`. An absolute
+/// path is compared with `cwd` as the platform compares paths (on Windows a
+/// verbatim prefix, `/` and letter case do not matter);
+/// [`scoped_file`] then checks that the file it opens is under `cwd`.
+fn codex_file(path: &Path, cwd: &Path) -> Option<Preview> {
     if cwd.is_absolute()
         && cwd.parent().is_some()
-        && let Ok(rel) = if path.is_absolute() {
-            path.strip_prefix(cwd)
+        && let Some(rel) = if path.is_absolute() {
+            path.to_str()
+                .and_then(|path| crate::codex_history::relative_to(path, cwd))
+                .map(std::path::PathBuf::from)
         } else {
-            Ok(path)
+            Some(path.to_owned())
         }
-        && let Some(bytes) = read_image(cwd, rel)
+        && let Some(bytes) = read_image(cwd, &rel)
     {
         return thumbnail(&bytes);
     }
@@ -160,7 +246,7 @@ fn codex_file(path: &Path, cwd: &Path) -> Option<Vec<u8>> {
     thumbnail(&read_image(&std::env::temp_dir(), Path::new(name))?)
 }
 
-pub(crate) fn codex(block: &Value, cwd: Option<&Path>) -> Option<Vec<u8>> {
+pub(crate) fn codex(block: &Value, cwd: Option<&Path>) -> Option<Preview> {
     if let Some(url) = block["url"].as_str().or(block["image_url"].as_str()) {
         return embedded_url(url);
     }
@@ -169,14 +255,14 @@ pub(crate) fn codex(block: &Value, cwd: Option<&Path>) -> Option<Vec<u8>> {
 
 /// A preview of an image Codex generated and saved, read only from under
 /// `root` (the Codex home's `generated_images`).
-pub(crate) fn codex_generated(path: &Path, root: &Path) -> Option<Vec<u8>> {
+pub(crate) fn codex_generated(path: &Path, root: &Path) -> Option<Preview> {
     if !path.is_absolute() {
         return None;
     }
     thumbnail(&read_image(root, path.strip_prefix(root).ok()?)?)
 }
 
-pub(crate) fn claude(block: &Value) -> Option<Vec<u8>> {
+pub(crate) fn claude(block: &Value) -> Option<Preview> {
     let source = &block["source"];
     if source["type"] != "base64" {
         return None;
@@ -184,7 +270,7 @@ pub(crate) fn claude(block: &Value) -> Option<Vec<u8>> {
     from_base64(source["data"].as_str()?)
 }
 
-pub(crate) fn deepseek(block: &Value, root: &Path) -> Option<Vec<u8>> {
+pub(crate) fn deepseek(block: &Value, root: &Path) -> Option<Preview> {
     let digest = block["attachment"]["attachmentId"]
         .as_str()?
         .strip_prefix("sha256:")?;
@@ -312,5 +398,48 @@ mod tests {
         )
         .unwrap();
         assert!(m.text.contains(UNAVAILABLE) && m.preview_jpegs.is_empty());
+    }
+
+    #[test]
+    fn viewed_images_under_the_session_directory_show_however_the_path_is_spelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Work");
+        fs::create_dir_all(root.join("renders")).unwrap();
+        fs::write(root.join("renders").join("Front.png"), png()).unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let sep = std::path::MAIN_SEPARATOR;
+        let mut spellings = vec![
+            format!("{root_text}{sep}renders{sep}Front.png"),
+            format!("{root_text}/renders/Front.png"),
+            "renders/Front.png".to_owned(),
+        ];
+        // How Codex on Windows may write the same file: under its canonical
+        // directory, with another letter case, or both (ADR 0019).
+        if cfg!(windows) {
+            spellings.push(format!(r"\\?\{root_text}\renders\Front.png"));
+            spellings.push(format!(r"{}\renders\Front.png", root_text.to_lowercase()));
+        }
+        for path in &spellings {
+            let m = crate::codex_history::project(
+                "1",
+                &json!({"type":"imageView","path":path}),
+                0,
+                Some(&root),
+            )
+            .unwrap();
+            assert_eq!(m.text, "Viewed image: Front.png", "{path}");
+            assert_eq!(m.preview_jpegs.len(), 1, "{path}");
+        }
+        if cfg!(windows) {
+            let verbatim = std::path::PathBuf::from(format!(r"\\?\{root_text}"));
+            let path = format!(r"{root_text}\renders\Front.png");
+            assert!(codex_file(Path::new(&path), &verbatim).is_some());
+        }
+        // Still only under the session directory.
+        fs::write(dir.path().join("Front.png"), png()).unwrap();
+        let outside = dir.path().join("Front.png");
+        assert!(codex_file(&outside, &root).is_none());
+        let beside = format!("{root_text}-other{sep}Front.png");
+        assert!(codex_file(Path::new(&beside), &root).is_none());
     }
 }

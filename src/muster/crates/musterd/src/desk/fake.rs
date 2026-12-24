@@ -1,5 +1,5 @@
-//! The fake input adapter (ADR 0428): a [`Shim`] with no OS behind it, which
-//! the desk engine drives as it drives the macOS adapter (ADR 0429).
+//! The fake input adapter (ADR 0017): a [`Shim`] with no OS behind it, which
+//! the desk engine drives as it drives the macOS adapter (ADR 0017).
 //!
 //! It builds on every target. It records what the target engine posts, so
 //! tests can see a visitor's input arrive, and reports the displays it was
@@ -15,7 +15,7 @@
 //! capture runs through its engine thread too (S9 part 3).
 //!
 //! [`FakePasteboard`] stands in for the pasteboard helper the same way
-//! (ADR 0431): a board in memory, watched by the real watcher.
+//! (ADR 0017): a board in memory, watched by the real watcher.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -650,7 +650,7 @@ impl Shim for FakeAdapter {
 }
 
 /// The fake adapter on an engine thread of the macOS adapter's kind (tests
-/// of the wiring, ADR 0429): its tap runs from a `tap_start` to a
+/// of the wiring, ADR 0017): its tap runs from a `tap_start` to a
 /// `tap_stop`, and it reports a failure only when a test asked for one
 /// ([`FakeAdapter::failing`]).
 #[cfg(target_os = "macos")]
@@ -675,7 +675,7 @@ impl muster_platform::macos::desk_input::EngineShim for FakeAdapter {
 const BOARD_POLL: Duration = Duration::from_millis(25);
 
 /// A pasteboard in memory behind a stand-in for `muster-panel
-/// --desk-pasteboard` (ADR 0431). The stand-in runs the real watcher of
+/// --desk-pasteboard` (ADR 0017). The stand-in runs the real watcher of
 /// `muster_desk::clipboard`, so a copy is reported once, concealed and
 /// remote copies never, a clip from another Mac is written with the
 /// remote marker, and the board is read only while musterd lets the

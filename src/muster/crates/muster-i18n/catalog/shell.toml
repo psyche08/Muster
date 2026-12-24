@@ -1,4 +1,4 @@
-# Effect results and lifecycle (update/shell.rs, ADR 0412).
+# Effect results and lifecycle (update/shell.rs, ADR 0018).
 
 [not_an_invite]
 en = "That is not a Muster invite"

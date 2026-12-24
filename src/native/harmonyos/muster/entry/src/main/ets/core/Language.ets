@@ -1,4 +1,4 @@
-// The display language (ADR 0412): the system language, or the per-app
+// The display language (ADR 0018): the system language, or the per-app
 // choice Settings › General › Language writes as the app's preferred
 // language, which the OS resolves resources by. The Rust core is told the
 // language the catalog resolved (`core_locale`), never the system's, so

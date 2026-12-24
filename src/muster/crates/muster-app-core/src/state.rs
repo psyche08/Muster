@@ -57,7 +57,7 @@ pub struct Chat {
     pub approval_refresh_attempted: bool,
     pub approval_refresh_pending: bool,
     pub has_earlier: bool,
-    /// The history is an outline (ADR 0160): completed turns' work is one
+    /// The history is an outline (ADR 0010): completed turns' work is one
     /// work record, loaded into `work` when its Worked group is expanded.
     pub outline: bool,
     /// Work records' records by work record ID.
@@ -85,9 +85,9 @@ pub struct Chat {
     pub options: Option<v1::AgentChatOptions>,
     pub options_busy: bool,
     pub options_error: String,
-    /// The options were read once without being asked for (ADR 0377).
+    /// The options were read once without being asked for (ADR 0010).
     pub options_auto: bool,
-    /// The composer's last recording and its transcript (ADR 0377).
+    /// The composer's last recording and its transcript (ADR 0010).
     pub voice: app::ComposerVoiceView,
     pub side_request: Option<String>,
     pub completing: bool,
@@ -132,7 +132,7 @@ pub struct AdmittedSend {
     pub sending: bool,
     /// The provider's own queue accounts for it: the running turn takes it next.
     pub queued: bool,
-    /// The outcome itself was never learned (ADR 0046). Not a failure, and not
+    /// The outcome itself was never learned (ADR 0005). Not a failure, and not
     /// a reason to send again.
     pub unknown: bool,
     /// The host refused it. The text stays so nothing the user wrote is lost.
@@ -365,7 +365,7 @@ pub struct Terminal {
     pub iterm2_attach_command: String,
     pub native_sources: Vec<v1::TerminalSource>,
     /// The source application's appearance, from the latest full frame
-    /// that carried one (ADR 0376). Display only.
+    /// that carried one (ADR 0015). Display only.
     pub theme: Option<v1::TerminalTheme>,
     pub cursor_hidden: bool,
 }
@@ -392,12 +392,12 @@ pub enum EffectKind {
     #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
     PrepareUpdate,
     ActivateNetwork,
-    /// macOS file protection (ADR 0378).
+    /// macOS file protection (ADR 0023).
     FileGuard(crate::update::file_guard::Step),
-    /// A recording for the OS's own speech recognizer (ADR 0503); its
+    /// A recording for the OS's own speech recognizer (ADR 0010); its
     /// chat is in `State::voice_runtime`.
     Speech,
-    /// The HarmonyOS installer link for a newer release (ADR 0535); its
+    /// The HarmonyOS installer link for a newer release (ADR 0021); its
     /// fallback page is in `State::app_update`.
     InstallUpdate,
 }
@@ -415,7 +415,7 @@ pub enum ChatRetry {
 }
 
 /// The platform and services a member last reported in a DeviceInfo poll
-/// that succeeded (ADR 0384).
+/// that succeeded (ADR 0005).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KnownHost {
     pub platform: String,
@@ -435,7 +435,7 @@ pub struct State {
     pub desktop_restart_required: bool,
     /// This session saw Accessibility go from missing to granted: the one
     /// change that brings the setup page back by itself, to offer the
-    /// restart (ADR 0227).
+    /// restart (ADR 0018).
     pub desktop_accessibility_granted: bool,
     pub desktop_permissions: Option<[Option<bool>; 3]>,
     pub desktop_setup_dismissed: bool,
@@ -470,9 +470,9 @@ pub struct State {
     pub invite: Option<app::InviteView>,
     pub join: app::JoinView,
     pub agents: app::AgentsView,
-    /// The one new-session form (ADR 0389).
+    /// The one new-session form (ADR 0020).
     pub new_session: crate::update::new_session::NewSessionState,
-    /// The open problem report (ADR 0391).
+    /// The open problem report (ADR 0022).
     pub report: Option<crate::update::report::ReportState>,
     pub agents_epoch: u64,
     pub dot_open_epoch: u64,
@@ -487,8 +487,10 @@ pub struct State {
     pub agent_catalog_pending: HashMap<String, usize>,
     pub agent_catalog_pages: Vec<(String, v1::AgentCatalogGroup, v1::AgentSessionPage)>,
     pub agent_organizing: std::collections::HashSet<String>,
+    /// Catalog row keys with an End process in flight (ADR 0008).
+    pub agent_ending: std::collections::HashSet<String>,
     pub catalog_watches: HashMap<String, Watch>,
-    /// The menu bar (ADR 0435): its platform gate, what the shell reported
+    /// The menu bar (ADR 0017): its platform gate, what the shell reported
     /// about the status item, and the viewer's failed-turn watermark.
     pub menu: crate::update::menu_bar::Menu,
     /// The menu bar's ambient session feed: one catalog watch per reachable
@@ -501,14 +503,14 @@ pub struct State {
     pub menu_sessions: BTreeMap<String, Vec<v1::AgentSession>>,
     /// Numbers each feed watch; a message from a replaced watch is dropped.
     pub menu_epoch: u64,
-    /// Sharing with the other Macs (ADR 0436): the desk watch on this Mac's
+    /// Sharing with the other Macs (ADR 0017): the desk watch on this Mac's
     /// daemon and what it last said. It outlives Background; only
     /// `cancel_all` ends it.
     pub desk: crate::update::desk::Desk,
-    /// This Mac's displays (ADR 0436): the monitors watch on this Mac's
+    /// This Mac's displays (ADR 0017): the monitors watch on this Mac's
     /// daemon and what it last said. Like `desk`, only `cancel_all` ends it.
     pub monitors: crate::update::monitors::Monitors,
-    /// The Settings page last asked for (ADR 0436 §9): one-shot, its id
+    /// The Settings page last asked for (archived ADR 0436 §9): one-shot, its id
     /// grows with each `OpenSettings`. Absent until the first.
     pub settings_section: Option<app::SettingsTarget>,
     pub agents_pending: HashSet<String>,
@@ -527,14 +529,16 @@ pub struct State {
     pub multica_mutation_result: u64,
     pub multica_mutation_applied: bool,
     pub multica_mutation_uncertain: bool,
-    pub vision: v1::VisionStatus,
-    /// The AX agent's settings as musterd last answered (ADR 0534 D5).
+    /// The AX agent's settings as musterd last answered (archived ADR 0534 D5).
     /// Never holds a session token.
     pub ax_agent: v1::AxAgentStatus,
+    /// Whether this run already asked musterd to fill the AX agent in
+    /// from a local gateway (ADR 0024 §5): it asks at most once.
+    pub ax_agent_gateway_asked: bool,
     pub file_guard: crate::update::file_guard::FileGuard,
     pub voice_input: v1::VoiceInputStatus,
     /// Whether `voice_input` was loaded, and the recordings the shell's
-    /// own recognizer is working on (ADR 0503).
+    /// own recognizer is working on (ADR 0010).
     pub voice_runtime: crate::update::voice::Runtime,
     /// Latest catalog failure per device, kept across sibling updates and retries.
     pub agents_errors: BTreeMap<String, String>,
@@ -570,7 +574,7 @@ pub struct State {
     pub next_op: u64,
     pub device_watch: Option<Watch>,
     pub desktop_preferences: crate::desktop_preferences::Preferences,
-    /// The phone update reminder (ADR 0417); inert on desktops.
+    /// The phone update reminder (ADR 0021); inert on desktops.
     pub app_update: crate::app_update::Reminder,
     pub remote_selected: String,
     pub desktop_session: Option<DesktopSession>,
@@ -671,6 +675,7 @@ impl State {
             agent_catalog_pending: HashMap::new(),
             agent_catalog_pages: Vec::new(),
             agent_organizing: Default::default(),
+            agent_ending: Default::default(),
             catalog_watches: HashMap::new(),
             menu: crate::update::menu_bar::Menu::new(embedded),
             menu_watches: HashMap::new(),
@@ -695,8 +700,8 @@ impl State {
             multica_mutation_result: 0,
             multica_mutation_applied: false,
             multica_mutation_uncertain: false,
-            vision: v1::VisionStatus::default(),
             ax_agent: v1::AxAgentStatus::default(),
+            ax_agent_gateway_asked: false,
             file_guard: Default::default(),
             voice_input: v1::VoiceInputStatus::default(),
             voice_runtime: Default::default(),
@@ -767,7 +772,7 @@ impl State {
                 self.desktop_restart_required = true;
             }
             // Only Accessibility reopens a page the owner closed; the other
-            // grants wait in it for when the owner opens it (ADR 0227).
+            // grants wait in it for when the owner opens it (ADR 0018).
             if granted[0] {
                 self.desktop_accessibility_granted = true;
                 self.desktop_setup_dismissed = false;
@@ -996,6 +1001,9 @@ impl State {
             return;
         }
         self.application_access_draft = None;
+        if self.screen == Screen::File && self.file.as_ref().is_some_and(|f| f.transcript_image) {
+            self.file = None;
+        }
         match self.stack.pop() {
             Some(previous) => {
                 self.screen = if previous == Screen::Home {

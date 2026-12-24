@@ -1,4 +1,4 @@
-//! The question form of a conversation, found in one capture (ADR 0343
+//! The question form of a conversation, found in one capture (ADR 0006
 //! D3, plan 6.2).
 //!
 //! The transcript supplies the exact questions. This finds, among the nodes
@@ -114,7 +114,7 @@ impl<E> Tree<E> {
     ///
     /// `None` when the capture stopped early or a node has no element: a
     /// form is chosen as the only match among everything that was to be
-    /// read, which a partial tree cannot show (ADR 0056).
+    /// read, which a partial tree cannot show (ADR 0009).
     pub fn of(
         capture: &Capture,
         controls: &Controls,
@@ -139,6 +139,46 @@ impl<E> Tree<E> {
                 collapsed: capture.facts.get(index).is_some_and(|f| f.collapsed),
             });
         }
+        Some(Self { nodes })
+    }
+
+    /// The nodes of a whole window snapshot `ax` (a Windows UI Automation
+    /// read), each with its element from `elements`, by index. The
+    /// composer is what the profile's composer selector matches and the
+    /// nodes `composer` names, which the adapter found by its own rules. A
+    /// snapshot has no disclosure facts: nothing reads as collapsed.
+    ///
+    /// `None` when the snapshot is partial or an element is missing: a
+    /// form is chosen as the only match among everything that was to be
+    /// read, which a partial tree cannot show (ADR 0009).
+    pub fn of_snapshot(
+        ax: &crate::desktop_chat::AxTree,
+        controls: &Controls,
+        composer: &[usize],
+        elements: Vec<E>,
+    ) -> Option<Self> {
+        if !ax.complete || elements.len() != ax.nodes.len() {
+            return None;
+        }
+        let nodes = ax
+            .nodes
+            .iter()
+            .zip(elements)
+            .enumerate()
+            .map(|(index, (node, element))| Node {
+                element,
+                parent: node.parent,
+                role: node.role.clone(),
+                labels: [&node.title, &node.description, &node.value]
+                    .into_iter()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| normalized(s))
+                    .collect(),
+                enabled: node.enabled,
+                composer: composer.contains(&index) || controls.composer.matches(node),
+                collapsed: false,
+            })
+            .collect();
         Some(Self { nodes })
     }
 
@@ -408,7 +448,7 @@ impl<E> Tree<E> {
         })
     }
     /// Why `form_for` found nothing, as counts and AX roles only, never any
-    /// prompt, option or answer text (ADR 0114): how the prompt appears, how
+    /// prompt, option or answer text (ADR 0001): how the prompt appears, how
     /// each option's labels resolve to controls anywhere (`<controls>c/
     /// <enabled>e`), and what each ancestor of the first exact prompt offers
     /// until the climb stops at the composer or at wrap-up prose. `u/z/m`
@@ -632,6 +672,80 @@ impl<E> Tree<E> {
                         && self.command(form, cards.next).is_some())))
     }
 
+    /// A recovered, complete capture can prove the entire closing card is
+    /// absent. An incomplete or ambiguous card cannot authorize a reply.
+    pub fn missing_wrap_reply<'a>(
+        &self,
+        pending: &PendingInteraction,
+        plan: &'a AnswerPlan,
+        cards: &Questions,
+    ) -> Option<&'a str> {
+        if !crate::claude_cards::is_wrap(pending)
+            || pending.kind != "question"
+            || pending.questions[0] != plan.question
+            || !plan.question.allow_text
+            || plan.question.multi_select
+            || !plan.text.is_empty()
+            || self.nodes.iter().filter(|n| n.composer).count() != 1
+        {
+            return None;
+        }
+        let [label] = plan.labels.as_slice() else {
+            return None;
+        };
+        let mut selected = plan
+            .question
+            .options
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| &o.label == label);
+        let (index, option) = selected.next()?;
+        if selected.next().is_some()
+            || option.id != index.to_string()
+            || label.trim().is_empty()
+            || !crate::claude_cards::reply_text(label)
+            || label.chars().any(char::is_control)
+        {
+            return None;
+        }
+        let prompt = normalized(&plan.question.prompt);
+        let options = option_names(&plan.question, cards);
+        if prompt.is_empty()
+            || self.nodes.iter().enumerate().any(|(i, n)| {
+                n.labels.iter().any(|l| {
+                    !l.is_empty()
+                        && (l.contains(&prompt)
+                            || (l.chars().count() >= 8 && prompt.contains(l))
+                            || plan.question.options.iter().any(|o| l == &o.label))
+                }) || (self.control(i, false) && options.iter().any(|o| self.choice_named(i, o)))
+            })
+        {
+            return None;
+        }
+        Some(label)
+    }
+
+    /// The AX agent's form tool can additionally prove a prompt split
+    /// across sibling static texts. Keep the same choice, recap, unique
+    /// form, composer boundary and submit requirements.
+    pub fn recovered_form(
+        &self,
+        pending: &PendingInteraction,
+        question: &InteractionQuestion,
+        cards: &Questions,
+        require_submit: bool,
+    ) -> Option<Form> {
+        let labels = self.prompt_labels(pending, question);
+        let form = self.form_labels(
+            question,
+            cards,
+            &labels,
+            crate::claude_cards::is_wrap(pending).then_some(pending.prompt.as_str()),
+            true,
+        )?;
+        (!require_submit || self.command(&form, cards.submit).is_some()).then_some(form)
+    }
+
     pub fn ready_form(
         &self,
         pending: &PendingInteraction,
@@ -711,7 +825,7 @@ impl<E> Tree<E> {
             // Labels are in preference order: the first that names a control
             // here decides, and two controls of that name are ambiguous.
             // Claude's paged card has the footer's Next and the pager's "Next
-            // question" side by side; Next is the command (ADR 0461).
+            // question" side by side; Next is the command (ADR 0020).
             let mut decided = None;
             for label in labels {
                 let found: Vec<_> = (0..self.nodes.len())
@@ -772,6 +886,37 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn ax_recovery_resolves_only_complete_split_questions() {
+        let q = question("0", "Continue now?");
+        let pending = PendingInteraction {
+            questions: vec![q.clone()],
+            ..Default::default()
+        };
+        let mut tree = Tree {
+            nodes: vec![
+                node(None, "AXGroup", ""),
+                node(Some(0), "AXGroup", ""),
+                node(Some(1), "AXStaticText", "Continue"),
+                node(Some(1), "AXStaticText", "now?"),
+                node(Some(0), "AXButton", "Yes"),
+            ],
+        };
+        assert!(tree.ready_form(&pending, &q, claude(), false).is_none());
+        assert_eq!(
+            tree.recovered_form(&pending, &q, claude(), false)
+                .unwrap()
+                .choices,
+            [4]
+        );
+        assert!(tree.recovered_form(&pending, &q, claude(), true).is_none());
+        tree.nodes.push(node(Some(1), "AXStaticText", "more"));
+        assert!(tree.recovered_form(&pending, &q, claude(), false).is_none());
+        tree.nodes.pop();
+        tree.nodes.push(node(Some(0), "AXButton", "Yes"));
+        assert!(tree.recovered_form(&pending, &q, claude(), false).is_none());
+    }
+
     fn collapsed_question(label: &str) -> (Tree, PendingInteraction) {
         // Reduced structure from the installed frontend's question wrapper:
         // question text and an Answer question button reopen its reply panel.
@@ -1163,7 +1308,7 @@ mod tests {
 
     #[test]
     fn claude_radio_page_selects_then_activates_its_own_next_by_keyboard() {
-        // A two-question page as the failed answers' logs imply (ADR 0134):
+        // A two-question page as the failed answers' logs imply (ADR 0006):
         // radio options with text children and the page's own Back and Next.
         // The second prompt is not in the tree until Next acts.
         let mut second = question("1", "Second?");
@@ -1416,7 +1561,7 @@ mod tests {
     /// Claude's current paged card (its own frontend, 2026-12): a pager
     /// in the header ("Previous question", "1 of 2", "Next question") and a
     /// footer with Skip and Next, or Submit on the last page. There is no
-    /// Back. Before ADR 0461 the second page offered no Back, so an answer
+    /// Back. Before ADR 0020 the second page offered no Back, so an answer
     /// that found the card there was refused, and the first page's Next
     /// was ambiguous with the pager's "Next question".
     #[test]
@@ -1488,6 +1633,42 @@ mod tests {
         twice.nodes[8] = node(Some(1), "AXButton", "Next");
         let form = twice.form_for(&pending, &first, cards).unwrap();
         assert_eq!(twice.command(&form, cards.next), None);
+    }
+
+    #[test]
+    fn missing_wrap_reply_requires_a_plain_choice_and_an_absent_card() {
+        let mut p = crate::claude_cards::wrap_up(&serde_json::json!({"recap":"Checked.","ask":"Continue the example?","actions":[{"label":"Proceed","message":"Longer provider text"},{"label":"Wait"}]}),"w","s").unwrap();
+        let mut tree = Tree {
+            nodes: vec![
+                node(None, "AXWebArea", ""),
+                node(Some(0), "AXTextArea", "Prompt"),
+            ],
+        };
+        tree.nodes[1].composer = true;
+        let plan = |p: &PendingInteraction| AnswerPlan {
+            question: p.questions[0].clone(),
+            labels: vec![p.questions[0].options[0].label.clone()],
+            text: String::new(),
+        };
+        assert_eq!(
+            tree.missing_wrap_reply(&p, &plan(&p), claude()),
+            Some("Proceed")
+        );
+        for text in ["Continue the example?", "Continue the", "Wait"] {
+            tree.nodes.push(node(Some(0), "AXStaticText", text));
+            assert!(tree.missing_wrap_reply(&p, &plan(&p), claude()).is_none());
+            tree.nodes.pop();
+        }
+        let original = plan(&p);
+        p.questions[0].options[0].id = "action:commit".into();
+        assert!(tree.missing_wrap_reply(&p, &original, claude()).is_none());
+        assert!(tree.missing_wrap_reply(&p, &plan(&p), claude()).is_none());
+        p.questions[0].options[0].id = "0".into();
+        p.questions[0].options[0].label = "/command".into();
+        assert!(tree.missing_wrap_reply(&p, &plan(&p), claude()).is_none());
+        p.questions[0].options[0].label = "Proceed".into();
+        tree.nodes[1].composer = false;
+        assert!(tree.missing_wrap_reply(&p, &plan(&p), claude()).is_none());
     }
 
     #[test]
@@ -1782,6 +1963,57 @@ mod tests {
         // The same walk again, once the app answers, is whole.
         let capture = form_capture(&mut host, area, &CLAUDE);
         assert!(Tree::of(&capture, &CLAUDE, |_| Some(())).is_some());
+    }
+
+    /// A Windows snapshot is a tree as a capture is; the adapter's own
+    /// composer and the profile's both bound the form, and a partial read
+    /// or a missing element decides nothing.
+    #[test]
+    fn a_window_snapshot_is_a_tree_bounded_by_either_composer() {
+        let node = |parent: Option<usize>, role: &str, title: &str| AxNode {
+            role: role.into(),
+            title: title.into(),
+            value: if role == "AXStaticText" {
+                title.into()
+            } else {
+                String::new()
+            },
+            parent,
+            enabled: true,
+            ..Default::default()
+        };
+        let mut ax = crate::desktop_chat::AxTree {
+            nodes: vec![
+                node(None, "AXWebArea", ""),
+                node(Some(0), "AXGroup", ""),
+                node(Some(1), "AXStaticText", "First?"),
+                node(Some(1), "AXRadioButton", "Yes"),
+                node(Some(1), "AXButton", "Submit"),
+                node(Some(0), "AXTextArea", ""),
+                node(Some(0), "AXTextArea", "Ask anything"),
+            ],
+            complete: true,
+        };
+        let q = question("0", "First?");
+        let pending = PendingInteraction {
+            questions: vec![q.clone()],
+            ..Default::default()
+        };
+        let tree = Tree::of_snapshot(&ax, &CODEX, &[5], (0..7).collect()).unwrap();
+        let composers: Vec<_> = (0..7).filter(|&i| tree.nodes[i].composer).collect();
+        assert_eq!(composers, [5, 6]);
+        assert_eq!(tree.nodes[2].labels, ["First?", "First?"]);
+        let form = tree.ready_form(&pending, &q, codex(), true).unwrap();
+        assert_eq!((form.root, form.choices.as_slice()), (1, &[3][..]));
+        assert_eq!(tree.command(&form, codex().submit), Some(4));
+        // The card's controls are not reached from beside the composer.
+        ax.nodes[4].parent = Some(0);
+        let tree = Tree::of_snapshot(&ax, &CODEX, &[5], (0..7).collect()).unwrap();
+        let form = tree.form_for(&pending, &q, codex()).unwrap();
+        assert_eq!(tree.command(&form, codex().submit), None);
+        assert!(Tree::of_snapshot(&ax, &CODEX, &[5], (0..6).collect()).is_none());
+        ax.complete = false;
+        assert!(Tree::of_snapshot(&ax, &CODEX, &[5], (0..7).collect()).is_none());
     }
 
     #[test]

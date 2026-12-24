@@ -6,10 +6,10 @@ fn main() {
     // Keep complete session projections off the RPC dispatch future's stack.
     config.boxed(".muster.v1.AgentSideAnswer.session");
     // Keep `Req::PolicySet` (and so every Request) small: the desk policy
-    // inline would size the whole oneof (ADR 0426).
+    // inline would size the whole oneof (ADR 0017).
     config.boxed(".muster.v1.Policy.desk");
     // The sharing view is about 3 KB: inline it would grow every
-    // ViewModel the core copies through its stack (ADR 0436).
+    // ViewModel the core copies through its stack (ADR 0017).
     config.boxed(".muster.app.ViewModel.desk");
     config.type_attribute(".", "#[derive(serde::Serialize, serde::Deserialize)]");
     config.message_attribute(".", "#[serde(default, deny_unknown_fields)]");

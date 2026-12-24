@@ -30,7 +30,7 @@ final class AgentRenderingTests: XCTestCase {
     }
 
     /// The Rust token label and the stopwatch beside a running turn's title,
-    /// with nothing shown for what Rust left out (ADR 0411).
+    /// with nothing shown for what Rust left out (ADR 0010).
     func testWorkingTitleShowsTokensAndElapsedTime() {
         XCTAssertEqual([-3, 0, 45, 72, 3599, 3600, 7_510, 36_000].map { TurnProgress.clock($0) },
                        ["0:00", "0:00", "0:45", "1:12", "59:59", "1:00:00", "2:05:10", "10:00:00"])
@@ -147,7 +147,7 @@ final class AgentRenderingTests: XCTestCase {
             $0.pluginMessage = "需要授权系统 helper 安装或验证 Locked Use 插件。在系统设置 → 通用 → 登录项与扩展中允许 Muster 后台运行，随后将自动安装，最多等待约一分钟。"
             // The strings and flags Rust produces for a Mac that is missing
             // the grant: the restart is offered, because only a new process
-            // reads a new grant (ADR 0125).
+            // reads a new grant (ADR 0018).
             $0.screenRecordingMessage = "在系统设置 → 隐私与安全性 → 屏幕录制中启用 Muster；列表中的 musterd 属于同一项授权，一并启用。macOS 只把新授权交给新进程，所以启用后要用下方的「重启 Muster」才生效。原生发送失败时，Muster 才能看一眼应用窗口并说明原因。"
             $0.restartRequired = true; $0.canRestart = true
         }
@@ -502,7 +502,7 @@ extension AgentRenderingTests {
     }
 }
 
-/// Rendering of the DSH-style session chrome and trace page (ADR 0083).
+/// Rendering of the DSH-style session chrome and trace page (ADR 0007).
 @MainActor
 final class SessionChromeRenderingTests: XCTestCase {
     private func render<V: View>(_ view: V, size: CGSize, scheme: ColorScheme, name: String) throws {
@@ -639,7 +639,7 @@ final class SessionChromeRenderingTests: XCTestCase {
         }
     }
 
-    /// ADR 0106: the compact header keeps every view tab visible at phone
+    /// ADR 0012: the compact header keeps every view tab visible at phone
     /// width, and the DeepSeek style draws process rows as DSH's Chat does.
     func testRenderCompactHeaderAndDeepSeekProcessRows() throws {
         let reasoning = Muster_App_ChatBlock.with {

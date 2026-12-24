@@ -2,13 +2,13 @@
 //!
 //! The daemon uses this for mobile blackout, the idle-compaction banner,
 //! the Locked Use console cover and, as long-lived processes, the display
-//! monitors helper (ADR 0432) and the desk's pasteboard helper (ADR 0431).
+//! monitors helper (ADR 0017) and the desk's pasteboard helper (ADR 0017).
 //! The banner and the cover used to run as `musterd` subcommands, spawned
 //! from `Contents/MacOS/musterd`, where each one registered with Launch
 //! Services as a second running application named "Muster" under the app's own bundle
 //! id and hid the app from the Accessibility API. This helper ships in
 //! `Contents/Helpers` instead, so no `Info.plist` sits above it and the app's
-//! identity stays the app's (ADR 0128, ADR 0127).
+//! identity stays the app's (ADR 0018).
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {

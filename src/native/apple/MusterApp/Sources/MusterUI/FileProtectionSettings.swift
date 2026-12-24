@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -6,7 +7,7 @@ import AppKit
 import Security
 #endif
 
-/// Settings › 文件保护 (ADR 0378, macOS only): the Endpoint Security system
+/// Settings › 文件保护 (ADR 0023, macOS only): the Endpoint Security system
 /// extension and its rules. It renders FileGuardView and sends intents;
 /// Shared Rust owns the state machine, validates every rule and decides what
 /// the adapter's facts mean.
@@ -14,6 +15,8 @@ struct FileProtectionSettings: View {
     let core: MusterCore
     let view: Muster_App_FileGuardView
     @State private var importing = false
+    /// The record groups the owner opened, by key; every group starts folded.
+    @State private var openGroups: Set<String> = []
 
     /// Desktop macOS only: hidden in the embedded build and on iOS, where the
     /// core projects no FileGuardView.
@@ -39,7 +42,7 @@ struct FileProtectionSettings: View {
             }
             HStack {
                 // The rules as a configuration profile the extension reads
-                // (ADR 0501), before the extension itself (ADR 0522):
+                // (ADR 0023), before the extension itself:
                 // offered once there is a rule that stops something.
                 if view.showsRules {
                     Button(view.installProfileLabel) { core.fileGuard(.installProfile) }
@@ -59,7 +62,7 @@ struct FileProtectionSettings: View {
                 }
                 Button("刷新") { core.fileGuard(.refresh) }.disabled(view.busy)
             }
-            // For a Mac an MDM server manages (ADR 0522): saved, not opened.
+            // For a Mac an MDM server manages (ADR 0023): saved, not opened.
             if view.canExportAccessProfile {
                 Button("导出 MDM 描述文件") { core.fileGuard(.exportAccessProfile) }
                     .accessibilityIdentifier("fileguard-export-access-profile")
@@ -77,7 +80,7 @@ struct FileProtectionSettings: View {
         if view.showsRules {
             rules
         }
-        if !view.events.isEmpty {
+        if !view.eventGroups.isEmpty {
             events
         }
     }
@@ -121,7 +124,7 @@ struct FileProtectionSettings: View {
                 Button("添加策略") { core.fileGuard(.edit) }
                     .disabled(!view.canEdit)
                     .accessibilityIdentifier("fileguard-add")
-                // MSanta's policy (ADR 0525): from this Mac, or a file.
+                // MSanta's policy (ADR 0023): from this Mac, or a file.
                 if !view.importLocalLabel.isEmpty {
                     Button(view.importLocalLabel) { core.fileGuard(.import) }
                         .accessibilityIdentifier("fileguard-import-local")
@@ -129,6 +132,10 @@ struct FileProtectionSettings: View {
                 Button("导入策略文件…") { importing = true }
                     .disabled(!view.canEdit)
                     .accessibilityIdentifier("fileguard-import")
+                // The rules shown, for a site build to carry (ADR 0023).
+                Button("导出策略") { core.fileGuard(.exportPolicy) }
+                    .disabled(!view.canExportPolicy)
+                    .accessibilityIdentifier("fileguard-export-policy")
                 Spacer()
                 if view.dirty {
                     Button("放弃修改") { core.fileGuard(.discard) }
@@ -164,26 +171,111 @@ struct FileProtectionSettings: View {
         }
     }
 
+    /// One folded line per program, opened like a run of tool calls in a
+    /// conversation: the core groups and counts, the page only folds.
     private var events: some View {
         Section("最近的拦截与记录") {
-            ForEach(Array(view.events.enumerated()), id: \.offset) { _, event in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(event.denied ? "已阻止" : "已记录")
-                            .foregroundStyle(event.denied ? Color.red : Color.secondary)
-                        Text(event.operation)
-                        Spacer()
-                        Text(event.time).foregroundStyle(.secondary)
-                    }.font(.caption)
-                    Text(event.path).font(.callout.monospaced()).textSelection(.enabled)
-                    Text(event.process).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                }
+            ForEach(view.eventGroups, id: \.key) { group in
+                FileGuardEventGroup(group: group, open: Binding(
+                    get: { openGroups.contains(group.key) },
+                    set: { open in
+                        if open { openGroups.insert(group.key) } else { openGroups.remove(group.key) }
+                    }
+                ))
             }
         }
     }
 }
 
-/// The policy editor (ADR 0525), laid out as MSanta's Policy Center: the
+/// A program's records: a line with its icon, name, counts and newest time
+/// that opens to the program's identity and every record, newest first.
+struct FileGuardEventGroup: View {
+    let group: Muster_App_FileGuardEventGroupView
+    @Binding var open: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .frame(width: 12)
+                    icon
+                    Text(group.title).fontWeight(.medium).lineLimit(1)
+                    Text(group.summary)
+                        .foregroundStyle(group.denied ? Color.red : Color.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(group.time).font(.caption).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(Text(open ? "已展开" : "已收起"))
+            .accessibilityIdentifier("fileguard-record-group")
+            if open {
+                records
+                    .padding(.leading, 18)
+                    .overlay(alignment: .leading) {
+                        // The thread that ties the records to their program.
+                        Rectangle().fill(.quaternary).frame(width: 1).padding(.leading, 5)
+                    }
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var records: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: group.signingID.isEmpty ? group.process : "\(group.signingID) · \(group.process)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            ForEach(Array(group.events.enumerated()), id: \.offset) { _, event in
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(event.denied ? "已阻止" : "已记录")
+                            .foregroundStyle(event.denied ? Color.red : Color.secondary)
+                        Text(event.operation)
+                        Text(event.path)
+                            .font(.caption.monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 8)
+                        Text(event.time).foregroundStyle(.secondary)
+                    }
+                    if event.process != group.process {
+                        // A helper of the same app, named where it differs.
+                        Text(event.process)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                    }
+                }
+                .font(.caption)
+            }
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        #if os(macOS)
+        Image(nsImage: NSWorkspace.shared.icon(forFile: group.app.isEmpty ? group.process : group.app))
+            .resizable()
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+        #endif
+    }
+}
+
+/// The policy editor (ADR 0023), laid out as MSanta's Policy Center: the
 /// paths a policy protects, a block list that wins, an allow list, and what
 /// happens to every other process. Fields are sent as typed; the core
 /// resolves the paths, validates the policy against the whole set and
@@ -283,7 +375,7 @@ private struct FileGuardPolicyEditor: View {
                     Text(view.othersHint)
                 }
                 Section {
-                    // Every operation is on by default (ADR 0525), so the
+                    // Every operation is on by default (ADR 0023), so the
                     // list starts folded.
                     DisclosureGroup(isExpanded: $showsOperations) {
                         ForEach(view.operations, id: \.key) { op in
@@ -357,6 +449,10 @@ private struct FileGuardPolicyEditor: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text("删除"))
                 }
+                // What the entry is, in the owner's words; never enforced.
+                TextField("说明", text: $row.note, prompt: Text("说明，例如应用名称"))
+                    .labelsHidden()
+                    .accessibilityIdentifier("fileguard-entry-note")
                 Picker("范围", selection: $row.tree) {
                     Text("进程树中任意位置").tag(true)
                     Text("直接访问者").tag(false)
@@ -422,7 +518,29 @@ private struct FileGuardPolicyEditor: View {
         platform = policy.allowPlatformBinaries
         operations = Set(policy.operations)
         note = policy.note
+        #if os(macOS)
+        describeEntries()
+        #endif
     }
+
+    #if os(macOS)
+    /// Gives an entry with no note yet one from this Mac: the developer and
+    /// the installed apps of a team, or the app an executable belongs to.
+    /// The owner sees it in the editor and keeps it by saving.
+    private func describeEntries() {
+        guard (block + allow).contains(where: { $0.note.isEmpty }) else { return }
+        Task {
+            let teams = await InstalledTeams.shared.descriptions()
+            let describe = { (rows: inout [IdentityRow]) in
+                for index in rows.indices where rows[index].note.isEmpty {
+                    rows[index].note = rows[index].suggestedNote(teams: teams)
+                }
+            }
+            describe(&block)
+            describe(&allow)
+        }
+    }
+    #endif
 
     private func save() {
         let policy = Muster_App_FileGuardRuleView.with {
@@ -456,6 +574,7 @@ private struct IdentityRow: Identifiable {
     var team = ""
     var value = ""
     var tree = true
+    var note = ""
 
     init() {}
 
@@ -464,16 +583,17 @@ private struct IdentityRow: Identifiable {
         team = view.team
         value = view.value
         tree = view.tree
+        note = view.note
     }
 
     var entry: Muster_App_FileGuardIdentityView {
-        .with { $0.kind = kind; $0.team = team; $0.value = value; $0.tree = tree }
+        .with { $0.kind = kind; $0.team = team; $0.value = value; $0.tree = tree; $0.note = note }
     }
 
     #if os(macOS)
     /// An app or executable the owner picks: its team when it is signed
     /// with one, otherwise its executable's path (an app's main
-    /// executable).
+    /// executable). Its name, as Finder shows it, is the entry's note.
     static func chosen() -> IdentityRow? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -483,6 +603,7 @@ private struct IdentityRow: Identifiable {
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         let executable = Bundle(url: url)?.executableURL ?? url
         var row = IdentityRow()
+        row.note = FileManager.default.displayName(atPath: url.path)
         if let team = teamIdentifier(of: url) {
             row.value = team
         } else {
@@ -493,12 +614,110 @@ private struct IdentityRow: Identifiable {
     }
 
     private static func teamIdentifier(of url: URL) -> String? {
+        InstalledTeams.signer(of: url)?.team
+    }
+
+    /// A note for this entry from what this Mac knows, or "".
+    func suggestedNote(teams: [String: String]) -> String {
+        let value = value.trimmingCharacters(in: .whitespaces)
+        switch kind {
+        case "team":
+            return teams[value.uppercased()] ?? ""
+        case "signing":
+            return teams[team.trimmingCharacters(in: .whitespaces).uppercased()] ?? ""
+        case "path":
+            // An app's own executable: the app's name.
+            guard let range = value.range(of: ".app/") else { return "" }
+            let app = String(value[..<range.lowerBound]) + ".app"
+            return FileManager.default.fileExists(atPath: app) ? FileManager.default.displayName(atPath: app) : ""
+        default:
+            return ""
+        }
+    }
+    #endif
+}
+
+#if os(macOS)
+/// The teams that signed the apps installed on this Mac, each described by
+/// its developer, as its certificate names it, and its apps' names:
+/// "Example Corp (Editor, Viewer)". Read once per run, off the main thread.
+actor InstalledTeams {
+    static let shared = InstalledTeams()
+    private var cached: [String: String]?
+
+    func descriptions() async -> [String: String] {
+        if let cached { return cached }
+        let found = await Task.detached(priority: .utility) { Self.scan() }.value
+        cached = found
+        return found
+    }
+
+    /// A code signature's team and the developer its leaf certificate
+    /// names ("Developer ID Application: Example Corp (ABCDE12345)"), if it
+    /// is the team's own.
+    nonisolated static func signer(of url: URL) -> (team: String, developer: String?)? {
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return nil }
         var info: CFDictionary?
         guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-              let info = info as? [String: Any] else { return nil }
-        return info[kSecCodeInfoTeamIdentifier as String] as? String
+              let info = info as? [String: Any],
+              let team = info[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty else { return nil }
+        var developer: String?
+        if let leaf = (info[kSecCodeInfoCertificates as String] as? [SecCertificate])?.first,
+           let summary = SecCertificateCopySubjectSummary(leaf) as String?,
+           summary.hasSuffix(" (\(team))") {
+            let name = summary.dropLast(team.count + 3)
+            developer = String(name.split(separator: ":", maxSplits: 1).last ?? name)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        return (team, developer)
     }
-    #endif
+
+    private nonisolated static func scan() -> [String: String] {
+        let manager = FileManager.default
+        let folders = [URL(fileURLWithPath: "/Applications"),
+                       URL(fileURLWithPath: "/Applications/Utilities"),
+                       manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+        var developers: [String: String] = [:]
+        var apps: [String: [String]] = [:]
+        for folder in folders {
+            let items = (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for app in items where app.pathExtension == "app" {
+                guard let signer = signer(of: app) else { continue }
+                if let developer = signer.developer { developers[signer.team] = developer }
+                apps[signer.team, default: []].append(manager.displayName(atPath: app.path))
+            }
+        }
+        return apps.mapValues { $0.sorted() }.reduce(into: [:]) { result, entry in
+            result[entry.key] = describe(developer: developers[entry.key], apps: entry.value)
+        }
+    }
+
+    /// At most 100 characters, the limit of a note: apps that do not fit
+    /// are left out with an ellipsis.
+    nonisolated static func describe(developer: String?, apps: [String]) -> String {
+        let limit = 100
+        guard let developer, !developer.isEmpty else {
+            return fitted(apps, within: limit)
+        }
+        let room = limit - developer.count - 3
+        guard room >= 2, !apps.isEmpty else { return String(developer.prefix(limit)) }
+        return "\(developer) (\(fitted(apps, within: room)))"
+    }
+
+    private nonisolated static func fitted(_ names: [String], within limit: Int) -> String {
+        var text = ""
+        for (index, name) in names.enumerated() {
+            let next = index == 0 ? name : text + ", " + name
+            let rest = index < names.count - 1
+            // Room for ", …" while names remain.
+            if next.count + (rest ? 3 : 0) > limit {
+                return text.isEmpty ? String(name.prefix(limit - 1)) + "…" : text + ", …"
+            }
+            text = next
+        }
+        return text
+    }
 }
+#endif
+#endif

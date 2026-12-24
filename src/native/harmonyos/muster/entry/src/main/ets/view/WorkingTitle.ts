@@ -1,4 +1,4 @@
-// A running turn's tokens and clock beside its Working title (ADR 0411).
+// A running turn's tokens and clock beside its Working title (ADR 0010).
 // Shared Rust decides the start time and the token label and leaves out what
 // it does not know; only the clock is computed here, the same way as the
 // Apple, Android and Windows shells.

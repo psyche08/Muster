@@ -1,4 +1,4 @@
-//! Text a daemon names from the catalog (ADR 0412 slice 3). The daemon sends
+//! Text a daemon names from the catalog (archived ADR 0412 slice 3). The daemon sends
 //! a name and its English; this app shows the name in its own language, and
 //! the English only when this build does not know the name.
 
@@ -106,9 +106,6 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
     }
     if let Some(browser) = vm.browser.as_mut().and_then(|b| b.status.as_mut()) {
         put(&mut browser.message, browser.message_text.as_ref());
-    }
-    if let Some(vision) = &mut vm.vision {
-        put(&mut vision.message, vision.message_text.as_ref());
     }
     if let Some(ax_agent) = &mut vm.ax_agent {
         put(&mut ax_agent.message, ax_agent.message_text.as_ref());

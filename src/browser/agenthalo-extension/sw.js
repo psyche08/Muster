@@ -154,7 +154,7 @@ async function press(tabId, key, ref) {
   await dispatchKey(tabId, key);
 }
 
-// One request for the web window (ADR 0026), made by this browser as itself.
+// One request for the web window (ADR 0024), made by this browser as itself.
 // Bounded here so a large reply cannot outgrow the frame the Rust host reads.
 const MAX_FETCH_BODY = 5 * 1024 * 1024;
 function toBase64(bytes) {

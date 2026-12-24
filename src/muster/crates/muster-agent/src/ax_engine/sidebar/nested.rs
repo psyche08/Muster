@@ -1,4 +1,4 @@
-//! The Claude nested-session controls recorded for ADR 0343 D12.
+//! The Claude nested-session controls recorded for archived ADR 0343 D12.
 use super::*;
 use crate::profile::Disclosure;
 

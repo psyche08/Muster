@@ -119,7 +119,7 @@ mod tests {
         }
     }
     /// A turn opens with the person's message: shells find it by the flag,
-    /// and its title is catalog text (ADR 0412 slice 3b).
+    /// and its title is catalog text (archived ADR 0412 slice 3b).
     #[test]
     fn the_message_that_opens_a_turn_is_flagged_not_named() {
         let ask = AgentMessage {

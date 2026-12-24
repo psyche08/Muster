@@ -1,5 +1,5 @@
 # Remote desktop sessions (update/desktop_session.rs, update/remote_type.rs,
-# ADR 0412).
+# ADR 0018).
 
 [queue_full]
 en = "Desktop input queue full. Reconnect to continue."

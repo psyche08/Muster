@@ -113,6 +113,9 @@ struct CatalogSessionRow: View, Equatable {
     let core: MusterCore
     let row: Muster_App_AgentCatalogRow
     let displayMinute: Int
+    /// The row key End process was confirmed for, captured when the
+    /// confirmation opened (ADR 0019, ADR 0008).
+    @State private var endingProcess: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.core === rhs.core && lhs.row == rhs.row && lhs.displayMinute == rhs.displayMinute
@@ -139,12 +142,16 @@ struct CatalogSessionRow: View, Equatable {
         .accessibilityIdentifier("agent-row-\(row.session.id)")
         .contextMenu {
             if row.canOrganize || row.canArchive { organizationActions }
+            if row.canEndProcess {
+                Button("End Process", systemImage: "power", role: .destructive) { endingProcess = row.key }
+            }
             if !row.session.parentSessionID.isEmpty {
                 Button { core.openAgent(row.session.parentSessionID, device: row.session.deviceID) } label: {
                     Label(row.session.parentTitle.isEmpty ? String(localized: "Parent conversation") : row.session.parentTitle, systemImage: "arrow.turn.up.left")
                 }
             }
         }
+        .endProcessConfirmation(key: $endingProcess, offered: row.canEndProcess ? row.key : "") { core.agentEndProcess($0) }
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if row.canArchive {
@@ -175,7 +182,28 @@ extension Muster_V1_AgentSession {
     var sourceKey: String { "\(deviceID):\(id)" }
 }
 
-/// The device switcher above Agents and Terminals (ADR 0389). Rust orders
+extension View {
+    /// Confirms End process (ADR 0008). `key` holds the row key captured
+    /// when the confirmation opened; `offered` is the key Rust offers now,
+    /// "" for none. Cancel is the default. The captured key is sent only
+    /// while Rust still offers that same key, and a change to the offer
+    /// closes the confirmation (ADR 0019). Rust checks the key again.
+    func endProcessConfirmation(key: Binding<String?>, offered: String, end: @escaping (String) -> Void) -> some View {
+        confirmationDialog("End this session's process?",
+                           isPresented: Binding(get: { !(key.wrappedValue ?? "").isEmpty }, set: { if !$0 { key.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: key.wrappedValue) { captured in
+            Button("End Process", role: .destructive) { if !captured.isEmpty, captured == offered { end(captured) } }
+            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+        } message: { _ in
+            Text("The conversation is kept, and sending a message starts it again. Loops and scheduled tasks in this session stop.")
+        }
+        .onChange(of: offered) { _, now in
+            if let captured = key.wrappedValue, captured != now { key.wrappedValue = nil }
+        }
+    }
+}
+
+/// The device switcher above Agents and Terminals (ADR 0020). Rust orders
 /// the devices; a few show as chips, more as the current choice and a
 /// searchable list grouped by presence.
 struct DeviceTabs: View {
@@ -478,6 +506,9 @@ struct ChatView: View {
     let chat: Muster_App_ChatView
     let voiceInput: Muster_V1_VoiceInputStatus
     @State private var showChatOptions = false
+    /// The chat's `endProcessKey` when End process was chosen, captured as
+    /// the confirmation opened (ADR 0019, ADR 0008).
+    @State private var endingProcess: String?
     @State private var contentTab = "Conversation"
     @State private var atLatest = true
     @Environment(\.colorScheme) private var scheme
@@ -514,6 +545,7 @@ struct ChatView: View {
         #endif
         .environment(\.executeCode, { core.codeAction(.preview, id: $0) })
         .environment(\.loadWork, { core.agentLoadWork($0) })
+        .environment(\.openTranscriptImage, { core.openTranscriptImage($0, preview: $1) })
         .sheet(isPresented: Binding(get: { chat.hasCodePreview }, set: { if !$0 { core.codeAction(.dismiss) } })) {
             CodeExecutionPreview(preview: chat.codePreview, cancel: { core.codeAction(.dismiss) }, run: {
                 core.codeAction(.run, id: chat.codePreview.id); contentTab = "Terminal"
@@ -545,6 +577,7 @@ struct ChatView: View {
         .sheet(isPresented: $showChatOptions) {
             ChatOptionsSheet(core: core, chat: chat) { showChatOptions = false }
         }
+        .endProcessConfirmation(key: $endingProcess, offered: chat.endProcessKey) { core.agentEndProcess($0) }
         #if os(iOS)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -560,6 +593,9 @@ struct ChatView: View {
                     }
                     if chat.canInterrupt {
                         Button { core.agentInterrupt() } label: { Label("Stop", systemImage: "stop.circle") }
+                    }
+                    if !chat.endProcessKey.isEmpty {
+                        Button("End Process", systemImage: "power", role: .destructive) { endingProcess = chat.endProcessKey }
                     }
                     ConversationRawTextToggle()
                     Button { core.reportOpen(device: chat.session.deviceID, sessions: [chat.session.id]) } label: {
@@ -586,6 +622,7 @@ struct ChatView: View {
         value.canBrowseFiles = chat.canBrowseFiles
         value.canCreateSideChat = chat.canCreateSideChat
         value.canEndSideChat = chat.canEndSideChat
+        value.canEndProcess = !chat.endProcessKey.isEmpty
         value.terminalAvailable = chat.terminal.available
         return value
     }
@@ -597,7 +634,8 @@ struct ChatView: View {
             modelOptions: { showChatOptions = true },
             files: { core.openFiles() },
             git: { core.openGit() },
-            sideChat: { core.sideChat(end: $0) }
+            sideChat: { core.sideChat(end: $0) },
+            endProcess: { endingProcess = chat.endProcessKey }
         )
     }
 
@@ -865,9 +903,20 @@ struct AdmittedSendRow: View, Equatable {
     }
 }
 
+private struct OpenTranscriptImageKey: EnvironmentKey {
+    static let defaultValue: (Muster_V1_TranscriptImage, Data) -> Void = { _, _ in }
+}
+
+extension EnvironmentValues {
+    var openTranscriptImage: (Muster_V1_TranscriptImage, Data) -> Void {
+        get { self[OpenTranscriptImageKey.self] }
+        set { self[OpenTranscriptImageKey.self] = newValue }
+    }
+}
+
 private struct LoadWorkKey: EnvironmentKey { static let defaultValue: (String) -> Void = { _ in } }
 extension EnvironmentValues {
-    /// Asks Rust for a collapsed turn's steps by Worked block ID (ADR 0160).
+    /// Asks Rust for a collapsed turn's steps by Worked block ID (ADR 0010).
     var loadWork: (String) -> Void {
         get { self[LoadWorkKey.self] }
         set { self[LoadWorkKey.self] = newValue }
@@ -886,7 +935,7 @@ struct WorkingGroup: View {
     var body: some View {
         Group {
             if block.children.isEmpty && block.details.isEmpty {
-                // A bare marker: nothing to disclose (ADR 0411).
+                // A bare marker: nothing to disclose (ADR 0010).
                 Group {
                     if style == .deepseek {
                         DeepSeekRowTitle(title: block.title, progress: turnProgress, expanded: false,
@@ -1224,7 +1273,11 @@ struct MessageBubble: View, Equatable {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(message.previewJpegs.indices, id: \.self) { index in
                     if let image = rasterThumbnail(message.previewJpegs[index], size: 480) {
-                        TranscriptImage(image: image, data: message.previewJpegs[index])
+                        TranscriptImage(image: image, data: message.previewJpegs[index], reference: .with {
+                            $0.messageID = message.id
+                            $0.index = UInt32(index)
+                            if message.imageSha256.indices.contains(index) { $0.sha256 = message.imageSha256[index] }
+                        })
                     }
                 }
                 if MessagePartDisplay.usesParts(parts, rendering: rendering) {

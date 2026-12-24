@@ -1,4 +1,4 @@
-//! Opt-in desktop relay. Bridge only the desktop's own app-server (ADR 0491).
+//! Opt-in desktop relay. Bridge only the desktop's own app-server (ADR 0005).
 #[cfg(not(any(target_os = "macos", windows)))]
 fn main() {
     eprintln!("The desktop launcher requires macOS or Windows.");
@@ -39,10 +39,17 @@ mod launcher {
             .ok_or_else(|| io::Error::other("Missing signed desktop CLI"))
     }
 
-    const BUNDLED_APP_TOOLS: &str = concat!(
-        "plugins.codex-app-tools@openai-bundled",
-        ".mcp_servers.codex_app.enabled=true"
-    );
+    // A socket handshake cannot prove compatibility with the desktop's native
+    // tools or Remote. Keep the signed CLI in the original process, with its
+    // native transport and parent. Do not even start a second listener.
+    fn needs_native_launch(args: &[OsString]) -> bool {
+        args.iter().any(|arg| {
+            let arg = arg.to_string_lossy();
+            arg.contains("codex-app-tools@openai-bundled")
+                || arg == "--remote-control"
+                || arg.starts_with("--remote-control=")
+        })
+    }
 
     fn desktop(args: &[OsString], windows: bool) -> bool {
         let mut rest = args;
@@ -58,21 +65,8 @@ mod launcher {
             args.windows(2)
                 .any(|pair| pair[0] == "-c" && pair[1].to_string_lossy().starts_with(name))
         };
-        // The compact macOS launch omits storage and both MCP roots.
-        // Match its complete command so a startup probe cannot qualify.
-        if !windows
-            && args.iter().map(OsString::as_os_str).eq([
-                "-c",
-                "features.code_mode_host=true",
-                "app-server",
-                "--analytics-default-enabled",
-                "-c",
-                "features.statsig_gates=true",
-                "-c",
-                BUNDLED_APP_TOOLS,
-            ])
-        {
-            return true;
+        if !windows && needs_native_launch(args) {
+            return false;
         }
         let has_mcp_root = |flag: &str| {
             rest.windows(4).any(|args| {
@@ -207,7 +201,12 @@ mod launcher {
             if unfamiliar_launch(&args)
                 && let Ok((_lock, path)) = prepare()
             {
-                health::note(&path, Some(IpcIssue::Launch));
+                let issue = if needs_native_launch(&args) {
+                    IpcIssue::NativeDesktop
+                } else {
+                    IpcIssue::Launch
+                };
+                health::note(&path, Some(issue));
             }
             return passthrough(&cli, &args);
         }
@@ -404,24 +403,34 @@ mod launcher {
     }
 
     #[test]
-    fn compact_mac_launch_requires_the_bundled_app_tools_command() {
-        let command = &format!(
-            "-c features.code_mode_host=true app-server --analytics-default-enabled -c features.statsig_gates=true -c {BUNDLED_APP_TOOLS}"
+    fn native_tools_and_remote_preserve_the_desktop_transport() {
+        let runtime = "-c features.code_mode_host=true app-server --analytics-default-enabled -c features.statsig_gates=true";
+        let tools = concat!(
+            "plugins.codex-app-tools@openai-bundled",
+            ".mcp_servers.codex_app.enabled=true"
         );
-        let args = |s: &str| s.split_whitespace().map(OsString::from).collect::<Vec<_>>();
-        assert!(desktop(&args(command), false));
-        assert!(!desktop(&args(command), true));
-        for change in [
-            command.replace("enabled=true", "enabled=false"),
-            command.replace("openai-bundled", "fixture"),
-            command.replace("-c features.statsig_gates=true ", ""),
-            command.replace("code_mode_host=true", "code_mode_host=false"),
-            format!("{command} --print-startup-config"),
-            format!("{command} --stdio"),
-            format!("{command} --listen=off"),
+        let storage = "-c features.secret_auth_storage=true";
+        let roots = "--plugin-mcp-launch-cwd suite plugin /fixture/plugins --mcp-launch-cwd repl /fixture/bin /fixture/tools";
+        for command in [
+            format!("{runtime} -c {tools}"),
+            format!("{runtime} {storage} -c {tools} {roots}"),
+            format!("{runtime} --config {tools} {roots}"),
+            format!("{runtime} {storage} --config={tools}"),
+            format!("{runtime} {storage} --remote-control"),
         ] {
-            assert!(!desktop(&args(&change), false));
+            let args: Vec<_> = command.split_whitespace().map(OsString::from).collect();
+            assert!(needs_native_launch(&args));
+            assert!(!desktop(&args, false));
+            #[cfg(target_os = "macos")]
+            assert!(unfamiliar_launch(&args));
         }
+        let win = format!("{runtime} -c features.windows_sandbox_service=true -c {tools}");
+        assert!(desktop(
+            &win.split_whitespace()
+                .map(OsString::from)
+                .collect::<Vec<_>>(),
+            true
+        ));
     }
 
     #[test]

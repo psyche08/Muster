@@ -45,10 +45,10 @@ def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_
         if windows:
             extra += f'''<section class="card" aria-labelledby="win-title">
 <div class="card-top"><h2 id="win-title">Windows</h2><span class="tag">x64</span></div>
-<p class="subtitle">版本 {version} · ZIP 安装包</p>
-<a class="install" href="{desktop_url}Muster-{version}-win-x64.zip">下载 Windows 版</a>
-<p class="instructions">校验文件后解压，运行 Apply-Update.cmd，按提示授予管理员权限。</p>
-<div class="details"><p>此安装包未使用 Authenticode 签名。</p>
+<p class="subtitle">版本 {version} · MSI 安装包</p>
+<a class="install" href="{desktop_url}Muster-{version}-x64.msi">下载 Windows 版</a>
+<p class="instructions">首次安装或从 ZIP 迁移时，请同时下载<a href="{desktop_url}Install-MsiChannel-{version}.ps1">安装脚本</a>。核对两个文件的签名和校验值后，在管理员 PowerShell 中运行以下命令。后续更新由系统服务安装。</p>
+<div class="details"><p><code>.\\Install-MsiChannel-{version}.ps1 -Msi .\\Muster-{version}-x64.msi -Account (whoami)</code></p>
 <p><a href="{desktop_url}SHA256SUMS">查看 SHA-256 校验值</a></p></div>
 </section>'''
         if android:
@@ -192,7 +192,7 @@ def main():
     parser.add_argument("base_url", nargs="?", default="https://linsheng.dev:8443/muster/ios/",
                         help="HTTPS directory (default: the fixed Muster iOS release URL)")
     parser.add_argument("--mac-version", help="the Mac download's version, shown on the page (e.g. 1.0.36 or 1.7.0-beta1)")
-    parser.add_argument("--windows", action="store_true", help="link the matching Windows x64 portable ZIP")
+    parser.add_argument("--windows", action="store_true", help="link the matching Windows x64 MSI and bootstrap")
     parser.add_argument("--android", action="store_true", help="link the matching release-signed Android APK")
     parser.add_argument("--linux", action="store_true", help="link the matching Linux ARM64 archive")
     parser.add_argument("--harmonyos", action="store_true", help="link the matching internal-testing HAP")
@@ -244,7 +244,7 @@ def main():
                        windows=args.windows, android=args.android, linux=args.linux, harmonyos=args.harmonyos)
     (args.output / "index.html").write_text(page)
     (args.output / "SHA256SUMS").write_text(f"{checksum}  {ipa_name}\n{checksum}  Muster.ipa\n")
-    # The installed app's update reminder reads this (ADR 0417): the build
+    # The installed app's update reminder reads this (ADR 0021): the build
     # number it compares with its own CFBundleVersion, and the version shown.
     (args.output / "version.json").write_text(json.dumps({
         "build": int(info["CFBundleVersion"]),

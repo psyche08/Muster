@@ -1,9 +1,20 @@
 # Native CLI sessions
 
+Decisions: [ADR 0008](adr/0008-native-cli-sessions.md).
+
 Shared Rust owns the installed Codex and Claude CLI processes and their session
 journal. The runtime speaks each provider's stdio protocol directly. The
 journal and parts of the presentation originated in an Orca port. Its
 [MIT notice](third-party/orca-MIT.txt) is retained.
+
+That port is why some names still say `orca`: the journal `orca/sessions.db`,
+old `orca:` session IDs, the historical scope `agents:orca`, the
+`orca_create` request and `muster-acp`'s `orca.create`. They all mean
+Muster's own CLI sessions. The Orca app is a separate provider, `orca-ide`;
+see [ORCA_ADAPTER.md](ORCA_ADAPTER.md).
+
+Code: `muster-agent/src/cli/runtime` (journal, children, translation),
+`muster-agent/src/cli` (rendering, diagnostics), `musterd/src/agent_end_process.rs`.
 
 ## Use
 
@@ -20,9 +31,13 @@ configured by the desktop app. If that native executable is unavailable, lookup
 falls back to absolute PATH entries and the usual native installation directories.
 Script/Node launchers and non-executable files are not selected. Muster owns session management, not the providers' account setup.
 
+Multica's runtime (`muster-acp` → `orca.create`) creates CLI sessions the
+same way. It never creates a desktop app session; those are in
+[NATIVE_SESSIONS.md](NATIVE_SESSIONS.md).
+
 On macOS and Linux the child, and every command the agent runs, gets the user's
 directories on its PATH even when the daemon was started with launchd's bare
-system PATH ([ADR 0329](adr/0329-cli-child-path.md)). The current nvm Node
+system PATH ([ADR 0008](adr/0008-native-cli-sessions.md)). The current nvm Node
 (`nvm current`, when `~/.nvm` exists), `~/.local/bin`, `/opt/homebrew/bin` and
 `/usr/local/bin` are put in front of the daemon's PATH if they exist and it
 lacks them. A `PATH` in the session's own environment replaces this.
@@ -31,7 +46,7 @@ macOS, iOS and Windows render the same provider choices from Shared Rust.
 
 A caller of `orca_create`, such as an external scheduler, may also ask for a
 worktree, folder trust and Claude's auto mode
-([ADR 0323](adr/0323-cli-session-worktree-trust-and-auto-mode.md)):
+([ADR 0008](adr/0008-native-cli-sessions.md)):
 
 - `worktree` runs the session in `<main checkout>/.claude/worktrees/<name>` of
   the directory's repository. An existing worktree there is reused; a new one
@@ -60,14 +75,17 @@ available. Bare mode skips personal hooks, plugin sync and automatic
 the session across restarts. The gateway receives the application identifier
 `catboss-muster`. To use a specific upstream account, select its provider/model
 ID and check the gateway's routing policy. An unavailable gateway causes the
-request to fail. See [ADR 0336](adr/0336-catboss-cli-sessions.md).
+request to fail. See [ADR 0008](adr/0008-native-cli-sessions.md).
 
 ## Model and effort
 
 The composer names the session's model and offers the CLI's own catalog in its
 model menu, with an effort menu where the model has efforts
-([ADR 0377](adr/0377-orca-style-composer-model-and-voice.md)). Opening the chat
-reads the catalog. If the CLI is not running, this starts it with the same
+([ADR 0010](adr/0010-conversation-view.md)). Opening the chat
+reads the catalog only while the session's child is running
+(`process_state` `running`), so opening a chat never starts a child
+([ADR 0008](adr/0008-native-cli-sessions.md)). Opening the model menu
+still reads it. If the CLI is not running, that read starts it with the same
 handshake as a first send; no model request is made.
 
 - Codex lists its models with `model/list`. The choice is sent as `model` and
@@ -95,7 +113,7 @@ advertises `agent.cli.options.v1`.
   generation checks reject stale callbacks after restart. No persisted
   PID is used to find or signal a process.
 - Every child after the first continues the provider's conversation
-  (ADR 0410). Muster names a Claude conversation with `--session-id` before
+  ([ADR 0008](adr/0008-native-cli-sessions.md)). Muster names a Claude conversation with `--session-id` before
   its first child starts and journals that UUID, so later children start with
   `--resume <uuid>`, which keeps the ID. A Codex thread is resumed with
   `thread/resume` and `excludeTurns`, because Muster reads its own journal.
@@ -103,6 +121,32 @@ advertises `agent.cli.options.v1`.
   deleted an old transcript, a session that never got an answer starts again
   under the same name. A session with answers refuses the send and says why.
   It never continues silently in a new conversation.
+- A child runs until it exits, musterd stops, the person ends it, or Muster
+  archives its idle session; there is no idle reaper. End process
+  ([ADR 0008](adr/0008-native-cli-sessions.md)) stops one session's
+  idle child under the runtime's `mutations` lock, as every other CLI
+  operation does. It refuses while a turn runs or a prompt waits, never
+  interrupts, and never starts a child: with no live child it answers
+  `not_running`, and clears the generation of a child that is gone, so the
+  catalog stops offering End for it. Otherwise it stops the child's process
+  group (SIGTERM, 3 s grace, then SIGKILL; on Windows only the direct child is
+  killed), closes the child's input so that a CLI exiting on EOF stops
+  sooner, and waits up to 8 s until the child is reaped, still holding
+  `mutations`. A child not reaped by then is an unknown outcome
+  (`agent_errors::END_PROCESS_CLI_NO_EXIT`), never a refusal. The journal and
+  the provider conversation are kept, so the next message resumes it as above.
+  Each End is a ledgered operation with an operation ID, so a retry never
+  signals twice. The catalog offers End (`process_endable`) only for a live
+  child with no turn running and no prompt waiting.
+- Only the CLI's own process group is signalled. Both CLIs start tool shells
+  and helpers in their own sessions or process groups, which Muster never
+  signals: they are left to the CLI's own shutdown, and they are orphaned if
+  the CLI is SIGKILLed after 3 s. A background shell, dev server or long test
+  the agent started therefore ends or is orphaned with the CLI, and the CLI's
+  in-process loops and scheduled tasks stop. Archive in Muster ends an idle
+  child the same way and leaves a busy one running. A session whose journal
+  names no child generation is archived at once, without waiting for the
+  runtime's lock.
 - The UI receives Muster messages and question/approval cards, never provider
   JSON used to infer authority. Revisions update existing rows; Markdown,
   reasoning, tool calls/results, diffs and turn outcomes use typed Rust projections.
@@ -122,10 +166,19 @@ advertises `agent.cli.options.v1`.
 ## Current limits and verification
 
 Text prompts, structured questions, approvals, interruption, revisioned history,
-and resumption are supported. Attachments and file browsing are unavailable in this adapter. Ordinary sessions
-use the model in the native CLI's configuration until one is chosen in the composer. History is bounded to 10000 items and individual
-provider frames to 8 MiB. Source tests exercise both CLI protocols using a
+resumption and End process are supported. File listing, preview and Git
+history read the session's working directory, resolved through the owning
+runtime. Attachments are unavailable in this adapter. Ordinary sessions
+use the model in the native CLI's configuration until one is chosen in the
+composer. History is bounded to 10000 items and individual provider frames
+to 8 MiB. Source tests exercise both CLI protocols using a
 subprocess fixture, including ambiguous delivery, persistence and expired prompts.
+Run them from `src/muster`:
+
+```sh
+cargo test -p muster-agent --test native_cli
+cargo test -p muster-agent --lib cli::runtime
+```
 
 The ignored `installed_native_cli_handshakes_without_inference` test runs real
 native CLI startup/initialization with isolated `CODEX_HOME` and
@@ -147,8 +200,8 @@ Supplied unified diffs become file cards with addition/deletion counts, actual
 hunk line numbers, colored rows and Copy. Invalid or missing ranges stay plain
 metadata, without invented line numbers. Previews are capped at 1200 lines per
 file; Copy retains the complete supplied patch, which can itself be bounded by
-the provider. File browsing is still unavailable. Approval/question action
-validation is unchanged. Older shells can show the retained plain message body.
+the provider. Approval/question action validation is unchanged. Older shells
+can show the retained plain message body.
 
 The presentation references upstream `NativeChatReasoningRow`, `NativeChatToolRun`
 and `NativeChatDiffCard` at Orca revision `8a1c63b381fc6f3fb9cf756b0aea2f7c7358f0ee` (the source snapshot used for the
@@ -160,38 +213,9 @@ metadata is not rendered as an error.
 
 ## Side chat in a desktop Code conversation
 
-On macOS, iOS, Windows or HarmonyOS, open a local Codex or Claude Code
-conversation and choose **Side chat** (beside the composer on Apple devices,
-at the end of the provider and device line on HarmonyOS). A bare `/btw` also
-creates a child; sending `/btw Why did this step fail?` asks its first
-question. The child opens in
-the normal conversation view. Find it again in the parent's sub-sessions; side
-chats do not appear in the session list or its search. While one answers, its
-parent's row shows it working. Going back leaves the side chat open. **End
-side chat** makes it permanently read-only. Its history remains available.
-Completing an answer leaves the child open for follow-ups. Only a side chat
-ends: an ordinary conversation whose app or worker process has exited still
-takes a message, which tries to resume it. A host on an older Muster keeps
-such a conversation read-only, and the composer asks you to update Muster
-there (ADR 0383).
-
-Each question uses a fresh temporary fork of the current parent and up to the
-last eight successful exchanges from the child's journal. The host needs a
-recent signed-in native CLI for that provider; a paired client also needs
-Agent control for both the desktop provider and its corresponding native CLI.
-Side prompts and answers are stored on the host by Muster. They never go to
-the parent composer and do not appear in the provider application's sidebar.
-
-A Claude fork starts in the parent's working folder, because Claude finds
-the session from it. If that folder was deleted, the host refuses to create
-a side chat or ask in one and says so. A Claude answer may take 60 seconds,
-or longer for a long session: 2 seconds more per MiB of transcript over
-10 MiB, at most 3 minutes. A refusal for a deleted folder logs
-`side chat for session … refused: cwd missing`. When an admitted question
-gets no answer, the host's `musterd.log` has a `side chat … no answer
-from …` line with the reason, such as a timeout, the CLI's exit code and
-the first line of its error output, or a folder removed after the question
-was admitted. Neither line holds the question or the answer (ADR 0536).
+Side chats ask a question about a desktop Codex or Claude Code conversation
+in a temporary fork run by that provider's native CLI. They are described in
+[NATIVE_SESSIONS.md](NATIVE_SESSIONS.md#side-chats).
 
 ## Continue on another device
 
@@ -224,4 +248,4 @@ expires, share the original again.
 
 Desktop-created ChatGPT, Dots and Claude sessions keep their desktop
 routes. The CLI handoff menu is specific to conversations hosted by Muster.
-See [ADR 0475](adr/0475-session-continuity.md).
+See [ADR 0005](adr/0005-desktop-writers.md).

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Deterministic `codex app-server` fixture for continuing a thread while the
-Codex app is closed (ADR 0515); never runs a model or a command.
+Codex app is closed (ADR 0005); never runs a model or a command.
 
 Like Codex 0.177/0.178 it takes the thread's writer lock on `thread/resume`
 and appends the turn to the thread's rollout. It logs every frame it reads,

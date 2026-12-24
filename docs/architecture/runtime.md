@@ -56,10 +56,10 @@ Agent Halo's Rust orchestration binds Locked Use operations/turns and relocks us
 
 | Platform | Processes | Notes |
 |---|---|---|
-| macOS | `Muster.app` (UI + app-core, bundle id `dev.linsheng.muster`, same name/id on iOS) + `musterd` (user LaunchAgent in the Aqua session) + `muster-nethelper` (root LaunchDaemon) | `musterd` runs from the system LaunchAgent `/Library/LaunchAgents/dev.linsheng.musterd.plist`, a copy of the template in the bundle that the App writes once with the administrator's password; loading and starting it are the user's own launchd operations, and the App asks before its main page when `musterd` is not running ([ADR 0227](../adr/0227-system-launchagent-startup-gate-and-full-restart.md)). The root helper is registered through `SMAppService.daemon`, with one-time user approval in System Settings. `musterd` must run in the user's GUI session to call AX on its Apps, use iTerm2 API, and keep running while locked. **No bridge, SEP helper, TLS broker, or NetworkExtension (decided).** |
+| macOS | `Muster.app` (UI + app-core, bundle id `dev.linsheng.muster`, same name/id on iOS) + `musterd` (user LaunchAgent in the Aqua session) + `muster-nethelper` (root LaunchDaemon) | `musterd` runs from the system LaunchAgent `/Library/LaunchAgents/dev.linsheng.musterd.plist`, a copy of the template in the bundle that the App writes once with the administrator's password; loading and starting it are the user's own launchd operations, and the App asks before its main page when `musterd` is not running ([ADR 0018](../adr/0018-mac-app.md)). The root helper is registered through `SMAppService.daemon`, with one-time user approval in System Settings. `musterd` must run in the user's GUI session to call AX on its Apps, use iTerm2 API, and keep running while locked. **No bridge, SEP helper, TLS broker, or NetworkExtension (decided).** |
 | iOS / Android / HarmonyOS | App only, with in-process `app-core` | **No VPN extension (decided).** AgentHalo uses in-process PeerLink; the built-in SSH client reaches peer `musterd` through forwarding streams. Third-party phone Apps cannot use vnet. Phones dial out only and offer no services, needing neither a listener nor the passive side of hole punching. |
-| Windows | Interactive GUI, one full daemon under the enrolled user, SCM network and physical-console Remote services | The daemon owns NCrypt identity, policy and QUIC. The GUI uses account-scoped IPC. Migration from interactive daemon startup and device acceptance are tracked in [ADR 0318](../adr/0318-windows-background-device-owner.md). |
-| Linux (server) | `musterd` (systemd system service, root for the TUN and `/dev/tpmrm0`) | A controlled-only device ([ADR 0404](../adr/0404-linux-controlled-only-with-tpm.md)): it serves members that hold a grant for it and never acts on another device, creates or administers a network. Its device key is a TPM 2.0 primary key; without a TPM `musterd` does not start |
+| Windows | Interactive GUI, one full daemon under the enrolled user, SCM network and physical-console Remote services | The daemon owns NCrypt identity, policy and QUIC. The GUI uses account-scoped IPC. Migration from interactive daemon startup and device acceptance are tracked in [ADR 0003](../adr/0003-identity-and-access.md). |
+| Linux (server) | `musterd` (systemd system service, root for the TUN and `/dev/tpmrm0`) | A controlled-only device ([ADR 0003](../adr/0003-identity-and-access.md)): it serves members that hold a grant for it and never acts on another device, creates or administers a network. Its device key is a TPM 2.0 primary key; without a TPM `musterd` does not start |
 | Relay | One `muster-relay` process | See 3.5 |
 
 **The macOS root helper performs only these privileged OS operations**:
@@ -94,12 +94,13 @@ state machine and validates every rule. Block rules are refused on volumes
 other than the startup disk and over folder trees that contain another
 volume's mount point, because such a volume can be unmounted and mounted
 elsewhere; rules there can only audit. It fails open on deadlines and
-errors. A configuration profile can force the rules instead: the extension
-reads the managed preference `dev.linsheng.muster.fileguard` /
-`FileAccessPolicy` as root, applies it whoever manages the rules, refuses
-changes from the app while it is forced, and drops its rules when the
-profile is removed; Rust renders the profile from the settings draft. The
-page installs that profile before the extension. It edits policies as
+errors. A configuration profile can put the rules in a policy file: the
+extension reads the managed preference `dev.linsheng.muster.fileguard` /
+`FileAccessPolicyPlist` as root and follows the file it names. Its own
+file, `faa-policy.plist` in its state directory, is where an apply from the
+app writes the rules, so a change needs no new profile; another path it
+only reads, refusing changes from the app. Removing the profile drops its
+rules. The page installs that profile before the extension. It edits policies as
 MSanta's Policy Center does: several protected paths, a block list that
 wins over an allow list, entries that count for the process touching the
 file or anywhere in its process tree, and a choice for every other
@@ -110,10 +111,7 @@ it is a policy for the coding agents' folders that lists nobody yet. For
 a Mac an MDM server manages, it also
 saves a profile that allows the extension and grants it Full Disk Access
 by its code requirement; macOS honours that one only from the MDM server.
-See [ADR 0378](../adr/0378-endpoint-security-file-protection.md),
-[ADR 0501](../adr/0501-desk-fixes-and-file-access-policy-profile.md),
-[ADR 0522](../adr/0522-policy-before-extension-and-team-refusal-rules.md) and
-[ADR 0525](../adr/0525-file-access-policies-with-block-and-allow-lists.md).
+See [ADR 0023](../adr/0023-file-protection.md).
 
 **SEP signing**: CryptoKit SEP blobs are accessible only from Swift, so use an approximately 200-line Swift static library (`@_cdecl` exports `create` / `sign` / `public_key`) linked into `musterd` for in-process signing. Same-UID attackers are explicitly outside the threat model, so broker isolation is unnecessary.
 

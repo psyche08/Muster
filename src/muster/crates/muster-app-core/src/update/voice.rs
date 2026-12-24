@@ -5,10 +5,10 @@ use muster_i18n::t;
 use std::collections::HashMap;
 
 /// Apple's server may recognize a language this device cannot recognize on
-/// its own; every language it can stays on the device (ADR 0503).
+/// its own; every language it can stays on the device (ADR 0010).
 const SERVER_FALLBACK: bool = true;
 
-/// Voice input's state besides the settings themselves (ADR 0503).
+/// Voice input's state besides the settings themselves (ADR 0010).
 #[derive(Debug, Default)]
 pub struct Runtime {
     /// `State::voice_input` holds the runtime's answer, not the default a
@@ -39,7 +39,7 @@ struct Heard {
     on_device: bool,
 }
 
-/// Voice input's settings (ADR 0377). They live with the runtime this shell
+/// Voice input's settings (ADR 0010). They live with the runtime this shell
 /// talks to: musterd on a desktop, the embedded core on a phone. The API key
 /// goes out once and never comes back.
 pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::VoiceInputRequest) {
@@ -96,7 +96,7 @@ fn format(state: &State) -> Option<Format> {
     Format::parse(&state.voice_input.api_format).ok()
 }
 
-/// Whether the recording is recognized by this device's shell (ADR 0503).
+/// Whether the recording is recognized by this device's shell (ADR 0010).
 pub(crate) fn on_device(state: &State) -> bool {
     rules::ON_DEVICE && format(state).is_some_and(Format::on_device)
 }
@@ -113,7 +113,7 @@ pub(crate) fn available(state: &State) -> bool {
 
 /// Whether this device could record but has no service set up yet: the
 /// composer still shows the microphone, as the way into the voice settings
-/// (ADR 0389), rather than hiding it until someone finds Settings.
+/// (ADR 0020), rather than hiding it until someone finds Settings.
 pub(crate) fn needs_setup(state: &State) -> bool {
     state.voice_input.supported && !available(state)
 }
@@ -170,7 +170,7 @@ pub(super) fn transcribe(state: &mut State, ctx: &Ctx, t: app::VoiceTranscribe) 
     };
     let (device, session) = (chat.device.clone(), chat.session.id.clone());
     if let Some(extension) = extension {
-        // The shell's own recognizer, in the locale chosen here (ADR 0503).
+        // The shell's own recognizer, in the locale chosen here (ADR 0010).
         let effect_id = effect(
             state,
             ctx,
@@ -226,7 +226,7 @@ pub(super) fn speech_result(state: &mut State, effect_id: u64, result: app::Effe
         && !heard.text.is_empty()
         && !state.voice_runtime.server_noticed
     {
-        // The audio left the device: say so, once per run (ADR 0503).
+        // The audio left the device: say so, once per run (ADR 0010).
         state.voice_runtime.server_noticed = true;
         state.toast(
             t!(voice::SPEECH_ON_SERVER, language = pending.locale),
@@ -504,7 +504,7 @@ mod tests {
         assert!(!on_device(&state));
     }
 
-    /// ADR 0503: Apple's recognizer needs no key; on a build whose shell
+    /// ADR 0010: Apple's recognizer needs no key; on a build whose shell
     /// has none it is never offered.
     #[test]
     fn the_on_device_recognizer_is_offered_without_a_key() {
@@ -710,7 +710,7 @@ mod tests {
         (ctx, shell, rx)
     }
 
-    /// ADR 0503: a recording goes to the shell's recognizer as an effect,
+    /// ADR 0010: a recording goes to the shell's recognizer as an effect,
     /// in the locale Rust chose, and the answer reaches the composer that
     /// waits for it; Apple's server is disclosed once per run.
     #[tokio::test]

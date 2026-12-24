@@ -1,5 +1,5 @@
 //! The actor's side of reconnecting a display when none is left active
-//! (ADR 0448). The rule is [`muster_monitors::recover`]; this module feeds
+//! (ADR 0017). The rule is [`muster_monitors::recover`]; this module feeds
 //! it the display lists, the session, the covers, the settle time and the
 //! HID idle time, queues the reconnect it asks for as one more display
 //! configuration (one at a time with a person's, §7.6), and logs what it

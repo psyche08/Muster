@@ -1,5 +1,5 @@
 //! Local folder paths in the form people and other programs write them
-//! (ADR 0443).
+//! (ADR 0019).
 //!
 //! On Windows `std::fs::canonicalize` answers with the verbatim form:
 //! `\\?\D:\work` or `\\?\UNC\server\share\work`. Windows accepts it, but

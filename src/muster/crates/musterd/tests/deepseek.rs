@@ -1,5 +1,5 @@
 //! DeepSeek Harness sessions are driven through Muster's plugin inside the
-//! app (ADR 0074), yet stay under the same rules as Accessibility-driven
+//! app (ADR 0012), yet stay under the same rules as Accessibility-driven
 //! sessions: a locked Mac demands a signed Locked Use operation, and nothing
 //! is sent while the plugin is not running.
 use muster_core::{Author, DeviceKind, DeviceRecord, HwSigner, Scope, SoftSigner};
@@ -231,7 +231,7 @@ fn send() -> Req {
 #[tokio::test]
 async fn a_locked_mac_demands_locked_use_as_for_a_native_app() {
     let (_dir, daemon, client) = daemon(Arc::new(Locked)).await;
-    // On by default on a Mac (ADR 0524); start from off.
+    // On by default on a Mac (ADR 0004); start from off.
     daemon.policy().write().unwrap().allow_locked_control = false;
     match client.call(send()).await {
         Err(muster_rpc::Error::Remote { code, message, .. }) => {
@@ -427,7 +427,7 @@ impl muster_platform::Platform for Desktop {
     }
 }
 
-/// Native creation goes through the plugin without Accessibility (ADR 0167):
+/// Native creation goes through the plugin without Accessibility (ADR 0012):
 /// `task.create.v1` makes the session named from the operation, the first
 /// message follows as a prompt, and the receipt is that session showing it.
 /// A refusal before the App is reached leaves no ledger row.

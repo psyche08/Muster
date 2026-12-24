@@ -4,7 +4,7 @@ use muster_agent::native_runtime::{self, Destination};
 use std::{collections::HashMap, net::Ipv4Addr, sync::Arc};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
-/// Where a new task for `provider` goes under its stored route (ADR 0374).
+/// Where a new task for `provider` goes under its stored route (ADR 0014).
 /// `None` is a stored route this daemon cannot read: no new task. A program
 /// inside `roots`, which the container can write, is never selected.
 fn destination(
@@ -19,7 +19,7 @@ fn destination(
 }
 
 /// A pinned CatBoss destination. The record is JSON so that daemons before
-/// ADR 0374, which know only `desktop` and `cli:<path>`, refuse it as
+/// archived ADR 0374, which know only `desktop` and `cli:<path>`, refuse it as
 /// unreadable instead of resuming the task with personal credentials.
 #[derive(Serialize, Deserialize)]
 struct GatewayPin {
@@ -454,7 +454,7 @@ fn write_bridge_files(c: &Config, gateway: &str, port: u16, token: &str) -> Resu
 /// Delete task-scoped launchers left by a previous bridge process. The bridge
 /// calls this before it serves; `Manager` also calls it at daemon startup so a
 /// crashed bridge leaves no usable credential behind. Launchers that daemons
-/// before ADR 0379 left in the data root are deleted too; a link there is
+/// before archived ADR 0379 left in the data root are deleted too; a link there is
 /// never followed.
 pub(super) fn revoke_stale(config: &Path, c: &Config) -> Result<(), Error> {
     let legacy = Path::new(&c.data_dir).join(".runtime-credentials");
@@ -474,7 +474,7 @@ async fn remove_legacy_alias(manager: &Manager, c: &Config) -> Result<(), Error>
 
 /// Installs changed wrappers and removes ours for unavailable providers, all
 /// in one guest process: Apple's runtime helper keeps about 75 KB for every
-/// exec until the container stops (ADR 0456).
+/// exec until the container stops (ADR 0014).
 const RECONCILE_WRAPPERS: &str = r#"set -eu; while [ $# -gt 0 ]; do case $1 in install) cmp -s "$2" "$3" || install -m 0755 "$2" "$3"; shift 3 ;; remove) if [ -f "$2" ] && grep -q '^# Muster runtime bridge$' "$2"; then rm -- "$2"; fi; shift 2 ;; *) exit 2 ;; esac; done"#;
 
 async fn refresh_wrappers(
@@ -559,7 +559,7 @@ pub(super) async fn ensure(
     gateway: &str,
     incarnation: &str,
 ) -> Result<(), Error> {
-    // Only the host-only copy is run; one a daemon before ADR 0379 left in the
+    // Only the host-only copy is run; one a daemon before archived ADR 0379 left in the
     // data root is never copied from, since the container could have replaced it.
     if !host_state::host_cli(&manager.path, &routes::mounted_roots(c))?.is_file()
         && !provision_local_host_cli(manager, c).await?
@@ -706,7 +706,7 @@ fn gateway_profiles(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, Error> 
 /// pin beside `config`, out of the mounted `roots`. The host Multica CLI, task
 /// launchers and desktop session bindings come from the host-only store beside
 /// `config` too; `root`, which the container writes, is read only for the
-/// legacy pins ADR 0374 verifies.
+/// legacy pins ADR 0014 verifies.
 #[allow(clippy::too_many_arguments)]
 fn spawn_bridge(
     listener: tokio::net::TcpListener,
@@ -782,7 +782,7 @@ fn spawn_bridge(
 /// The launcher a desktop-routed task runs Multica through. It holds the
 /// task's credentials, so it is kept in the host-only store, and it runs the
 /// host-only CLI, never a copy in the data root the container can replace
-/// (ADR 0379).
+/// (ADR 0014).
 fn task_credential(
     config: &Path,
     roots: &[PathBuf],
@@ -793,7 +793,7 @@ fn task_credential(
     muster_acp::TaskCredential::create(&store, &cli, env)
 }
 /// Where one desktop-routed task keeps its session bindings: the host-only
-/// store. Bindings that daemons before ADR 0379 wrote in the data root name a
+/// store. Bindings that daemons before archived ADR 0379 wrote in the data root name a
 /// native session and directory a task could have rewritten; they are never
 /// read, so such a task cannot resume and has to be started again.
 fn desktop_session_root(config: &Path, roots: &[PathBuf], key: &str) -> Result<PathBuf, String> {
@@ -813,7 +813,7 @@ impl Drop for CliGroup {
         }
     }
 }
-/// The argv a relayed CLI runs with (ADR 0374).
+/// The argv a relayed CLI runs with (ADR 0014).
 ///
 /// [`codex_launch_supported`] accepts a Codex launch with no arguments because
 /// the desktop route's adapter serves app-server for it. The bare CLI would
@@ -832,9 +832,9 @@ fn relayed_args(launch: &Launch, gateway: bool) -> Vec<String> {
 
 /// Relay one task to a CLI. With a CatBoss `gateway` the child gets the
 /// gateway's private profile and the route's model; personal provider
-/// credentials and Claude's own `--model` are removed (ADR 0374). Its `PATH`
+/// credentials and Claude's own `--model` are removed (ADR 0014). Its `PATH`
 /// starts with the host-only `bin` and searches no directory in `roots`, which
-/// the container can write (ADR 0379).
+/// the container can write (ADR 0014).
 #[cfg(unix)]
 async fn forward_cli<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
     program: &Path,
@@ -1107,7 +1107,7 @@ mod tests {
             model: "example/coding".into(),
         };
         let record = pin_record(&gateway).unwrap();
-        // A daemon before ADR 0374 reads exactly these two shapes and refuses
+        // A daemon before archived ADR 0374 reads exactly these two shapes and refuses
         // every other record as unreadable.
         assert_ne!(record, "desktop");
         assert!(!record.starts_with("cli:"));
@@ -1135,7 +1135,7 @@ mod tests {
             gateway
         );
 
-        // The records written before ADR 0374 still read.
+        // The records written before archived ADR 0374 still read.
         assert_eq!(
             read_pin("desktop", &roots, || Some(true)).unwrap(),
             Destination::Desktop
@@ -1508,7 +1508,7 @@ mod tests {
         assert_eq!(relayed_args(&named, true), named.args);
     }
 
-    /// ADR 0374, live and without a model request: a CatBoss route resolved
+    /// ADR 0014, live and without a model request: a CatBoss route resolved
     /// the way the bridge resolves a new task, relayed by `forward_cli` to
     /// this Mac's native CLIs. Codex's app-server starts a thread on the
     /// route's model, both for an explicit `app-server --listen stdio://` and
@@ -1861,7 +1861,7 @@ mod tests {
 
         // A crashed bridge's launchers are revoked by the helper the daemon
         // calls at startup: in the host-only store and where daemons before
-        // ADR 0379 kept them, inside the data root.
+        // archived ADR 0379 kept them, inside the data root.
         let config = host.join("multica.json");
         let roots = routes::mounted_roots(&c);
         let legacy = data.join(".runtime-credentials");
@@ -2042,7 +2042,7 @@ mod tests {
         bridge.unwrap().task.abort();
     }
     /// What a task in the container could plant where daemons before ADR
-    /// 0379 kept host launchers: a `multica` in the data root's `bin` and in
+    /// 0014 kept host launchers: a `multica` in the data root's `bin` and in
     /// its own workspace, each leaving `marker` when the host runs it.
     #[cfg(unix)]
     fn plant_launchers(data: &Path, workspace: &Path, marker: &Path) {
@@ -2222,7 +2222,7 @@ mod tests {
         let config = state.join("multica.json");
         let roots = [data.clone()];
         let key = session_key("codex", &workspace, Some("fixture-task")).unwrap();
-        // What a task could write where daemons before ADR 0379 kept the
+        // What a task could write where daemons before archived ADR 0379 kept the
         // binding: a ready session it chose, in a directory it chose.
         let planted_id = format!("muster-native-{}", "e".repeat(32));
         let legacy = data.join(".runtime-sessions").join(&key);

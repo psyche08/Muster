@@ -5,12 +5,12 @@
 // the MIT License; the copyright notice and license text are in
 // docs/third-party/flowbar-MIT.txt.
 
-//! The monitors helper against this Mac's real displays (ADR 0432, ADR
-//! 0434): the built `muster-panel --monitors`, driven through musterd's
+//! The monitors helper against this Mac's real displays (ADR 0017, ADR
+//! 0017): the built `muster-panel --monitors`, driven through musterd's
 //! client. No test sends a DDC request: listing finds DDC channels in the
 //! I/O Registry only. No test disconnects or reconnects a display: the only
 //! configuration requests sent name a display no Mac has, and are refused
-//! before any display call (ADR 0448 adds a recovery's reconnect, refused
+//! before any display call (ADR 0017 adds a recovery's reconnect, refused
 //! the same way). Each test skips when no display is online (a
 //! headless host).
 
@@ -157,7 +157,7 @@ mod monitors_helper {
     /// a second guard, every display listed is named gone, so even a
     /// disconnect that resolved to a real display would be refused as the
     /// last one. A recovery's reconnect for that UUID is refused too
-    /// (ADR 0448).
+    /// (ADR 0017).
     #[tokio::test]
     async fn configuration_symbol_resolves() {
         if online_displays().is_empty() {
@@ -190,7 +190,7 @@ mod monitors_helper {
                 "enabled: {enabled}"
             );
         }
-        // ADR 0448: a recovery's reconnect is refused while any display is
+        // ADR 0017: a recovery's reconnect is refused while any display is
         // active, before the helper even looks for the display; with none
         // active, the UUID no display has is refused as unknown. Either way
         // no display call is made.

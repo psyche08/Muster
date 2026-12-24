@@ -8,7 +8,7 @@ import SwiftUI
 
 /// Whether the reader has moved focus in the panel with the arrow keys since
 /// it opened. The panel focuses Rust's initial row on every open; that focus
-/// is for the keyboard, not something to draw (ADR 0501).
+/// is for the keyboard, not something to draw (ADR 0017).
 struct PanelKeyboardFocusKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     var panelKeyboardFocus: Bool {
@@ -205,7 +205,7 @@ struct InlineConfirmSlot: View {
 /// confirm button. Both are in the panel's focus order after the row
 /// (`confirmCancel`, `confirmAction`); the model moves focus to Cancel when
 /// it opens and back to the row when it closes. Never a sheet, an alert or
-/// a popover over the non-activating panel (ADR 0437 §7).
+/// a popover over the non-activating panel (archived ADR 0437 §7).
 struct InlineConfirm: View {
     let action: Muster_App_PanelAction
     var focus: FocusState<PanelFocusID?>.Binding
@@ -304,7 +304,7 @@ enum PanelSpeech {
     /// Spoken parts as one list, the empty ones left out, punctuated as
     /// the language punctuates a list: "Mac-B, Offline" in English,
     /// "Mac-B，离线" in Chinese. The String Catalog's "%@, %@" is Swift's
-    /// copy of Rust's `desk.a11y_join` (ADR 0436 §2.7, §10).
+    /// copy of Rust's `desk.a11y_join` (archived ADR 0436 §2.7, §10).
     static func join(_ parts: [String]) -> String {
         parts.filter { !$0.isEmpty }.reduce("") { list, item in
             list.isEmpty ? item : String(localized: "\(list), \(item)")
@@ -317,7 +317,7 @@ enum PanelSpeech {
     }
 
     /// A session row: its title, origin and hint, and on a WORKING row
-    /// Rust's token count and the clock (ADR 0411): "Fix the login race,
+    /// Rust's token count and the clock (ADR 0010): "Fix the login race,
     /// Codex · Mac-B, Working, 3.4k tokens, 4:12". NEEDS_* rows have no
     /// progress.
     static func session(_ row: Muster_App_MenuSessionRow, now: Date) -> String {

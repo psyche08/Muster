@@ -1,9 +1,9 @@
 //! Continue a Codex thread in Muster's own `codex app-server` child while
 //! the Codex app is not running and no other process has the thread open
-//! (ADR 0515). [`crate::route::closed_app_route`] decides when.
+//! (ADR 0005). [`crate::route::closed_app_route`] decides when.
 //!
-//! This amends ADR 0445 (refuse when the app is closed) and ADR 0491
-//! ("never resume or take ownership") for that case only. The child runs in
+//! This amends archived ADR 0445 (refuse when the app is closed) and archived
+//! ADR 0491 ("never resume or take ownership") for that case only. The child runs in
 //! the thread's own Codex home and directory and resumes the thread with
 //! the model, provider and settings Codex recorded for it; nothing is
 //! overridden. It starts one turn and is stopped once that turn ends, which
@@ -67,18 +67,14 @@ impl Thread {
             return Err(Error::Conflict(crate::route::RESUMED_TURN_RUNNING.into()));
         }
         if !self.cwd.is_dir() {
-            return Err(Error::Unavailable(
-                "The Codex app is not running, and this thread's working directory is no longer on this Mac, so Muster cannot continue it. Nothing was sent."
-                    .into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CODEX_APP_NOT_RUNNING_DIRECTORY_GONE
+            )));
         }
         let program = match program {
             Some(path) => path.to_owned(),
             None => crate::cli::runtime::program::resolve("codex").ok_or_else(|| {
-                Error::Unavailable(
-                    "The Codex app is not running, and no Codex CLI is installed on this Mac for Muster to continue the thread with. Nothing was sent."
-                        .into(),
-                )
+                Error::Unavailable(crate::display!(agent_errors::CODEX_APP_NOT_RUNNING_NO_CLI))
             })?,
         };
         let guard = agent.desktop_write_guard(&self.id);
@@ -93,14 +89,12 @@ impl Thread {
             ended: tokio::sync::watch::channel(HashSet::new()).0,
         });
         let path = crate::cli::runtime::child_path().await;
-        let home = self
-            .home
-            .to_str()
-            .ok_or_else(|| Error::Unavailable("The Codex home is not UTF-8".into()))?;
-        let cwd = self
-            .cwd
-            .to_str()
-            .ok_or_else(|| Error::Unavailable("The thread's directory is not UTF-8".into()))?;
+        let home = self.home.to_str().ok_or_else(|| {
+            Error::Unavailable(crate::display!(agent_errors::CODEX_HOME_NOT_UTF8))
+        })?;
+        let cwd = self.cwd.to_str().ok_or_else(|| {
+            Error::Unavailable(crate::display!(agent_errors::THREAD_DIRECTORY_NOT_UTF8))
+        })?;
         let owner: Weak<dyn Owner> = Arc::downgrade(&turn) as Weak<dyn Owner>;
         let process = Process::spawn(
             &program,
@@ -259,7 +253,7 @@ impl Owner for Turn {
 
 /// Nobody watches a continued turn's prompts, so every request the child
 /// makes is declined: the turn goes on, and nothing is granted that no
-/// person granted (ADR 0515).
+/// person granted (ADR 0005).
 fn decline(frame: &Value, method: &str) -> Value {
     let result = match method {
         "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
@@ -473,7 +467,7 @@ mod tests {
         assert!(agent.closed_app_thread("not-a-thread").is_none());
     }
 
-    /// The owner's case (ADR 0515): the child runs in the thread's own
+    /// The owner's case (ADR 0005): the child runs in the thread's own
     /// Codex home and directory, resumes the thread without overriding
     /// anything Codex recorded, starts one turn, declines what it asks, and
     /// lets the thread go once the turn ends.

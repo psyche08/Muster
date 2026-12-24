@@ -88,7 +88,7 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
                 "orca" | "orca-agent" => "orca-agent",
                 _ => "",
             },
-            // Orca has no archive, so Muster keeps its own (ADR 0212): the
+            // Orca has no archive, so Muster keeps its own (ADR 0004): the
             // chat leaves Muster's list until Orca records it anew, and
             // nothing of Orca's is written or asked.
             muster_archivable: true,
@@ -128,7 +128,7 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
 /// the row the service shows for it. A row's id follows from the message's
 /// id and revision, so an edited message is another row. Every row offers
 /// its actions (send now, delete), which go through the runtime interface:
-/// Orca's control is always on (ADR 0502).
+/// Orca's control is always on (ADR 0011).
 pub(crate) fn queued(
     db: &Path,
     session: &str,
@@ -400,7 +400,7 @@ mod tests {
         };
 
         // Listed in queue order, each row offering its actions: Orca's
-        // control needs no owner's switch (ADR 0502).
+        // control needs no owner's switch (ADR 0011).
         let offered = rows();
         let texts: Vec<&str> = offered.iter().map(|row| row.text.as_str()).collect();
         assert_eq!(texts, ["run the tests", "then the docs"]);

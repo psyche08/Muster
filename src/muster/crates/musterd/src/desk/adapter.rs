@@ -1,7 +1,7 @@
-//! The desk engine's input adapter (ADR 0429): the target engine, the shim
+//! The desk engine's input adapter (ADR 0017): the target engine, the shim
 //! it injects through, and what other threads reach of them.
 //!
-//! [`Adapter::Fake`] keeps the fake adapter (ADR 0428) and its target
+//! [`Adapter::Fake`] keeps the fake adapter (ADR 0017) and its target
 //! engine in the desk engine's task, behind a lock the will-sleep hook can
 //! take: every platform's tests, and the only adapter off macOS, where no
 //! shipped build starts the desk. On macOS [`Adapter::Thread`] drives an
@@ -49,7 +49,7 @@ use crate::Error;
 use super::mac::{self, Runner, Spawner, ThreadSide};
 
 /// How long the will-sleep hook waits for the engine thread's release, within
-/// the 1 s the acknowledgement waits for every hook (ADR 0427).
+/// the 1 s the acknowledgement waits for every hook (ADR 0017).
 #[cfg(target_os = "macos")]
 pub(crate) const RELEASE_BEFORE_SLEEP: Duration = Duration::from_millis(900);
 
@@ -291,7 +291,7 @@ impl Adapter {
     /// engine thread, the owner's restart after a failure when sharing is
     /// turned on (`enabled`). An engine thread polls displays and Secure
     /// Input for as long as it runs, whatever the desk's run state, so a
-    /// paused Mac's display changes still reach its peers (ADR 0451).
+    /// paused Mac's display changes still reach its peers (ADR 0017).
     pub(crate) fn tick(&mut self, now_ns: u64, enabled: bool) {
         match self {
             Adapter::Fake(local) => {
@@ -576,7 +576,7 @@ impl Reach {
         &self.feed
     }
 
-    /// The will-sleep hook (ADR 0427): everything the target engine
+    /// The will-sleep hook (ADR 0017): everything the target engine
     /// injected is released before the sleep is acknowledged, within
     /// `RELEASE_BEFORE_SLEEP` on an engine thread. The session feed already says the Mac is
     /// going to sleep, so nothing is injected after it and the visitor is

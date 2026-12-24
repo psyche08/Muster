@@ -52,7 +52,7 @@ let package = Package(
                 .linkedFramework("IOKit", .when(platforms: [.macOS])),
                 .linkedFramework("SystemConfiguration", .when(platforms: [.macOS, .iOS])),
                 // muster-platform's build.rs compiles the shim's console,
-                // notice and vision helpers into the static library and asks
+                // notice and keychain helpers into the static library and asks
                 // cargo to link these; a Swift build links the library itself,
                 // so it has to ask for the same ones.
                 .linkedFramework("ScreenCaptureKit", .when(platforms: [.macOS])),

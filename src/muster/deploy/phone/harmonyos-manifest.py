@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the HarmonyOS install manifest for a release HAP, and check the signed
 one, so that the phone update reminder can hand the package to the system's
-installer (ADR 0535).
+installer (ADR 0021).
 
     harmonyos-manifest.py write Muster-1.9.3-harmonyos.hap OUT
     java -jar manifest-sign-tool-1.0.0.jar -operation sign -mode localjks \\

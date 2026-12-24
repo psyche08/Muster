@@ -1,4 +1,4 @@
-// The PRIMARY action's button (menu-bar-ui §7.5, ADR 0437 §4): the label in
+// The PRIMARY action's button (menu-bar-ui §7.5, archived ADR 0437 §4): the label in
 // `onAccent` on an `accent` fill in all four appearances. Not
 // `.borderedProminent`, whose system label and inactive-window rendering
 // ignore the tokens. Pressed and disabled keep the same pair at a lower

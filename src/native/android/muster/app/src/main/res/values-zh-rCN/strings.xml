@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Simplified Chinese (ADR 0412): the same keys and format arguments as values/strings.xml. -->
+<!-- Simplified Chinese (ADR 0018): the same keys and format arguments as values/strings.xml. -->
 <resources>
 
-    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0412). Not display text. -->
+    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0018). Not display text. -->
     <string name="core_locale">zh-Hans</string>
 
     <!-- Shared words -->
@@ -62,6 +62,9 @@
     <string name="agent_state_idle">空闲</string>
     <string name="agent_state_ended">已结束</string>
     <string name="agent_state_unknown">未知</string>
+    <string name="agent_end_process">结束进程</string>
+    <string name="agent_end_process_confirm_title">结束这个会话的进程？</string>
+    <string name="agent_end_process_confirm_body">对话会保留，发送消息时会重新启动。这个会话里的循环和定时任务会停止。</string>
 
     <!-- A conversation -->
     <string name="chat_actions">对话操作</string>
@@ -196,6 +199,7 @@
     <string name="new_session_catboss_hint">会话将通过该设备上的 CatBoss 网关使用此模型运行。</string>
     <string name="new_session_model_hint">留空则使用提供方的默认模型。列表显示该提供方以前提供过的模型。</string>
     <string name="new_session_first_message">第一条消息</string>
+    <string name="new_session_unlocked">请先解锁目标 Mac，并确保应用可以接收首条消息。</string>
     <string name="new_session_first_message_hint">在那台 Mac 的应用中新建会话并发送此消息。那台 Mac 锁屏时，Muster 会检查你的锁屏操作权限。</string>
     <string name="new_session_folders">文件夹</string>
     <string name="new_session_up_to">返回上级 %1$s</string>

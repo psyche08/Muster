@@ -46,7 +46,7 @@ local.properties
 /keys
 
 # An external task scheduler's personal access token, kept beside the checkout
-# for `muster acp` (ADR 0009). The CLI's own home is ~/.multica; this rule is
+# for `muster acp` (ADR 0014). The CLI's own home is ~/.multica; this rule is
 # here because a token in the working tree is one `git add -A` from being
 # published, and the pattern covers both a file and a directory.
 /.multica

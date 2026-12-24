@@ -1,4 +1,4 @@
-//! The desk engine (ADR 0428): one task that owns this Mac's seat, its
+//! The desk engine (ADR 0017): one task that owns this Mac's seat, its
 //! replica of the desk document, the input adapter and every `desk.v1` link
 //! (desk-and-displays §4.2, §4.6, §5.4, §5.5).
 //!
@@ -13,13 +13,13 @@
 //! the facts of [`super::policy`]; an `Admit` opens the visitor's stream in
 //! the target engine, which validates and injects its input through the
 //! adapter ([`Adapter`]): in this task for the fake adapter, on the engine
-//! thread for the macOS one (ADR 0429). Silence, a heartbeat of another
+//! thread for the macOS one (ADR 0017). Silence, a heartbeat of another
 //! generation, a `Leave`, a `ReleaseAll`, a lost link or a revoke ends it,
 //! and everything injected for the visitor is released. This Mac's session
 //! (sleep, lock, console, screens, displays) comes from the session signals
 //! and the adapter's displays ([`super::session`]).
 //!
-//! **Source.** This Mac's own keyboard and pointer (ADR 0429, S9 part 3).
+//! **Source.** This Mac's own keyboard and pointer (ADR 0017, S9 part 3).
 //! The input adapter's source engine routes them over a view of the desk
 //! this engine gives it ([`super::capture`]) and crosses at once; this
 //! engine holds the protocol side (§5.4): the first event for another Mac
@@ -38,7 +38,7 @@
 //! run; the third interruption within 60 s turns sharing off, R87). The
 //! test handle can still enter a Mac, send and leave on its own.
 //!
-//! **Sharing (ADR 0429).** The engine publishes whom this Mac shares
+//! **Sharing (ADR 0017).** The engine publishes whom this Mac shares
 //! keyboard and mouse with, for the update deferral.
 //!
 //! **Document.** The replica merges each `DeskDoc` from a Mac this Mac holds
@@ -48,14 +48,14 @@
 //! (§5.9, §9). `Invite`s go out after an Add and are kept pending here,
 //! granting nothing (§6.5).
 //!
-//! **Clipboard.** [`Clipboard`] (ADR 0431) runs the pasteboard helper and
+//! **Clipboard.** [`Clipboard`] (ADR 0017) runs the pasteboard helper and
 //! the clip streams; the engine gives it each peer's [`Route`] (the
 //! sender's gate) and [`FenceFacts`] (the receiver's), lets the helper read
 //! copies only while some route allows one, ends every transfer when the
 //! run stops or changes epoch, and binds clip streams to their control link
 //! as it binds input streams.
 //!
-//! **Lanes (ADR 0452).** Every link has a carrier: PeerLink, or a desk lane
+//! **Lanes (ADR 0017).** Every link has a carrier: PeerLink, or a desk lane
 //! bound to one interface ([`super::binding`]). The engine tells muster-net
 //! which Macs it wants lanes to and what it learned, follows the lanes'
 //! events, dials each link over the carrier the pair needs, refuses a
@@ -134,14 +134,14 @@ const HEARTBEAT_BUSY: Duration = Duration::from_millis(250);
 const HEARTBEAT_IDLE: Duration = Duration::from_secs(1);
 /// The source returns Home after this much silence while it sends or
 /// points. An `Enter` waits for its own timeout instead; one that times out
-/// on a link silent this long counts as a lost link (ADR 0449).
+/// on a link silent this long counts as a lost link (ADR 0017).
 const SOURCE_SILENCE: Duration = Duration::from_secs(1);
 /// Either side closes a link after this much silence.
 const LINK_SILENCE: Duration = Duration::from_secs(3);
 /// The `Enter` timeout is twice the link's RTT, at least this...
 const ENTER_TIMEOUT: Duration = Duration::from_millis(300);
 /// ... and at most this, so an unanswered `Enter` on a slow path still ends
-/// before the source's silence rules would (ADR 0449).
+/// before the source's silence rules would (ADR 0017).
 const ENTER_TIMEOUT_MAX: Duration = Duration::from_secs(1);
 /// `Enter` per peer per second (§4.7).
 const ENTERS_PER_SECOND: usize = 20;
@@ -194,7 +194,7 @@ struct Link {
     dir: Dir,
     nonce: u64,
     /// The connection its control stream runs on; its input and clip
-    /// streams must come on the same one (ADR 0452).
+    /// streams must come on the same one (ADR 0017).
     carrier: Carrier,
     /// What the peer declared in its `Hello` on this link (§4.1).
     features: Features,
@@ -215,11 +215,11 @@ struct Link {
     /// when it arrived: the echo carries how long it was held here.
     peer_seq: u64,
     peer_seq_at: Option<Instant>,
-    /// The last round trip with the peer's hold left out (ADR 0449).
+    /// The last round trip with the peer's hold left out (ADR 0017).
     rtt: Option<Duration>,
-    /// The last round trip from a peer older than ADR 0449, which does not
+    /// The last round trip from a peer older than archived ADR 0449, which does not
     /// say how long it held the echo: up to a heartbeat interval too long.
-    /// It only sets the `Enter` timeout, which before ADR 0449 it did
+    /// It only sets the `Enter` timeout, which before archived ADR 0449 it did
     /// alone; it is never shown.
     legacy_rtt: Option<Duration>,
     errors: ProtocolErrors,
@@ -259,7 +259,7 @@ struct PeerState {
     applying: Applying,
     /// The reason the peer's desk gate gave when it refused this Mac's
     /// latest attempt; cleared by a link or a failure of another kind (ADR
-    /// 0452).
+    /// 0017).
     refused: Option<Reason>,
 }
 
@@ -383,7 +383,7 @@ enum Captured {
     Place(DeskPoint),
 }
 
-/// A placement this Mac's owner asked for a moment ago (ADR 0451). A Mac
+/// A placement this Mac's owner asked for a moment ago (ADR 0017). A Mac
 /// that had not seen it yet may re-arrange the layout before it in the same
 /// round; that layout wins on the author alone, and adopting it would undo
 /// the placement after the command reported success. While it is watched,
@@ -415,7 +415,7 @@ impl PendingPlace {
     }
 }
 
-/// When the visitor's input was last seen here (ADR 0429).
+/// When the visitor's input was last seen here (ADR 0017).
 struct VisitorInput {
     source: DeviceId,
     generation: u64,
@@ -431,7 +431,7 @@ pub(crate) struct Engine {
     adverts: Arc<Adverts>,
     origin: Instant,
     adapter: Adapter,
-    /// This Mac's session signals (ADR 0427, §5.8).
+    /// This Mac's session signals (ADR 0017, §5.8).
     feed: Arc<Feed>,
     seat: Seat,
     replica: Replica,
@@ -454,7 +454,7 @@ pub(crate) struct Engine {
     last_end: Option<EndCause>,
     last_revoke: Option<Reason>,
     /// Why this Mac's input last came home when this Mac did not cause it
-    /// (`DeskStatus.end`, ADR 0436); cleared at the next admission.
+    /// (`DeskStatus.end`, ADR 0017); cleared at the next admission.
     sent_home: Option<v1::DeskEnd>,
     diagnostics: Diagnostics,
     /// The document changed since it was last persisted.
@@ -468,9 +468,9 @@ pub(crate) struct Engine {
     enabled: bool,
     /// The last status published to `daemon.changed`, without RTTs.
     published: Option<EngineStatus>,
-    /// Clipboard sharing (ADR 0431).
+    /// Clipboard sharing (ADR 0017).
     clip: Clipboard,
-    /// The admitted visitor's last input (ADR 0429).
+    /// The admitted visitor's last input (ADR 0017).
     visitor_input: Option<VisitorInput>,
     /// This Mac's capture (S9 part 3): whether it is wanted and armed (R87,
     /// R90, R96).
@@ -516,13 +516,13 @@ pub(crate) struct Engine {
     /// A step of the sharing policy is due after this event.
     step_due: bool,
     /// The layout revision `Status` was last published under: a new one
-    /// sends `Status` again on every inbound link (ADR 0451).
+    /// sends `Status` again on every inbound link (ADR 0017).
     status_layout: Stamp,
-    /// The placement watched after this Mac wrote it (ADR 0451).
+    /// The placement watched after this Mac wrote it (ADR 0017).
     placing: Option<PendingPlace>,
-    /// muster-net's lane events (ADR 0452); `None` once they ended.
+    /// muster-net's lane events (ADR 0017); `None` once they ended.
     lane_events: Option<broadcast::Receiver<LaneEvent>>,
-    /// The Thunderbolt bindings learned in this run (ADR 0452).
+    /// The Thunderbolt bindings learned in this run (ADR 0017).
     marks: Marks,
     /// What this Mac last told muster-net it wants of lanes.
     lane_wants: Option<LaneWants>,
@@ -705,7 +705,7 @@ impl Engine {
             }
         }
         self.shutdown();
-        // No lane is wanted without the desk (ADR 0452).
+        // No lane is wanted without the desk (ADR 0017).
         if let Some(daemon) = self.daemon.upgrade() {
             daemon.node().set_lane_wants(LaneWants::default());
         }
@@ -903,7 +903,7 @@ impl Engine {
 
     /// A gated `Hello{CONTROL}` from `peer` on `carrier`: this Mac becomes
     /// its target. A pair bound to a lane takes no control link over
-    /// PeerLink: the gate answers `Refuse{INTERFACE_DOWN}` (ADR 0452).
+    /// PeerLink: the gate answers `Refuse{INTERFACE_DOWN}` (ADR 0017).
     fn inbound_control(
         &mut self,
         daemon: &Arc<Daemon>,
@@ -966,7 +966,7 @@ impl Engine {
             if parked.via == via {
                 self.bind_stream(id, parked.role, parked.stream);
             } else {
-                // Another carrier than its link's (ADR 0452).
+                // Another carrier than its link's (ADR 0017).
                 parked.stream.reset(UNBOUND_CODE);
             }
         }
@@ -989,7 +989,7 @@ impl Engine {
 
     /// An input or clip stream from `peer` that came on `via`: it binds to
     /// the peer's control slot of its `link_nonce` only on that link's own
-    /// carrier (ADR 0452).
+    /// carrier (ADR 0017).
     fn inbound_input(&mut self, peer: DeviceId, hello: wire::Hello, stream: Stream, via: Via) {
         if hello.role == StreamRole::Clip {
             self.clip.stream_opened();
@@ -1130,7 +1130,7 @@ impl Engine {
         state.connecting = false;
         // The latest attempt's refusal, for status: a peer bound to its lane
         // refuses this Mac's link over PeerLink with `INTERFACE_DOWN` (ADR
-        // 0452). A later failure of another kind ends what it said.
+        // 0017). A later failure of another kind ends what it said.
         state.refused = match failure {
             Failure::Refused(reason) => Some(reason),
             _ => None,
@@ -1171,7 +1171,7 @@ impl Engine {
     /// finishes the control stream (resets it for any code but
     /// [`CLOSE_CODE`]).
     fn close_link(&mut self, id: u64, code: u32, why: &str) {
-        // A link whose lane ended went down with it (ADR 0452), whether its
+        // A link whose lane ended went down with it (ADR 0017), whether its
         // stream's end or the lane's event came first.
         let interruption = match self.links.get(&id).map(|l| &l.carrier) {
             Some(Carrier::Lane(lane)) if !self.lane_up(lane) => Reason::InterfaceDown,
@@ -1195,7 +1195,7 @@ impl Engine {
 
     /// [`Engine::close_link`], with the reason a crossing or an admission
     /// the link carried ends with: `INTERRUPTED`, or `INTERFACE_DOWN` when
-    /// its lane went down (ADR 0452). Neither counts as an interruption of
+    /// its lane went down (ADR 0017). Neither counts as an interruption of
     /// this Mac's capture (R87).
     fn close_link_as(&mut self, id: u64, code: u32, why: &str, interruption: Reason) {
         let Some(link) = self.links.remove(&id) else {
@@ -1320,7 +1320,7 @@ impl Engine {
     }
 
     // -----------------------------------------------------------------------
-    // Lanes (ADR 0452)
+    // Lanes (ADR 0017)
     // -----------------------------------------------------------------------
 
     /// This Mac's binding as its owner chose it; `auto` for anything this
@@ -1896,7 +1896,7 @@ impl Engine {
     /// After a layout from a peer was adopted (`layout`, with the applied
     /// layer `applied`): if it is a re-arrange written without seeing the
     /// placement this Mac wrote a moment ago, and it undid that placement,
-    /// places again, once (ADR 0451). The new layout is above both, so
+    /// places again, once (ADR 0017). The new layout is above both, so
     /// every Mac adopts it. Any other layout that moves the placed Mac was
     /// written after the placement, or is the owner's own Apply or
     /// placement on another Mac, and last-writer-wins stands: placing over
@@ -2183,7 +2183,7 @@ impl Engine {
                 // A source refused under an older layout revision holds
                 // this Mac off until it hears a `Status`. The one the new
                 // revision sent may have left before this `Enter` came, so
-                // the next tick sends one after the `Refuse` (ADR 0451).
+                // the next tick sends one after the `Refuse` (ADR 0017).
                 if reason == Reason::StaleGeometry && enter.layout != self.replica.layout_stamp() {
                     if let Some(link) = self.links.get_mut(&id) {
                         link.status_sent = None;
@@ -2320,7 +2320,7 @@ impl Engine {
 
     /// [`Engine::ended`], with the reason history records when the link
     /// ended under the admission: `INTERRUPTED`, or `INTERFACE_DOWN` when
-    /// its lane went down (ADR 0452).
+    /// its lane went down (ADR 0017).
     fn ended_as(&mut self, ended: Ended, interruption: Reason) {
         let trigger = match ended.cause {
             EndCause::Left(_) | EndCause::ReleasedAll(_) => ReleaseTrigger::Returned,
@@ -2490,7 +2490,7 @@ impl Engine {
                 if !own_doing(why) {
                     // Wall-clock time: the app expires the row against its
                     // own clock, and the engine's monotonic clock stops
-                    // while the Mac sleeps (ADR 0436 §3).
+                    // while the Mac sleeps (archived ADR 0436 §3).
                     self.sent_home = Some(v1::DeskEnd {
                         device_id: target.to_hex(),
                         reason: diagnostics::reason_code(why),
@@ -2822,7 +2822,7 @@ impl Engine {
     }
 
     // -----------------------------------------------------------------------
-    // This Mac's capture (ADR 0429, S9 part 3)
+    // This Mac's capture (ADR 0017, S9 part 3)
     // -----------------------------------------------------------------------
 
     /// What this Mac's source engine emitted, in its order (bridge 4).
@@ -3051,7 +3051,7 @@ impl Engine {
     }
 
     /// The source comes home from a Mac this Mac no longer shares with, or
-    /// no longer holds an entry for (ADR 0455): a share turned off stops
+    /// no longer holds an entry for (ADR 0017): a share turned off stops
     /// both directions within the same tick budget, as the seat's recheck
     /// revokes that Mac's visit here. The Mac is told `GRANT_REVOKED` with
     /// its `ReleaseAll` and `Leave`, the captured source engine is
@@ -3334,7 +3334,7 @@ impl Engine {
                 .filter(|d| policy::roster_candidate(roster.state(), &self.me, d).is_ok())
                 .collect()
         };
-        // Only a Mac this Mac shares with counts (ADR 0455): one whose share
+        // Only a Mac this Mac shares with counts (ADR 0017): one whose share
         // is off is a wall from the next crossing, as it cannot come here.
         let entries: BTreeSet<DeviceId> = {
             let policy = daemon.policy().read().unwrap();
@@ -3359,7 +3359,7 @@ impl Engine {
                 let status = state.and_then(|s| s.status.clone());
                 // Only a linked Mac has a path; one that does not allow a
                 // relayed path must be reached directly (§14 item 9). A
-                // desk lane is never relayed (ADR 0452).
+                // desk lane is never relayed (ADR 0017).
                 let relay_ok = !linked_out
                     || outbound.is_some_and(|l| l.carrier.on_lane())
                     || status.as_ref().is_none_or(|s| s.rights.relay)
@@ -3536,7 +3536,7 @@ impl Engine {
         // A new layout revision sends `Status` again on every inbound link,
         // even unchanged: a source that this Mac refused for stale geometry
         // a moment ago holds it off until a `Status` arrives, and can now
-        // cross under the revision both hold (ADR 0451).
+        // cross under the revision both hold (ADR 0017).
         let layout = self.replica.layout_stamp();
         if layout != self.status_layout {
             self.status_layout = layout;
@@ -3764,7 +3764,7 @@ impl Engine {
                 link.sent.pop_front();
             }
             // How long the peer's last `seq` waited here, so the peer can
-            // leave it out of its round trip (ADR 0449).
+            // leave it out of its round trip (ADR 0017).
             let echo_held_us = match link.peer_seq_at {
                 Some(at) if link.peer_seq != 0 => {
                     Some(micros(pushed.saturating_duration_since(at)))
@@ -3790,7 +3790,7 @@ impl Engine {
     }
 
     /// Opens this Mac's link to every candidate it holds an entry for, over
-    /// the carrier the pair needs (ADR 0452). A pair bound to a lane that is
+    /// the carrier the pair needs (ADR 0017). A pair bound to a lane that is
     /// down is not dialed and uses no attempt: it links once the lane is up.
     fn connect_due(&mut self, daemon: &Arc<Daemon>, now: Instant) {
         let entries: Vec<DeviceId> = {
@@ -4022,7 +4022,7 @@ impl Engine {
                 log::info!("desk: applied a layout of {} displays", tiles.len());
                 self.broadcast_doc(None);
                 // The owner's newer arrangement replaces a placement still
-                // watched (ADR 0451).
+                // watched (ADR 0017).
                 self.placing = None;
                 Ok(())
             }
@@ -4038,7 +4038,7 @@ impl Engine {
     }
 
     /// The owner's placement: `device` on `side` of `of`, written as an
-    /// Apply and published (ADR 0451). It is watched for a while
+    /// Apply and published (ADR 0017). It is watched for a while
     /// ([`PendingPlace`]).
     fn place(&mut self, device: DeviceId, side: Side, of: DeviceId) -> Result<(), Error> {
         let before = self.replica.doc().applied;
@@ -4141,7 +4141,7 @@ impl Engine {
         self.secure_input = on;
     }
 
-    /// What the engine thread reported (ADR 0429): this Mac's displays; a
+    /// What the engine thread reported (ADR 0017): this Mac's displays; a
     /// stream it could not open or seat, which ends the admission it was
     /// opened for; what this Mac's source engine emitted and how an arm or
     /// disarm went (S9 part 3); a sample of this Mac's own use; Secure
@@ -4243,10 +4243,10 @@ impl Engine {
         // Only the interruption limit (R87, `stopped_reason`
         // "interrupted") is INTERRUPTED, the mode menu-bar-ui §3.6 shows as
         // repeated interruptions with "Turn On Again". The Flowbar guard's
-        // stop (ADR 0429) is PAUSED with `stopped_reason` "flowbar": turning
+        // stop (ADR 0017) is PAUSED with `stopped_reason` "flowbar": turning
         // sharing on is refused until Universal Control is disconnected in
         // Flowbar, so the panel must not offer it as a plain retry. So is
-        // its hold of sharing on by default (ADR 0450), which ends by
+        // its hold of sharing on by default (ADR 0017), which ends by
         // itself.
         let (enabled, interrupted, entries) = {
             let policy = daemon.policy().read().unwrap();
@@ -4307,7 +4307,7 @@ impl Engine {
                 let lane = self.lane_view(daemon, &peer);
                 // A pair bound to its lane while the lane is down, or one
                 // whose gate refused this Mac's link for that, is
-                // unavailable with `INTERFACE_DOWN` (ADR 0452), whatever its
+                // unavailable with `INTERFACE_DOWN` (ADR 0017), whatever its
                 // last `Status` said.
                 let interface_down = outbound.is_none()
                     && entries.contains(&peer)
@@ -4360,7 +4360,7 @@ impl Engine {
             .collect();
         let doc = self.replica.doc();
         // A display's native rectangle, built-in flag and name, from the
-        // newest inventory known for its Mac (ADR 0451, ADR 0436).
+        // newest inventory known for its Mac (ADR 0017).
         let native = |device: &DeviceId, uuid: &str| {
             let inventory = if *device == self.me {
                 Some(&self.inventory)
@@ -4461,7 +4461,7 @@ impl Engine {
     }
 
     /// The carrier of the link with `peer` in `direction` now: "peerlink",
-    /// or its desk lane's interface; "" while none is up (ADR 0452).
+    /// or its desk lane's interface; "" while none is up (ADR 0017).
     fn carrier_name(&self, peer: &DeviceId, direction: Direction) -> String {
         let state = self.peers.get(peer);
         let id = match direction {
@@ -4548,7 +4548,7 @@ impl Engine {
     }
 
     // -----------------------------------------------------------------------
-    // Clipboard (ADR 0431)
+    // Clipboard (ADR 0017)
     // -----------------------------------------------------------------------
 
     fn clip_event(&mut self, daemon: &Arc<Daemon>, event: ClipEvent) {
@@ -4591,7 +4591,7 @@ impl Engine {
     }
 
     /// The helper runs only while this Mac takes part and shares with some
-    /// Mac it added (desk-and-displays §3, ADR 0455); a pause, a stop or
+    /// Mac it added (desk-and-displays §3, ADR 0017); a pause, a stop or
     /// the last shared Mac gone ends it and every transfer. It reads a copy
     /// only while some peer could take it now (§6.3). Each transfer's gate
     /// is checked again (§6.3, §6.7).
@@ -4633,7 +4633,7 @@ impl Engine {
     /// (§6.3): this Mac takes part and is neither locked nor covered, it
     /// shares with the peer, and the peer declared CLIP and last said it is
     /// `AVAILABLE` and shares back; over a relayed PeerLink path the peer
-    /// also admits over one (ADR 0455).
+    /// also admits over one (ADR 0017).
     fn clip_routes(&self, daemon: &Arc<Daemon>, locked: bool) -> HashMap<DeviceId, Route> {
         let run_active = self.replica.run().active();
         let covered = super::covered(daemon);
@@ -4677,7 +4677,7 @@ impl Engine {
     }
 
     /// The receiver's half of the gate for `peer` (§6.3). Whether its
-    /// stream came over a lane is the stream's own (ADR 0455).
+    /// stream came over a lane is the stream's own (ADR 0017).
     fn fence_facts(&self, daemon: &Arc<Daemon>, peer: &DeviceId, locked: bool) -> FenceFacts {
         let run = *self.replica.run().run();
         FenceFacts {
@@ -4705,7 +4705,7 @@ impl Engine {
 /// panel shows as repeated interruptions (§5.9).
 fn interrupted_off(daemon: &Daemon) {
     let edit = daemon.desk.edit();
-    // Sticky whatever the owner chose, a default included (ADR 0450).
+    // Sticky whatever the owner chose, a default included (ADR 0017).
     let written = super::write(daemon, |desk| Ok(desk.stop(INTERRUPTED_REASON)));
     drop(edit);
     match written {
@@ -4785,16 +4785,16 @@ fn micros(duration: Duration) -> u32 {
     u32::try_from(duration.as_micros()).unwrap_or(u32::MAX)
 }
 
-/// One round trip from a heartbeat echo (ADR 0449): `elapsed` from sending
+/// One round trip from a heartbeat echo (ADR 0017): `elapsed` from sending
 /// the echoed `seq` to hearing its echo, less the `held_us` the peer says
 /// the `seq` waited there. None when the peer did not say, as a peer older
-/// than ADR 0449 does not, or when its hold is longer than the round trip.
+/// than ADR 0017 does not, or when its hold is longer than the round trip.
 fn rtt_sample(elapsed: Duration, held_us: Option<u32>) -> Option<Duration> {
     elapsed.checked_sub(Duration::from_micros(u64::from(held_us?)))
 }
 
 /// How long an `Enter` waits for its answer: twice the link's RTT, within
-/// [`ENTER_TIMEOUT`] and [`ENTER_TIMEOUT_MAX`] (§4.6, ADR 0449).
+/// [`ENTER_TIMEOUT`] and [`ENTER_TIMEOUT_MAX`] (§4.6, ADR 0017).
 fn enter_timeout(rtt: Option<Duration>) -> Duration {
     rtt.unwrap_or_default()
         .saturating_mul(2)
@@ -4802,7 +4802,7 @@ fn enter_timeout(rtt: Option<Duration>) -> Duration {
 }
 
 /// Why the source returns Home at `now`, if it does, and whether its link
-/// counts as lost (§4.6, ADR 0449). `deadline` is the pending `Enter`'s;
+/// counts as lost (§4.6, ADR 0017). `deadline` is the pending `Enter`'s;
 /// None while Sending or Pointing. `heard` is the last time anything came on
 /// the link, None once the link is gone.
 ///
@@ -4837,7 +4837,7 @@ fn backoff(attempts: u32) -> Duration {
     Duration::from_secs(1 << attempts.min(3))
 }
 
-/// A lane state as `DeskLaneState` (ADR 0452).
+/// A lane state as `DeskLaneState` (ADR 0017).
 fn lane_state(state: LaneState) -> v1::DeskLaneState {
     match state {
         LaneState::Up => v1::DeskLaneState::Up,
@@ -4943,7 +4943,7 @@ fn permissions(read: &InputPermissions, restart_required: bool) -> v1::DeskPermi
 }
 
 /// musterd's own path: the program System Settings lists for the grants
-/// (ADR 0436). Read once.
+/// (ADR 0017). Read once.
 fn holder_path() -> &'static str {
     static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
@@ -4954,7 +4954,7 @@ fn holder_path() -> &'static str {
 }
 
 /// A crossing that came home for `why` was this Mac's own doing, so
-/// `DeskStatus.end` does not report it (ADR 0436): a Leave or the
+/// `DeskStatus.end` does not report it (ADR 0017): a Leave or the
 /// capture's release, a pause, a stop or Secure Input. This Mac's own
 /// share turned off is cleared where it happens.
 fn own_doing(why: Reason) -> bool {
@@ -5047,7 +5047,7 @@ mod tests {
     }
 
     /// A round trip leaves out how long the peer held the echoed `seq`
-    /// (ADR 0449); a peer that does not say gives no sample, and neither
+    /// (ADR 0017); a peer that does not say gives no sample, and neither
     /// does a hold longer than the round trip.
     #[test]
     fn rtt_sample_leaves_out_the_peers_hold() {
@@ -5067,7 +5067,7 @@ mod tests {
     /// The placement guard places again only over a re-arrange written
     /// without seeing the placement: no newer than it, and with the applied
     /// layer held before it. A layout written above it, or another Mac's
-    /// Apply or placement at the same time, stands (ADR 0451).
+    /// Apply or placement at the same time, stands (ADR 0017).
     #[test]
     fn placement_guard_judges_only_unseen_rearranges() {
         let tile = |device: DeviceId, uuid: &str, x: f64| AppliedTile {
@@ -5121,7 +5121,7 @@ mod tests {
 
     /// An `Enter` is ended by its deadline alone, and classified by the
     /// link's silence then; Sending or Pointing, silence ends the crossing;
-    /// a pause ends either (§4.6, ADR 0449).
+    /// a pause ends either (§4.6, ADR 0017).
     #[test]
     fn source_exit_entering_waits_for_its_deadline() {
         let now = Instant::now() + Duration::from_secs(60);

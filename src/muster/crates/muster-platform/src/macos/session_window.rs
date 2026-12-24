@@ -2,6 +2,7 @@
 use super::{ax::Element, native_app::cli_session_from_url};
 use muster_agent::{
     Error,
+    ax_engine::frame::FrameState,
     native_navigation::restore::{Inspection, Navigation},
     native_scan::{inspection_window, merge_windows, preferred_window},
     profile::Controls,
@@ -38,7 +39,21 @@ pub(super) fn sole(app: &Element, root: &Element) -> bool {
 }
 
 pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result<Element, Error> {
-    // A failed read is kept apart from an empty list (ADR 0343 D5).
+    let target = inspection
+        .map(|target| {
+            app.pid()
+                .map(|pid| (target, pid))
+                .ok_or_else(|| Error::Unavailable("Claude process unavailable".into()))
+        })
+        .transpose()?;
+    read_window(app, target).map_err(|state| state.failure().into_error(state.message()))
+}
+
+fn read_window(
+    app: &Element,
+    inspection: Option<(&Inspection, u32)>,
+) -> Result<Element, FrameState> {
+    // A failed read is kept apart from an empty list (archived ADR 0343 D5).
     let (listed, read_error) = match app.attribute_result("AXWindows") {
         Ok(value) => (Element::elements_of(&value), None),
         Err(code) => (Vec::new(), Some(code)),
@@ -46,15 +61,15 @@ pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result
     let focused = app.element("AXFocusedWindow");
     let main = app.element("AXMainWindow");
     // AXWindows leaves out a window on another Space that the app still
-    // names as focused or main (ADR 0414); `sole` counts them too.
+    // names as focused or main (ADR 0006); `sole` counts them too.
     let mut windows = merge_windows(listed, focused.as_ref(), main.as_ref(), |w| {
         w.role() == "AXWindow"
     });
+    // Electron can temporarily return the application itself for all three
+    // window attributes. That is an empty frame, not an open dialog.
+    windows.retain(|window| window != app);
     let eligible = holds_sessions;
-    let selected = if let Some(target) = inspection {
-        let pid = app
-            .pid()
-            .ok_or_else(|| Error::Unavailable("Claude process unavailable".into()))?;
+    let selected = if let Some((target, pid)) = inspection {
         let resolves = |url: &str| cli_session_from_url(url).as_deref() == Some(&*target.session);
         // A renderer handle previously attached to this exact session may
         // still identify its window while AXWindows omits it. Re-prove the
@@ -134,7 +149,7 @@ pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result
             facts.on_screen,
             facts.off_screen
         );
-        failure.into_error(state.message())
+        state
     })
 }
 
@@ -150,4 +165,27 @@ pub(super) fn for_profile(app: &Element, controls: &Controls) -> Result<Element,
     } else {
         Ok(app.clone())
     }
+}
+
+/// Only a real window returned by the normal selector can be bound.
+pub(super) async fn for_navigation(
+    app: &Element,
+    controls: &Controls,
+    provider: &str,
+    session: &str,
+    check: impl Fn() -> Result<(), Error>,
+) -> Result<Element, Error> {
+    if !controls.bound_window || Navigation::inspection().is_some() {
+        return for_profile(app, controls);
+    }
+    let mut initial = true;
+    let window = muster_agent::ax_recovery::navigation_frame(provider, session, check, || {
+        if !initial {
+            app.enable_manual_accessibility();
+        }
+        initial = false;
+        read_window(app, None)
+    })
+    .await?;
+    Navigation::bind_window(window)
 }

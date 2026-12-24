@@ -5,13 +5,18 @@
 //! authorization step; the platform layer never decides.
 
 pub mod agent_bridge;
+mod agent_end_process;
 mod authorized_keys;
 mod ax_agent;
 mod ax_gateway;
+#[cfg(target_os = "macos")]
+mod ax_recovery;
 mod blackout;
 pub mod browser;
 pub mod build_info;
 pub mod cloud_http;
+#[cfg(any(target_os = "macos", windows))]
+pub mod codex_login;
 mod composer_suggestion;
 #[cfg(target_os = "macos")]
 pub mod ghostty;
@@ -29,14 +34,14 @@ mod orca_pane;
 mod presence;
 mod price_refresh;
 mod report;
+mod retired;
 mod send_report;
 mod service_access;
-pub mod vision;
 pub mod voice;
 pub mod web;
 
 pub(crate) mod desk;
-/// The `desk.v1` service's test surface (ADR 0428, 0429): the fake input
+/// The `desk.v1` service's test surface (ADR 0017): the fake input
 /// adapter and a handle that drives this Mac's side of the desk.
 #[doc(hidden)]
 pub mod desk_testing {
@@ -65,12 +70,12 @@ mod key_route;
 mod orca_start;
 #[cfg(target_os = "macos")]
 mod standing_unlock;
-// This Mac's interfaces for the desk lanes (ADR 0452).
+// This Mac's interfaces for the desk lanes (ADR 0017).
 #[cfg(target_os = "macos")]
 mod lanes;
-// Display brightness through the monitors helper (ADR 0432). It runs on
+// Display brightness through the monitors helper (ADR 0017). It runs on
 // macOS only. Every other target compiles its OS-free actor, phones
-// included, and never starts it; ADR 0432 records why the phone builds do
+// included, and never starts it; ADR 0017 records why the phone builds do
 // not cfg it out yet (desk-and-displays §2.3).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod monitors;
@@ -144,7 +149,7 @@ pub enum Error {
 
 impl Error {
     /// The message as catalog text, without the kind prefix (the client
-    /// has `code`), when the daemon named it (ADR 0412 slice 3b).
+    /// has `code`), when the daemon named it (archived ADR 0412 slice 3b).
     pub fn named(&self) -> Option<muster_proto::v1::DisplayText> {
         match self {
             Error::Invalid(m)
@@ -188,7 +193,7 @@ pub struct DaemonConfig {
     /// Empty keeps the stored name (or the hostname on first start).
     pub name: String,
     pub kind: DeviceKind,
-    /// The only kind this machine may be (ADR 0404): a release musterd on
+    /// The only kind this machine may be (ADR 0003): a release musterd on
     /// Linux is always a controlled-only `server`, whatever `kind`, the
     /// store or a join request says.
     pub fixed_kind: Option<DeviceKind>,
@@ -214,16 +219,16 @@ pub struct DaemonConfig {
     /// = the installed package's, else the crate's; an app embedding the
     /// daemon passes its own.
     pub version: String,
-    /// Where the hourly log upload goes (ADR 0228); `None` uploads nothing.
+    /// Where the hourly log upload goes (ADR 0022); `None` uploads nothing.
     /// Only the daemon binary sets it: tests and embedded daemons never upload.
     pub log_upload: Option<String>,
-    /// Whether to check the published price catalog once a day (ADR 0390).
+    /// Whether to check the published price catalog once a day (ADR 0013).
     /// Only the daemon binary sets it, like `log_upload`.
     pub price_refresh: bool,
-    /// Where problem reports go (ADR 0391); `None` turns them off. Only the
+    /// Where problem reports go (ADR 0022); `None` turns them off. Only the
     /// daemon binary sets it.
     pub report_url: Option<String>,
-    /// Share keyboard and mouse with the macOS input adapter (ADR 0429): a
+    /// Share keyboard and mouse with the macOS input adapter (ADR 0017): a
     /// macOS desktop that listens runs the `desk.v1` service with it and
     /// advertises `desk.v1`. Only the daemon binary sets it; tests and
     /// embedded daemons never start the input adapter.
@@ -326,7 +331,7 @@ pub struct Daemon {
     #[cfg(target_os = "macos")]
     desktop_idle: desktop_session::host::IdleHost,
     desktop_permissions: desktop_session::permissions::Permissions,
-    /// Keyboard-and-mouse sharing: the desk lease generation (ADR 0426).
+    /// Keyboard-and-mouse sharing: the desk lease generation (ADR 0017).
     desk: desk::Desk,
     #[cfg(any(windows, target_os = "macos"))]
     desktop_occupancy: Arc<desktop_session::occupancy::Occupancy>,
@@ -335,22 +340,22 @@ pub struct Daemon {
     #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
     desktop_confirmation: desktop_session::confirmation::Confirmation,
     blackout: Option<blackout::Blackout>,
-    /// This Mac's display brightness (ADR 0432): a Desktop that listens.
+    /// This Mac's display brightness (ADR 0017): a Desktop that listens.
     monitors: Option<monitors::Monitors>,
     /// Holds the monitors helper stopped while the privacy cover is up. The
     /// async lock also takes cover requests one at a time.
     privacy_monitors: tokio::sync::Mutex<Option<monitors::CoverHold>>,
     /// Sleep, wake, lock and session signals on their own run-loop thread
-    /// (ADR 0427), logged and fed to the monitors actor.
+    /// (ADR 0017), logged and fed to the monitors actor.
     #[cfg(target_os = "macos")]
     session_signals: Option<muster_platform::macos::session_signals::SessionSignals>,
     multica: multica::Manager,
     /// Display-only root-helper installation observation: 0 unavailable, 1 checking, 2 verified, 3 pending.
     plugin_setup: std::sync::atomic::AtomicU8,
     pub(crate) locked_use: Arc<locked_use::Owner>,
-    /// One task's bounded scheduler grant (ADR 0097).
+    /// One task's bounded scheduler grant (ADR 0004).
     pub(crate) scheduler: scheduler::Scheduler,
-    /// Named local services' standing dispatch grants (ADR 0199).
+    /// Named local services' standing dispatch grants (ADR 0004).
     pub(crate) dispatch: dispatch::Dispatch,
     config: DaemonConfig,
     #[cfg(windows)]
@@ -381,7 +386,7 @@ pub struct Daemon {
     tmux: Arc<Terminal>,
     platform: Arc<dyn Platform>,
     vnet: Mutex<Option<Arc<Vnet>>>,
-    /// The web window the policy asks for, if any (ADR 0049). Members' streams
+    /// The web window the policy asks for, if any (ADR 0024). Members' streams
     /// hold a reference while they are served; the last one to go closes its
     /// socket, so moving the window is: take it, then open the new one.
     pub(crate) web: tokio::sync::Mutex<Option<Arc<muster_web::Window>>>,
@@ -403,7 +408,7 @@ pub struct Daemon {
     pub(crate) desktop_tasks: desktop_tasks::DesktopTasks,
     pub(crate) handoffs: handoff::Transfers,
     pub(crate) agent_operations: crate::agent_bridge::ProviderQueues,
-    /// The AX agent's captures, operation outcomes and gateway (ADR 0534).
+    /// The AX agent's captures, operation outcomes and gateway (ADR 0024).
     pub(crate) ax_agent: Arc<ax_agent::State>,
 }
 
@@ -564,7 +569,7 @@ impl Daemon {
         )
         .await?;
         let (changed, _) = broadcast::channel(64);
-        // Claude Desktop's own suggestion is read before the fork (ADR 0442);
+        // Claude Desktop's own suggestion is read before the fork (ADR 0007);
         // the reader needs the daemon, which exists only after the service.
         let mut desktop_first = None;
         let agent = config.agent.clone().map(|mut agent| {
@@ -576,9 +581,10 @@ impl Daemon {
             }
             agent.side_chat_db = Some(config.dir.join("side-chats.sqlite"));
             agent.history_cache = Some(config.dir.join("history-index"));
+            agent.attachment_root = Some(config.dir.join("attachments"));
             agent.muster_archive = Some(config.dir.join("session-archive.json"));
             // Where a look at a desktop app that ended without an answer
-            // keeps its shape, content-free and bounded (ADR 0343 D9).
+            // keeps its shape, content-free and bounded (archived ADR 0343 D9).
             #[cfg(target_os = "macos")]
             muster_agent::ax_engine::ring::open(&config.dir.join("ax-ring"));
             if config.cloud && agent.cloud_http.is_none() {
@@ -702,7 +708,7 @@ impl Daemon {
             ax_agent: Default::default(),
         });
         // The owner's key route, before any request can reach a desktop app
-        // (ADR 0528).
+        // (ADR 0006).
         key_route::apply(&daemon);
         if let Some(first) = &desktop_first {
             first.attach(Arc::new(composer_suggestion::DaemonRead(Arc::downgrade(
@@ -744,6 +750,11 @@ impl Daemon {
                     std::path::Path::new(&home),
                     std::env::var_os("MUSTER_DIR").is_some(),
                 ) {
+                    tokio::task::spawn_blocking(|| {
+                        if let Err(error) = codex_login::migrate() {
+                            log::warn!("Codex login migration skipped: {error}");
+                        }
+                    });
                     daemon
                         .plugin_setup
                         .store(1, std::sync::atomic::Ordering::Relaxed);
@@ -755,7 +766,7 @@ impl Daemon {
         if daemon.config.vnet {
             daemon.maybe_start_vnet().await;
         }
-        // The bundled addon runs only where its configuration is (ADR 0107).
+        // The bundled addon runs only where its configuration is (ADR 0024).
         if daemon.kind() != DeviceKind::Phone
             && let Some(supervisor) = l4forwarder::Supervisor::for_daemon(&daemon.config.dir)
         {
@@ -773,6 +784,7 @@ impl Daemon {
         {
             daemon.tasks.lock().unwrap().push(task);
         }
+        retired::forget(&daemon, daemon.config.listen);
         // A window the owner opened earlier is open again after a restart; a
         // port it can no longer bind is logged, not fatal.
         if let Err(error) = daemon.sync_web_window().await {
@@ -786,6 +798,7 @@ impl Daemon {
             && daemon.platform.accessibility().is_some()
         {
             let bridge = tokio::spawn(agent_bridge::native_apps(
+                Arc::downgrade(&daemon),
                 agent.clone(),
                 daemon.agent_operations.clone(),
             ));
@@ -796,14 +809,17 @@ impl Daemon {
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));
             daemon.tasks.lock().unwrap().push(compact);
         }
-        // Codex desktop approvals over the app-server IPC (ADR 0517).
-        #[cfg(any(windows, target_os = "macos"))]
+        // Codex desktop approvals over the app-server IPC (ADR 0005). Only a
+        // Mac answers approvals: a Windows host takes prompts and
+        // question-card answers only, and a watcher there would show
+        // approval cards nobody could answer.
+        #[cfg(target_os = "macos")]
         if let Some(agent) = &daemon.agent
             && daemon.platform.accessibility().is_some()
         {
             agent.spawn_desktop_approvals(handler::codex_owner);
         }
-        // The standing unlock needs only desktop control (ADR 0511).
+        // The standing unlock needs only desktop control (ADR 0004).
         #[cfg(target_os = "macos")]
         if daemon.platform.accessibility().is_some() {
             let standing = tokio::spawn(standing_unlock::run(Arc::downgrade(&daemon)));
@@ -1263,14 +1279,14 @@ impl Daemon {
         self.covered.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// This Mac's display brightness, on a Desktop that listens (ADR 0432).
+    /// This Mac's display brightness, on a Desktop that listens (ADR 0017).
     pub(crate) fn monitors(&self) -> Option<&monitors::Monitors> {
         self.monitors.as_ref()
     }
 
     /// Raises or lowers the privacy cover, then stops the monitors helper
     /// while it is up and lets it restart after it comes down (§7.4,
-    /// ADR 0432).
+    /// ADR 0017).
     ///
     /// The cover is recorded first, in arrival order, so it gates access at
     /// once. The app draws it as a window and writes no gamma table, so it
@@ -1304,9 +1320,9 @@ impl Daemon {
     }
 
     /// Work a daemon restart would interrupt, if any: the automatic updater
-    /// waits for it to finish instead (ADR 0417). Console writes are drained
+    /// waits for it to finish instead (ADR 0021). Console writes are drained
     /// by the update lease itself. Keyboard-and-mouse sharing extends the
-    /// set (ADR 0429): this Mac's input is on another Mac, or a visitor's
+    /// set (ADR 0017): this Mac's input is on another Mac, or a visitor's
     /// recent input is here.
     pub(crate) fn update_deferral(&self) -> Option<String> {
         #[cfg(any(windows, target_os = "macos"))]
@@ -1335,7 +1351,7 @@ impl Daemon {
         self.vnet.lock().unwrap().clone()
     }
     /// Starts the `desk.v1` service with the fake input adapter in the desk
-    /// engine's task (ADR 0428), after a running one has stopped. Tests
+    /// engine's task (ADR 0017), after a running one has stopped. Tests
     /// only; only a ready adapter advertises `desk.v1`.
     #[doc(hidden)]
     pub async fn start_desk(
@@ -1347,7 +1363,7 @@ impl Daemon {
 
     /// [`Daemon::start_desk`] with clipboard sharing over `pasteboard`, a
     /// board in memory behind a stand-in for the pasteboard helper (ADR
-    /// 0431). Without one this Mac never declares CLIP. Tests only.
+    /// 0017). Without one this Mac never declares CLIP. Tests only.
     #[doc(hidden)]
     pub async fn start_desk_with_pasteboard(
         self: &Arc<Self>,
@@ -1363,7 +1379,7 @@ impl Daemon {
     }
 
     /// Starts the `desk.v1` service with the fake input adapter on an engine
-    /// thread of the macOS adapter's kind (ADR 0429): the daemon's wiring,
+    /// thread of the macOS adapter's kind (ADR 0017): the daemon's wiring,
     /// with no tap, no posted event and no permission. Tests only.
     #[cfg(target_os = "macos")]
     #[doc(hidden)]
@@ -1377,9 +1393,9 @@ impl Daemon {
     /// On a macOS desktop that listens and was asked to (the daemon
     /// binary): the will-sleep hook that releases injected input before the
     /// sleep is acknowledged, and the `desk.v1` service with the macOS input
-    /// adapter (ADR 0429) and the bundle's pasteboard helper, so this Mac
+    /// adapter (ADR 0017) and the bundle's pasteboard helper, so this Mac
     /// declares CLIP and shares its clipboard under the desk gates (ADR
-    /// 0431).
+    /// 0017).
     #[cfg(target_os = "macos")]
     async fn start_desk_adapter(self: &Arc<Self>) {
         if !(self.config.desk && self.config.listen && self.kind() == DeviceKind::Desktop) {
@@ -1396,7 +1412,7 @@ impl Daemon {
         // Only this daemon looks at the real processes for Flowbar's
         // Universal Control helper.
         self.desk.set_processes(desk::flowbar::libproc());
-        // Where desk lanes find this Mac's interfaces (ADR 0452). Nothing
+        // Where desk lanes find this Mac's interfaces (ADR 0017). Nothing
         // is read until the desk wants a lane.
         self.node()
             .set_interface_source(Arc::new(lanes::MacInterfaces::default()));
@@ -1410,7 +1426,7 @@ impl Daemon {
         desk::stop_service(self).await;
     }
 
-    /// What the Flowbar guard lists running processes with (ADR 0429).
+    /// What the Flowbar guard lists running processes with (ADR 0017).
     /// Tests only: no test daemon looks at the real processes.
     #[doc(hidden)]
     pub fn set_desk_processes(&self, lister: Arc<dyn desk_testing::ProcessLister>) {
@@ -1450,6 +1466,10 @@ impl Daemon {
     pub async fn shutdown(&self) {
         self.closing
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        // First, so that it relocks and uncovers while the rest stops: the
+        // time until launchd kills the daemon is short (ADR 0004).
+        let locked_use_by = std::time::Instant::now() + locked_use::STOP_LIMIT;
+        self.locked_use.shutdown();
         desk::stop_service(self).await;
         let startup = self.vnet_startup.lock().unwrap().take();
         if let Some(startup) = startup {
@@ -1486,7 +1506,14 @@ impl Daemon {
         if let Some(monitors) = &self.monitors {
             monitors.shutdown().await;
         }
-        self.locked_use.shutdown();
+        // Before the plugin's listener goes with the tasks below. An owner cut
+        // off here leaves its watchdog's record, and with it a quarantine
+        // that only a logout clears.
+        if !self.locked_use.finished(locked_use_by).await {
+            log::warn!(
+                "Locked Use had not taken its cover down when the daemon stopped; log out and in to use it again"
+            );
+        }
         // Drop the listening endpoint before a replacement daemon binds the same name.
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
         for task in &tasks {
@@ -1505,8 +1532,8 @@ impl Daemon {
     }
 }
 
-/// Starts the session signals thread, which logs each signal (ADR 0427)
-/// and feeds the monitors actor's quiet rules (ADR 0432). Without it musterd
+/// Starts the session signals thread, which logs each signal (ADR 0017)
+/// and feeds the monitors actor's quiet rules (ADR 0017). Without it musterd
 /// runs on.
 #[cfg(target_os = "macos")]
 fn start_session_signals(
@@ -1518,7 +1545,7 @@ fn start_session_signals(
     let feed = desk.clone();
     let started = SessionSignals::start(move |signal| {
         log::info!("session signal: {}", signal.name());
-        // The desk reads it before a will-sleep hook runs (ADR 0429).
+        // The desk reads it before a will-sleep hook runs (ADR 0017).
         feed.signal(signal);
         if let Some(monitors) = &sink {
             monitors.session(signal);
@@ -1576,7 +1603,7 @@ impl ServiceHandler for RemoteService {
                 }
                 return;
             }
-            // Keyboard-and-mouse sharing (ADR 0428), while its service runs.
+            // Keyboard-and-mouse sharing (ADR 0017), while its service runs.
             // Without one the stream is dropped below, as an old peer does.
             if hello.service == muster_proto::DESK {
                 if let Some(daemon) = daemon.upgrade() {
@@ -1608,7 +1635,7 @@ impl ServiceHandler for RemoteService {
     }
 
     /// A desk lane carries `desk.v1` only, and only while the desk service
-    /// runs (ADR 0452); muster-net refuses anything else on it.
+    /// runs (ADR 0017); muster-net refuses anything else on it.
     fn accepts_lane(&self, _peer: DeviceId, hello: &Hello) -> bool {
         hello.service == muster_proto::DESK
             && self

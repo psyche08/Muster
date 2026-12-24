@@ -1,5 +1,9 @@
 # Agent interface and turn usage
 
+Decisions: [ADR 0013](adr/0013-agent-providers.md). The catalog follows
+[ADR 0009](adr/0009-session-catalog.md) and the conversation view
+[ADR 0010](adr/0010-conversation-view.md).
+
 > Privacy note: operational identities in this record are anonymized examples; see [public content policy](PUBLIC_CONTENT.md). Technical outcomes and acceptance limits are unchanged.
 
 The home screen shows device tabs above the agent catalog. “All devices” is the
@@ -19,21 +23,25 @@ Device details remain in each tab's context menu. On a Mac, Settings,
 invitations and pending join decisions remain in the home toolbar menu. Phones
 show a Settings gear instead, with a dot while a device waits to join; Settings
 lists invitations and pending join decisions with the network devices. Choose a
-device before creating a new session.
+device before creating a new session. Pages, sections, search and live updates
+of the catalog are described in [CHAT_CATALOG.md](CHAT_CATALOG.md).
 
 Tool calls and results use closed DisclosureGroups. MarkdownUI 2.4.1 renders GFM
-headings, lists, links, code blocks and tables. Image providers show explicit
-links/placeholders and do not start native network requests outside Rust's DoH
-path. Local time formatting and disclosure state are presentation concerns only.
+headings, lists, links, code blocks and tables. Images that the provider recorded
+arrive as previews made in Rust. An image URL in Markdown shows as a link or
+placeholder and starts no native network request outside Rust's DoH path. Local
+time formatting and disclosure state are presentation concerns only.
 
 ## Conversation layout and previews
 
 Shared Rust projects messages into stable timeline blocks: user messages,
 collapsed work details, the final Markdown response, and turn summaries. Native
-views own only disclosure state. Tool entries remain collapsed inside work
-history and now retain up to 16 KiB of arguments/output instead of a 160-character
-call excerpt. User messages use a small neutral bubble; assistant replies use
-an open document layout.
+views own only disclosure state. Tool entries stay collapsed inside work
+history and keep up to 16 KiB of arguments and output. User messages use a small
+neutral bubble; assistant replies use an open document layout. History paging,
+work on demand and the Apple lists are described in
+[CONVERSATION_WORKBENCH.md](CONVERSATION_WORKBENCH.md#conversation)
+([ADR 0010](adr/0010-conversation-view.md)).
 
 Each completed turn may carry recorded file changes. Codex `item_completed`
 FileChange, successful patch_apply_end/apply_patch results and turn_diff snapshots
@@ -63,6 +71,9 @@ source of truth; no file contents or Git state are fabricated to fill gaps.
 
 Rust emits a structured `turn_summary` message at provider-confirmed completion
 (Codex task_complete/turn_aborted; Claude end_turn/stop_sequence/turn_duration).
+Paginated Codex threads read usage from the rollout bound to the thread, and
+Muster's CLI sessions from their journal; both are priced per request
+([ADR 0010](adr/0010-conversation-view.md)).
 Its timestamp is the provider end timestamp; the shell formats it in the device's
 current time zone. Missing times, usage or pricing are displayed as unavailable.
 
@@ -84,10 +95,14 @@ current time zone. Missing times, usage or pricing are displayed as unavailable.
   counts in a separate partial footer before the new prompt; its completion
   time and full hit rate stay unavailable.
   Zero denominators and incomplete usage have an explicit unavailable state.
-- Each footer includes request count and a cache expiry estimate. Expand cache
-  details for read/write tokens, the first request's hit percentage, and the
-  gap from the previous observed request (when the model matches). A high turn average can hide a cold first request; neither percentage
-  nor an observed gap proves the lifetime of the same cached prefix.
+- Each footer includes the request count. Expand cache details for read and
+  write tokens, the first request's hit percentage, and the gap from the
+  previous observed request (when the model matches). A high turn average can
+  hide a cold first request; neither percentage nor an observed gap proves the
+  lifetime of the same cached prefix.
+- Shared Rust still computes a cache expiry estimate and sends it with the
+  summary. Apple footers do not show it
+  ([ADR 0010](adr/0010-conversation-view.md)); Android and HarmonyOS still do.
 - Cache timing is computed in Shared Rust from the last request's usage
   timestamp, not the turn end. Duplicate/streaming records do not extend it.
   These are historical estimates at the turn, not live cache status; later
@@ -116,12 +131,15 @@ Shared Rust bundles an offline OpenAI and Claude price catalog. Each estimate
 shows the catalog date. The bundle includes published Fast, Flex and Ultrafast
 multipliers and keeps the last rates for delisted model IDs used in older
 transcripts. The revision and date are in `usage-price-tiers.json`.
-Desktop daemons check the same two tables on this repository's main branch
-once a day and price with them when they are valid and newer
-([ADR 0390](adr/0390-daily-price-catalog-refresh.md)), so landing a refresh
-reaches installed desktops without a release.
+Desktop and server daemons download the public
+[CC Switch](https://github.com/farion1231/cc-switch) model price table once a
+day, parse only its seed table, and price with it when it passes the checks and
+is newer than the catalog in use. Muster's own context tiers and speed
+multipliers are kept. The last download is cached beside the store, phones use
+the bundle, and `musterd --no-price-refresh` or `MUSTER_PRICE_REFRESH=off` keeps
+the bundle ([ADR 0013](adr/0013-agent-providers.md)).
 
-To refresh both tables, run
+To refresh the bundled tables, run
 `python3 scripts/refresh-usage-prices.py /path/to/ccusage <tag-or-commit>`
 against a [ccusage checkout](https://github.com/ccusage/ccusage).
 Review the diff against [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
@@ -129,7 +147,7 @@ and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing),
 including the supplemental Claude entries in the script.
 [MIT attribution](third-party/ccusage-LICENSE.txt).
 
-## Conversation styles (2026-09-28)
+## Conversation styles
 
 The Apple clients offer **Codex**, **Claude** and **DeepSeek** in the session
 header's paintbrush menu. The selection defaults to Codex and is remembered
@@ -143,7 +161,7 @@ controls inside the multiline composer. Claude uses a warm paper light palette
 and near-black dark palette, a larger Georgia-based reply font with system glyph
 fallback, more paragraph spacing, smaller bubble corners, and a bordered Reply
 field with controls below. Its design references the installed Claude app's
-ordinary chat UI observed on September 28; system fonts approximate its typography,
+ordinary chat UI; system fonts approximate its typography,
 and no Claude font or logo asset is copied. DeepSeek follows the DeepSeek Harness
 0.2.1 client's alias palette (white/#151517 canvas, bluish surfaces, four label
 levels, business blue for actions and links, 20pt user bubbles and a 28pt
@@ -152,25 +170,21 @@ Every Apple Agent-session surface takes its type from one token table
 (`ChatFont` in `ChatStyle.swift`) whose macOS values are Codex desktop's
 defaults; the Claude style enlarges the body and composer by 1.125 and the
 DeepSeek style keeps a 1.5 body line height
-([ADR 0342](adr/0342-codex-typography-tokens.md)). All three styles follow system light/dark appearance and retain Markdown,
+([ADR 0010](adr/0010-conversation-view.md)). All three styles follow system light/dark appearance and retain Markdown,
 collapsed activity/compact context, file changes, turn accounting, attachments
 and preview. The Mac session header and trace page use the DeepSeek Harness
 chrome and layout for every style; see
-[ADR 0086](adr/0086-dsh-session-chrome-and-trace.md).
+[ADR 0012](adr/0012-deepseek-harness.md).
 
-Verification: seven Swift regression tests passed; the native rendering fixture
-produces both palettes for both styles at a 402-point conversation width. macOS
-and iOS Release builds and strict signature verification passed. Installed on
-Mac-A, Mac-C, mac-b and iPhone; the three Mac app executable hashes match and
-iPhone launch succeeded. No new notarization was performed. Native Mac-A UI
-verified Codex → Claude → Codex switching with an unsent draft preserved, then
-Claude selection surviving app quit/relaunch. The test draft was cleared without
-sending. iPhone visual interaction remains a separate acceptance step.
+Swift regression tests render both palettes for every style at a phone width.
+On a Mac, switching styles kept an unsent draft, and the choice survived a
+relaunch. Visual acceptance on an iPhone is a separate step.
 
-## Composer attachments (2026-09-28)
+## Composer attachments
 
 The Apple composer uses the conversation palette and body typography, a rounded
-multiline input, an attachment menu and a bottom send/stop row. Files can be
+multiline input and one toolbar with the attachment menu and Send or Stop
+([CONVERSATION_WORKBENCH.md](CONVERSATION_WORKBENCH.md#composer)). Files can be
 selected or dropped; images have thumbnails and a larger preview before sending.
 macOS exposes image/file paste and an explicit Paste image action. iOS uses the
 system file/photo pickers and a native text view paste callback. These OS input
@@ -189,21 +203,16 @@ On the target Mac, the daemon writes a random batch beneath its state directory'
 the user's text plus quoted local file references. This is file-reference input,
 not native attachment cards in the provider desktop app or structured model image
 input. Files remain available for asynchronous agent reads; automatic retention
-cleanup and previews of uploaded images in historical messages are not implemented.
+cleanup is not implemented. History shows images the provider itself recorded
+([ADR 0010](adr/0010-conversation-view.md)), not previews of uploaded files.
 
-Validation: Rust protocol, agent, app-core and daemon tests passed, including a
-512 KiB RPC upload with exact byte comparison, duplicate/tampered operation checks,
-private file permissions, traversal/size rejection and Locked Use digest binding.
-Clippy and seven Swift regression tests passed. macOS and iOS Release builds and strict signatures passed; the
-signed bundle was installed on Mac-A, Mac-C, mac-b and iPhone, with no new
-notarization. All three desktop daemons advertise `agent.attachments` and report
-the relay registered; iPhone installation and launch succeeded.
-
-Native macOS interaction verified file selection, thumbnail display, enlarged
-preview and removal using a generated two-color test PNG. Clipboard paste was
-attempted but not confirmed during this run, so it is not counted as passed.
-iPhone photo/paste interaction and a real provider reading an uploaded file remain
-end-to-end acceptance items; the controller in the RPC test is a capture fixture.
+Rust protocol, agent, app-core and daemon tests cover a 512 KiB RPC upload with
+exact byte comparison, duplicate and tampered operations, private file
+permissions, traversal and size rejection, and Locked Use digest binding. On a
+Mac, file selection, thumbnails, the enlarged preview and removal were checked
+by hand. Clipboard paste, iPhone photo and paste input, and a real provider
+reading an uploaded file remain end-to-end acceptance items; the controller in
+the RPC test is a capture fixture.
 
 ## Visible style control and Chrome setup
 
@@ -219,22 +228,19 @@ the user through Chrome's own Load unpacked permission flow. Only a successful
 bridge ping renders Connected. Remote users see target-Mac installation guidance.
 
 The browser page can review JSON requests and authenticate remote execution.
-`muster --target Mac-B browser --approve-in-app '<JSON>'` fills that review page;
+`muster --target DEVICE browser --approve-in-app '<JSON>'` fills that review page;
 it never executes from a deep link alone. Browser authorization uses independent
 `browser.view` / `browser.control` scopes; locked targets additionally require
-`locked.control` and local policy; since ADR 0120 no presence proof. CDP
+`locked.control` and local policy, but no presence proof
+([ADR 0004](adr/0004-locked-use.md)). CDP
 leaves the screen locked and does not acquire a temporary desktop unlock/cover
 lease.
 See [extension guide](../src/browser/agenthalo-extension/README.md).
 
-Validation: 44 Rust, JavaScript and Swift checks passed, along with targeted
-Clippy and macOS/iOS Release signing. Native Mac interaction verified default
-collapse, reveal, Codex/Claude selection and hide, plus the setup guide. The
-signed update is installed on Mac-A, Mac-B, Mac-C and iPhone; the final iPhone
-launch was denied while locked. No new notarization was performed. A live remote
-browser request without browser.view was rejected. Locked-browser authorization
-and replay tests use a Chrome bridge fixture; extension loading and real
-Chrome plus hardware-authentication end-to-end acceptance remain pending.
+A live remote browser request without `browser.view` was rejected.
+Locked-browser authorization and replay tests use a Chrome bridge fixture;
+extension loading and real Chrome plus hardware-authentication end-to-end
+acceptance remain pending.
 
 ## Session ownership and delivery
 
@@ -256,14 +262,14 @@ conversation in another app does not transfer ownership.
 For Codex the daemon watches the desktop home, the optional private
 CLI home and Orca’s shared `codex-runtime-home/home`. Only matching local
 Orca identities expose runtime-only threads. A duplicate keeps its original
-history and its Orca routing restriction. See [ADR 0493](adr/0493-orca-runtime-codex.md).
+history and its Orca routing restriction. See [ADR 0011](adr/0011-orca.md).
 
 A local terminal identity can only restrict routing. The control switch
 gates Orca runtime access. Closing a pane, disabling control or reading a
 history from another home does not hand the thread to a desktop writer.
 A bare CLI launch marker, workspace or matching title cannot establish an
 Orca binding. For a missing binding check the local identity record and the
-live pane separately. See [ADR 0492](adr/0492-orca-session-ownership.md),
+live pane separately. See [ADR 0011](adr/0011-orca.md),
 [desktop writers](DESKTOP_WRITERS.md) and [native CLI sessions](NATIVE_CLI.md).
 
 ### Desktop Accessibility adapter
@@ -273,22 +279,16 @@ the build target: a platform whose `accessibility()` is `None` (a Linux
 server, or a test daemon on `DefaultPlatform`) never selects, discovers or
 opens desktop apps. There, only a controller attached in-process can act, and
 a send without one fails with "no desktop Accessibility control" before the
-ledger. Test daemons on a Mac therefore no longer drive the host's apps.
+ledger. Test daemons on a Mac therefore do not drive the host's apps. The
+Accessibility engine itself is [ADR 0006](adr/0006-accessibility-control.md).
 
-Historical validation of the earlier desktop-only implementation recorded 55 Rust tests passed (one existing FSEvents test
-ignored), seven Swift tests passed, targeted Clippy passed, and the Harmony
-JavaScript binding passed syntax checking. Missing-AX rejection covers both
-providers; retired wire field decoding is tested. Android/Harmony app builds,
-new signing/installations and physical AX end-to-end checks were not run for
-this source cleanup. Existing installed versions still need this update.
-
-### DeepSeek Harness native creation (2026-11-09)
+### DeepSeek Harness native creation
 
 `agent_native_create` with provider `deepseek` creates the session through
 Muster's plugin inside the app, not through Accessibility
-([ADR 0167](adr/0167-deepseek-harness-native-session-creation.md)). It uses
+([ADR 0012](adr/0012-deepseek-harness.md)). It uses
 the plugin's `task.create.v1` from
-[ADR 0163](adr/0163-multica-dsh-task-sessions.md), then sends the prompt as
+[ADR 0012](adr/0012-deepseek-harness.md), then sends the prompt as
 the session's first message. Muster names the session from the operation;
 its `result_id` is that session. Only a direct request on an unlocked Mac
 creates one: the scheduler and Locked Use refuse `deepseek`.
@@ -299,8 +299,8 @@ be retried:
 - an unlocked Mac;
 - the app on the allowlist;
 - an existing directory;
-- a live plugin offering ADR 0163's task methods, inside the signed desktop
-  App.
+- a live plugin offering the task methods of
+  [ADR 0012](adr/0012-deepseek-harness.md), inside the signed desktop App.
 
 After the ledger, the outcome is one of these:
 
@@ -310,7 +310,9 @@ After the ledger, the outcome is one of these:
   definitely not sent; the reason then names the blank session.
 - `unknown`: never replayed.
 
-### Independent Accessibility step timeouts (2026-10-10)
+### Independent Accessibility step timeouts
+
+[ADR 0006](adr/0006-accessibility-control.md).
 
 Native operations use per-step readiness budgets (`muster-agent::native_step`),
 not one timer for the complete question or navigation chain. A new budget starts
@@ -337,8 +339,8 @@ only when moving to the next step; polling a stalled step cannot renew it.
 Step clocks do not renew Locked Use. Its signed authorization expiry (currently
 at most 15 s), cancellation, local input, session identity and cleanup rules
 remain independent limits. Unit tests cover long step chains, stalled polling,
-slow focus, late controls and revoked authorization. Live desktop/iPhone timing
-acceptance and release installation are still pending for this change.
+slow focus, late controls and revoked authorization. Live timing acceptance on a
+desktop and a phone is pending.
 
 ## Process-backed session lifecycle
 
@@ -370,17 +372,13 @@ a completed segment or before its first new message, Shared Rust adds a separate
 grants input authority; it disappears when activity clears. Timeline caching
 includes own and descendant activity, so no message append is needed to refresh
 it. Native shells render the empty-child status row without disclosure controls.
-Apple transcript scroll views use the native bottom anchor for asynchronously
-loaded history and reset their scroll identity when the selected session changes.
-Opening a conversation therefore starts at its latest content, while the composer
-keeps its separate identity and explicit history navigation remains available.
+Opening a conversation starts at its latest content, while the composer keeps
+its separate identity and explicit history navigation remains available
+([ADR 0010](adr/0010-conversation-view.md)).
 
-Validation: 50 Rust tests passed (one existing FSEvents test ignored), including
-kernel PID / launch-time observation and a test-owned child exit, plus simulated
-PID reuse, missing evidence, stale transcript and late-exit regressions. Seven
-Swift tests and targeted Clippy passed. The macOS Release bundle was signed and installed on Mac-C while diagnosing
-the send failure below. Provider quit/restart end-to-end checks remain pending;
-other devices have not received this source update.
+Rust tests cover kernel PID and launch-time observation, a test-owned child
+exit, and simulated PID reuse, missing evidence, stale transcript and late-exit
+regressions. Provider quit and restart end-to-end checks remain pending.
 
 ## CLI protocol access and read-only inspection
 
@@ -403,17 +401,16 @@ retry a timed-out/unknown write automatically. The generic entry point preserves
 all daemon scope, presence, Locked Use and local-only checks. It does not expose
 an arbitrary shell or permit calling local-only methods through `--target`.
 
-`muster --target Mac-B inspect SESSION` performs a signed, read-only Locked Use
+`muster --target DEVICE inspect SESSION` performs a signed, read-only Locked Use
 inspection and prints the question forms and AX nodes as JSON. No answer input
-or submission is part of this operation. See LOCKED_USE.md for authorization
-and cleanup. `debug ax-question SESSION` remains a local, already-visible view
+or submission is part of this operation. See [LOCKED_USE.md](LOCKED_USE.md) for
+authorization and cleanup. `debug ax-question SESSION` remains a local, already-visible view
 inspection without temporary unlocking.
 
-## User-confirmed answer delivery (2026-10-02)
+## User-confirmed answer delivery
 
-The user explicitly requested removing answer-click confirmation for any number
-of questions. This supersedes the post-click selected-value and provider-receipt
-waits described in earlier diagnosis entries. The adapter validates the complete
+[ADR 0006](adr/0006-accessibility-control.md). Answers are not confirmed
+click by click, for any number of questions. The adapter validates the complete
 request, locates each exact question and executes its option/text/page actions.
 It does not poll for selected-value echoes or wait for a provider answer record.
 For immediate option buttons it does not press Next again; on the last Claude
@@ -432,9 +429,11 @@ or inability to locate a later question remain explicit; earlier clicks are
 not automatically replayed. Readiness lookup refreshes the exact session surface
 rather than assuming that a retained composer implies a current question tree.
 
-## Idle compaction (2026-11-02)
+<a id="idle-compaction-2026-11-02"></a>
 
-[ADR 0083](adr/0083-idle-compaction.md). On a Mac where the local owner ran
+## Idle compaction
+
+[ADR 0007](adr/0007-native-desktop-sessions.md). On a Mac where the local owner ran
 `muster debug idle-compact on`, the daemon types `/compact` into a Claude Code
 conversation once its newest message is 30 to 60 minutes old. Within that
 window the provider's prompt cache is still warm. Only conversations that are
@@ -443,7 +442,7 @@ qualify. `off` disables it, and `status` reports it. The setting is local to
 the Mac and absent means off.
 
 - **When it runs.** One conversation per 60 s tick. Only missing
-  Accessibility stops it ([ADR 0087](adr/0087-idle-compaction-on-a-locked-or-busy-mac.md)).
+  Accessibility stops it ([ADR 0004](adr/0004-locked-use.md)).
   It takes the session's queue and the same native navigation and write as a
   send.
   - **Locked Mac.** The daemon issues its own unattended Locked Use lease.
@@ -453,7 +452,7 @@ the Mac and absent means off.
     and relocks. With Locked Use off, a locked Mac waits for an unlock.
   - **Mac in use.** A notice appears at the top right of the screen. The
     daemon waits up to 30 s for a 1 s pause in local input that could
-    reach Claude (ADR 0115), then compacts.
+    reach Claude ([ADR 0006](adr/0006-accessibility-control.md)), then compacts.
     The notice closes once the transcript shows the compaction, at most
     3 minutes later. It closes at once when nothing was pressed.
   - **Locked Use busy.** The daemon looks again on the next tick.
@@ -474,9 +473,11 @@ the Mac and absent means off.
 Rust tests, targeted Clippy and builds passed. Device acceptance with a live
 Claude Desktop conversation has not been run.
 
-## Scheduler grant (2026-11-02)
+<a id="scheduler-grant-2026-11-02"></a>
 
-[ADR 0097](adr/0097-task-scoped-scheduler-grant-for-locked-use.md). A local
+## Scheduler grant
+
+[ADR 0004](adr/0004-locked-use.md). A local
 supervisor drives one task's desktop conversations through
 `muster rpc --request -`. JSON names one action:
 `{"agent_scheduler":{"action":{"<action>":{...}}}}`.
@@ -508,15 +509,15 @@ supervisor drives one task's desktop conversations through
   adopt; a role that adopted cannot create. Status lists adopted roles in
   `adopted`.
 - **Locked Mac.** One scheduled Locked Use lease per operation (see
-  LOCKED_USE.md). **Unlocked Mac.** After 1 s without local input (waiting at
+  [LOCKED_USE.md](LOCKED_USE.md)). **Unlocked Mac.** After 1 s without local input (waiting at
   most 30 s), while no Locked Use owns the console.
 - **Completion is not the RPC's job.** `applied` means the submit has a
   provider receipt, not that the model has finished. The supervisor reads
   turn completion and artifacts through the read-only interfaces.
 
-## Dispatch grant (2026-11-13)
+## Dispatch grant
 
-[ADR 0199](adr/0199-local-dispatch-grant-for-locked-use.md). A named local
+[ADR 0004](adr/0004-locked-use.md). A named local
 service creates sessions and sends to them on a locked Mac through
 `muster rpc --request -`. JSON names one action:
 `{"agent_dispatch":{"action":{"<action>":{...}}}}`.
@@ -537,15 +538,15 @@ service creates sessions and sends to them on a locked Mac through
   session the grant did not create), expired, revoked, 30 locked leases in the
   last hour, an undrivable desktop, or a busy console.
 - **Locked Mac.** One scheduled Locked Use lease per operation (see
-  LOCKED_USE.md). **Unlocked Mac.** The scheduler grant's quiet path. Send
+  [LOCKED_USE.md](LOCKED_USE.md)). **Unlocked Mac.** The scheduler grant's quiet path. Send
   every create and send through the grant either way, so every session is
   bound.
 - **No adoption.** A session created through the plain RPC, or the owner's
   own, cannot be driven through the grant.
 
-## Starting Orca (2026-12-17)
+## Starting Orca
 
-[ADR 0527](adr/0527-start-orca-hidden-when-it-is-not-running.md). When no Orca
+[ADR 0011](adr/0011-orca.md). When no Orca
 runs, the daemon starts the Orca desktop app with
 `open -g -j -b com.stablyai.orca --args --orca-background-open`: in the
 background, hidden, with its Dock icon. Opening Orca later shows that same
@@ -562,7 +563,9 @@ instance.
 ## Desktop Chat mode
 
 The Claude and ChatGPT apps' ordinary conversations, read and driven through
-Accessibility, are specified in [DESKTOP_CHAT_MODE.md](DESKTOP_CHAT_MODE.md).
+Accessibility, are specified in
+[CONVERSATION_WORKBENCH.md](CONVERSATION_WORKBENCH.md#desktop-chat-mode).
+Their directory is in [CHAT_CATALOG.md](CHAT_CATALOG.md#desktop-chats-directory).
 
 ## Field records
 
@@ -601,7 +604,7 @@ digest, provider and directory, a short TTL, and named model and effort
 choices). The bridge consumes the grant for its pending operation. Do not
 also submit an `operate` request. Once that operation returns, the bridge
 closes the grant however it ended, so it never holds the Mac's one live
-grant for another run (ADR 0225). Status then shows the durable operation
+grant for another run ([ADR 0014](adr/0014-multica.md)). Status then shows the durable operation
 and its provider session. An expired proposal or a failed run requires a
 new authorized dispatch.
 

@@ -1,4 +1,4 @@
-//! The web window (ADR 0026): one loopback port on this machine that stands
+//! The web window (ADR 0024): one loopback port on this machine that stands
 //! for exactly one remote origin, so a member with no route to that origin —
 //! and no account on it — can read it through this machine.
 //!

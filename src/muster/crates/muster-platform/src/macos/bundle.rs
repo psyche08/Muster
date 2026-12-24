@@ -6,13 +6,13 @@
 //! that does so registers with Launch Services under the app's bundle id and
 //! name. A second record under `dev.linsheng.muster` is what hid the app's
 //! windows from the Accessibility API, because an AX client resolving the app
-//! by identity takes the first record it is handed (ADR 0127, ADR 0128).
+//! by identity takes the first record it is handed (ADR 0018).
 //! Helpers therefore live in `Contents/Helpers`, where there is no
 //! `Info.plist` above them.
 
 use std::path::{Path, PathBuf};
 
-/// The AppKit panel helper. Both the idle-compaction banner (ADR 0087) and
+/// The AppKit panel helper. Both the idle-compaction banner (ADR 0004) and
 /// the Locked Use console cover draw their panel in it.
 pub const PANEL: &str = "muster-panel";
 

@@ -69,7 +69,7 @@ final_phase = "final_answer"
 
 [controls]
 # The app can show a session per window: an operation is bound to the one
-# window that shows its session (ADR 0296).
+# window that shows its session (ADR 0016).
 bound_window = true
 # Exclude sidebar and workspace review controls from permission decisions.
 approval_scope = "main-conversation"
@@ -119,7 +119,7 @@ kind = "sidebar"
 landmarks = false
 standalone_title = false
 # ChatGPT.app exposes the sidebar inside the open conversation's single web
-# area, so the sidebar walk must not skip that view (ADR 0091).
+# area, so the sidebar walk must not skip that view (ADR 0009).
 separate_conversation_views = false
 
 # A session page's URL is the thread's own id (`codex://threads/<id>`,

@@ -44,7 +44,12 @@ enum Access {
 
 impl Access {
     /// Requests that act on the console and so wait out a Locked Use window.
-    fn writes_console(&self) -> bool {
+    fn writes_console(&self, request: &Req) -> bool {
+        // The folder picker requires Agent control, but reads only filesystem
+        // metadata and provider registrations. It never drives the console.
+        if matches!(request, Req::DirectoryList(_)) {
+            return false;
+        }
         matches!(
             self,
             Access::AgentSession { control: true }
@@ -64,7 +69,6 @@ fn access_for(req: &Req) -> Access {
     match req {
         Req::Multica(_)
         | Req::MulticaMutation(_)
-        | Req::Vision(_)
         | Req::Ax(_)
         | Req::AxAgent(_)
         | Req::VoiceInput(_)
@@ -106,9 +110,9 @@ fn access_for(req: &Req) -> Access {
         | Req::PolicySet(_)
         | Req::NetworkRefresh(_)
         | Req::DesktopUpdateLease(_)
-        // Desk grants are this Mac's owner's alone (ADR 0426).
+        // Desk grants are this Mac's owner's alone (ADR 0017).
         | Req::Desk(_)
-        // This Mac's display brightness, for now (ADR 0432).
+        // This Mac's display brightness, for now (ADR 0017).
         | Req::Monitors(_)
         // A forward makes this machine reach into a member's loopback, so it
         // is the local owner's to ask for; the member decides its own side.
@@ -147,12 +151,12 @@ fn access_for(req: &Req) -> Access {
             }))
             .unwrap_or(Access::LocalOnly),
         // Choosing where a new session runs: whoever may create one in some
-        // provider may see folder names, never their files (ADR 0389).
+        // provider may see folder names, never their files (ADR 0020).
         Req::DirectoryList(_) => agents(true),
         // Whoever may read some agent session here; each chosen session is
-        // checked against its provider in `dispatch` (ADR 0391).
+        // checked against its provider in `dispatch` (ADR 0022).
         Req::ReportPrepare(_) | Req::ReportSubmit(_) => agents(false),
-        // A desktop session in the provider's own app (ADR 0150).
+        // A desktop session in the provider's own app (ADR 0007).
         Req::AgentNativeCreate(r) => Access::Need(Permission::Agent {
             provider: Some(r.provider.clone()),
             control: true,
@@ -191,7 +195,8 @@ fn access_for(req: &Req) -> Access {
         | Req::AgentChatSetOptions(_)
         | Req::AgentComplete(_)
         | Req::AgentOrganize(_)
-        | Req::AgentInspect(_) => Access::AgentSession { control: true },
+        | Req::AgentInspect(_)
+        | Req::AgentEndProcess(_) => Access::AgentSession { control: true },
     }
 }
 
@@ -247,7 +252,11 @@ impl From<muster_terminal::Error> for Error {
 
 /// A result whose message the client shows in its own language when the
 /// daemon named it (`Text` from [`muster_agent::display!`] or an error).
-fn op_result(status: Status, message: impl Into<Text>, result_id: impl Into<String>) -> Resp {
+pub(crate) fn op_result(
+    status: Status,
+    message: impl Into<Text>,
+    result_id: impl Into<String>,
+) -> Resp {
     let (message, text) = message.into().split();
     Resp::OpResult(v1::OpResult {
         status: status as i32,
@@ -264,7 +273,7 @@ fn op_result_keyed(status: Status, text: Text, result_id: impl Into<String>) -> 
 }
 
 /// A rejected or undecidable result names what the person can do next when
-/// an Accessibility failure ended the operation (ADR 0414 D5). The key is
+/// an Accessibility failure ended the operation (archived ADR 0414 D5). The key is
 /// taken only when that failure's error is the one the result reports.
 fn with_recovery(
     mut result: Resp,
@@ -462,7 +471,6 @@ impl Handler for MusterHandler {
                 }
             }
             let locked_prepare = matches!(request, Req::LockedUsePrepare(_));
-            let look = vision_target(&daemon, &request);
             let cancelled = events.cancelled().clone();
             let work = muster_agent::control_guard::WorkQueue::default();
             let needs_turn = matches!(&request, Req::DeviceDebug(r) if matches!(r.what.as_str(), "ax-chat-options" | "ax-chat-mode" | "ax-select-session"))
@@ -485,7 +493,7 @@ impl Handler for MusterHandler {
             };
             // Serialize all writes against a temporary-unlock transaction.
             // A normal request cannot slip in while its console is unlocked.
-            let _console_write = if (access.writes_console()
+            let _console_write = if (access.writes_console(&request)
                 || matches!(request, Req::DeviceSetCover(_)))
                 && !independent_session(&daemon, &request)
             {
@@ -550,34 +558,9 @@ impl Handler for MusterHandler {
             if let Err(error) = ordinary_terminal_request(&daemon, &publication_request).await {
                 return fail(error);
             }
-            // Look only after the console reservation is released, so a
-            // Locked Use transaction never waits for an LLM (ADR 0116).
-            drop(_console_write);
-            drop(turn);
-            match look {
-                Some(target) => crate::vision::after_send(&daemon, target, reply, cancelled).await,
-                None => reply,
-            }
+            reply
         })
     }
-}
-
-/// An ordinary native send whose failure the owner's LLM may look at
-/// (ADR 0116). Locked Use operations never reach here.
-fn vision_target(daemon: &Daemon, request: &Req) -> Option<crate::vision::Target> {
-    let Req::AgentSend(r) = request else {
-        return None;
-    };
-    if independent_session(daemon, request)
-        || plugin_session(daemon, request)
-        || !crate::vision::config(daemon).enabled
-    {
-        return None;
-    }
-    Some(crate::vision::Target {
-        session: r.session.clone(),
-        text: r.text.clone(),
-    })
 }
 
 /// The Ghostty terminal a request reads or writes. Listing works without
@@ -668,7 +651,7 @@ fn authorize_request(
                 daemon_errors::NOT_ACTIVE_MEMBER
             )));
         };
-        // Linux devices are controlled only (ADR 0404): no request of theirs
+        // Linux devices are controlled only (ADR 0003): no request of theirs
         // is served here, not even the member-level ones.
         if member.record.kind.controlled_only() {
             return Err(Error::Unauthorized(muster_agent::display!(
@@ -693,7 +676,7 @@ fn authorize_request(
             )));
         }
         // Browser CDP works while the screen stays locked, and never turns into
-        // an unlock lease. `locked.control` admits it on its own (ADR 0120).
+        // an unlock lease. `locked.control` admits it on its own (ADR 0004).
         if matches!(request, Req::BrowserCall(_)) && daemon.platform().locked() {
             let policy = daemon.policy().read().unwrap();
             if !authorize(
@@ -887,7 +870,8 @@ fn ordinary_agent_request(daemon: &Daemon, request: &Req) -> Result<(), Error> {
         | Req::AgentInterrupt(_)
         | Req::AgentComplete(_)
         | Req::AgentOrganize(_)
-        | Req::AgentInspect(_) => session_provider(daemon, request)?.0,
+        | Req::AgentInspect(_)
+        | Req::AgentEndProcess(_) => session_provider(daemon, request)?.0,
         Req::AgentChatOpen(r) if !r.chat.is_empty() => native_session(daemon, request)?,
         Req::AgentTerminal(r) => r.session.clone(),
         Req::TerminalRun(r) => r.session.clone(),
@@ -972,6 +956,7 @@ fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<St
         Req::AgentGit(r) => r.session.clone(),
         Req::AgentChatOptions(r) => r.session.clone(),
         Req::AgentChatSetOptions(r) => r.session.clone(),
+        Req::AgentEndProcess(r) => r.session.clone(),
         Req::AgentSend(_)
         | Req::AgentRespond(_)
         | Req::AgentInterrupt(_)
@@ -989,7 +974,7 @@ fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<St
 }
 
 /// What one pass of visibility checks over many sessions shares: Multica
-/// ownership read once, and each provider's grant asked once (ADR 0514).
+/// ownership read once, and each provider's grant asked once (ADR 0009).
 /// Make one for each pass: a later pass must read both again.
 struct VisibilityPass {
     /// `None` when the store could not be read: nothing is shown.
@@ -1202,7 +1187,7 @@ impl<'a> AgentVisibility<'a> {
 
     /// Newest sessions first, as `AgentService::list` pages them, from the
     /// visible providers only. AgentList and search show no side chat; they
-    /// are reached through their parent (ADR 0383).
+    /// are reached through their parent (ADR 0007).
     fn list(
         &self,
         agent: &muster_agent::AgentService,
@@ -1550,7 +1535,7 @@ fn terminal_for<'a>(
 #[derive(Clone, Debug)]
 enum Target {
     Port(u16),
-    /// Its web window, by origin (ADR 0049).
+    /// Its web window, by origin (ADR 0024).
     Window(String),
 }
 
@@ -1615,7 +1600,7 @@ async fn dispatch(
         }
         Req::DesktopUpdateLease(r) => {
             // The automatic updater never interrupts work in progress; it
-            // asks again a minute later (ADR 0417).
+            // asks again a minute later (ADR 0021).
             if r.unattended
                 && let Some(reason) = daemon.update_deferral()
             {
@@ -1703,7 +1688,6 @@ async fn dispatch(
             Resp::MulticaPage(page)
         }
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
-        Req::Vision(r) => Resp::Vision(crate::vision::request(daemon, r).await?),
         Req::Ax(r) => Resp::Ax(Box::pin(crate::ax_agent::ax(daemon, r)).await?),
         Req::AxAgent(r) => Resp::AxAgent(Box::pin(crate::ax_agent::request(daemon, r)).await?),
         Req::DirectoryList(r) => Resp::DirectoryList(crate::directories::list(r).await?),
@@ -1873,7 +1857,7 @@ async fn dispatch(
                 "idle-compact" => crate::idle_compact::debug(daemon, &r.arg)?,
                 "orca-start" => crate::orca_start::debug(daemon, &r.arg)?,
                 "key-route" => crate::key_route::debug(daemon, &r.arg)?,
-                // The DDC requests this musterd sent lately (ADR 0432).
+                // The DDC requests this musterd sent lately (ADR 0017).
                 "monitors-ddc-log" => {
                     let monitors = daemon.monitors().ok_or_else(|| {
                         Error::Unavailable(muster_agent::display!(
@@ -1884,7 +1868,7 @@ async fn dispatch(
                     log.iter().map(|entry| format!("{entry}\n")).collect()
                 }
                 // The reconnect musterd makes when no display is left
-                // active: its state and latest events (ADR 0448).
+                // active: its state and latest events (ADR 0017).
                 "monitors-recovery" => {
                     let monitors = daemon.monitors().ok_or_else(|| {
                         Error::Unavailable(muster_agent::display!(
@@ -1916,8 +1900,17 @@ async fn dispatch(
                         "inspect options",
                     )
                     .await?;
-                    crate::agent_bridge::inspect_chat_options(daemon.platform().as_ref(), app)
-                        .await?
+                    let inspect =
+                        crate::agent_bridge::inspect_chat_options(daemon.platform().as_ref(), app);
+                    #[cfg(target_os = "macos")]
+                    let inspect = crate::ax_recovery::guarded(
+                        daemon,
+                        app.profile().provider(),
+                        "options",
+                        "inspect_options",
+                        inspect,
+                    );
+                    inspect.await?
                 }
                 "ax-chat-mode" => {
                     // Local diagnosis: `<Claude|ChatGPT> <chat|code>`. Like
@@ -1957,8 +1950,17 @@ async fn dispatch(
                     let _app =
                         crate::agent_bridge::hold(daemon, app.profile(), kind, "switch mode")
                             .await?;
-                    crate::agent_bridge::set_chat_mode(daemon.platform().as_ref(), app, chat)
-                        .await?;
+                    let switch =
+                        crate::agent_bridge::set_chat_mode(daemon.platform().as_ref(), app, chat);
+                    #[cfg(target_os = "macos")]
+                    let switch = crate::ax_recovery::guarded(
+                        daemon,
+                        app.profile().provider(),
+                        "mode",
+                        "switch_mode",
+                        switch,
+                    );
+                    switch.await?;
                     format!(
                         "{} switched to {} mode",
                         r.arg.split_whitespace().next().unwrap_or(""),
@@ -1998,15 +2000,26 @@ async fn dispatch(
                     let _app =
                         crate::agent_bridge::hold_session(daemon, agent, &matches[0].id, "select")
                             .await?;
-                    muster_agent::native_navigation::restore::Navigation::with_window_scope(
-                        crate::agent_bridge::ensure_native(
-                            daemon,
-                            agent.clone(),
-                            &matches[0].id,
-                            false,
-                        ),
-                    )
-                    .await?;
+                    let target = &matches[0];
+                    let select =
+                        muster_agent::native_navigation::restore::Navigation::with_window_scope(
+                            crate::agent_bridge::ensure_native(
+                                daemon,
+                                agent.clone(),
+                                &target.id,
+                                false,
+                            ),
+                        );
+                    #[cfg(target_os = "macos")]
+                    let select = crate::ax_recovery::guarded(
+                        daemon,
+                        crate::agent_bridge::session_app(agent, &target.id)
+                            .map_or("", |(app, _)| app.provider()),
+                        &target.id,
+                        "select",
+                        select,
+                    );
+                    select.await?;
                     format!("AX selected {} ({})", matches[0].title, matches[0].id)
                 }
                 _ => daemon
@@ -2022,7 +2035,7 @@ async fn dispatch(
                 let mut errors = Vec::new();
                 for terminal in daemon.terminals() {
                     let source = terminal.source();
-                    // Waits on the owner's answer, bounded (ADR 0399).
+                    // Waits on the owner's answer, bounded (ADR 0018).
                     let permission = tokio::task::spawn_blocking(move || match source {
                         "ghostty" => muster_platform::macos::ghostty::request(),
                         "iterm2" => muster_platform::macos::automation::iterm_request(),
@@ -2056,7 +2069,7 @@ async fn dispatch(
             Resp::DeviceInfo(daemon.device_info())
         }
         // Input Monitoring for keyboard-and-mouse sharing is musterd's too
-        // (ADR 0429, input-spec R102): the desk input adapter asks.
+        // (ADR 0017, input-spec R102): the desk input adapter asks.
         Req::DeviceRequestInputMonitoring(_) => {
             #[cfg(target_os = "macos")]
             {
@@ -2079,7 +2092,7 @@ async fn dispatch(
             #[cfg(target_os = "macos")]
             {
                 let granted =
-                    tokio::task::spawn_blocking(muster_platform::macos::vision::request_capture)
+                    tokio::task::spawn_blocking(muster_platform::macos::screen_recording::request)
                         .await
                         .map_err(|e| Error::Unavailable(e.to_string().into()))?;
                 log::info!("screen recording requested: {granted}");
@@ -2102,7 +2115,7 @@ async fn dispatch(
         }
         // A loopback port here standing for one on a member, or for that
         // member's web window. Every connection is its own stream, which the
-        // member decides on its own side (ARCHITECTURE §3.5, ADR 0049); this
+        // member decides on its own side (ARCHITECTURE §3.5, ADR 0024); this
         // side only carries bytes.
         Req::ForwardOpen(r) => {
             if daemon.kind().controlled_only() {
@@ -2529,7 +2542,7 @@ async fn dispatch(
         Req::AgentScheduler(r) => {
             crate::scheduler::call_cancellable(daemon, r, events.cancelled()).await?
         }
-        // Local owner only, like the scheduler (ADR 0199).
+        // Local owner only, like the scheduler (ADR 0004).
         Req::AgentDispatch(r) => crate::dispatch::call(daemon, r).await?,
         Req::OrcaCreate(mut r) => {
             use muster_proto::Message as _;
@@ -2785,7 +2798,7 @@ async fn dispatch(
                             }
                         } else {
                             let current_grants = catalog_grants();
-                            // At most once a refresh interval (ADR 0168), and
+                            // At most once a refresh interval (ADR 0009), and
                             // only once the shared catalog is newer than this
                             // page: some event came since.
                             let refresh_due = catalog_only
@@ -2958,7 +2971,18 @@ async fn dispatch(
             }
         }
         Req::AgentHandoff(r) => Resp::AgentHandoff(crate::handoff::exchange(daemon, ctx, r)?),
-        Req::AgentMessages(r) => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+        Req::AgentMessages(r) => match &r.image {
+            Some(image) => Resp::FileContent(
+                agent_of(daemon)?
+                    .transcript_image(&r.session, image)
+                    .await?,
+            ),
+            None => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+        },
+        // End process (ADR 0008): no window and no Locked Use; a CLI
+        // session also skipped the console reservation (independent).
+        // Boxed for the same reason as the organize arm below.
+        Req::AgentEndProcess(r) => Box::pin(crate::agent_end_process::run(daemon, r)).await?,
         Req::AgentOrganize(r) if muster_archive_request(daemon, &r) => {
             // Boxed: `dispatch` is polled on the app core's default-sized
             // worker stacks, and the organize future would enlarge every arm.
@@ -3064,7 +3088,7 @@ fn independent_session(daemon: &Daemon, request: &Req) -> bool {
             .is_ok_and(|id| matches!(Domain::of(&id), Domain::Cli | Domain::Cloud))
         || muster_archive(daemon, request)
 }
-/// An archive Muster keeps in its own catalog (ADR 0212): it drives no native
+/// An archive Muster keeps in its own catalog (ADR 0004): it drives no native
 /// window and writes no provider store, so Locked Use does not apply.
 fn muster_archive(daemon: &Daemon, request: &Req) -> bool {
     matches!(request, Req::AgentOrganize(r) if muster_archive_request(daemon, r))
@@ -3159,7 +3183,7 @@ async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error
     .await
 }
 
-/// A CLI session's model and effort (ADR 0377): the child's own catalog,
+/// A CLI session's model and effort (ADR 0010): the child's own catalog,
 /// with no desktop, Accessibility or Locked Use involved. Reading may start
 /// the child; a choice is journaled with the session.
 async fn cli_options(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
@@ -3281,10 +3305,50 @@ async fn cloud_operation(daemon: &Arc<Daemon>, request: Req, session: &str) -> R
 /// UI reads navigate the desktop too; the Locked Use owner calls this only
 /// after its signed operation is active, on the same guarded OS worker.
 async fn chat_control(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
-    muster_agent::native_navigation::restore::Navigation::with_window_scope(chat_control_in_window(
-        daemon, request,
-    ))
-    .await
+    #[cfg(target_os = "macos")]
+    let target = match &request {
+        Req::AgentChats(r) if r.full_history => chat_app(&r.provider)
+            .ok()
+            .filter(|app| *app == muster_agent::desktop_chat::ChatApp::Claude)
+            .map(|app| {
+                (
+                    app.profile().provider(),
+                    "catalog".to_owned(),
+                    "chat_history",
+                )
+            }),
+        Req::AgentChatOpen(r) => chat_app(&r.provider).ok().map(|app| {
+            (
+                app.profile().provider(),
+                if r.chat.is_empty() {
+                    "new_chat".to_owned()
+                } else {
+                    r.chat.clone()
+                },
+                "chat_open",
+            )
+        }),
+        Req::AgentChatOptions(r) => option_target(daemon, &r.session),
+        Req::AgentChatSetOptions(r) => option_target(daemon, &r.session),
+        _ => None,
+    };
+    let work = muster_agent::native_navigation::restore::Navigation::with_window_scope(
+        chat_control_in_window(daemon, request),
+    );
+    #[cfg(target_os = "macos")]
+    if let Some((provider, binding, operation)) = target {
+        return Box::pin(crate::ax_recovery::guarded(
+            daemon, provider, &binding, operation, work,
+        ))
+        .await;
+    }
+    work.await
+}
+
+#[cfg(target_os = "macos")]
+fn option_target(daemon: &Daemon, session: &str) -> Option<(&'static str, String, &'static str)> {
+    let (app, _) = crate::agent_bridge::session_app(daemon.agent()?, session)?;
+    (!app.local_interface()).then(|| (app.provider(), session.to_owned(), "chat_options"))
 }
 
 async fn chat_control_in_window(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
@@ -3432,7 +3496,7 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
         return create_native_terminal(daemon, r).await;
     }
     // The console is this lease's: the creation looks for its receipt as
-    // briefly as a scheduled one, then read-only after relock (ADR 0150).
+    // briefly as a scheduled one, then read-only after relock (ADR 0007).
     if let Req::AgentNativeCreate(r) = request {
         native_creation(daemon, &r)?;
         return crate::native_create::scheduled(
@@ -3461,6 +3525,100 @@ async fn quiet_before_send(
     .await
 }
 
+/// Whether an error from preparing an Accessibility send means
+/// Accessibility could not reach the conversation before typing (ADR 0005).
+#[cfg(target_os = "macos")]
+fn accessibility_unreachable(error: &Error) -> bool {
+    use muster_agent::route::AccessibilityFailure;
+    accessibility_failure(error) == AccessibilityFailure::Unreachable
+}
+
+#[cfg(target_os = "macos")]
+fn accessibility_failure(error: &Error) -> muster_agent::route::AccessibilityFailure {
+    use muster_agent::route::AccessibilityFailure;
+    match error {
+        Error::Unavailable(_)
+        | Error::NotFound(_)
+        | Error::Busy(_)
+        | Error::Timeout(_)
+        | Error::Conflict(_) => AccessibilityFailure::Unreachable,
+        _ => AccessibilityFailure::Other,
+    }
+}
+
+/// Accessibility could not reach a running app's conversation and typed
+/// nothing: the app's own channel (Codex app-server IPC, the Claude peer)
+/// carries the prompt in the same provider FIFO and ledger entry (ADR
+/// 0005). Without such a channel, or once the console authorization
+/// ended, the Accessibility error stands. Never starts the app.
+#[cfg(target_os = "macos")]
+async fn send_without_accessibility(
+    agent: &Arc<muster_agent::AgentService>,
+    session: &str,
+    text: &str,
+    accessibility: Error,
+    fell_back: &std::sync::atomic::AtomicBool,
+) -> Result<String, Error> {
+    use muster_agent::claude_peer::PeerSend;
+    use muster_agent::control_guard;
+    use std::sync::atomic::Ordering;
+    let not_started = control_guard::current_delivery().is_some_and(|d| d.not_started());
+    if !muster_agent::route::accessibility_send_falls_back(
+        accessibility_failure(&accessibility),
+        not_started,
+    ) || control_guard::check().is_err()
+    {
+        return Err(accessibility);
+    }
+    match agent.desktop_writer(session, codex_owner).await {
+        Ok((Some(writer), _)) => {
+            log::info!(
+                "Agent send target={session:?}: Accessibility could not reach the conversation, using desktop app-server IPC: {accessibility}"
+            );
+            fell_back.store(true, Ordering::Release);
+            return Ok(writer.send(agent, session, text).await?);
+        }
+        Ok((None, issue)) => {
+            log::info!(
+                "Agent send target={session:?}: no desktop app-server IPC after Accessibility: {issue:?}"
+            );
+        }
+        Err(error) => {
+            log::info!(
+                "Agent send target={session:?}: desktop app-server IPC refused after Accessibility: {error}"
+            );
+        }
+    }
+    let peer = match agent
+        .claude_peer(
+            session,
+            muster_platform::macos::codesign::claude_desktop_worker,
+        )
+        .await
+    {
+        Ok(Some(peer)) => peer,
+        Ok(None) => return Err(accessibility),
+        Err(error) => {
+            log::info!(
+                "Agent send target={session:?}: Claude peer refused after Accessibility: {error}"
+            );
+            return Err(accessibility);
+        }
+    };
+    log::info!(
+        "Agent send target={session:?}: Accessibility could not reach the conversation, using the Claude peer: {accessibility}"
+    );
+    fell_back.store(true, Ordering::Release);
+    match peer.send(agent, session, text).await? {
+        PeerSend::Confirmed(id) => Ok(id),
+        // The peer was lost before submission: nothing went either way.
+        PeerSend::UseAccessibility => {
+            fell_back.store(false, Ordering::Release);
+            Err(accessibility)
+        }
+    }
+}
+
 /// Stay in the same provider FIFO and ledger entry, keeping any prepared
 /// attachments and the original operation's unconfirmed-write guard.
 #[cfg(target_os = "macos")]
@@ -3484,21 +3642,21 @@ async fn claude_ax_fallback(
         crate::locked_use::navigation_is_covered()?,
         ownership,
         Default::default(),
-        async {
+        crate::ax_recovery::guarded(daemon, app.provider(), session, "claude_fallback", async {
             // The send was held without the window check for the peer.
             crate::agent_bridge::quiet_window(daemon, app).await?;
             quiet_before_send(agent, session).await?;
             agent.require_desktop_input(session)?;
             crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
             Ok(agent.send_to(session, text).await?)
-        },
+        }),
     )
     .await
 }
 
 /// Types a message for a session an Orca terminal runs into that terminal
 /// through Accessibility, after Orca's runtime did not answer before
-/// anything was dispatched (ADR 0502). Same provider FIFO and ledger
+/// anything was dispatched (ADR 0011). Same provider FIFO and ledger
 /// entry; Shared Rust identifies the terminal and refuses anything
 /// ambiguous, and the provider's transcript confirms the message.
 #[cfg(target_os = "macos")]
@@ -3551,7 +3709,7 @@ async fn orca_ax_fallback(
 }
 
 /// Bind the original request before touching a window. A duplicate must
-/// neither prepare the UI nor run the submission closure (ADR 0494).
+/// neither prepare the UI nor run the submission closure (ADR 0005).
 async fn prepared_send<F>(
     daemon: &Daemon,
     request: v1::AgentSendRequest,
@@ -3591,9 +3749,16 @@ where
 
 #[cfg(any(windows, target_os = "macos"))]
 fn explain_native_send(response: &mut Resp, reason: Text) {
+    let route = if cfg!(windows) { "UI Automation" } else { "AX" };
+    explain_send_route(response, reason, route);
+}
+
+/// Names the route a prompt took instead of its first one, and why, in
+/// the result the sender sees. A duplicate keeps its earlier words.
+#[cfg(any(windows, target_os = "macos"))]
+fn explain_send_route(response: &mut Resp, reason: Text, route: &str) {
     use muster_agent::display_text::{k, keyed_with};
     let Resp::OpResult(r) = response else { return };
-    let route = if cfg!(windows) { "UI Automation" } else { "AX" };
     let args = [("route", route.to_owned())];
     let text = match Status::try_from(r.status) {
         Ok(Status::Applied) => keyed_with(k::agents::IPC_AX, &args, &[("reason", reason)]),
@@ -3640,7 +3805,7 @@ fn desktop_ipc_fallback_preserves_delivery_and_recovery() {
 }
 
 /// The Codex app-server serving the desktop: the opt-in relay's child or
-/// the managed daemon, checked before any RPC (ADR 0476, 0517).
+/// the managed daemon, checked before any RPC (ADR 0005).
 #[cfg(windows)]
 pub(crate) fn codex_owner(pid: u32) -> bool {
     crate::desktop_session::console_worker::codex_owner(pid)
@@ -3750,12 +3915,12 @@ async fn native_operation(
     {
         agent.check_terminal_owner(id).await?;
         // A CLI in an Orca terminal that Orca's record does not name is
-        // found by its process instead (ADR 0516).
+        // found by its process instead (ADR 0011).
         #[cfg(target_os = "macos")]
         crate::orca_pane::adopt(agent, id).await;
     }
     // A session driven through its app's plugin (DeepSeek Harness, ADR
-    // 0074) needs no Accessibility, input quiet or navigation; the queue,
+    // 0012) needs no Accessibility, input quiet or navigation; the queue,
     // the desktop lock, Locked Use and the ledger apply as to any session.
     let route = session
         .as_ref()
@@ -3816,11 +3981,13 @@ async fn native_operation(
     .to_owned();
     let preparation_started = std::time::Instant::now();
     // A Codex desktop approval the app-server asked Muster too is answered
-    // over IPC: no window, navigation or Accessibility (ADR 0517).
-    #[cfg(any(windows, target_os = "macos"))]
+    // over IPC: no window, navigation or Accessibility (ADR 0005). Only a
+    // Mac answers approvals; a Windows host takes prompts and question-card
+    // answers only.
+    #[cfg(target_os = "macos")]
     let ipc_answer = matches!(&request, Req::AgentRespond(r)
         if r.answers.is_empty() && agent.answers_over_ipc(&session, &r.interaction));
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(target_os = "macos"))]
     let ipc_answer = false;
     log::info!("Agent {what} op={op_id:?} target={session:?}: waiting for provider queue");
     // FIFO for this provider, including navigation, input and its receipt.
@@ -3828,7 +3995,7 @@ async fn native_operation(
         crate::agent_bridge::hold_plugin_prompt(daemon, agent, &session).await
     } else if matches!(&request, Req::AgentSend(_)) {
         // The foreground window is checked once the send is known to drive
-        // the app (below), never for a peer or IPC delivery (ADR 0509).
+        // the app (below), never for a peer or IPC delivery (ADR 0005).
         crate::agent_bridge::hold_send(daemon, agent, &session).await
     } else if ipc_answer {
         crate::agent_bridge::hold_without_window(daemon, agent, &session, what).await
@@ -3858,8 +4025,21 @@ async fn native_operation(
             )));
         }
     }
+    // A prompt to a running desktop app takes Accessibility first; the
+    // app's own channels carry it only when Accessibility could not reach
+    // the conversation (ADR 0005). Nothing here starts the app.
+    #[cfg(target_os = "macos")]
+    let ax_first = !plugin
+        && matches!(&request, Req::AgentSend(_))
+        && muster_agent::route::send_takes_accessibility_first(
+            daemon.platform().accessibility(),
+            crate::agent_bridge::session_app_running(agent, &session),
+        );
+    #[cfg(windows)]
+    let ax_first = false;
     #[cfg(any(windows, target_os = "macos"))]
     let (writer, ipc_issue) = if !plugin
+        && !ax_first
         && matches!(&request, Req::AgentSend(_))
         && daemon.platform().accessibility() == Some(true)
     {
@@ -3873,6 +4053,7 @@ async fn native_operation(
     }
     #[cfg(target_os = "macos")]
     let peer = if !plugin
+        && !ax_first
         && writer.is_none()
         && matches!(&request, Req::AgentSend(_))
         && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
@@ -3888,7 +4069,7 @@ async fn native_operation(
     };
     // A Codex thread whose app is closed and that no other process has
     // open continues in Muster's own app-server child, with the same
-    // queue, ledger and write guard (ADR 0515). Its refusals are recorded
+    // queue, ledger and write guard (ADR 0005). Its refusals are recorded
     // like the app's: a duplicate of an earlier operation gets that
     // operation's outcome, not a new refusal.
     #[cfg(target_os = "macos")]
@@ -3912,17 +4093,35 @@ async fn native_operation(
     #[cfg(target_os = "macos")]
     let native = !plugin && writer.is_none() && peer.is_none() && !resuming && !ipc_answer;
     #[cfg(windows)]
-    let native = !plugin && writer.is_none() && !ipc_answer;
+    let native = !plugin && writer.is_none();
     #[cfg(not(any(windows, target_os = "macos")))]
-    let native = !plugin && !ipc_answer;
+    let native = !plugin;
+    // Why Accessibility could not prepare a prompt it was to carry first,
+    // for the app's own channel inside the same ledger entry (ADR 0005).
+    #[cfg(target_os = "macos")]
+    let ax_failed = &std::sync::Mutex::new(None::<Error>);
+    #[cfg(target_os = "macos")]
+    let ax_fell_back = &std::sync::atomic::AtomicBool::new(false);
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut native = native;
     if native && matches!(&request, Req::AgentSend(_)) {
         require_accessibility()?;
-        if let Some((app, _)) = crate::agent_bridge::session_app(agent, &session) {
-            crate::agent_bridge::quiet_window(daemon, app)
-                .await
-                .inspect_err(|error| {
-                    log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=foreground_window elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
-                })?;
+        if let Some((app, _)) = crate::agent_bridge::session_app(agent, &session)
+            && let Err(error) = crate::agent_bridge::quiet_window(daemon, app).await
+        {
+            log::warn!(
+                "Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=foreground_window elapsed_ms={}: {error}",
+                preparation_started.elapsed().as_millis()
+            );
+            #[cfg(target_os = "macos")]
+            if ax_first && accessibility_unreachable(&error) {
+                *ax_failed.lock().unwrap() = Some(error);
+                native = false;
+            } else {
+                return Err(error);
+            }
+            #[cfg(not(target_os = "macos"))]
+            return Err(error);
         }
     }
     #[cfg(target_os = "macos")]
@@ -3939,6 +4138,7 @@ async fn native_operation(
     use crate::agent_bridge::NativePreparation;
     let action = match &request {
         Req::AgentSend(_) => NativePreparation::Send,
+        Req::AgentRespond(r) if !r.answers.is_empty() => NativePreparation::Answer,
         Req::AgentInspect(_) => NativePreparation::Inspect,
         _ => NativePreparation::Other,
     };
@@ -3949,22 +4149,37 @@ async fn native_operation(
         if let Some(error) = refused {
             return Err(error);
         }
+        let accessibility = async {
+            #[cfg(target_os = "macos")]
+            if matches!(action, NativePreparation::Send)
+                && native
+                && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
+            {
+                quiet_before_send(agent, &session).await.inspect_err(|error| {
+                    log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
+                })?;
+            }
+            if native {
+                crate::agent_bridge::prepare_native_request(daemon, agent.clone(), &session, action)
+                .await
+                .inspect_err(|error| {
+                    log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=window elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
+                })?;
+            }
+            Ok::<(), Error>(())
+        };
+        let prepared = accessibility.await;
+        // Accessibility typed nothing yet: the submission decides whether
+        // the app's own channel carries the prompt (ADR 0005).
         #[cfg(target_os = "macos")]
-        if matches!(action, NativePreparation::Send)
-            && native
-            && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
-        {
-            quiet_before_send(agent, &session).await.inspect_err(|error| {
-                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
-            })?;
-        }
-        if native {
-            crate::agent_bridge::prepare_native_request(daemon, agent.clone(), &session, action)
-            .await
-            .inspect_err(|error| {
-                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=window elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
-            })?;
-        }
+        let prepared = match prepared {
+            Err(error) if ax_first && accessibility_unreachable(&error) => {
+                *ax_failed.lock().unwrap() = Some(error);
+                Ok(())
+            }
+            prepared => prepared,
+        };
+        prepared?;
         let route = if native {
             "native"
         } else if plugin {
@@ -3997,8 +4212,14 @@ async fn native_operation(
             #[cfg(target_os = "macos")]
             let orca_fallen_back = orca_fallback.clone();
             let response = Box::pin(prepared_send(daemon, r, prepare, |r| async move {
+                let upload_session = r.session.clone();
                 let text = tokio::task::spawn_blocking(move || {
-                    muster_agent::attachments::prepare(&root, &r.text, &r.attachments)
+                    muster_agent::attachments::prepare_for_session(
+                        &root,
+                        &upload_session,
+                        &r.text,
+                        &r.attachments,
+                    )
                 })
                 .await
                 .map_err(|e| Error::Unavailable(e.to_string().into()))??;
@@ -4016,7 +4237,7 @@ async fn native_operation(
                 if plugin {
                     let sent = agent.send_to_plugin(&r.session, &text).await;
                     // Once, only when Orca's runtime did not answer before
-                    // anything was dispatched (ADR 0502).
+                    // anything was dispatched (ADR 0011).
                     #[cfg(target_os = "macos")]
                     if sent.is_err()
                         && muster_agent::control_guard::current_delivery()
@@ -4026,7 +4247,14 @@ async fn native_operation(
                         orca_fallen_back.store(true, std::sync::atomic::Ordering::Release);
                         let mark = mark?;
                         require_accessibility()?;
-                        return orca_ax_fallback(daemon, &agent, &r.session, &text, mark).await;
+                        return crate::ax_recovery::guarded(
+                            daemon,
+                            "orca-ide",
+                            &r.session,
+                            "orca_terminal",
+                            orca_ax_fallback(daemon, &agent, &r.session, &text, mark),
+                        )
+                        .await;
                     }
                     return Ok(sent?);
                 }
@@ -4055,6 +4283,19 @@ async fn native_operation(
                         })
                         .await;
                 }
+                #[cfg(target_os = "macos")]
+                let failed = ax_failed.lock().unwrap().take();
+                #[cfg(target_os = "macos")]
+                if let Some(error) = failed {
+                    return send_without_accessibility(
+                        &agent,
+                        &r.session,
+                        &text,
+                        error,
+                        ax_fell_back,
+                    )
+                    .await;
+                }
                 // A new desktop chat answers with the conversation it became.
                 Ok(agent.send_to(&r.session, &text).await?)
             }))
@@ -4065,8 +4306,20 @@ async fn native_operation(
                 explain_native_send(&mut response, reason.reason());
                 return Ok(response);
             }
+            // Accessibility could not reach the conversation: the prompt
+            // went, or was refused, through the app's own channel (ADR 0005).
+            #[cfg(target_os = "macos")]
+            if ax_fell_back.load(std::sync::atomic::Ordering::Acquire) {
+                let mut response = response;
+                explain_send_route(
+                    &mut response,
+                    muster_agent::display!(agents::AX_UNREACHABLE),
+                    "IPC",
+                );
+                return Ok(response);
+            }
             // Orca's runtime did not answer: the message went, or was
-            // refused, through Accessibility (ADR 0502).
+            // refused, through Accessibility (ADR 0011).
             #[cfg(target_os = "macos")]
             if orca_fallback.load(std::sync::atomic::Ordering::Acquire) {
                 let mut response = response;
@@ -4194,7 +4447,9 @@ async fn native_operation(
     };
     #[cfg(target_os = "macos")]
     if let Some(app) = app {
-        return crate::navigation_restore::run(
+        let run =
+            crate::ax_recovery::task(Arc::downgrade(daemon), app.provider(), &destination, false);
+        let result = crate::navigation_restore::run(
             daemon,
             app,
             Some(&destination),
@@ -4205,16 +4460,59 @@ async fn native_operation(
             } else {
                 Default::default()
             },
-            operation,
+            run.clone().scope(operation),
         )
         .await;
+        let status = match &result {
+            Ok(Resp::OpResult(r)) => {
+                Status::try_from(r.status).map_or("unknown", |s| s.as_str_name())
+            }
+            Ok(_) => "ok",
+            Err(_) => "error",
+        };
+        let failed = match &result {
+            Ok(Resp::OpResult(r)) => matches!(
+                Status::try_from(r.status),
+                Ok(Status::Rejected | Status::Unknown)
+            ),
+            Ok(_) => false,
+            Err(_) => true,
+        };
+        if failed && !run.used() {
+            // No safe, more specific tool applied. Check the original
+            // operation only. Never resubmit from a terminal error.
+            use muster_agent::ax_recovery::{Stage, Tool, request};
+            if run
+                .clone()
+                .scope(request(app.provider(), &destination, Stage::Receipt, 0))
+                .await
+                == Some(Tool::Verify)
+            {
+                if what == "send" {
+                    let guard = agent.desktop_write_guard(&destination);
+                    guard.reconcile();
+                    log::info!("ax_recovery verify send_pending={}", guard.is_unconfirmed());
+                } else {
+                    let observed = agent.refresh_interactions(&destination).await.is_ok();
+                    log::info!("ax_recovery verify observation={observed}");
+                }
+            }
+        }
+        if run.used() || failed {
+            log::info!(
+                "ax_recovery operation={what} op={op_id:?} attempted={} outcome={status}",
+                run.used()
+            );
+        }
+        return result;
     }
     operation.await
 }
 
 /// Why a session of an app driven through its local interface has no
 /// controller. An app that serves the interface itself (`[runtime]`) is
-/// named from its profile; DeepSeek Harness's wording is its own.
+/// named from its profile; DeepSeek Harness's wording is its own. A
+/// Windows host refuses the same way, so the words name no platform.
 fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> String {
     let own = agent
         .session(session)
@@ -4222,31 +4520,33 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
         .filter(|app| app.runtime.is_some());
     match own {
         Some(app) => format!(
-            "{} is not running on this Mac, or its version is not one Muster supports. Nothing was sent.",
+            "{} is not running on this device, or its version is not one Muster supports. Nothing was sent.",
             app.app.agent_label
         ),
-        None => "DeepSeek Harness is not running with Muster's plugin on this Mac; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
+        None => "DeepSeek Harness is not running with Muster's plugin on this device; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
     }
 }
 
 /// Whether this build's Accessibility adapter controls desktop agent
 /// sessions beyond a prompt, which its DeviceInfo advertises as
-/// `muster_proto::APP_CONTROL` (ADR 0384). A Windows build's Codex adapter
-/// only sends (ADR 0281). On a platform without a desktop adapter only a
-/// controller attached in-process drives a session, and its own checks
-/// decide, as before.
+/// `muster_proto::APP_CONTROL` (ADR 0005). A Windows build's Codex adapter
+/// sends and answers question cards, and does nothing else: it advertises
+/// `muster_proto::APP_QUESTIONS` instead (ADR 0005). On a platform without
+/// a desktop adapter only a controller attached in-process drives a
+/// session, and its own checks decide, as before.
 pub(crate) const APP_CONTROL: bool = !cfg!(windows);
 
 /// The services of this build's DeviceInfo that its own host limit reads.
-const HOST_SERVICES: &[&str] = if APP_CONTROL {
+pub(crate) const HOST_SERVICES: &[&str] = if APP_CONTROL {
     &[muster_proto::APP_CONTROL]
 } else {
-    &[]
+    &[muster_proto::APP_QUESTIONS]
 };
 
 /// Refuses, before any queue or ledger entry, what this host's own adapter
 /// does not implement for the session: on a Windows host, everything but a
-/// prompt to a desktop agent session. Clients hide the same controls
+/// prompt to a desktop agent session, and the answers to a Codex thread's
+/// question cards. Clients hide the same controls
 /// (`muster_agent::route::host_limit`).
 fn require_host_adapter(
     app: &muster_agent::profile::App,
@@ -4299,16 +4599,25 @@ fn host_offers_on(
     services: &[&str],
 ) -> Result<(), Error> {
     let domain = muster_agent::session_ref::Domain::of(session);
-    if muster_agent::route::host_limit(app.app.provider, domain, platform, services)
-        .offers(capability)
-    {
+    let limit = muster_agent::route::host_limit(app.app.provider, domain, platform, services);
+    if limit.offers(capability) {
         return Ok(());
     }
-    Err(Error::Unavailable(muster_agent::display!(
-        daemon_errors::WINDOWS_TAKES_PROMPTS_ONLY,
-        app = app.app.agent_label,
-        what = capability.what()
-    )))
+    Err(Error::Unavailable(
+        if limit.offers(muster_agent::route::Capability::Questions) {
+            muster_agent::display!(
+                daemon_errors::WINDOWS_TAKES_PROMPTS_AND_ANSWERS_ONLY,
+                app = app.app.agent_label,
+                what = capability.what()
+            )
+        } else {
+            muster_agent::display!(
+                daemon_errors::WINDOWS_TAKES_PROMPTS_ONLY,
+                app = app.app.agent_label,
+                what = capability.what()
+            )
+        },
+    ))
 }
 
 /// Rejects an operation the session's app does not declare in its profile
@@ -4318,7 +4627,7 @@ fn host_offers_on(
 /// check, and so does a session with no profile to consult (one the catalog
 /// does not list, driven by a controller attached in-process): the engine's
 /// own checks decide those.
-fn require_capability(
+pub(crate) fn require_capability(
     app: Option<&muster_agent::profile::App>,
     session: &str,
     request: &Req,
@@ -4357,6 +4666,7 @@ fn capability_of(request: &Req) -> Option<muster_agent::route::Capability> {
         Req::AgentOrganize(_) => Capability::Organize,
         Req::AgentSend(_) => Capability::Send,
         Req::AgentInterrupt(_) => Capability::Interrupt,
+        Req::AgentEndProcess(_) => Capability::EndProcess,
         Req::AgentRespond(r) if !r.answers.is_empty() => Capability::Questions,
         Req::AgentRespond(r) if r.interaction.starts_with("queued:") => Capability::Queue,
         Req::AgentRespond(_) => Capability::Respond,
@@ -4529,6 +4839,7 @@ pub(crate) fn native_session(daemon: &Daemon, request: &Req) -> Result<String, E
         Req::AgentInspect(r) => Ok(r.session.clone()),
         Req::AgentComplete(r) => Ok(r.session.clone()),
         Req::AgentInterrupt(r) => Ok(r.session.clone()),
+        Req::AgentEndProcess(r) => Ok(r.session.clone()),
         Req::AgentRespond(r) if !r.session.is_empty() => {
             if !agent
                 .pending(&r.session)
@@ -4969,7 +5280,7 @@ mod setup_permission_tests {
         ));
     }
 
-    /// ADR 0377: voice input's settings and the owner's speech-to-text key
+    /// ADR 0010: voice input's settings and the owner's speech-to-text key
     /// serve only the local owner; no member reads, sets or spends them.
     #[test]
     fn voice_input_is_local_only() {
@@ -5009,7 +5320,7 @@ mod setup_permission_tests {
         assert!(needs_presence(&Req::NetworkReaddress(
             v1::NetworkReaddressRequest::default()
         )));
-        // ADR 0120: administering the network is the one that still asks.
+        // ADR 0004: administering the network is the one that still asks.
         // A `locked.control` request does not.
         assert!(!needs_presence(&Req::DeviceSetCover(
             v1::DeviceSetCoverRequest::default()
@@ -5085,6 +5396,7 @@ mod setup_permission_tests {
                     (caps.queue, "queued messages")
                 }
                 Req::AgentRespond(_) => (caps.respond, "answering prompts"),
+                Req::AgentEndProcess(_) => (caps.end_process, "ending its process"),
                 _ => (true, ""),
             };
             (!offered).then_some(what)
@@ -5108,6 +5420,7 @@ mod setup_permission_tests {
             respond("queued:1", 0),
             respond("approval:1", 0),
             Req::AgentInspect(Default::default()),
+            Req::AgentEndProcess(Default::default()),
         ];
         let none = muster_agent::profile::Capabilities {
             send: false,
@@ -5119,6 +5432,7 @@ mod setup_permission_tests {
             chat: false,
             model_options: false,
             organization: false,
+            end_process: false,
         };
         let declared = muster_agent::profile::APPS
             .iter()
@@ -5148,7 +5462,7 @@ mod setup_permission_tests {
         assert_ne!(Route::of_app("unknown"), Route::Plugin);
     }
 
-    /// Orca's control is always on (ADR 0502): every operation its
+    /// Orca's control is always on (ADR 0011): every operation its
     /// profile declares is admitted, and the local list neither needs nor
     /// withholds its entry.
     #[test]
@@ -5204,6 +5518,7 @@ mod setup_permission_tests {
             chat: false,
             model_options: false,
             organization: false,
+            end_process: false,
         };
         assert_eq!(
             undeclared(plain, &respond("queued:1", 0)),
@@ -5236,6 +5551,7 @@ mod setup_permission_tests {
             chat: false,
             model_options: false,
             organization: false,
+            end_process: false,
         };
         assert_eq!(
             undeclared(&none, &Req::AgentSend(v1::AgentSendRequest::default())),
@@ -5322,11 +5638,30 @@ mod setup_permission_tests {
 mod native_create_access_tests {
     use super::*;
     #[test]
+    fn directory_list_requires_control_without_writing_the_console() {
+        let request = Req::DirectoryList(v1::DirectoryListRequest {
+            places: true,
+            ..Default::default()
+        });
+        let access = access_for(&request);
+        assert!(matches!(
+            access,
+            Access::Need(Permission::Agent {
+                provider: None,
+                control: true
+            })
+        ));
+        assert!(!access.writes_console(&request));
+        assert!(muster_proto::locked_use::operation(&request).is_none());
+    }
+
+    #[test]
     fn desktop_creation_needs_control_of_its_provider() {
-        let access = access_for(&Req::AgentNativeCreate(v1::AgentNativeCreateRequest {
+        let request = Req::AgentNativeCreate(v1::AgentNativeCreateRequest {
             provider: "claude".into(),
             ..Default::default()
-        }));
+        });
+        let access = access_for(&request);
         assert!(matches!(
             access,
             Access::Need(Permission::Agent {
@@ -5335,7 +5670,7 @@ mod native_create_access_tests {
             }) if provider == "claude"
         ));
         // It acts on the console, so it waits out a Locked Use window.
-        assert!(access.writes_console());
+        assert!(access.writes_console(&request));
     }
 }
 
@@ -5345,8 +5680,9 @@ mod host_adapter_tests {
     use muster_agent::route::Capability;
 
     /// Only a Windows build refuses, before any queue, what its Codex
-    /// adapter does not implement; it advertises no control service, and
-    /// every other build advertises one and refuses nothing here (ADR 0384).
+    /// adapter does not implement; it advertises the question service in
+    /// place of the control service, and every other build advertises the
+    /// control service and refuses nothing here (ADR 0005).
     #[test]
     fn only_a_windows_build_limits_desktop_sessions_to_prompts() {
         let app = muster_agent::profile::app("codex").unwrap();
@@ -5354,7 +5690,11 @@ mod host_adapter_tests {
         for capability in Capability::ALL {
             assert_eq!(
                 host_offers(app, thread, capability).is_ok(),
-                !cfg!(windows) || matches!(capability, Capability::Send | Capability::Files),
+                !cfg!(windows)
+                    || matches!(
+                        capability,
+                        Capability::Send | Capability::Files | Capability::Questions
+                    ),
                 "{capability:?}"
             );
             // A Chat-mode conversation goes through Chat mode's adapter.
@@ -5369,14 +5709,23 @@ mod host_adapter_tests {
             !cfg!(windows)
         );
         assert_eq!(APP_CONTROL, !cfg!(windows));
-        assert_eq!(HOST_SERVICES.is_empty(), cfg!(windows));
+        assert_eq!(
+            HOST_SERVICES,
+            if cfg!(windows) {
+                &[muster_proto::APP_QUESTIONS][..]
+            } else {
+                &[muster_proto::APP_CONTROL][..]
+            }
+        );
     }
 
     /// The Windows refusal itself, run on every build platform: a Windows
     /// host that does not advertise the control service refuses everything
     /// but a prompt and files to a desktop agent session, naming the
     /// operation; a prompt, a Chat-mode conversation, a Windows host that
-    /// advertises the service, and any other platform pass (ADR 0384).
+    /// advertises the service, and any other platform pass. A Windows host
+    /// that advertises the question service also takes a Codex thread's
+    /// answers, and says so when it refuses the rest (ADR 0005).
     #[test]
     fn a_windows_host_refuses_all_but_a_prompt_and_says_what() {
         let app = muster_agent::profile::app("codex").unwrap();
@@ -5440,6 +5789,13 @@ mod host_adapter_tests {
                 }),
                 Capability::Organize,
             ),
+            (
+                Req::AgentEndProcess(v1::AgentEndProcessRequest {
+                    session: thread.into(),
+                    ..Default::default()
+                }),
+                Capability::EndProcess,
+            ),
         ];
         let message = |capability: Capability| {
             format!(
@@ -5486,6 +5842,401 @@ mod host_adapter_tests {
         for capability in [Capability::Send, Capability::Files] {
             assert!(host_offers_on(app, thread, capability, "windows", &[]).is_ok());
         }
+        // A host that answers question cards takes a Codex thread's
+        // answers and still refuses the rest, saying what it does take.
+        let questions = &[muster_proto::APP_QUESTIONS][..];
+        let answers_too = |capability: Capability| {
+            format!(
+                "Codex desktop sessions on this Windows PC take prompts and answers to question cards only; Muster does not offer {} here",
+                capability.what()
+            )
+        };
+        for (request, capability) in &refused {
+            let result = require_host_adapter_on(app, thread, request, "windows", questions);
+            match (capability, result) {
+                (Capability::Questions, Ok(())) => {}
+                (_, Err(Error::Unavailable(text))) => {
+                    assert_eq!(text, answers_too(*capability), "{capability:?}")
+                }
+                (_, other) => panic!("{capability:?}: {other:?}"),
+            }
+        }
+        assert!(require_host_adapter_on(app, thread, &send, "windows", questions).is_ok());
+        // Claude's desktop threads do not answer through this host.
+        let claude = muster_agent::profile::app("claude").unwrap();
+        match host_offers_on(claude, thread, Capability::Questions, "windows", questions) {
+            Err(Error::Unavailable(text)) => assert!(text.contains("take prompts only"), "{text}"),
+            other => panic!("claude questions: {other:?}"),
+        }
+    }
+}
+
+/// End process in the handler (ADR 0008): who may ask, which sessions skip
+/// the console reservation, and what is refused before the ledger.
+#[cfg(test)]
+mod end_process_tests {
+    use super::*;
+    use muster_agent::route::Capability;
+
+    const DESKTOP: &str = "11111111-1111-4111-8111-111111111111";
+    const CLI: &str = "codex-cli:00ff:0a0b";
+
+    fn end(session: &str, op_id: &str) -> v1::AgentEndProcessRequest {
+        v1::AgentEndProcessRequest {
+            op_id: op_id.into(),
+            session: session.into(),
+        }
+    }
+
+    async fn daemon(dir: &std::path::Path) -> Arc<Daemon> {
+        let mut config = crate::DaemonConfig::new(dir.join("state"));
+        config.listen = false;
+        config.cloud = false;
+        config.terminal = None;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        config.agent = Some(muster_agent::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            ..Default::default()
+        });
+        Daemon::start_with(
+            config,
+            Arc::new(crate::DefaultPlatform),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap()
+    }
+
+    /// Ending a session's process is control of that session, as an
+    /// interrupt is; it drives no window, so it is no Locked Use operation
+    /// and needs no presence proof. Only a profile that declares it offers
+    /// it: Claude's does, Codex's does not.
+    #[test]
+    fn end_process_is_session_control_and_never_a_locked_use_operation() {
+        let request = Req::AgentEndProcess(end(DESKTOP, "op"));
+        let access = access_for(&request);
+        assert!(matches!(access, Access::AgentSession { control: true }));
+        assert!(access.writes_console(&request));
+        assert!(!needs_presence(&request));
+        assert!(muster_proto::locked_use::operation(&request).is_none());
+        assert_eq!(capability_of(&request), Some(Capability::EndProcess));
+        let declared = |provider| &muster_agent::profile::app(provider).unwrap().capabilities;
+        assert_eq!(undeclared(declared("claude"), &request), None);
+        assert_eq!(
+            undeclared(declared("codex"), &request),
+            Some("ending its process")
+        );
+    }
+
+    /// A CLI child, like a cloud session, is independent of the console;
+    /// a desktop app's session is not. Without an op_id nothing runs, and
+    /// a session kind End does not cover is refused before the ledger.
+    #[tokio::test]
+    async fn only_cli_and_cloud_sessions_skip_the_console_and_others_are_refused_unledgered() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        let side = format!("btw:{DESKTOP}:{}", "a".repeat(32));
+        for (id, independent) in [
+            (CLI, true),
+            ("orca:00ff:0a0b", true),
+            ("cloud:claude:session_01Abc-9", true),
+            (DESKTOP, false),
+            ("claude-chat-example", false),
+            (side.as_str(), false),
+        ] {
+            let request = Req::AgentEndProcess(end(id, "op"));
+            assert_eq!(native_session(&daemon, &request).unwrap(), id);
+            assert_eq!(independent_session(&daemon, &request), independent, "{id}");
+        }
+        for id in [CLI, DESKTOP] {
+            let result = crate::agent_end_process::run(&daemon, end(id, "")).await;
+            assert!(
+                matches!(&result, Err(Error::Invalid(text)) if text.contains("operation ID")),
+                "{id}: {result:?}"
+            );
+        }
+        for (n, id) in [
+            "claude-chat-example",
+            "cloud:claude:session_01Abc-9",
+            side.as_str(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let op = format!("end-{n}");
+            let result = crate::agent_end_process::run(&daemon, end(id, &op)).await;
+            assert!(
+                matches!(&result, Err(Error::Unavailable(text)) if text.contains("no process Muster can end")),
+                "{id}: {result:?}"
+            );
+            assert_eq!(daemon.store().ledger().status(&op).unwrap(), None, "{id}");
+        }
+        // Only a Mac ends a desktop app's worker, and only for a session it
+        // lists; neither refusal reaches the ledger or signals anything.
+        let result = crate::agent_end_process::run(&daemon, end(DESKTOP, "end-desktop")).await;
+        #[cfg(target_os = "macos")]
+        assert!(matches!(&result, Err(Error::NotFound(_))), "{result:?}");
+        #[cfg(not(target_os = "macos"))]
+        assert!(
+            matches!(&result, Err(Error::Unavailable(text)) if text.contains("no process Muster can end")),
+            "{result:?}"
+        );
+        assert_eq!(daemon.store().ledger().status("end-desktop").unwrap(), None);
+        daemon.shutdown().await;
+    }
+
+    /// A Codex desktop session in ChatGPT on a Mac, as [`desktop_daemon`]
+    /// discovers it.
+    #[cfg(target_os = "macos")]
+    const CODEX_DESKTOP: &str = "01a0e659-2de9-7f63-b80b-3b53fc7754e0";
+
+    /// A daemon that knows a Codex desktop session ([`CODEX_DESKTOP`]) and
+    /// a Claude desktop one ([`DESKTOP`]) with no worker registered for it.
+    /// Both homes are temporary; nothing reads the real Claude registry,
+    /// and the default platform takes no cross-daemon desktop lock.
+    #[cfg(target_os = "macos")]
+    async fn desktop_daemon(dir: &std::path::Path) -> Arc<Daemon> {
+        let codex = CODEX_DESKTOP;
+        let day = dir.join("codex/sessions/2026/11/06");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(
+            day.join(format!("rollout-2026-11-06T10-00-00-{codex}.jsonl")),
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{codex}\",\"cwd\":\"/repo\"}}}}\n"
+            ),
+        )
+        .unwrap();
+        let project = dir.join("claude/projects/-repo");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(
+            project.join(format!("{DESKTOP}.jsonl")),
+            format!(
+                "{{\"type\":\"user\",\"uuid\":\"u-1\",\"sessionId\":\"{DESKTOP}\",\"cwd\":\"/repo\",\"entrypoint\":\"claude-desktop\",\"message\":{{\"role\":\"user\",\"content\":\"Example task\"}}}}\n"
+            ),
+        )
+        .unwrap();
+        let mut config = crate::DaemonConfig::new(dir.join("state"));
+        config.listen = false;
+        config.cloud = false;
+        config.terminal = None;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        config.agent = Some(muster_agent::AgentConfig {
+            codex_home: Some(dir.join("codex")),
+            claude_home: Some(dir.join("claude")),
+            claude_desktop: None,
+            deepseek_home: None,
+            ..Default::default()
+        });
+        let daemon = Daemon::start_with(
+            config,
+            Arc::new(crate::DefaultPlatform),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap();
+        let agent = daemon.agent().unwrap().clone();
+        agent.rescan().await;
+        assert_eq!(agent.session_provider(codex).as_deref(), Some("codex"));
+        assert_eq!(agent.session_provider(DESKTOP).as_deref(), Some("claude"));
+        daemon
+    }
+
+    /// On a Mac, End of a desktop session follows its app's profile. Codex
+    /// does not declare it, so it is refused before the ledger. Claude
+    /// does: with no worker registered for the session, nothing is running
+    /// and nothing is signalled.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_desktop_session_is_ended_only_where_its_profile_declares_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = desktop_daemon(dir.path()).await;
+        let codex = CODEX_DESKTOP;
+        let result = crate::agent_end_process::run(&daemon, end(codex, "end-codex")).await;
+        assert!(
+            matches!(&result, Err(Error::Unavailable(text)) if text.contains("ending its process")),
+            "{result:?}"
+        );
+        assert_eq!(daemon.store().ledger().status("end-codex").unwrap(), None);
+
+        let result = crate::agent_end_process::run(&daemon, end(DESKTOP, "end-claude")).await;
+        assert!(
+            matches!(&result, Ok(Resp::OpResult(r)) if r.result_id == "not_running"),
+            "{result:?}"
+        );
+        assert!(
+            daemon
+                .store()
+                .ledger()
+                .status("end-claude")
+                .unwrap()
+                .is_some()
+        );
+        daemon.shutdown().await;
+    }
+
+    /// End of a Claude desktop session takes its turn in Claude's provider
+    /// queue, as a send does: it waits while a send holds the queue and
+    /// reaches the ledger only after the send. A queue that stays busy past
+    /// the wait refuses End as it refuses a send, rejected and unledgered.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_desktop_end_waits_for_a_send_in_the_provider_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = desktop_daemon(dir.path()).await;
+        let agent = daemon.agent().unwrap().clone();
+
+        let send = crate::agent_bridge::hold_send(&daemon, &agent, DESKTOP)
+            .await
+            .unwrap()
+            .expect("Claude has a provider queue");
+        let ending = tokio::spawn({
+            let daemon = daemon.clone();
+            async move { crate::agent_end_process::run(&daemon, end(DESKTOP, "end-queued")).await }
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!ending.is_finished(), "End waits for the send");
+        assert_eq!(daemon.store().ledger().status("end-queued").unwrap(), None);
+        drop(send);
+        let result = tokio::time::timeout(Duration::from_secs(10), ending)
+            .await
+            .expect("End goes once the send is done")
+            .unwrap();
+        assert!(
+            matches!(&result, Ok(Resp::OpResult(r)) if r.result_id == "not_running"),
+            "{result:?}"
+        );
+        assert!(
+            daemon
+                .store()
+                .ledger()
+                .status("end-queued")
+                .unwrap()
+                .is_some()
+        );
+
+        let send = crate::agent_bridge::hold_send(&daemon, &agent, DESKTOP)
+            .await
+            .unwrap();
+        // The queue's 30 s wait passes on the paused clock.
+        tokio::time::pause();
+        let result = crate::agent_end_process::run(&daemon, end(DESKTOP, "end-timed-out")).await;
+        tokio::time::resume();
+        match &result {
+            Ok(Resp::OpResult(r)) => {
+                assert_eq!(r.status, Status::Rejected as i32, "{r:?}");
+                assert!(r.message.contains("queue timed out"), "{r:?}");
+                assert!(r.result_id.is_empty(), "{r:?}");
+            }
+            other => panic!("a rejected result, as for a send: {other:?}"),
+        }
+        assert_eq!(
+            daemon.store().ledger().status("end-timed-out").unwrap(),
+            None
+        );
+        drop(send);
+        daemon.shutdown().await;
+    }
+
+    /// A session a Multica task owns is refused before End, for the
+    /// desktop's own user too, as every other control of it is.
+    #[tokio::test]
+    async fn a_multica_task_session_is_refused_before_end() {
+        use muster_store::multica::{NativeSession, Reservation, Task};
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        let device = daemon.device_id().to_string();
+        daemon
+            .store()
+            .multica_reserve(&Reservation {
+                task: Task {
+                    device: device.clone(),
+                    service: "test-service".into(),
+                    workspace: "test-workspace".into(),
+                    task: "test-task".into(),
+                },
+                run: "run-1".into(),
+                role: "executor".into(),
+                profile: "desktop".into(),
+                generation: 1,
+                native: NativeSession {
+                    device,
+                    provider: "codex-cli".into(),
+                    store: "test-store".into(),
+                    session: CLI.into(),
+                },
+                canonical_cwd: dir.path().to_str().unwrap().into(),
+                requester: "local-test-owner".into(),
+                operation: "reserve-1".into(),
+                provider_request: "native-1".into(),
+            })
+            .unwrap();
+        let local = Context::local();
+        let owned = Req::AgentEndProcess(end(CLI, "end-owned"));
+        assert!(matches!(
+            ordinary_agent_request(&daemon, &owned),
+            Err(Error::Unauthorized(_))
+        ));
+        assert!(matches!(
+            authorize_request(&daemon, &local, &owned, &access_for(&owned)),
+            Err(Error::Unauthorized(_))
+        ));
+        let ordinary = Req::AgentEndProcess(end("codex-cli:00ff:0b0c", "end-ordinary"));
+        assert!(ordinary_agent_request(&daemon, &ordinary).is_ok());
+        assert!(authorize_request(&daemon, &local, &ordinary, &access_for(&ordinary)).is_ok());
+        daemon.shutdown().await;
+    }
+
+    /// While a Locked Use transaction owns the console, End of a desktop
+    /// app's session waits it out (Conflict), and End of a CLI session,
+    /// which needs no console, goes ahead (here to find no such session).
+    /// The daemon future is sized for the 8 MiB runtime thread in `main.rs`.
+    #[test]
+    fn an_app_session_waits_out_a_locked_use_transaction_and_a_cli_session_does_not() {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_stack_size(8 << 20)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(Box::pin(async {
+                let dir = tempfile::tempdir().unwrap();
+                let daemon = daemon(dir.path()).await;
+                let (a, b) = tokio::io::duplex(1 << 20);
+                tokio::spawn(muster_rpc::serve(
+                    b,
+                    Principal::Local,
+                    Arc::new(MusterHandler::new(Arc::downgrade(&daemon))),
+                ));
+                let client = muster_rpc::Client::new(a);
+                let call =
+                    |session: &str, op: &str| client.call(Req::AgentEndProcess(end(session, op)));
+                let held = daemon.locked_use.writes.clone().write_owned().await;
+                match call(DESKTOP, "end-desktop").await {
+                    Err(muster_rpc::Error::Remote { code, message, .. }) => {
+                        assert_eq!(code, Code::Conflict, "{message}");
+                        assert!(message.contains("Locked Use transaction"), "{message}");
+                    }
+                    other => panic!("a desktop session waits for the console: {other:?}"),
+                }
+                match call(CLI, "end-cli").await {
+                    Err(muster_rpc::Error::Remote { code, message, .. }) => {
+                        assert_eq!(code, Code::NotFound, "{message}");
+                        assert!(!message.contains("Locked Use"), "{message}");
+                    }
+                    other => panic!("this daemon has no such CLI session: {other:?}"),
+                }
+                drop(held);
+                match call(DESKTOP, "end-desktop-again").await {
+                    Err(muster_rpc::Error::Remote { code, message, .. }) => {
+                        assert_ne!(code, Code::Conflict, "{message}")
+                    }
+                    other => panic!("this daemon has no such session: {other:?}"),
+                }
+                daemon.shutdown().await;
+            }));
     }
 }
 
@@ -5589,7 +6340,7 @@ mod interrupt_settle_tests {
         settle(outcome, Some(delivery))
     }
 
-    /// ADR 0414: a Stop whose press errored after the delivery attempt may
+    /// ADR 0006: a Stop whose press errored after the delivery attempt may
     /// have fired. It must stay undecided, never be reported as not sent,
     /// or a retry could stop the next turn.
     #[tokio::test]
@@ -5638,7 +6389,7 @@ mod interrupt_settle_tests {
         }
     }
 
-    /// ADR 0414 D5: the result names the recovery of the Accessibility
+    /// archived ADR 0414 D5: the result names the recovery of the Accessibility
     /// failure that ended the operation, and nothing for other errors.
     #[tokio::test]
     async fn a_failed_press_carries_its_recovery_key() {
@@ -5677,7 +6428,7 @@ mod named_error_tests {
 
     /// A refusal keeps its English for logs and released clients and sends
     /// its message by name, without the kind, for the client to show in its
-    /// own language (ADR 0412 slice 3b).
+    /// own language (archived ADR 0412 slice 3b).
     #[test]
     fn a_refusal_carries_its_message_by_name() {
         let error = Error::Invalid(muster_agent::display!(daemon_errors::EMPTY_TERMINAL_ID));

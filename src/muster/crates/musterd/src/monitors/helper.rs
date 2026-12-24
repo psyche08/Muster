@@ -1,4 +1,4 @@
-//! The monitors helper as the monitors actor sees it (ADR 0432): something
+//! The monitors helper as the monitors actor sees it (ADR 0017): something
 //! that lists displays, reads and writes levels, answers pings from its main
 //! thread, and can be stopped or killed. On macOS it is `muster-panel
 //! --monitors` through `muster_platform::macos::monitors_client`; tests use a
@@ -50,7 +50,7 @@ pub(crate) trait Helper: Send + Sync {
     async fn set(&self, uuid: &str, value: Value, verify: bool) -> Result<Body, CallError>;
     /// Whether the helper found the display configuration call.
     fn configuration(&self) -> bool;
-    /// Disconnects or reconnects a display (ADR 0434). Holds the helper's
+    /// Disconnects or reconnects a display (ADR 0017). Holds the helper's
     /// main thread for up to [`CONFIGURATION_PING_DEADLINE`].
     async fn configure(&self, configuration: Configuration) -> Result<Body, CallError>;
     /// Closes its stdin and kills it if it has not exited after

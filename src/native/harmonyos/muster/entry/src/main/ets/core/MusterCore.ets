@@ -26,7 +26,7 @@ export class MusterConfig {
   allowLoopback: boolean = false;
   /** The app's release version the core reports (settings, heartbeat). */
   version: string = '';
-  /** The language the catalog resolved (`core_locale`), so Rust text matches the shell's (ADR 0412). */
+  /** The language the catalog resolved (`core_locale`), so Rust text matches the shell's (ADR 0018). */
   locale: string = '';
 
   toJson(): Uint8Array {
@@ -179,7 +179,7 @@ export class MusterCore {
     this.send({ setScopes: { deviceId: device, scopes: scopes, role: role, clearSavedPortRules: clearSavedPortRules } });
   }
   setRelay(relay: string): void { this.send({ setRelay: { relay: relay } }); }
-  /** The catalog's new `core_locale` after a language change while running (ADR 0412). */
+  /** The catalog's new `core_locale` after a language change while running (ADR 0018). */
   setLocale(tag: string): void { this.send({ setLocale: tag }); }
   /** Covers (or uncovers) a desktop's screen; device "" for this one. The core checks who may. */
   setDeviceLockedUse(on: boolean, device: string): void { this.send({ setDeviceLockedUse: { on: on, deviceId: device } }); }
@@ -218,25 +218,32 @@ export class MusterCore {
     this.send({ agentRespond: { interaction: interaction, option: option, answer: answer, answers: answers } });
   }
   agentInterrupt(): void { this.send({ agentInterrupt: {} }); }
-  /** Starts a side chat (/btw) on the open session (ADR 0215). */
+  /** Starts a side chat (/btw) on the open session (ADR 0007). */
   sideChat(): void { this.send({ sideChatAction: {} }); }
   /**
-   * Ends the open side chat once the user confirmed it (ADR 0272). `key` is
+   * Ends the open side chat once the user confirmed it (ADR 0019). `key` is
    * the conversation key Rust issued when the confirmation opened; Rust ends
    * nothing unless that conversation is still the one on screen.
    */
   endSideChat(key: string): void {
     this.send({ composerAction: { draft: { key: key }, action: { sideChatAction: { end: true } } } });
   }
+  /**
+   * Ends the idle process serving a session once the user confirmed it (ADR
+   * 0008). `key` is the row key Rust offered when the confirmation opened
+   * (`AgentCatalogRow.key` or `ChatView.endProcessKey`); Rust checks again
+   * that End would act, and the host checks once more before it signals.
+   */
+  agentEndProcess(key: string): void { this.send({ agentEndProcess: { rowKey: key } }); }
   cancelLockedUse(): void { this.send({ cancelLockedUse: {} }); }
   agentLoadEarlier(all: boolean = false, latest: boolean = false, newer: boolean = false): void { this.send({ agentLoadEarlier: { all: all, latest: latest, newer: newer } }); }
-  /** Loads a collapsed turn's steps when its Worked group is expanded (ADR 0160). */
+  /** Loads a collapsed turn's steps when its Worked group is expanded (ADR 0010). */
   agentLoadWork(block: string): void { this.send({ agentLoadWork: { block: block } }); }
   openTerminals(device: string = ''): void { this.send({ openTerminals: { deviceId: device } }); }
   openTerminal(session: string, device: string = ''): void { this.send({ openTerminal: { session: session, deviceId: device } }); }
   terminalKey(key: string): void { this.send({ terminalKey: { key: key } }); }
   terminalText(text: string): void { this.send({ terminalText: { text: text } }); }
-  /** The answer to the phone update reminder (ADR 0417). */
+  /** The answer to the phone update reminder (ADR 0021). */
   appUpdate(action: pb.app.AppUpdateAction.Action): void { this.send({ appUpdateAction: { action: action } }); }
   codeAction(action: pb.app.CodeAction.Action, id: string = ''): void { this.send({ codeAction: { action: action, id: id, autoReturn: true } }); }
   sessionTerminal(action: pb.app.SessionTerminalAction.Action): void { this.send({ sessionTerminalAction: { action: action } }); }

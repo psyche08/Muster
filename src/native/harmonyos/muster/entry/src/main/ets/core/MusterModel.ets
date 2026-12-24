@@ -129,7 +129,7 @@ export class MusterModel {
       core.answer(id, true);
     } else if (effect.openUrl) {
       // The core opens the release page instead when the system cannot
-      // open an installer link (ADR 0535).
+      // open an installer link (ADR 0021).
       try {
         const context = this.context;
         if (context === null) throw new Error('no ability context to open links with'); // i18n: effect error for the core

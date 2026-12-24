@@ -1,4 +1,4 @@
-//! The uploader against a real collector on loopback (ADR 0228): grouping
+//! The uploader against a real collector on loopback (ADR 0022): grouping
 //! by network, redaction on the device, incremental sends, duplicates
 //! dropped by the collector, failures that leave the cursors alone, and the
 //! TLS listener.

@@ -2,8 +2,8 @@
 import MusterCore
 import SwiftUI
 
-/// A Settings page in the sidebar (ADR 0438 §1). The order is the sidebar's
-/// (ADR 0436 §9), and each case is one `SettingsSection`, the page Rust
+/// A Settings page in the sidebar (archived ADR 0438 §1). The order is the sidebar's
+/// (archived ADR 0436 §9), and each case is one `SettingsSection`, the page Rust
 /// holds. `sharing` is "Access to this device".
 enum SettingsCategory: CaseIterable, Hashable {
     case general
@@ -82,8 +82,8 @@ enum SettingsCategory: CaseIterable, Hashable {
 
     /// The categories this core shows, in sidebar order. Shared Macs and
     /// Displays follow their views' `supported`, which only a macOS desktop
-    /// core sets (ADR 0436 §2.4). Integrations shows while any of its
-    /// sections does, the AX agent's on macOS only (ADR 0534 D5).
+    /// core sets (archived ADR 0436 §2.4). Integrations shows while any of its
+    /// sections does, the AX agent's on macOS only (archived ADR 0534 D5).
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
@@ -91,7 +91,7 @@ enum SettingsCategory: CaseIterable, Hashable {
             case .sharedMacs: vm.desk.supported
             case .displays: vm.monitors.supported
             case .integrations:
-                ((vm.vision.supported || vm.multica.supported) && !vm.embedded) || AxAgentSettings.shows(vm)
+                (vm.multica.supported && !vm.embedded) || AxAgentSettings.shows(vm)
             case .fileProtection: FileProtectionSettings.shows(vm)
             case .general, .members, .network, .device: true
             }
@@ -99,7 +99,7 @@ enum SettingsCategory: CaseIterable, Hashable {
     }
 }
 
-/// Which Settings page shows (ADR 0438 §1). Rust holds the page: each new
+/// Which Settings page shows (archived ADR 0438 §1). Rust holds the page: each new
 /// `SettingsTarget.id` selects its section once, and a sidebar choice
 /// selects at once and is sent as `OpenSettings`, whose echo selects the
 /// same page again. A view that appears applies the current target, so

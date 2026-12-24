@@ -139,6 +139,7 @@ mod tests {
             others: Others::Block,
             allowed: Vec::new(),
             allow_platform_binaries: false,
+            notes: Default::default(),
             refused: Vec::new(),
             note: String::new(),
         }

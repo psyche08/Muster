@@ -63,11 +63,11 @@ fn windows() -> Vec<(u32, isize)> {
     result
 }
 
-/// How long the hang probe waits for a window's message loop (ADR 0414).
+/// How long the hang probe waits for a window's message loop (ADR 0006).
 const HANG_PROBE_MS: u32 = 500;
 
 /// Whether the window's thread is not answering: a `WM_NULL` round trip
-/// that timed out, or a window Windows already marks hung (ADR 0414, after
+/// that timed out, or a window Windows already marks hung (ADR 0006, after
 /// Orca's probe). Other failures, a closed window or UIPI refusing an
 /// elevated target, are not hangs.
 pub(super) fn hung(hwnd: isize) -> bool {
@@ -137,7 +137,7 @@ pub(super) fn integrity(process: HANDLE) -> Option<u32> {
 }
 
 /// Whether `pid` runs at a higher integrity level than this daemon, so
-/// UIPI drops the input Muster would send it (ADR 0414). Unknown levels
+/// UIPI drops the input Muster would send it (ADR 0006). Unknown levels
 /// count as not elevated, as before.
 pub(crate) fn elevated(pid: u32) -> bool {
     let Ok(target) = handle(pid) else {

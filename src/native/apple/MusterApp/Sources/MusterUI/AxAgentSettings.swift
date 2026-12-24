@@ -1,4 +1,4 @@
-// Settings › Integrations › AX agent (ADR 0534 D5).
+// Settings › Integrations › AX agent (archived ADR 0534 D5).
 #if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
@@ -110,7 +110,7 @@ struct AxAgentDraft: Equatable {
 /// The LLM endpoint the AX agent addon reaches through musterd, and the apps
 /// it may drive. Rust owns the state (`AxAgentStatus`); this view keeps only
 /// what is being typed (`AxAgentDraft`). The key field is write-only, as in
-/// the vision settings (ADR 0116): musterd keeps the key in its own keychain
+/// the voice input settings (ADR 0010): musterd keeps the key in its own keychain
 /// item, says only whether one is stored, and never lets it leave musterd.
 struct AxAgentSettings: View {
     let core: MusterCore
@@ -156,6 +156,21 @@ struct AxAgentSettings: View {
                 }
                 .disabled(!readable)
             }
+            // Gateways musterd found running on this Mac (ADR 0024 §5),
+            // other than the one in use. Settings never set up are filled
+            // in from the first one by itself.
+            if readable {
+                ForEach(status.gateways.filter { $0.baseURL != status.baseURL }, id: \.name) { gateway in
+                    HStack {
+                        Text("\(gateway.label) is running on this Mac")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Use \(gateway.label)") { useGateway(gateway) }
+                            .disabled(status.busy)
+                            .accessibilityIdentifier("ax-agent-use-\(gateway.name)")
+                    }
+                }
+            }
             HStack {
                 Button("Save") { save() }.disabled(status.busy || !readable)
                     .accessibilityIdentifier("ax-agent-save")
@@ -163,7 +178,7 @@ struct AxAgentSettings: View {
                     .disabled(status.busy || !status.keyStored || !readable)
                     .accessibilityIdentifier("ax-agent-test")
                 // CLEAR_KEY also resets settings this build cannot decode
-                // (ADR 0534 D3), with or without a key.
+                // (archived ADR 0534 D3), with or without a key.
                 if status.settings == .unknownForm {
                     Button("Reset AX Agent Settings", role: .destructive) { clearKey() }
                         .disabled(status.busy)
@@ -245,6 +260,17 @@ struct AxAgentSettings: View {
         var request = Muster_V1_AxAgentRequest.with { $0.action = .save }
         draft.fill(&request, key: key)
         core.axAgent(request)
+    }
+
+    /// Points the endpoint at `gateway`. musterd keeps a key already saved
+    /// for it and stores one the gateway accepts otherwise; the model and
+    /// the app list stay.
+    private func useGateway(_ gateway: Muster_V1_AxAgentGateway) {
+        guard readable, !status.busy else { return }
+        core.axAgent(.with {
+            $0.action = .useGateway
+            $0.gateway = gateway.name
+        })
     }
 
     /// Adds one app. ALLOW and REMOVE carry only the app: the rest of the

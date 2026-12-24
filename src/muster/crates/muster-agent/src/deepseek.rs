@@ -1,4 +1,4 @@
-//! DeepSeek Harness sessions are read through the desktop plugin (ADR 0468).
+//! DeepSeek Harness sessions are read through the desktop plugin (ADR 0012).
 //! The event grammar and hooks also support offline format fixtures.
 
 use std::collections::HashSet;
@@ -91,6 +91,10 @@ impl crate::provider::AppDriver for Driver {
         )))
     }
 
+    fn creation_rank(&self) -> Option<u8> {
+        Some(3)
+    }
+
     fn hooks(&self) -> Option<&'static dyn Hooks> {
         Some(&HOOKS)
     }
@@ -143,7 +147,11 @@ impl Hooks for DeepseekHooks {
             .map(Path::to_owned)
     }
 
-    fn image(&self, block: &Value, attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+    fn image(
+        &self,
+        block: &Value,
+        attachment_home: Option<&Path>,
+    ) -> Option<crate::model::Preview> {
         attachment_home.and_then(|root| crate::inline_image::deepseek(block, root))
     }
 

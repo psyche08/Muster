@@ -12,7 +12,7 @@
 
 #import "ConsoleSession.h"
 
-// The black panels, by display: only the displays Rust could not blacken (ADR 0223).
+// The black panels, by display: only the displays Rust could not blacken (ADR 0004).
 static NSMutableDictionary<NSNumber *, NSWindow *> *panels;
 void muster_console_pump(void);
 
@@ -91,7 +91,7 @@ bool muster_console_reveal_lock_ui(int32_t pid) {
 }
 
 // The session dictionary is read by the helper the desk input shim uses
-// too, so the two never disagree (ConsoleSession.h; ADR 0424). A value of
+// too, so the two never disagree (ConsoleSession.h; ADR 0017). A value of
 // the wrong type fails closed: no console session.
 bool muster_console_sample(uint32_t *uid, uint32_t *asid, bool *locked) {
     CFDictionaryRef raw = CGSessionCopyCurrentDictionary();
@@ -141,7 +141,7 @@ static NSScreen *screen_for(uint32_t display) {
 
 // Panels on exactly these displays, drawn and handed to the window server
 // before this returns: nothing may wake or unlock a display before its panel
-// is black (ADR 0510).
+// is black (ADR 0004).
 bool muster_console_cover(const uint32_t *displays, uint32_t count) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -162,7 +162,7 @@ bool muster_console_cover(const uint32_t *displays, uint32_t count) {
 }
 
 // Takes the panel off every display not listed. Every display is covered
-// first and loses its panel once its gamma table is black (ADR 0223).
+// first and loses its panel once its gamma table is black (ADR 0004).
 void muster_console_cover_keep(const uint32_t *displays, uint32_t count) {
     for (NSNumber *display in panels.allKeys) {
         bool keep = false;

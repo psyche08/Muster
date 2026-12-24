@@ -4,7 +4,7 @@
 
 Desktop Presence signatures prove interactive user authentication on the
 requesting Mac. Since
-[ADR 0120](adr/0120-locked-control-without-a-per-operation-signature.md) they no
+[ADR 0004](adr/0004-locked-use.md) they no
 longer gate Locked Use, which `locked.control` authorizes on its own; they
 remain what identifies a desktop for console routing and what authorizes
 `network.admin`. The ordinary daemon identity key is not a substitute. The native
@@ -57,7 +57,7 @@ publication/revocation path and persist the binding. Cached bytes or an
 optional envelope field and still require their original enrolled key; update
 both desktop endpoints before accepting protected sending.
 
-See [ADR 0006](adr/0006-desktop-presence-and-console-routing.md) for design and
+See [ADR 0003](adr/0003-identity-and-access.md) for design and
 [Locked Use](LOCKED_USE.md) for execution lifetime and acceptance limits.
 
 The macOS release must carry an Apple Developer ID provisioning profile for its

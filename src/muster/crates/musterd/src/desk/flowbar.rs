@@ -1,4 +1,4 @@
-//! The Flowbar guard (ADR 0429; desk-and-displays §14 item 16, owner
+//! The Flowbar guard (ADR 0017; desk-and-displays §14 item 16, owner
 //! decision D2). Flowbar stays installed on Macs where it hosts other
 //! services, and its Universal Control runs its own event tap and injector
 //! in a helper, `FlowbarInput`, which runs only while Flowbar's desk
@@ -12,7 +12,7 @@
 //! refusal says to disconnect Universal Control in Flowbar, never to quit
 //! it. The check runs when the owner turns sharing on, at every Resume and
 //! at every arm of this Mac's capture. The guard runs it while sharing is
-//! on, but only where Flowbar is installed (ADR 0450: sharing is on by
+//! on, but only where Flowbar is installed (ADR 0017: sharing is on by
 //! default, and most Macs never have Flowbar). When the desk service starts
 //! with sharing on, the guard looks up whether Flowbar is installed; only
 //! if it is does it check at once, and then every [`CHECK_EVERY`]. It
@@ -20,7 +20,7 @@
 //! found ([`hold`]) it checks every [`CHECK_EVERY`] whatever the lookup
 //! said, until the helper ends.
 //!
-//! What a live helper does depends on the owner's choice (ADR 0450). Sharing
+//! What a live helper does depends on the owner's choice (ADR 0017). Sharing
 //! the owner turned on stops, and the stop is sticky: sharing stays off with
 //! `stopped_reason` [`STOPPED_REASON`] until the owner turns it on again,
 //! which checks again. Sharing on by default, which the owner never chose,
@@ -69,7 +69,7 @@ pub trait ProcessLister: Send + Sync {
 
     /// Whether an app whose bundle identifier is `bundle_id` is installed.
     /// The guard lists processes every [`CHECK_EVERY`] only while Flowbar
-    /// is (ADR 0450); every arm lists them whatever this answers. A lister
+    /// is (ADR 0017); every arm lists them whatever this answers. A lister
     /// that cannot tell answers yes.
     fn installed(&self, bundle_id: &str) -> bool {
         let _ = bundle_id;
@@ -174,7 +174,7 @@ pub(crate) fn stop(daemon: &Daemon) -> Result<bool, Error> {
 }
 
 /// Holds sharing that is on by default off while Flowbar's Universal
-/// Control is `live`, and lets it go once not (ADR 0450). Nothing is
+/// Control is `live`, and lets it go once not (ADR 0017). Nothing is
 /// written: the hold is never the owner's, and it ends with the helper or
 /// with the owner's first choice.
 pub(crate) fn hold(daemon: &Daemon, live: bool) {

@@ -1,4 +1,4 @@
-//! Session signals (ADR 0427), the part that needs no operating system: the
+//! Session signals (ADR 0017), the part that needs no operating system: the
 //! signals themselves, one reading of the session and the screens, the edges
 //! between two readings, what each system power message means and how it is
 //! answered, and the will-sleep hooks.
@@ -400,7 +400,9 @@ pub(crate) mod tests {
     fn will_sleep_acknowledged_after_hooks_within_bound() {
         let order = Arc::new(Mutex::new(Vec::new()));
         let (sink, _) = recording_sink();
-        let power = Power::new(sink, Hooks::default(), Duration::from_millis(200));
+        // A bound well past the two 20 ms hooks: on a loaded CI runner their
+        // sleeps can run several times over.
+        let power = Power::new(sink, Hooks::default(), Duration::from_secs(1));
         for name in ["first", "second"] {
             let order = order.clone();
             power.hooks.add(Arc::new(move || {
@@ -419,8 +421,8 @@ pub(crate) mod tests {
         let started = Instant::now();
         power.handle(SYSTEM_WILL_SLEEP, 2, &|_| order.lock().unwrap().push("ack"));
         let waited = started.elapsed();
-        assert!(waited >= Duration::from_millis(200), "{waited:?}");
-        assert!(waited < Duration::from_secs(2), "{waited:?}");
+        assert!(waited >= Duration::from_secs(1), "{waited:?}");
+        assert!(waited < Duration::from_millis(2500), "{waited:?}");
         assert_eq!(order.lock().unwrap().last(), Some(&"ack"));
 
         // A removed hook no longer runs; idle sleep never waits for hooks.

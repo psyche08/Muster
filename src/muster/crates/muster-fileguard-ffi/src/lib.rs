@@ -1,4 +1,4 @@
-//! The C ABI of the macOS Endpoint Security extension (ADR 0378), declared
+//! The C ABI of the macOS Endpoint Security extension (ADR 0023), declared
 //! in `include/muster_fileguard.h`.
 //!
 //! The extension is a separate root process launched by the system, not an
@@ -16,8 +16,9 @@
 use std::collections::VecDeque;
 use std::ffi::{CStr, c_char};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write as _};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::io::{self, Read as _, Write as _};
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
@@ -26,18 +27,24 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
     Ancestry, Caller, ClientState, Compiled, Decision, DroppedRule, Event, EventKind, EventRecord,
-    ExtensionStatus, Identity, Lineage, MAX_DEPTH, MAX_EVENTS, Mode, Operation, Owner, Pid,
-    Process, Role, Rule, RuleSet, Scope, Stats, Target, TargetList, Verdict, within,
+    ExtensionStatus, Identity, Lineage, MAX_DEPTH, MAX_EVENTS, Mode, Operation, Owner,
+    POLICY_FILE_NAME, Pid, Process, Role, Rule, RuleSet, Scope, Stats, Target, TargetList, Verdict,
+    within,
 };
+
+mod plist;
 
 /// The stored rule set inside the extension's directory.
 pub const RULES_FILE: &str = "rules.json";
 /// The account that manages the rules (`muster_fileguard::Owner`), next to
 /// them.
 pub const OWNER_FILE: &str = "owner.json";
-/// Present while a configuration profile forces the rules (ADR 0501): the
-/// stored rules are the profile's, and go with it.
+/// Present while a configuration profile forces the rules (ADR 0023): the
+/// stored rules are the profile's, and go with it. Empty while the profile
+/// carries them itself; the policy file's path while it names one.
 pub const MANAGED_FILE: &str = "managed";
+/// The largest policy file read.
+const MAX_POLICY_FILE: u64 = 4 << 20;
 /// The most files one event names (rename, link, clone, copy, exchange: 2).
 const MAX_TARGETS: usize = 4;
 /// How long `apply` and `check_roots` wait for the scan of process roots,
@@ -75,7 +82,7 @@ impl System {
     }
 }
 
-/// A process running when the process tree started (ADR 0525).
+/// A process running when the process tree started (ADR 0023).
 #[derive(Clone, Debug)]
 pub struct Running {
     pub pid: i32,
@@ -113,7 +120,7 @@ pub struct Engine {
     applying: Mutex<()>,
     /// Taken after `active` whenever both are held.
     events: Arc<Mutex<Records>>,
-    /// The recorder thread's queue (ADR 0526): a denial or an audit is
+    /// The recorder thread's queue (ADR 0023): a denial or an audit is
     /// handed to it, so that deciding never formats a record or waits for
     /// `events`. `None` when the thread could not start, and records are
     /// then made where the decision is.
@@ -127,7 +134,7 @@ pub struct Engine {
     roots_notice: Mutex<String>,
     /// Why the policy a profile forces is not in force (`ExtensionStatus`).
     policy_error: Mutex<String>,
-    /// Who started whom, for rules with `tree:` entries (ADR 0525). Never
+    /// Who started whom, for rules with `tree:` entries (ADR 0023). Never
     /// held while another lock is taken.
     tree: Mutex<Lineage>,
     denied: AtomicU64,
@@ -143,10 +150,47 @@ struct Active {
     /// The stored rules left out when they were loaded (`ExtensionStatus`).
     dropped: Vec<DroppedRule>,
     owner: Option<Owner>,
-    /// A configuration profile forces these rules.
-    managed: bool,
+    /// Whether a configuration profile forces these rules, and how.
+    managed: Managed,
     /// Which manager's records decisions under these rules make.
     era: u64,
+}
+
+/// Where the rules in force come from (ADR 0023).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Managed {
+    /// The app's applies.
+    #[default]
+    No,
+    /// A profile of an earlier build, which carries them itself.
+    Inline,
+    /// The policy file a profile names. The extension's own
+    /// ([`POLICY_FILE_NAME`] in its directory) is written by the app's
+    /// applies; any other is only read.
+    File(PathBuf),
+}
+
+/// What the `managed` marker records. A marker that cannot be read is
+/// taken as a profile's: stricter, not weaker.
+fn read_managed(dir: &Path) -> Managed {
+    match fs::read(dir.join(MANAGED_FILE)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Managed::No,
+        Ok(path) if !path.is_empty() => {
+            Managed::File(PathBuf::from(std::ffi::OsStr::from_bytes(&path)))
+        }
+        _ => Managed::Inline,
+    }
+}
+
+fn write_managed(dir: &Path, managed: &Managed) -> io::Result<()> {
+    match managed {
+        Managed::No => match fs::remove_file(dir.join(MANAGED_FILE)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => fs::File::open(dir)?.sync_all(),
+        },
+        Managed::Inline => persist(dir, MANAGED_FILE, b""),
+        Managed::File(path) => persist(dir, MANAGED_FILE, path.as_os_str().as_bytes()),
+    }
 }
 
 /// Recent denials and audits, all made under one manager's rules.
@@ -333,7 +377,7 @@ impl Engine {
                 load_error,
                 dropped,
                 owner: read_owner(dir),
-                managed: dir.join(MANAGED_FILE).exists(),
+                managed: read_managed(dir),
                 era: 0,
             }),
             applying: Mutex::new(()),
@@ -365,17 +409,31 @@ impl Engine {
     /// blocks only where the rules in force already block) refuses no root
     /// they allow and never waits for the scan. A set refused at any step
     /// changes nothing.
+    ///
+    /// While a profile names the extension's own policy file, the set is
+    /// written there too, before anything else is stored: the file is
+    /// what the rules come from. While a profile carries the rules itself
+    /// or names another file, nobody changes them from the app.
     pub fn apply(&self, bytes: &[u8], caller: Caller) -> Result<(), String> {
         let _one = self.applying.lock().unwrap_or_else(|e| e.into_inner());
         let (owner, current, managed) = {
             let active = self.read();
-            (active.owner, active.set.clone(), active.managed)
+            (active.owner, active.set.clone(), active.managed.clone())
         };
-        if managed {
-            return Err(
-                "这些规则由已安装的描述文件强制设定；请在描述文件中修改，或先在“系统设置 › 设备管理”中移除它"
-                    .into(),
-            );
+        match &managed {
+            Managed::Inline => {
+                return Err(
+                    "这些规则由已安装的旧版描述文件直接设定；请在 Muster 中点“更新描述文件”换成指向策略文件的描述文件，或先在“系统设置 › 设备管理”中移除它"
+                        .into(),
+                );
+            }
+            Managed::File(path) if *path != self.own_policy_file() => {
+                return Err(format!(
+                    "这些规则来自描述文件指定的策略文件 {}；请修改该文件，或先在“系统设置 › 设备管理”中移除描述文件",
+                    path.display()
+                ));
+            }
+            _ => {}
         }
         if !caller.may_manage(owner) {
             return Err(caller.refusal(owner));
@@ -391,13 +449,22 @@ impl Engine {
         if next_owner.is_some() && next_owner != owner {
             write_owner(&self.dir, next_owner).map_err(store_error)?;
         }
+        if matches!(managed, Managed::File(_)) {
+            persist(&self.dir, POLICY_FILE_NAME, &policy_plist(&set)?).map_err(store_error)?;
+        }
         persist(&self.dir, RULES_FILE, &set.to_json()).map_err(store_error)?;
         if next_owner.is_none() && owner.is_some() && write_owner(&self.dir, None).is_err() {
             // The previous manager stays recorded: stricter, not weaker.
             self.count_error();
         }
-        self.activate(set, owner, next_owner, false);
+        self.activate(set, owner, next_owner, managed);
         Ok(())
+    }
+
+    /// The policy file the extension writes: [`POLICY_FILE_NAME`] in its
+    /// directory.
+    fn own_policy_file(&self) -> PathBuf {
+        self.dir.join(POLICY_FILE_NAME)
     }
 
     /// Refuses `set` in place of `current` while a mount or a process root
@@ -428,7 +495,7 @@ impl Engine {
         set: RuleSet,
         owner: Option<Owner>,
         next_owner: Option<Owner>,
-        managed: bool,
+        managed: Managed,
     ) {
         let compiled = Arc::new(compile(&self.dir, &set, &self.system.startup));
         let mut active = self.write();
@@ -452,39 +519,141 @@ impl Engine {
         };
     }
 
-    /// The policy a configuration profile forces (ADR 0501): `Some` with
-    /// its rule set while one does, `None` once none does. A forced policy
-    /// replaces the rules in force, whoever manages them, and nobody can
-    /// change it from the app; when its profile is removed its rules go
-    /// with it and any administrator may set rules again. A policy that is
-    /// not valid, or that a mount or a process root would escape, changes
-    /// nothing and is reported in the status. True when the rules in force
-    /// changed.
+    /// The policy a configuration profile of an earlier build forces
+    /// (ADR 0023): `Some` with its rule set while one does, `None` once no
+    /// profile forces a policy. A forced policy replaces the rules in
+    /// force, whoever manages them, and nobody can change it from the app;
+    /// when its profile is removed its rules go with it and any
+    /// administrator may set rules again. A policy that is not valid, or
+    /// that a mount or a process root would escape, changes nothing and is
+    /// reported in the status. True when the rules in force changed.
     pub fn apply_managed(&self, policy: Option<&[u8]>) -> Result<bool, String> {
         let _one = self.applying.lock().unwrap_or_else(|e| e.into_inner());
         let (owner, current, managed) = {
             let active = self.read();
-            (active.owner, active.set.clone(), active.managed)
+            (active.owner, active.set.clone(), active.managed.clone())
         };
         let result = match policy {
-            None if !managed => Ok(false),
+            None if managed == Managed::No => Ok(false),
             None => self.release_managed(owner).map(|()| true),
-            Some(bytes) => self.force(owner, &current, managed, bytes),
+            Some(bytes) => self.force(owner, &current, &managed, bytes),
         };
+        self.report_policy(&result);
+        result
+    }
+
+    /// The policy file a configuration profile names (ADR 0023), read
+    /// again on every call. Its rule set replaces the rules in force as
+    /// [`Engine::apply_managed`]'s does; the extension's own file is also
+    /// written by the app's applies, and while it does not exist yet the
+    /// rules in force become its content, so that installing the profile
+    /// changes no rule. Another file must be root's and writable by
+    /// nobody else, and while it names one nobody changes the rules from
+    /// the app. A file that cannot be read or is not valid changes no rule
+    /// and is reported in the status. True when the rules in force
+    /// changed.
+    pub fn apply_policy_file(&self, path: &Path) -> Result<bool, String> {
+        let _one = self.applying.lock().unwrap_or_else(|e| e.into_inner());
+        let (owner, current, managed) = {
+            let active = self.read();
+            (active.owner, active.set.clone(), active.managed.clone())
+        };
+        let result = self.follow(path, owner, &current, &managed);
+        self.report_policy(&result);
+        result
+    }
+
+    fn report_policy(&self, result: &Result<bool, String>) {
         *self.policy_error.lock().unwrap_or_else(|e| e.into_inner()) =
             result.as_ref().err().cloned().unwrap_or_default();
-        result
+    }
+
+    fn follow(
+        &self,
+        path: &Path,
+        owner: Option<Owner>,
+        current: &RuleSet,
+        managed: &Managed,
+    ) -> Result<bool, String> {
+        if !path.is_absolute() {
+            return Err(format!(
+                "描述文件指定的策略文件必须是绝对路径：“{}”",
+                path.display()
+            ));
+        }
+        let own = path == self.own_policy_file();
+        let source = Managed::File(path.to_path_buf());
+        let store_error =
+            |e: io::Error| format!("cannot store rules in {}: {e}", self.dir.display());
+        let read = read_policy_file(path, &self.dir).and_then(|bytes| match bytes {
+            Some(bytes) => policy_from_plist(path, &bytes).map(Some),
+            None => Ok(None),
+        });
+        match read {
+            Ok(Some(set)) => {
+                if *managed == source && set == *current {
+                    return Ok(false);
+                }
+                self.admit(current, &set)?;
+                // The extension's own file is written by whoever manages
+                // the rules; another file by whoever writes it.
+                let next_owner = if own { owner } else { None };
+                // Marked before the rules are stored, as for a profile that
+                // carries them.
+                write_managed(&self.dir, &source).map_err(store_error)?;
+                persist(&self.dir, RULES_FILE, &set.to_json()).map_err(store_error)?;
+                if next_owner.is_none() && owner.is_some() && write_owner(&self.dir, None).is_err()
+                {
+                    self.count_error();
+                }
+                let changed = set != *current;
+                self.activate(set, owner, next_owner, source);
+                Ok(changed)
+            }
+            Ok(None) if own => {
+                persist(&self.dir, POLICY_FILE_NAME, &policy_plist(current)?)
+                    .map_err(store_error)?;
+                self.adopt(current, owner, managed, source)
+                    .map_err(store_error)?;
+                Ok(false)
+            }
+            Ok(None) => Err(format!("找不到描述文件指定的策略文件 {}", path.display())),
+            Err(why) => {
+                // The next apply from the app replaces a file of its own
+                // the extension cannot read.
+                if own && self.adopt(current, owner, managed, source).is_err() {
+                    self.count_error();
+                }
+                Err(why)
+            }
+        }
+    }
+
+    /// The rules in force, unchanged, now come from `source`.
+    fn adopt(
+        &self,
+        current: &RuleSet,
+        owner: Option<Owner>,
+        managed: &Managed,
+        source: Managed,
+    ) -> io::Result<()> {
+        if *managed == source {
+            return Ok(());
+        }
+        write_managed(&self.dir, &source)?;
+        self.activate(current.clone(), owner, owner, source);
+        Ok(())
     }
 
     fn force(
         &self,
         owner: Option<Owner>,
         current: &RuleSet,
-        managed: bool,
+        managed: &Managed,
         bytes: &[u8],
     ) -> Result<bool, String> {
         let set = RuleSet::parse(bytes).map_err(|e| format!("描述文件中的规则无效：{e}"))?;
-        if managed && set == *current {
+        if *managed == Managed::Inline && set == *current {
             return Ok(false);
         }
         self.admit(current, &set)?;
@@ -493,26 +662,24 @@ impl Engine {
         // Marked managed before the rules are stored: a failure in between
         // leaves rules nobody can change from the app, never a profile's
         // rules an account can.
-        persist(&self.dir, MANAGED_FILE, b"").map_err(store_error)?;
+        write_managed(&self.dir, &Managed::Inline).map_err(store_error)?;
         persist(&self.dir, RULES_FILE, &set.to_json()).map_err(store_error)?;
         if owner.is_some() && write_owner(&self.dir, None).is_err() {
             self.count_error();
         }
-        self.activate(set, owner, None, true);
+        self.activate(set, owner, None, Managed::Inline);
         Ok(true)
     }
 
-    /// The profile is gone: so are its rules.
+    /// The profile is gone: so are its rules. A policy file stays where
+    /// it is, for a profile that names it again.
     fn release_managed(&self, owner: Option<Owner>) -> Result<(), String> {
         let set = RuleSet::default();
         let store_error =
             |e: io::Error| format!("cannot store rules in {}: {e}", self.dir.display());
         persist(&self.dir, RULES_FILE, &set.to_json()).map_err(store_error)?;
-        match fs::remove_file(self.dir.join(MANAGED_FILE)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(store_error(e)),
-            _ => {}
-        }
-        self.activate(set, owner, None, false);
+        write_managed(&self.dir, &Managed::No).map_err(store_error)?;
+        self.activate(set, owner, None, Managed::No);
         Ok(())
     }
 
@@ -595,7 +762,7 @@ impl Engine {
     /// Decides one event of the process `actor`, whose parent the event
     /// names as `parent`. When a rule in force has `tree:` entries, the
     /// event carries the process's ancestors from the process tree, or none
-    /// when the tree holds neither (ADR 0525).
+    /// when the tree holds neither (ADR 0023).
     pub fn judge(&self, event: &Event, actor: Pid, parent: Pid) -> Verdict {
         let (compiled, era) = self.compiled();
         let verdict = if compiled.uses_ancestry() {
@@ -656,7 +823,7 @@ impl Engine {
     }
 
     /// Counts a denial or an audit, and hands it to the recorder thread
-    /// (ADR 0526).
+    /// (ADR 0023).
     fn note(&self, compiled: &Arc<Compiled>, era: u64, event: &Event, pid: i32, verdict: Verdict) {
         let counter = match verdict.decision {
             Decision::Allow => return,
@@ -706,7 +873,14 @@ impl Engine {
         status.load_error = active.load_error.clone();
         status.owner = active.owner.map(|owner| owner.uid);
         status.editable = caller.may_manage(active.owner);
-        status.managed = active.managed;
+        status.managed = match &active.managed {
+            Managed::No => false,
+            Managed::Inline => true,
+            Managed::File(path) => *path != self.own_policy_file(),
+        };
+        if let Managed::File(path) = &active.managed {
+            status.policy_file = path.display().to_string();
+        }
         status.policy_error = self
             .policy_error
             .lock()
@@ -1190,6 +1364,59 @@ fn write_owner(dir: &Path, owner: Option<Owner>) -> io::Result<()> {
     }
 }
 
+/// The policy file at `path`, unless there is none. It must be a regular
+/// file of root's (or of the account that owns the extension's directory:
+/// root, except in tests) that no other account may write, and is opened
+/// without following a symbolic link.
+fn read_policy_file(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, String> {
+    let shown = path.display();
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "macos")]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("无法读取策略文件 {shown}：{e}")),
+    };
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("无法读取策略文件 {shown}：{e}"))?;
+    if !meta.is_file() {
+        return Err(format!("策略文件 {shown} 不是普通文件"));
+    }
+    let trusted = fs::metadata(dir).map(|d| d.uid()).unwrap_or(0);
+    if (meta.uid() != 0 && meta.uid() != trusted) || meta.mode() & 0o022 != 0 {
+        return Err(format!(
+            "策略文件 {shown} 必须属于 root，且不允许其他账户写入"
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_POLICY_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("无法读取策略文件 {shown}：{e}"))?;
+    if bytes.len() as u64 > MAX_POLICY_FILE {
+        return Err(format!("策略文件 {shown} 超过 {MAX_POLICY_FILE} 字节"));
+    }
+    Ok(Some(bytes))
+}
+
+/// The rule set a policy file holds.
+fn policy_from_plist(path: &Path, bytes: &[u8]) -> Result<RuleSet, String> {
+    let shown = path.display();
+    let value = plist::decode(bytes).map_err(|e| format!("无法读取策略文件 {shown}：{e}"))?;
+    let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+    RuleSet::parse(&json).map_err(|e| format!("策略文件 {shown} 中的规则无效：{e}"))
+}
+
+/// `set` as a policy file.
+fn policy_plist(set: &RuleSet) -> Result<Vec<u8>, String> {
+    serde_json::to_value(set)
+        .map_err(|e| e.to_string())
+        .and_then(|value| plist::encode(&value))
+        .map_err(|e| format!("无法写入策略文件：{e}"))
+}
+
 /// Write to a temporary file, flush it, rename it over the stored file and
 /// flush the directory: a crash leaves the old content or the new one.
 fn persist(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
@@ -1513,7 +1740,7 @@ unsafe fn on_engine<R: Default>(engine: *const Engine, f: impl FnOnce(&Engine) -
 }
 
 /// Whether a rule in force has `tree:` entries: the extension then feeds
-/// the process tree (ADR 0525).
+/// the process tree (ADR 0023).
 ///
 /// # Safety
 /// `engine` must be null or live.
@@ -1655,7 +1882,7 @@ pub unsafe extern "C" fn muster_fileguard_apply(
     }
 }
 
-/// Applies the policy a configuration profile forces (ADR 0501): its rule
+/// Applies the policy a configuration profile forces (ADR 0023): its rule
 /// set (JSON) while `present`, none otherwise. 1 when the rules in force
 /// changed, 0 when they did not, -1 when the policy changed nothing
 /// because it was refused (`error` says why, as the status does).
@@ -1679,6 +1906,45 @@ pub unsafe extern "C" fn muster_fileguard_apply_managed(
             engine.apply_managed(present.then_some(input))
         }))
         .unwrap_or_else(|_| Err("internal error".to_string())),
+    };
+    match result {
+        Ok(changed) => i32::from(changed),
+        Err(message) => {
+            if !error.is_null() {
+                // SAFETY: non-null and writable per the contract.
+                unsafe { error.write(MfgBuffer::new(message.into_bytes())) };
+            }
+            -1
+        }
+    }
+}
+
+/// Follows the policy file a configuration profile names (ADR 0023):
+/// `path`, a C string, read again on every call. Returns 1 when the rules
+/// in force changed, 0 when they did not, -1 when the file was refused
+/// and changed nothing (`error` says why, as the status does).
+///
+/// # Safety
+/// `engine` must be live; `path` null or a valid C string; `error` null or
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_apply_policy_file(
+    engine: *const Engine,
+    path: *const c_char,
+    error: *mut MfgBuffer,
+) -> i32 {
+    let path = if path.is_null() {
+        PathBuf::new()
+    } else {
+        // SAFETY: non-null C string per the contract.
+        let bytes = unsafe { CStr::from_ptr(path) }.to_bytes();
+        PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+    };
+    // SAFETY: the caller's contract above.
+    let result = match unsafe { engine.as_ref() } {
+        None => Err("no engine".to_string()),
+        Some(engine) => catch_unwind(AssertUnwindSafe(|| engine.apply_policy_file(&path)))
+            .unwrap_or_else(|_| Err("internal error".to_string())),
     };
     match result {
         Ok(changed) => i32::from(changed),
@@ -1834,6 +2100,7 @@ mod tests {
                     "signing:platform:com.apple.backupd".parse().unwrap(),
                 ],
                 allow_platform_binaries: false,
+                notes: Default::default(),
                 refused: Vec::new(),
                 policy: String::new(),
                 disabled: false,
@@ -1939,6 +2206,7 @@ mod tests {
                 mode: Mode::Block,
                 allowed: vec!["team:ABCDE12345".parse().unwrap()],
                 allow_platform_binaries: false,
+                notes: Default::default(),
                 refused: Vec::new(),
                 policy: String::new(),
                 disabled: false,
@@ -2062,6 +2330,7 @@ mod tests {
                 mode: Mode::Block,
                 allowed: vec!["tree:team:ABCDE12345".parse().unwrap()],
                 allow_platform_binaries: false,
+                notes: Default::default(),
                 refused: vec!["tree:team:ZZZZZ99999".parse().unwrap()],
                 policy: "Agents".into(),
                 disabled: false,
@@ -2088,6 +2357,19 @@ mod tests {
         assert_eq!(read(&cat(402, 2, (300, 1))), MFG_DENY);
         // Neither it nor its parent is known: its ancestry is unknown.
         assert_eq!(read(&cat(403, 2, (999, 1))), MFG_DENY);
+        // A hardened CLI without library validation matches the listed
+        // team on its own read. Its child gets no such exception.
+        let cli = MfgProcess {
+            executable: bytes(b"/usr/local/bin/tool"),
+            signing_id: bytes(b"com.example.tool"),
+            team_id: bytes(b"ABCDE12345"),
+            platform_binary: false,
+            codesigning_flags: 0x2201_0301,
+            ..cat(404, 2, (300, 1))
+        };
+        unsafe { muster_fileguard_exec(&engine, &cli, 1) };
+        assert_eq!(read(&cli), MFG_ALLOW);
+        assert_eq!(read(&cat(405, 2, (404, 2))), MFG_DENY);
         // The launcher itself is blocked.
         let launcher = MfgProcess {
             executable: bytes(b"/Applications/Launcher.app/Contents/MacOS/Launcher"),
@@ -2326,6 +2608,7 @@ mod tests {
                 mode: Mode::Block,
                 allowed: Vec::new(),
                 allow_platform_binaries: false,
+                notes: Default::default(),
                 refused: Vec::new(),
                 policy: String::new(),
                 disabled: false,
@@ -2471,7 +2754,7 @@ mod tests {
         let engine = Engine::open(dir.path());
         engine.apply(&rules(1), OWNER.into()).unwrap();
         // A decision snapshots the rules and the recorder thread records it
-        // afterwards (ADR 0526); the rules change hands in between.
+        // afterwards (ADR 0023); the rules change hands in between.
         let era = engine.read().era;
         engine
             .apply(&RuleSet::new(2, Vec::new()).to_json(), OWNER.into())
@@ -2615,7 +2898,7 @@ mod tests {
 
     #[test]
     fn deciding_never_waits_for_the_records() {
-        // ADR 0526: a denial is counted at once and recorded off the
+        // ADR 0023: a denial is counted at once and recorded off the
         // decision path, so a held records lock does not hold it up.
         let dir = tempfile::tempdir().unwrap();
         let engine = Arc::new(Engine::open(dir.path()));
@@ -2695,7 +2978,7 @@ mod tests {
     /// Services translocating an app inside the rule, Time Machine mounting
     /// a local snapshot); others may not. What such a mount shows is not
     /// followed: below its mount point no rule names the files, and reading
-    /// them there is not judged (ADR 0378, the exempt mounter's exposure).
+    /// them there is not judged (ADR 0023, the exempt mounter's exposure).
     #[test]
     fn an_exempt_mount_shows_the_files_where_no_rule_watches() {
         let dir = tempfile::tempdir().unwrap();
@@ -3030,6 +3313,7 @@ mod tests {
             mode,
             allowed: Vec::new(),
             allow_platform_binaries: false,
+            notes: Default::default(),
             refused: Vec::new(),
             policy: String::new(),
             disabled: false,
@@ -3103,6 +3387,7 @@ mod tests {
                     mode: *mode,
                     allowed: Vec::new(),
                     allow_platform_binaries: false,
+                    notes: Default::default(),
                     refused: Vec::new(),
                     policy: String::new(),
                     disabled: false,
@@ -3142,7 +3427,7 @@ mod tests {
         assert!(blocks_more(&exact, &set(&[(inside, Exact, Block)])));
         assert!(blocks_more(&set(&[(notes, Subtree, Audit)]), &current));
         // A rule of the default policy that lists nobody yet blocks nothing,
-        // and covers nothing for a rule that comes after it (ADR 0522).
+        // and covers nothing for a rule that comes after it (ADR 0023).
         let mut listing_nobody = set(&[("/Users/example", Subtree, Block)]);
         listing_nobody.rules[0].others = Others::Allow;
         assert!(!blocks_more(&current, &listing_nobody));
@@ -3150,7 +3435,7 @@ mod tests {
         let mut listing_one = listing_nobody.clone();
         listing_one.rules[0].refused = vec!["team:ABCDE12345".parse().unwrap()];
         assert!(blocks_more(&current, &listing_one));
-        // A turned-off rule blocks nothing either (ADR 0525).
+        // A turned-off rule blocks nothing either (ADR 0023).
         let mut off = set(&[("/Users/example", Subtree, Block)]);
         off.rules[0].disabled = true;
         assert!(!blocks_more(&current, &off));
@@ -3158,7 +3443,7 @@ mod tests {
     }
 
     /// A profile's policy replaces the rules whoever manages them, nobody
-    /// changes it from the app, and it leaves with the profile (ADR 0501).
+    /// changes it from the app, and it leaves with the profile (ADR 0023).
     #[test]
     fn a_forced_policy_replaces_the_rules_until_its_profile_is_removed() {
         let dir = tempfile::tempdir().unwrap();
@@ -3232,6 +3517,187 @@ mod tests {
         let refused = unsafe {
             muster_fileguard_apply_managed(&engine, bad.as_ptr(), bad.len(), true, &mut error)
         };
+        assert_eq!(refused, -1);
+        assert!(!error.ptr.is_null());
+        unsafe { muster_fileguard_buffer_free(error) };
+    }
+
+    #[cfg(target_os = "macos")]
+    fn plist_of(json: &[u8]) -> Vec<u8> {
+        policy_plist(&RuleSet::parse(json).unwrap()).unwrap()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn write_mode(path: &Path, bytes: &[u8], mode: u32) {
+        fs::write(path, bytes).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// The profile names the extension's own policy file: the rules in
+    /// force become its content, applies from the app are written to it,
+    /// and removing the profile leaves it for the next one (ADR 0023).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_own_policy_file_starts_from_the_rules_in_force_and_takes_applies() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join(POLICY_FILE_NAME);
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        engine.apply(&rules(5), OWNER.into()).unwrap();
+        assert!(!own.exists());
+
+        assert_eq!(engine.apply_policy_file(&own), Ok(false));
+        assert_eq!(fs::read(&own).unwrap(), plist_of(&rules(5)));
+        assert_eq!(engine.apply_policy_file(&own), Ok(false));
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(!status.managed && status.editable && status.policy_error.is_empty());
+        assert_eq!(status.policy_file, own.display().to_string());
+        assert_eq!(status.rules.revision, 5);
+        assert_eq!(status.owner, Some(OWNER.uid));
+
+        // The app writes the file; reading it back changes nothing.
+        engine.apply(&rules(6), OWNER.into()).unwrap();
+        assert_eq!(fs::read(&own).unwrap(), plist_of(&rules(6)));
+        assert_eq!(engine.apply_policy_file(&own), Ok(false));
+        // Whoever manages the rules still does.
+        assert!(engine.apply(&rules(7), OTHER_ADMIN.into()).is_err());
+
+        // A restart keeps following the file before the profile is read.
+        drop(engine);
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(!status.managed && status.policy_file == own.display().to_string());
+        assert_eq!(engine.apply_policy_file(&own), Ok(false));
+
+        // A change to the file is followed.
+        write_mode(&own, &plist_of(&rules(8)), 0o600);
+        assert_eq!(engine.apply_policy_file(&own), Ok(true));
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert_eq!(status.rules.revision, 8);
+
+        // The profile removed: its rules go, the file stays.
+        assert_eq!(engine.apply_managed(None), Ok(true));
+        let status = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
+        assert!(status.rules.rules.is_empty() && status.policy_file.is_empty());
+        assert!(!dir.path().join(MANAGED_FILE).exists() && own.exists());
+        // Installed again, it brings them back.
+        assert_eq!(engine.apply_policy_file(&own), Ok(true));
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert_eq!(status.rules.revision, 8);
+    }
+
+    /// A profile of an earlier build carried its rules; the profile that
+    /// replaces it keeps them, in the policy file (ADR 0023).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn rules_an_earlier_profile_carried_move_to_the_policy_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join(POLICY_FILE_NAME);
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        assert_eq!(
+            engine.apply_managed(Some(&secret_rules(Mode::Audit))),
+            Ok(true)
+        );
+        let refused = engine.apply(&rules(6), OWNER.into()).unwrap_err();
+        assert!(refused.contains("更新描述文件"), "{refused}");
+
+        assert_eq!(engine.apply_policy_file(&own), Ok(false));
+        assert_eq!(
+            fs::read(&own).unwrap(),
+            plist_of(&secret_rules(Mode::Audit))
+        );
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(!status.managed && status.editable);
+        assert_eq!(status.rules.rules[0].id, "secret");
+        engine.apply(&rules(6), OWNER.into()).unwrap();
+        assert_eq!(fs::read(&own).unwrap(), plist_of(&rules(6)));
+    }
+
+    /// A file of its own the extension cannot read is reported, keeps the
+    /// rules in force, and the next apply from the app replaces it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_unreadable_own_policy_file_is_replaced_by_the_next_apply() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join(POLICY_FILE_NAME);
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        engine.apply(&rules(5), OWNER.into()).unwrap();
+        write_mode(&own, b"{not a plist", 0o600);
+        let error = engine.apply_policy_file(&own).unwrap_err();
+        assert!(error.contains("无法读取策略文件"), "{error}");
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert_eq!(status.policy_error, error);
+        assert_eq!(status.rules.revision, 5);
+        assert_eq!(status.policy_file, own.display().to_string());
+
+        engine.apply(&rules(6), OWNER.into()).unwrap();
+        assert_eq!(engine.apply_policy_file(&own), Ok(false));
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(status.policy_error.is_empty());
+    }
+
+    /// Another file, which an MDM server keeps, is only read: it must be
+    /// root's and writable by nobody else (ADR 0023).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn another_policy_file_is_only_read_and_must_be_protected() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let file = elsewhere.path().join("faa-policy.plist");
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        engine.apply(&rules(5), OWNER.into()).unwrap();
+
+        let missing = engine.apply_policy_file(&file).unwrap_err();
+        assert!(missing.contains("找不到"), "{missing}");
+        assert!(!file.exists());
+        write_mode(&file, &plist_of(&secret_rules(Mode::Audit)), 0o644);
+        assert_eq!(engine.apply_policy_file(&file), Ok(true));
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(status.managed && status.policy_error.is_empty());
+        assert_eq!(status.policy_file, file.display().to_string());
+        assert_eq!(status.rules.rules[0].id, "secret");
+        assert_eq!(status.owner, None);
+        let refused = engine.apply(&rules(6), OWNER.into()).unwrap_err();
+        assert!(refused.contains(&file.display().to_string()), "{refused}");
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            plist_of(&secret_rules(Mode::Audit))
+        );
+
+        write_mode(&file, &plist_of(&rules(7)), 0o664);
+        let writable = engine.apply_policy_file(&file).unwrap_err();
+        assert!(writable.contains("不允许其他账户写入"), "{writable}");
+        let link = elsewhere.path().join("link.plist");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(engine.apply_policy_file(&link).is_err());
+        assert!(
+            engine
+                .apply_policy_file(Path::new("faa-policy.plist"))
+                .is_err()
+        );
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert_eq!(status.rules.rules[0].id, "secret");
+        assert!(!status.policy_error.is_empty());
+
+        assert_eq!(engine.apply_policy_file(&file), Ok(true));
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert_eq!(status.rules.revision, 7);
+        assert!(status.policy_error.is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_c_abi_follows_a_policy_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        let own = CString::new(dir.path().join(POLICY_FILE_NAME).as_os_str().as_bytes()).unwrap();
+        let mut error = MfgBuffer::EMPTY;
+        let followed =
+            unsafe { muster_fileguard_apply_policy_file(&engine, own.as_ptr(), &mut error) };
+        assert_eq!(followed, 0);
+        assert!(error.ptr.is_null());
+        let refused =
+            unsafe { muster_fileguard_apply_policy_file(&engine, std::ptr::null(), &mut error) };
         assert_eq!(refused, -1);
         assert!(!error.ptr.is_null());
         unsafe { muster_fileguard_buffer_free(error) };

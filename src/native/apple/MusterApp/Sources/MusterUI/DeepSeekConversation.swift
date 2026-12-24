@@ -3,7 +3,7 @@
 // glyph box, a 6pt gap and a chevron that follows the label, rows 6pt apart,
 // and bodies indented under the label on the code-block surface. Presentation
 // only: titles, statuses, grouping and expansion defaults arrive from Shared
-// Rust exactly as the other styles receive them. See ADR 0106.
+// Rust exactly as the other styles receive them. See ADR 0012.
 #if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
@@ -20,7 +20,7 @@ enum DeepSeekChat {
     /// DSH keeps the user's bubble within 70.2% of its 748pt chat column.
     static let userMaxWidth: CGFloat = 525
     // Type comes from the shared tokens: DSH's 13pt secondary and 11pt code
-    // sizes equal Codex's `secondary` and `codeSmall` (ADR 0342).
+    // sizes equal Codex's `secondary` and `codeSmall` (ADR 0010).
 }
 
 /// One DSH process row header: optional glyph, label, optional status and a
@@ -28,7 +28,7 @@ enum DeepSeekChat {
 struct DeepSeekRowTitle: View {
     var systemImage: String?
     let title: String
-    /// A running turn's tokens and clock after the title (ADR 0411).
+    /// A running turn's tokens and clock after the title (ADR 0010).
     var progress: Muster_App_ChatTurnProgress? = nil
     var status = ""
     let expanded: Bool

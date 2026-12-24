@@ -1,4 +1,4 @@
-// The one way to start an agent session (ADR 0389): a device, any provider
+// The one way to start an agent session (ADR 0020): a device, any provider
 // it offers (a native CLI or a desktop app), a folder typed, picked from
 // recent folders, projects and environments, or browsed on that device, and
 // an optional model. Rust owns every choice (`AgentsView.new_session`) and
@@ -126,6 +126,11 @@ export struct NewSessionForm {
               (this.device()?.isSelf ? $r('app.string.new_session_this_device', this.device()?.name ?? '') : (this.device()?.name ?? '')))
             .width('100%').height(44).borderRadius(10).accessibilityDescription($r('app.string.new_session_device'))
             .onSelect((index: number): void => {
+              if (this.devices()[index]?.deviceId !== this.form().deviceId) {
+                this.directory = '';
+                this.model = '';
+                this.catboss = false;
+              }
               this.core.send({ newSessionSelect: { deviceId: this.devices()[index]?.deviceId ?? '' } });
             })
         }.width('100%').alignItems(HorizontalAlign.Start)
@@ -136,6 +141,11 @@ export struct NewSessionForm {
             .value(this.provider()?.label || $r('app.string.new_session_select_provider'))
             .width('100%').height(44).borderRadius(10).accessibilityDescription($r('app.string.new_session_provider'))
             .onSelect((index: number): void => {
+              if (this.providers()[index]?.id !== this.form().provider) {
+                this.directory = '';
+                this.model = '';
+                this.catboss = false;
+              }
               this.core.send({ newSessionSelect: { deviceId: this.form().deviceId ?? '',
                 provider: this.providers()[index]?.id ?? '' } });
             })
@@ -161,37 +171,39 @@ export struct NewSessionForm {
             }, (place: pb.app.INewSessionPlace, index: number): string => `${index}-${place.kind}-${place.path}`)
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
-        Column({ space: 8 }) {
-          this.fieldLabel($r('app.string.chat_options_model'))
-          Row({ space: 8 }) {
-            Column() {
-              MusterTextInput({ text: this.model,
-                placeholder: this.catboss ? $r('app.string.new_session_catboss_model') : $r('app.string.new_session_model_placeholder'),
-                onChange: (value: string): void => { this.model = value; } })
-            }.layoutWeight(1)
-            if ((this.form().models ?? []).length > 0 && !this.catboss) {
-              Button({ type: ButtonType.Normal }) {
-                SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(16).fontColor([$r('sys.color.font_primary')])
+        if (!this.form().fixedTarget) {
+          Column({ space: 8 }) {
+            this.fieldLabel($r('app.string.chat_options_model'))
+            Row({ space: 8 }) {
+              Column() {
+                MusterTextInput({ text: this.model,
+                  placeholder: this.catboss ? $r('app.string.new_session_catboss_model') : $r('app.string.new_session_model_placeholder'),
+                  onChange: (value: string): void => { this.model = value; } })
+              }.layoutWeight(1)
+              if ((this.form().models ?? []).length > 0 && !this.catboss) {
+                Button({ type: ButtonType.Normal }) {
+                  SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(16).fontColor([$r('sys.color.font_primary')])
+                }
+                .width(44).height(44).padding(0).borderRadius(10).backgroundColor($r('sys.color.comp_background_tertiary'))
+                .accessibilityText($r('app.string.new_session_choose_model')).bindMenu(this.modelMenu())
               }
-              .width(44).height(44).padding(0).borderRadius(10).backgroundColor($r('sys.color.comp_background_tertiary'))
-              .accessibilityText($r('app.string.new_session_choose_model')).bindMenu(this.modelMenu())
-            }
-          }.width('100%')
-          if (this.isCli()) {
-            Row() {
-              Text($r('app.string.new_session_use_catboss')).fontSize(14).layoutWeight(1)
-              Toggle({ type: ToggleType.Switch, isOn: this.catboss })
-                .onChange((on: boolean): void => { this.catboss = on; })
             }.width('100%')
-          }
-          this.footnote(this.catboss ? $r('app.string.new_session_catboss_note') : $r('app.string.new_session_model_note'))
-        }.width('100%').alignItems(HorizontalAlign.Start)
+            if (this.isCli()) {
+              Row() {
+                Text($r('app.string.new_session_use_catboss')).fontSize(14).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.catboss })
+                  .onChange((on: boolean): void => { this.catboss = on; })
+              }.width('100%')
+            }
+            this.footnote(this.catboss ? $r('app.string.new_session_catboss_note') : $r('app.string.new_session_model_note'))
+          }.width('100%').alignItems(HorizontalAlign.Start)
+        }
         if (this.provider()?.needsPrompt === true) {
           Column({ space: 8 }) {
             this.fieldLabel($r('app.string.new_session_first_message'))
             MusterTextArea({ text: this.prompt, placeholder: $r('app.string.new_session_first_message_placeholder'), minHeight: 100,
               onChange: (value: string): void => { this.prompt = value; } })
-            this.footnote($r('app.string.new_session_first_message_note'))
+            this.footnote(this.form().requiresUnlocked ? $r('app.string.new_session_unlocked') : $r('app.string.new_session_first_message_note'))
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
         Row({ space: 12 }) {

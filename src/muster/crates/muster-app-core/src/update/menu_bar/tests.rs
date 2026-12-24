@@ -1,4 +1,4 @@
-//! The menu bar summary and its ambient feed (ADR 0435), against a quiet
+//! The menu bar summary and its ambient feed (ADR 0017), against a quiet
 //! shell. Devices are Mac-A (this Mac), Mac-B and Mac-C.
 
 use super::*;
@@ -333,7 +333,7 @@ fn caps_rows_and_counts_more() {
 }
 
 /// The order of the panel's sections is Swift presentation (its snapshot
-/// test lands with the panel, ADR 0437). The order of the rows inside the
+/// test lands with the panel, ADR 0017). The order of the rows inside the
 /// Sessions section is Rust's: needs-you kinds first, then working, newest
 /// first within a kind.
 #[test]
@@ -375,7 +375,7 @@ fn session_rows_put_needs_you_first_then_working() {
         ]
     );
     assert_eq!(view.sessions_more.as_ref().unwrap().count, 2);
-    // The origin names the client, then the device (ADR 0366); the hint says
+    // The origin names the client, then the device (ADR 0009); the hint says
     // why the row is here.
     let first = &view.sessions[0];
     assert_eq!(first.origin_label, "Codex CLI · Mac-C");
@@ -519,7 +519,7 @@ fn badge_priority_over_every_combination() {
     }
 }
 
-/// ADR 0411: waiting is not working. A host reports progress while a turn
+/// ADR 0010: waiting is not working. A host reports progress while a turn
 /// waits for approval too; the row shows it only while the turn runs.
 #[test]
 fn waiting_has_no_progress_and_running_does() {
@@ -563,7 +563,7 @@ fn waiting_has_no_progress_and_running_does() {
     assert!(row("Task run-unknown").progress.is_none());
 }
 
-/// A live process alone is not a running turn (ADR 0366's active badge
+/// A live process alone is not a running turn (ADR 0009's active badge
 /// covers liveness; the panel's WORKING does not).
 #[test]
 fn process_alive_without_running_turn_is_not_working() {
@@ -594,7 +594,7 @@ fn process_alive_without_running_turn_is_not_working() {
     assert_eq!(view.summary, t!(menu::NOTHING_NEEDS_YOU));
 }
 
-/// ADR 0366: an offline host's activity cannot be confirmed. Its sessions
+/// ADR 0009: an offline host's activity cannot be confirmed. Its sessions
 /// that needed the person or were working become one notice, and count for
 /// nothing else.
 #[test]
@@ -742,7 +742,7 @@ fn every_attention_row_has_one_primary_at_most() {
     }
 }
 
-/// ADR 0227: the owner may close the setup page. The card stands for that
+/// ADR 0018: the owner may close the setup page. The card stands for that
 /// page (Open Muster lands on it), so once it is closed the panel is ready
 /// and keeps its sessions; showing the page again brings the card back.
 #[tokio::test]
@@ -1457,7 +1457,7 @@ async fn embedded_core_has_no_menu_bar() {
     assert!(crate::render::view_model(&state).menu_bar.is_none());
 }
 
-// ------------------------------------------------------------- sharing (ADR 0436)
+// ------------------------------------------------------------- sharing (ADR 0017)
 
 /// Sharing's status as musterd answers it, through the answer path.
 fn sharing(state: &mut State, status: v1::DeskStatus) {
@@ -1681,7 +1681,7 @@ fn clipboard_migration_does_not_change_the_menu() {
     assert_eq!(before.summary, after.summary);
 }
 
-/// FAILED first, then the kinds in ADR 0436's order, then the newest, at
+/// FAILED first, then the kinds in ADR 0017's order, then the newest, at
 /// most three with the rest counted.
 #[test]
 fn attention_order_failed_then_kind_then_time_capped_at_three() {

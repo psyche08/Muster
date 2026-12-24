@@ -31,6 +31,10 @@ pub(super) struct Os {
     resume_submit: tokio::sync::Notify,
     work: muster_agent::control_guard::WorkQueue,
     extensions: std::sync::Mutex<Vec<Duration>>,
+    /// Whether the OS lock screen is drawn (ADR 0004).
+    lock_screen: AtomicBool,
+    /// When the owner last released the cover.
+    released_at: std::sync::Mutex<Option<Instant>>,
 }
 impl Os {
     fn new() -> Arc<Self> {
@@ -58,6 +62,8 @@ impl Os {
             resume_submit: tokio::sync::Notify::new(),
             work: Default::default(),
             extensions: Default::default(),
+            lock_screen: AtomicBool::new(true),
+            released_at: Default::default(),
         })
     }
 }
@@ -80,6 +86,7 @@ impl ConsoleGuard for Guard {
     fn lock(&mut self) {}
     fn release(&mut self) -> Result<(), String> {
         self.0.released.store(true, Ordering::SeqCst);
+        *self.0.released_at.lock().unwrap() = Some(Instant::now());
         Ok(())
     }
 }
@@ -145,6 +152,9 @@ impl LockedUseOs for Port {
     fn lock(&self) {
         self.0.locks.fetch_add(1, Ordering::SeqCst);
         self.0.unlocked.store(false, Ordering::SeqCst);
+    }
+    fn lock_screen_shown(&self) -> bool {
+        self.0.lock_screen.load(Ordering::SeqCst)
     }
     #[cfg(unix)]
     fn plugin_peer(&self, _: &std::os::unix::net::UnixStream) -> bool {
@@ -397,7 +407,7 @@ async fn start_fixture(
         .unwrap();
         roster.insert(genesis).unwrap();
         let mut record = DeviceRecord::new(peer_key.public_key(), "phone", DeviceKind::Phone);
-        // ADR 0120: no Presence key is enrolled for the requester. Every test
+        // ADR 0004: no Presence key is enrolled for the requester. Every test
         // below therefore runs on the granted scope alone, which is the whole
         // point of the decision; signatures the tests still produce are ignored.
         record
@@ -417,7 +427,7 @@ async fn start_fixture(
         roster.insert(add).unwrap();
     }
     daemon.policy().write().unwrap().allow_locked_control = true;
-    // On by default (ADR 0524); these tests relock after each operation
+    // On by default (ADR 0004); these tests relock after each operation
     // unless they turn the standing unlock on themselves.
     daemon.policy().write().unwrap().standing.enabled = false;
     let port = Arc::new(Port(os.clone()));
@@ -503,7 +513,7 @@ const SETTLE: Duration = Duration::from_secs(10);
 /// Sends the signed request and returns once the owner has armed it. A
 /// consume sent before that is refused, and the owner reads the command on
 /// its own thread, so a fixed pause is not enough on a loaded machine
-/// (ADR 0385).
+/// (ADR 0001).
 async fn execute(
     owner: Arc<Owner>,
     os: &Os,
@@ -534,7 +544,7 @@ async fn consume(owner: &Owner) -> [u8; 32] {
     tx.send(Command::Consume { uid: 501, reply }).await.unwrap();
     result.await.unwrap().unwrap()
 }
-/// This Mac's own lease for one idle `/compact` (ADR 0087), on the fixture's
+/// This Mac's own lease for one idle `/compact` (ADR 0004), on the fixture's
 /// daemon with a fresh console. Returns the pending reply.
 async fn unattended(
     daemon: &Arc<Daemon>,
@@ -667,7 +677,7 @@ async fn an_unattended_compaction_needs_locked_use_on_this_mac() {
     daemon.shutdown().await;
 }
 
-/// ADR 0511: the standing unlock unlocks under the cover, stays unlocked
+/// ADR 0004: the standing unlock unlocks under the cover, stays unlocked
 /// with nothing to run, takes any member's operation on its own grants, and
 /// ends only on local input, with a relock before the cover comes off.
 #[tokio::test]
@@ -722,7 +732,7 @@ async fn a_standing_unlock_holds_until_local_input_then_relocks() {
     daemon.shutdown().await;
 }
 
-/// ADR 0533: a Remote viewer ends the standing unlock with the ordinary
+/// ADR 0016: a Remote viewer ends the standing unlock with the ordinary
 /// confirmed relock before the cover comes off, so the viewer can only ever
 /// see the lock screen. No other lease answers to it.
 #[tokio::test]
@@ -731,7 +741,7 @@ async fn a_remote_viewer_ends_the_standing_unlock_with_a_relock() {
     daemon.policy().write().unwrap().standing.enabled = true;
     let os = Os::new();
     let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
-    assert!(!owner.end_standing());
+    assert!(!owner.end_standing("a test"));
     assert_eq!(owner.holding(), None);
     let (task_owner, task_daemon) = (owner.clone(), daemon.clone());
     let reply = tokio::spawn(async move { task_owner.standing(task_daemon).await });
@@ -754,13 +764,146 @@ async fn a_remote_viewer_ends_the_standing_unlock_with_a_relock() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(owner.holds_standing());
     assert_eq!(owner.holding(), Some(true));
-    assert!(owner.end_standing());
+    assert!(owner.end_standing("a test"));
     ended(&owner).await;
     assert!(os.released.load(Ordering::SeqCst));
     assert!(!os.unlocked.load(Ordering::SeqCst));
     assert!(os.locks.load(Ordering::SeqCst) > 0);
     assert_eq!(owner.holding(), None);
-    assert!(!owner.end_standing());
+    assert!(!owner.end_standing("a test"));
+    daemon.shutdown().await;
+}
+
+/// Opens `owner`'s standing unlock and returns once it holds.
+async fn standing_held(daemon: &Arc<Daemon>, owner: &Arc<Owner>, os: &Os) {
+    daemon.policy().write().unwrap().standing.enabled = true;
+    let (task_owner, task_daemon) = (owner.clone(), daemon.clone());
+    let reply = tokio::spawn(async move { task_owner.standing(task_daemon).await });
+    unlock_started(os).await;
+    let nonce = consume(owner).await;
+    let tx = owner.current.lock().unwrap().clone().unwrap();
+    tx.send(Command::Terminal {
+        nonce,
+        allowed: true,
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    os.unlocked.store(true, Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_secs(3), reply)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(owner.holds_standing());
+}
+
+/// A platform whose Locked Use is the fake console.
+struct ConsoleHost(Arc<Os>);
+impl crate::Platform for ConsoleHost {
+    fn locked_use(&self, _: &std::path::Path) -> Option<Arc<dyn LockedUseOs>> {
+        Some(Arc::new(Port(self.0.clone())))
+    }
+}
+
+/// ADR 0004: a daemon that stops while the standing unlock holds relocks the
+/// console and takes its cover down before it is gone, even when the lock
+/// screen is slow to show. Cut off earlier, the watchdog kept its record and
+/// the login stayed in quarantine after an ordinary restart.
+#[tokio::test]
+async fn a_stopping_daemon_finishes_its_standing_unlock_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::DaemonConfig::new(dir.path());
+    config.bind = "127.0.0.1:0".parse().unwrap();
+    config.listen = false;
+    config.agent = None;
+    config.cloud = false;
+    let os = Os::new();
+    os.lock_screen.store(false, Ordering::SeqCst);
+    let daemon = Daemon::start_with(
+        config,
+        Arc::new(ConsoleHost(os.clone())),
+        Some(Arc::new(SoftSigner::generate())),
+    )
+    .await
+    .unwrap();
+    {
+        let mut roster = daemon.roster().write().unwrap();
+        let genesis = Author {
+            roster: &roster,
+            signer: &**daemon.signer(),
+        }
+        .genesis(
+            "test",
+            ("192.168.14.0".parse().unwrap(), 24),
+            daemon.own_record(),
+        )
+        .unwrap();
+        roster.insert(genesis).unwrap();
+    }
+    daemon.policy().write().unwrap().allow_locked_control = true;
+    let owner = daemon.locked_use.clone();
+    standing_held(&daemon, &owner, &os).await;
+    let stopping = Instant::now();
+    daemon.shutdown().await;
+    assert!(
+        os.released.load(Ordering::SeqCst),
+        "the daemon stopped before the cover came down"
+    );
+    assert!(!os.unlocked.load(Ordering::SeqCst));
+    assert!(owner.current.lock().unwrap().is_none());
+    assert!(stopping.elapsed() < Duration::from_secs(5));
+    // Nothing opens a new lease behind it.
+    assert!(owner.standing(daemon.clone()).await.is_err());
+    assert_eq!(os.guards.load(Ordering::SeqCst), 1);
+    assert!(owner.current.lock().unwrap().is_none());
+}
+
+/// A lease that cannot end in time does not hold the stop up.
+#[tokio::test]
+async fn a_stop_waits_for_locked_use_only_until_its_deadline() {
+    let (_dir, daemon, owner, os, _c, _key, _peer, job) = start().await;
+    // AX work still running keeps the cover and the console.
+    let (finish, wait) = std::sync::mpsc::channel();
+    #[allow(clippy::async_yields_async)]
+    let queued = os
+        .work
+        .scope(async { muster_agent::control_guard::spawn_blocking(move || wait.recv().unwrap()) })
+        .await;
+    owner.shutdown();
+    let started = Instant::now();
+    assert!(
+        !owner
+            .finished(Instant::now() + Duration::from_millis(200))
+            .await
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(!os.released.load(Ordering::SeqCst));
+    finish.send(()).unwrap();
+    queued.await.unwrap();
+    assert!(owner.finished(Instant::now() + SETTLE).await);
+    job.await.unwrap();
+    daemon.shutdown().await;
+}
+
+/// ADR 0021: the standing unlock is no work in progress. An update ends it
+/// with the ordinary relock instead of being refused until someone touches
+/// the Mac.
+#[tokio::test]
+async fn an_update_ends_the_standing_unlock_with_a_relock() {
+    let (_dir, daemon, _owner, _os, _c, _key, _peer, _job) = start().await;
+    let os = Os::new();
+    let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
+    standing_held(&daemon, &owner, &os).await;
+    let lease = owner
+        .update_permit(&CancellationToken::new(), SETTLE)
+        .await
+        .unwrap();
+    assert!(os.released.load(Ordering::SeqCst));
+    assert!(!os.unlocked.load(Ordering::SeqCst));
+    assert_eq!(owner.holding(), None);
+    assert!(owner.writes.try_read().is_err());
+    drop(lease);
     daemon.shutdown().await;
 }
 
@@ -777,7 +920,7 @@ async fn a_standing_unlock_needs_its_switch_on() {
     daemon.shutdown().await;
 }
 
-/// ADR 0524: a member's lease kept as the standing unlock outlives that
+/// ADR 0004: a member's lease kept as the standing unlock outlives that
 /// member's request. Its later withdrawal (a client whose challenge expired)
 /// leaves the console unlocked under the cover; local input still ends it.
 #[tokio::test]
@@ -1064,7 +1207,7 @@ async fn owner_joins_submission_on_local_input_or_console_change() {
         // The OS job stops between its two checks and is never resumed, so
         // the change lands while a submission is in flight however slowly
         // this test runs, and only the owner's own cancellation can end the
-        // job (ADR 0385). A fixed 500 ms OS delay let a starved test change
+        // job (ADR 0001). A fixed 500 ms OS delay let a starved test change
         // the console after the job had already submitted.
         os.hold_unlock.store(true, Ordering::SeqCst);
         let reply = execute(owner.clone(), &os, &c, &key, peer).await;
@@ -1169,6 +1312,57 @@ async fn failed_native_action_still_relocks_and_releases_only_after_lock() {
     assert!(os.released.load(Ordering::SeqCst));
     assert!(!os.unlocked.load(Ordering::SeqCst));
     assert!(os.locks.load(Ordering::SeqCst) > 0);
+    daemon.shutdown().await;
+}
+/// ADR 0004: once Locked Use locked the console again, the cover stays
+/// until the lock screen shows, and comes off anyway after the bounded wait.
+#[tokio::test]
+async fn a_relocked_cover_waits_for_the_lock_screen_within_a_bound() {
+    let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
+    os.lock_screen.store(false, Ordering::SeqCst);
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
+    let nonce = consume(&owner).await;
+    let tx = owner.current.lock().unwrap().clone().unwrap();
+    tx.send(Command::Terminal {
+        nonce,
+        allowed: true,
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    os.unlocked.store(true, Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while os.locks.load(Ordering::SeqCst) == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the console was never locked again"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let relocked = Instant::now();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(
+        !os.released.load(Ordering::SeqCst),
+        "the cover came off before the lock screen showed"
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_secs(4), reply)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_err()
+    );
+    tokio::time::timeout(Duration::from_secs(4), job)
+        .await
+        .unwrap()
+        .unwrap();
+    let released = os.released_at.lock().unwrap().unwrap();
+    assert!(
+        released.duration_since(relocked) + Duration::from_millis(300)
+            >= muster_core::locked_use::LOCK_SCREEN_WAIT,
+        "released before the bounded wait ended"
+    );
+    assert!(!os.unlocked.load(Ordering::SeqCst));
     daemon.shutdown().await;
 }
 #[tokio::test]
@@ -2329,7 +2523,7 @@ async fn late_agent_receipt_returns_after_relock_without_another_submission() {
 }
 
 /// This Mac's own scheduled lease for one reserved operation of task "t1"
-/// (ADR 0097), on the fixture's daemon with a fresh console.
+/// (ADR 0004), on the fixture's daemon with a fresh console.
 async fn scheduled(
     daemon: &Arc<Daemon>,
     op_id: &str,
@@ -2346,7 +2540,7 @@ async fn scheduled(
 }
 
 /// This Mac's own scheduled lease for one reserved creation of the dispatch
-/// grant "svc" (ADR 0199).
+/// grant "svc" (ADR 0004).
 async fn dispatched(
     daemon: &Arc<Daemon>,
     op_id: &str,
@@ -2757,7 +2951,7 @@ async fn desktop_creation_settles_read_only_on_its_unique_new_transcript() {
 
 /// A permission-card read while locked is a read-only inspection of its
 /// session's provider. One that names a provider queue is refused before any
-/// OS work; without one it is issued a challenge (ADR 0165).
+/// OS work; without one it is issued a challenge (ADR 0004).
 #[tokio::test]
 async fn a_locked_inspection_is_prepared_only_without_a_provider_queue() {
     use muster_agent::controller::Controller;
@@ -2819,7 +3013,7 @@ async fn a_locked_inspection_is_prepared_only_without_a_provider_queue() {
 }
 
 /// The desk reads Locked Use as a cover from its challenge to its end, and
-/// while another holder is changing it, without waiting (ADR 0426).
+/// while another holder is changing it, without waiting (ADR 0017).
 #[test]
 fn active_from_challenge_to_end_and_while_being_changed() {
     let owner = Owner::new(None);

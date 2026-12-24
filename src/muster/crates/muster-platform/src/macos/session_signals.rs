@@ -1,4 +1,4 @@
-//! Session signals on macOS (ADR 0427): system sleep and wake, screen lock
+//! Session signals on macOS (ADR 0017): system sleep and wake, screen lock
 //! and unlock, the screens sleeping and waking, the session leaving and
 //! returning to the console (fast user switching), and the console login
 //! finishing. This module is the thread and its system calls. What each
@@ -7,7 +7,7 @@
 //! which needs no operating system and is tested on every host.
 //!
 //! Everything runs on one thread of its own with a `CFRunLoop`, never on
-//! musterd's main thread, which serves the window server (ADR 0164):
+//! musterd's main thread, which serves the window server (ADR 0018):
 //!
 //! - the IOKit system power port (`IORegisterForSystemPower`), whose
 //!   notification port source sits on that run loop;

@@ -1,5 +1,5 @@
 //! The pipe between musterd and its monitors helper,
-//! `muster-panel --monitors` (ADR 0432): what each side sends, how long each
+//! `muster-panel --monitors` (ADR 0017): what each side sends, how long each
 //! operation may take, and how answers become the typed values
 //! `muster-monitors` decides with. It needs no operating system, so its tests
 //! run on every host; the helper is `macos::monitors_helper` and musterd's
@@ -18,7 +18,7 @@
 //!   [`PING_DEADLINE`].
 //! - [`Op::List`], DisplayServices and gamma reads and writes run on the
 //!   main thread too, and so does [`Op::Configure`], the display
-//!   configuration that disconnects or reconnects a display (ADR 0434). It
+//!   configuration that disconnects or reconnects a display (ADR 0017). It
 //!   may hold the main thread for seconds, so musterd allows
 //!   [`CONFIGURATION_PING_DEADLINE`] for the echo while one runs.
 //! - DDC/CI reads and writes run on the helper's one serial DDC worker
@@ -45,8 +45,8 @@ use serde::{Deserialize, Serialize};
 pub const FLAG: &str = "--monitors";
 /// The protocol both sides speak; the helper announces it in
 /// [`Event::Ready`]. They ship in one bundle, so a mismatch is an
-/// installation mid-upgrade. 2 added [`Op::Configure`] (ADR 0434); 3 added
-/// [`Configuration::recover`] and [`Refusal::DisplayActive`] (ADR 0448).
+/// installation mid-upgrade. 2 added [`Op::Configure`] (ADR 0017); 3 added
+/// [`Configuration::recover`] and [`Refusal::DisplayActive`] (ADR 0017).
 pub const PROTOCOL: u32 = 3;
 /// How often musterd pings the helper's main thread.
 pub const PING_INTERVAL: Duration = Duration::from_secs(1);
@@ -121,7 +121,7 @@ pub struct Configuration {
     #[serde(default)]
     pub gone: Vec<String>,
     /// A reconnect musterd makes by itself because no display was left
-    /// active (ADR 0448). The helper reads the active display IDs again in
+    /// active (ADR 0017). The helper reads the active display IDs again in
     /// the same turn as the call and refuses with
     /// [`Refusal::DisplayActive`] if any display other than this one is
     /// active, whether or not its UUID can be read.
@@ -392,7 +392,7 @@ pub enum Refusal {
     LastDisplay,
     /// A recovery's reconnect ([`Configuration::recover`]) found a display
     /// active in the list the helper read just before the call it did not
-    /// make (ADR 0448).
+    /// make (ADR 0017).
     DisplayActive,
     /// An earlier DDC operation on the display passed its deadline and never
     /// returned; DDC stays off for it until the helper restarts.
@@ -845,7 +845,7 @@ mod tests {
                 recover: false,
             })
         );
-        // ADR 0448: protocol 3 names the recovery and its refusal.
+        // ADR 0017: protocol 3 names the recovery and its refusal.
         assert_eq!(PROTOCOL, 3);
         let line = format!(
             r#"{{"id":4,"op":{{"configure":{{"uuid":"{UUID}","enabled":true,"recover":true}}}}}}"#
@@ -869,7 +869,7 @@ mod tests {
         assert!(!refusal.may_have_changed());
     }
 
-    /// ADR 0434: a display configuration holds the helper's main thread, so
+    /// ADR 0017: a display configuration holds the helper's main thread, so
     /// it gets the configuration deadline, and its answers say whether the
     /// display may have changed.
     #[test]

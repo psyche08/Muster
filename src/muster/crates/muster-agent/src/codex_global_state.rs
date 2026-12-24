@@ -1,4 +1,4 @@
-//! Codex Desktop's global state (ADR 0416), read-only.
+//! Codex Desktop's global state (ADR 0009), read-only.
 //!
 //! Codex 26.1201 keeps it in `.codex-global-state.sqlite`, one table
 //! `settings(scope, key, value)` whose values are JSON text. Scope `global`

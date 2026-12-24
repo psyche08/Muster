@@ -1,5 +1,5 @@
 # Which desktop shows the desktop chats (muster-app-core chat_hosts.rs;
-# ADR 0412). {app} is the chat app's name, such as ChatGPT or Claude.
+# ADR 0018). {app} is the chat app's name, such as ChatGPT or Claude.
 
 [in_use_by_agent]
 en = "{app} is in use by an agent operation"

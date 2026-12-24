@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import SwiftUI
 import MusterCore
 #if os(iOS)
@@ -37,6 +38,7 @@ extension View {
         self.environment(\.self, environment)
             .environment(\.conversationStyle, environment.conversationStyle)
             .environment(\.conversationRendering, environment.conversationRendering)
+            .environment(\.openTranscriptImage, environment.openTranscriptImage)
             .environment(\.colorScheme, environment.colorScheme)
             .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
     }
@@ -373,4 +375,5 @@ private final class InteractionHostingCell: UICollectionViewCell {
         hosted = nil
     }
 }
+#endif
 #endif

@@ -1,5 +1,5 @@
 // General settings: what is installed, how it updates, and the open-source
-// projects it ships (ADR 0373). Display only: the version and commit are the
+// projects it ships (ADR 0018). Display only: the version and commit are the
 // device's own build report from Rust, and the update state is the Rust
 // DesktopUpdateView; nothing here decides whether an update is valid.
 #if canImport(SwiftUI)

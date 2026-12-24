@@ -1,5 +1,5 @@
 # Claude desktop's next-step and task-proposal cards as Muster question
-# cards (muster-agent claude_cards; ADR 0412 slice 3). The daemon sends the
+# cards (muster-agent claude_cards; archived ADR 0412 slice 3). The daemon sends the
 # name; the client shows it in its own language.
 
 [run_in_claude]

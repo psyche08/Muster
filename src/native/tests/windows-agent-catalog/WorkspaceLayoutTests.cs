@@ -9,6 +9,7 @@ internal static class WorkspaceLayoutTests
 {
     public static void Run(string? captures)
     {
+        LongConversation();
         // A nonexistent fixture socket keeps this real form independent of the installed node.
         using var form = new Desktop(true, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "musterd.sock"));
         form.ShowInTaskbar = false;
@@ -145,7 +146,40 @@ internal static class WorkspaceLayoutTests
                 throw new Exception($"Mac column mismatch: {surface.Bounds}, {composer.Bounds}");
             Capture(width switch { 1841 => "session-desktop.png", 1160 => "workspace-conversation.png", _ => "workspace-compact.png" });
             CheckBubble(transcript, 0);
-            if (width == 1160) Streaming(form, vm, transcript, composer, submit);
+            if (width == 1160)
+            {
+                Streaming(form, vm, transcript, composer, submit);
+                var longChat = vm.Clone();
+                longChat.Chat.Session.Id = "long-thread";
+                longChat.Chat.Timeline.Insert(0, new ChatBlock { Id = "past", Kind = "message",
+                    Message = new AgentMessage { Role = "assistant", Text = string.Concat(Enumerable.Repeat("Earlier reply.\n", 100)) } });
+                longChat.Chat.Timeline.Insert(2, new ChatBlock { Id = "thought", Kind = "reasoning", Title = "Reasoning" });
+                longChat.Chat.Timeline.Insert(3, new ChatBlock { Id = "tool", Kind = "activity", Title = "1 command",
+                    DefaultExpanded = true, ActivityRows = { new ChatActivityRow { Id = "step", Title = "Read sample", Status = "completed" } } });
+                longChat.Chat.MessageCount = (uint)longChat.Chat.Timeline.Count;
+                form.Render(longChat);
+                transcript.Focus();
+                Application.DoEvents();
+                if (JumpToLatest.CanScrollDown(transcript))
+                    throw new Exception($"Long thread did not open at the end, y={transcript.GetPositionFromCharIndex(transcript.TextLength - 1).Y}/{transcript.ClientSize.Height}, caret={transcript.SelectionStart}/{transcript.TextLength}");
+                CheckBubble(transcript, transcript.Text.IndexOf("Which part", StringComparison.Ordinal));
+                Capture("opening-work-steps.png");
+                int heading = transcript.Text.IndexOf("Reasoning", StringComparison.Ordinal);
+                int detailIndex = transcript.Text.IndexOf("Read sample", StringComparison.Ordinal);
+                transcript.Select(heading, 3);
+                if (transcript.SelectionFont?.Bold != true || transcript.SelectionColor != WorkspaceStyle.Muted ||
+                    transcript.GetPositionFromCharIndex(detailIndex).X <= transcript.GetPositionFromCharIndex(heading).X)
+                    throw new Exception("Work headings and indented tool details lost their hierarchy");
+                int indent = transcript.GetPositionFromCharIndex(detailIndex).X;
+                longChat.Chat.Timeline.RemoveAt(4);
+                longChat.Chat.MessageCount--;
+                longChat.Chat.ContentRevision++;
+                form.Render(longChat);
+                Application.DoEvents();
+                if (!transcript.Text.EndsWith("Read sample · completed") ||
+                    transcript.GetPositionFromCharIndex(detailIndex).X != indent)
+                    throw new Exception("Tool row lost its indent or gained a newline at the end of a live turn");
+            }
             if (width == 760)
             {
                 var turns = vm.Clone();
@@ -342,6 +376,48 @@ internal static class WorkspaceLayoutTests
         transcript.VisibleChanged -= Reset;
         transcript.TextChanged -= Rewrite;
         Console.WriteLine("Passed unchanged frame, live tail and twelve growing replies with a selection and draft.");
+    }
+
+    static void LongConversation()
+    {
+        using var form = new Form { ClientSize = new(640, 380), ShowInTaskbar = false,
+            StartPosition = FormStartPosition.Manual, Location = new(-20000, -20000) };
+        using var reader = new HistoryTranscript { Dock = DockStyle.Fill };
+        form.Controls.Add(reader);
+        form.Show();
+        var lines = Enumerable.Range(0, 4200).Select(i => $"Row {i} with repeated text").ToList();
+        var blocks = lines.Select((_, i) => new TranscriptBlock(i.ToString(), i, 0)).ToList();
+        int clock = lines.Count;
+        lines.Add("Working · 1:00");
+        void Show(int tick)
+        {
+            lines[clock] = $"Working · 1:{tick:00}";
+            reader.Display(("fixture", "long"), [.. lines], [], [.. blocks], true,
+                projectedStyles: [new(clock, 0, lines[clock].Length, TextStyle.WorkHeading)]);
+            Application.DoEvents();
+        }
+        Show(0);
+        int selected = reader.Text.IndexOf("Row 3800", StringComparison.Ordinal);
+        reader.Select(selected, 8);
+        reader.ScrollToCaret();
+        Application.DoEvents();
+        int y = reader.GetPositionFromCharIndex(selected).Y;
+        var writes = new DocumentUpdates();
+        writes.AssignHandle(reader.Handle);
+        for (int tick = 1; tick <= 16; tick++)
+        {
+            if (tick == 13 && writes.Replacements != 0) throw new Exception("Clock rewrote the entire document");
+            if (tick >= 13) lines.Add("New paragraph " + tick);
+            Show(tick);
+            int actual = reader.GetPositionFromCharIndex(selected).Y;
+            if (actual != y || reader.SelectedText != "Row 3800" || !reader.Text.Contains(lines[clock]))
+                throw new Exception($"Long history jumped at tick {tick}: y={y}/{actual}");
+        }
+        writes.ReleaseHandle();
+        TranscriptViewport.End(reader);
+        Show(17);
+        if (JumpToLatest.CanScrollDown(reader)) throw new Exception("Clock lost live tail");
+        Console.WriteLine("Passed long history, ticking progress and growing tail.");
     }
 
     sealed class DocumentUpdates : NativeWindow

@@ -1410,7 +1410,6 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IMulticaBrowseRequest|null} [multicaBrowse] Request multicaBrowse
              * @property {muster.v1.IAgentNativeCreateRequest|null} [agentNativeCreate] Request agentNativeCreate
              * @property {muster.v1.IAgentSendRequest|null} [agentConfirmDelivered] Request agentConfirmDelivered
-             * @property {muster.v1.IVisionRequest|null} [vision] Request vision
              * @property {muster.v1.IAgentOrganizeRequest|null} [agentOrganize] Request agentOrganize
              * @property {muster.v1.IAgentSchedulerRequest|null} [agentScheduler] Request agentScheduler
              * @property {muster.v1.IDeviceRequestScreenRecordingRequest|null} [deviceRequestScreenRecording] Request deviceRequestScreenRecording
@@ -1430,6 +1429,10 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IDeskRequest|null} [desk] Request desk
              * @property {muster.v1.IMonitorsRequest|null} [monitors] Request monitors
              * @property {muster.v1.IDeviceRequestInputMonitoringRequest|null} [deviceRequestInputMonitoring] Request deviceRequestInputMonitoring
+             * @property {muster.v1.IAgentHandoffRequest|null} [agentHandoff] Request agentHandoff
+             * @property {muster.v1.IAxRequest|null} [ax] Request ax
+             * @property {muster.v1.IAxAgentRequest|null} [axAgent] Request axAgent
+             * @property {muster.v1.IAgentEndProcessRequest|null} [agentEndProcess] Request agentEndProcess
              */
 
             /**
@@ -1968,14 +1971,6 @@ export const muster = $root.muster = (() => {
             Request.prototype.agentConfirmDelivered = null;
 
             /**
-             * Request vision.
-             * @member {muster.v1.IVisionRequest|null|undefined} vision
-             * @memberof muster.v1.Request
-             * @instance
-             */
-            Request.prototype.vision = null;
-
-            /**
              * Request agentOrganize.
              * @member {muster.v1.IAgentOrganizeRequest|null|undefined} agentOrganize
              * @memberof muster.v1.Request
@@ -2127,17 +2122,49 @@ export const muster = $root.muster = (() => {
              */
             Request.prototype.deviceRequestInputMonitoring = null;
 
+            /**
+             * Request agentHandoff.
+             * @member {muster.v1.IAgentHandoffRequest|null|undefined} agentHandoff
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.agentHandoff = null;
+
+            /**
+             * Request ax.
+             * @member {muster.v1.IAxRequest|null|undefined} ax
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.ax = null;
+
+            /**
+             * Request axAgent.
+             * @member {muster.v1.IAxAgentRequest|null|undefined} axAgent
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.axAgent = null;
+
+            /**
+             * Request agentEndProcess.
+             * @member {muster.v1.IAgentEndProcessRequest|null|undefined} agentEndProcess
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.agentEndProcess = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Request req.
-             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|undefined} req
+             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"agentEndProcess"|undefined} req
              * @memberof muster.v1.Request
              * @instance
              */
             Object.defineProperty(Request.prototype, "req", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring", "agentHandoff", "ax", "axAgent", "agentEndProcess"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -2295,8 +2322,6 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.AgentNativeCreateRequest.encode(message.agentNativeCreate, writer.uint32(/* id 72, wireType 2 =*/578).fork(), q + 1).ldelim();
                 if (message.agentConfirmDelivered != null && Object.hasOwnProperty.call(message, "agentConfirmDelivered"))
                     $root.muster.v1.AgentSendRequest.encode(message.agentConfirmDelivered, writer.uint32(/* id 73, wireType 2 =*/586).fork(), q + 1).ldelim();
-                if (message.vision != null && Object.hasOwnProperty.call(message, "vision"))
-                    $root.muster.v1.VisionRequest.encode(message.vision, writer.uint32(/* id 74, wireType 2 =*/594).fork(), q + 1).ldelim();
                 if (message.agentOrganize != null && Object.hasOwnProperty.call(message, "agentOrganize"))
                     $root.muster.v1.AgentOrganizeRequest.encode(message.agentOrganize, writer.uint32(/* id 75, wireType 2 =*/602).fork(), q + 1).ldelim();
                 if (message.agentScheduler != null && Object.hasOwnProperty.call(message, "agentScheduler"))
@@ -2339,6 +2364,14 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.MonitorsRequest.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
                 if (message.deviceRequestInputMonitoring != null && Object.hasOwnProperty.call(message, "deviceRequestInputMonitoring"))
                     $root.muster.v1.DeviceRequestInputMonitoringRequest.encode(message.deviceRequestInputMonitoring, writer.uint32(/* id 348, wireType 2 =*/2786).fork(), q + 1).ldelim();
+                if (message.agentHandoff != null && Object.hasOwnProperty.call(message, "agentHandoff"))
+                    $root.muster.v1.AgentHandoffRequest.encode(message.agentHandoff, writer.uint32(/* id 349, wireType 2 =*/2794).fork(), q + 1).ldelim();
+                if (message.ax != null && Object.hasOwnProperty.call(message, "ax"))
+                    $root.muster.v1.AxRequest.encode(message.ax, writer.uint32(/* id 350, wireType 2 =*/2802).fork(), q + 1).ldelim();
+                if (message.axAgent != null && Object.hasOwnProperty.call(message, "axAgent"))
+                    $root.muster.v1.AxAgentRequest.encode(message.axAgent, writer.uint32(/* id 351, wireType 2 =*/2810).fork(), q + 1).ldelim();
+                if (message.agentEndProcess != null && Object.hasOwnProperty.call(message, "agentEndProcess"))
+                    $root.muster.v1.AgentEndProcessRequest.encode(message.agentEndProcess, writer.uint32(/* id 352, wireType 2 =*/2818).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -2636,10 +2669,6 @@ export const muster = $root.muster = (() => {
                             message.agentConfirmDelivered = $root.muster.v1.AgentSendRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
-                    case 74: {
-                            message.vision = $root.muster.v1.VisionRequest.decode(reader, reader.uint32(), undefined, long + 1);
-                            break;
-                        }
                     case 75: {
                             message.agentOrganize = $root.muster.v1.AgentOrganizeRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
@@ -2714,6 +2743,22 @@ export const muster = $root.muster = (() => {
                         }
                     case 348: {
                             message.deviceRequestInputMonitoring = $root.muster.v1.DeviceRequestInputMonitoringRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 349: {
+                            message.agentHandoff = $root.muster.v1.AgentHandoffRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 350: {
+                            message.ax = $root.muster.v1.AxRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 351: {
+                            message.axAgent = $root.muster.v1.AxAgentRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 352: {
+                            message.agentEndProcess = $root.muster.v1.AgentEndProcessRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -3038,6 +3083,7 @@ export const muster = $root.muster = (() => {
              * @interface IDirectoryListRequest
              * @property {string|null} [path] DirectoryListRequest path
              * @property {boolean|null} [places] DirectoryListRequest places
+             * @property {string|null} [placesProvider] DirectoryListRequest placesProvider
              */
 
             /**
@@ -3072,6 +3118,14 @@ export const muster = $root.muster = (() => {
             DirectoryListRequest.prototype.places = false;
 
             /**
+             * DirectoryListRequest placesProvider.
+             * @member {string} placesProvider
+             * @memberof muster.v1.DirectoryListRequest
+             * @instance
+             */
+            DirectoryListRequest.prototype.placesProvider = "";
+
+            /**
              * Creates a new DirectoryListRequest instance using the specified properties.
              * @function create
              * @memberof muster.v1.DirectoryListRequest
@@ -3103,6 +3157,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.path);
                 if (message.places != null && Object.hasOwnProperty.call(message, "places"))
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.places);
+                if (message.placesProvider != null && Object.hasOwnProperty.call(message, "placesProvider"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.placesProvider);
                 return writer;
             };
 
@@ -3146,6 +3202,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.places = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.placesProvider = reader.string();
                             break;
                         }
                     default:
@@ -3522,6 +3582,159 @@ export const muster = $root.muster = (() => {
             return DirectoryPlace;
         })();
 
+        v1.CreationModel = (function() {
+
+            /**
+             * Properties of a CreationModel.
+             * @memberof muster.v1
+             * @interface ICreationModel
+             * @property {string|null} [name] CreationModel name
+             * @property {Array.<string>|null} [efforts] CreationModel efforts
+             */
+
+            /**
+             * Constructs a new CreationModel.
+             * @memberof muster.v1
+             * @classdesc Represents a CreationModel.
+             * @implements ICreationModel
+             * @constructor
+             * @param {muster.v1.ICreationModel=} [properties] Properties to set
+             */
+            function CreationModel(properties) {
+                this.efforts = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * CreationModel name.
+             * @member {string} name
+             * @memberof muster.v1.CreationModel
+             * @instance
+             */
+            CreationModel.prototype.name = "";
+
+            /**
+             * CreationModel efforts.
+             * @member {Array.<string>} efforts
+             * @memberof muster.v1.CreationModel
+             * @instance
+             */
+            CreationModel.prototype.efforts = $util.emptyArray;
+
+            /**
+             * Creates a new CreationModel instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.CreationModel
+             * @static
+             * @param {muster.v1.ICreationModel=} [properties] Properties to set
+             * @returns {muster.v1.CreationModel} CreationModel instance
+             */
+            CreationModel.create = function create(properties) {
+                return new CreationModel(properties);
+            };
+
+            /**
+             * Encodes the specified CreationModel message. Does not implicitly {@link muster.v1.CreationModel.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.CreationModel
+             * @static
+             * @param {muster.v1.ICreationModel} message CreationModel message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            CreationModel.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.name);
+                if (message.efforts != null && message.efforts.length)
+                    for (let i = 0; i < message.efforts.length; ++i)
+                        writer.uint32(/* id 2, wireType 2 =*/18).string(message.efforts[i]);
+                return writer;
+            };
+
+            /**
+             * Decodes a CreationModel message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.CreationModel
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.CreationModel} CreationModel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            CreationModel.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.CreationModel();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            if (!(message.efforts && message.efforts.length))
+                                message.efforts = [];
+                            message.efforts.push(reader.string());
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for CreationModel
+             * @function getTypeUrl
+             * @memberof muster.v1.CreationModel
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            CreationModel.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.CreationModel";
+            };
+
+            return CreationModel;
+        })();
+
         v1.DirectoryList = (function() {
 
             /**
@@ -3534,6 +3747,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.IDirectoryEntry>|null} [entries] DirectoryList entries
              * @property {boolean|null} [truncated] DirectoryList truncated
              * @property {Array.<muster.v1.IDirectoryPlace>|null} [places] DirectoryList places
+             * @property {Array.<muster.v1.ICreationModel>|null} [creationModels] DirectoryList creationModels
              */
 
             /**
@@ -3547,6 +3761,7 @@ export const muster = $root.muster = (() => {
             function DirectoryList(properties) {
                 this.entries = [];
                 this.places = [];
+                this.creationModels = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -3602,6 +3817,14 @@ export const muster = $root.muster = (() => {
             DirectoryList.prototype.places = $util.emptyArray;
 
             /**
+             * DirectoryList creationModels.
+             * @member {Array.<muster.v1.ICreationModel>} creationModels
+             * @memberof muster.v1.DirectoryList
+             * @instance
+             */
+            DirectoryList.prototype.creationModels = $util.emptyArray;
+
+            /**
              * Creates a new DirectoryList instance using the specified properties.
              * @function create
              * @memberof muster.v1.DirectoryList
@@ -3643,6 +3866,9 @@ export const muster = $root.muster = (() => {
                 if (message.places != null && message.places.length)
                     for (let i = 0; i < message.places.length; ++i)
                         $root.muster.v1.DirectoryPlace.encode(message.places[i], writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
+                if (message.creationModels != null && message.creationModels.length)
+                    for (let i = 0; i < message.creationModels.length; ++i)
+                        $root.muster.v1.CreationModel.encode(message.creationModels[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -3706,6 +3932,12 @@ export const muster = $root.muster = (() => {
                             if (!(message.places && message.places.length))
                                 message.places = [];
                             message.places.push($root.muster.v1.DirectoryPlace.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.creationModels && message.creationModels.length))
+                                message.creationModels = [];
+                            message.creationModels.push($root.muster.v1.CreationModel.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     default:
@@ -4558,7 +4790,6 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IMulticaStatus|null} [multica] Response multica
              * @property {muster.v1.IMulticaPage|null} [multicaPage] Response multicaPage
              * @property {muster.v1.IMulticaService|null} [multicaService] Response multicaService
-             * @property {muster.v1.IVisionStatus|null} [vision] Response vision
              * @property {muster.v1.IVoiceInputStatus|null} [voiceInput] Response voiceInput
              * @property {muster.v1.ITranscript|null} [transcript] Response transcript
              * @property {muster.v1.IDirectoryList|null} [directoryList] Response directoryList
@@ -4568,6 +4799,9 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IAgentDispatchStatus|null} [agentDispatch] Response agentDispatch
              * @property {muster.v1.IDeskStatus|null} [desk] Response desk
              * @property {muster.v1.IMonitorsStatus|null} [monitors] Response monitors
+             * @property {muster.v1.IAgentHandoff|null} [agentHandoff] Response agentHandoff
+             * @property {muster.v1.IAxReply|null} [ax] Response ax
+             * @property {muster.v1.IAxAgentStatus|null} [axAgent] Response axAgent
              */
 
             /**
@@ -4826,14 +5060,6 @@ export const muster = $root.muster = (() => {
             Response.prototype.multicaService = null;
 
             /**
-             * Response vision.
-             * @member {muster.v1.IVisionStatus|null|undefined} vision
-             * @memberof muster.v1.Response
-             * @instance
-             */
-            Response.prototype.vision = null;
-
-            /**
              * Response voiceInput.
              * @member {muster.v1.IVoiceInputStatus|null|undefined} voiceInput
              * @memberof muster.v1.Response
@@ -4905,17 +5131,41 @@ export const muster = $root.muster = (() => {
              */
             Response.prototype.monitors = null;
 
+            /**
+             * Response agentHandoff.
+             * @member {muster.v1.IAgentHandoff|null|undefined} agentHandoff
+             * @memberof muster.v1.Response
+             * @instance
+             */
+            Response.prototype.agentHandoff = null;
+
+            /**
+             * Response ax.
+             * @member {muster.v1.IAxReply|null|undefined} ax
+             * @memberof muster.v1.Response
+             * @instance
+             */
+            Response.prototype.ax = null;
+
+            /**
+             * Response axAgent.
+             * @member {muster.v1.IAxAgentStatus|null|undefined} axAgent
+             * @memberof muster.v1.Response
+             * @instance
+             */
+            Response.prototype.axAgent = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Response resp.
-             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|undefined} resp
+             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent"|undefined} resp
              * @memberof muster.v1.Response
              * @instance
              */
             Object.defineProperty(Response.prototype, "resp", {
-                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "vision", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk", "monitors"]),
+                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk", "monitors", "agentHandoff", "ax", "axAgent"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -5003,8 +5253,6 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.MulticaStatus.encode(message.multica, writer.uint32(/* id 70, wireType 2 =*/562).fork(), q + 1).ldelim();
                 if (message.multicaPage != null && Object.hasOwnProperty.call(message, "multicaPage"))
                     $root.muster.v1.MulticaPage.encode(message.multicaPage, writer.uint32(/* id 71, wireType 2 =*/570).fork(), q + 1).ldelim();
-                if (message.vision != null && Object.hasOwnProperty.call(message, "vision"))
-                    $root.muster.v1.VisionStatus.encode(message.vision, writer.uint32(/* id 74, wireType 2 =*/594).fork(), q + 1).ldelim();
                 if (message.agentScheduler != null && Object.hasOwnProperty.call(message, "agentScheduler"))
                     $root.muster.v1.AgentSchedulerStatus.encode(message.agentScheduler, writer.uint32(/* id 76, wireType 2 =*/610).fork(), q + 1).ldelim();
                 if (message.multicaService != null && Object.hasOwnProperty.call(message, "multicaService"))
@@ -5027,6 +5275,12 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.DeskStatus.encode(message.desk, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
                 if (message.monitors != null && Object.hasOwnProperty.call(message, "monitors"))
                     $root.muster.v1.MonitorsStatus.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
+                if (message.agentHandoff != null && Object.hasOwnProperty.call(message, "agentHandoff"))
+                    $root.muster.v1.AgentHandoff.encode(message.agentHandoff, writer.uint32(/* id 349, wireType 2 =*/2794).fork(), q + 1).ldelim();
+                if (message.ax != null && Object.hasOwnProperty.call(message, "ax"))
+                    $root.muster.v1.AxReply.encode(message.ax, writer.uint32(/* id 350, wireType 2 =*/2802).fork(), q + 1).ldelim();
+                if (message.axAgent != null && Object.hasOwnProperty.call(message, "axAgent"))
+                    $root.muster.v1.AxAgentStatus.encode(message.axAgent, writer.uint32(/* id 351, wireType 2 =*/2810).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -5184,10 +5438,6 @@ export const muster = $root.muster = (() => {
                             message.multicaService = $root.muster.v1.MulticaService.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
-                    case 74: {
-                            message.vision = $root.muster.v1.VisionStatus.decode(reader, reader.uint32(), undefined, long + 1);
-                            break;
-                        }
                     case 340: {
                             message.voiceInput = $root.muster.v1.VoiceInputStatus.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
@@ -5222,6 +5472,18 @@ export const muster = $root.muster = (() => {
                         }
                     case 347: {
                             message.monitors = $root.muster.v1.MonitorsStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 349: {
+                            message.agentHandoff = $root.muster.v1.AgentHandoff.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 350: {
+                            message.ax = $root.muster.v1.AxReply.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 351: {
+                            message.axAgent = $root.muster.v1.AxAgentStatus.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -15914,6 +16176,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [offerNetwork] Policy offerNetwork
              * @property {muster.v1.IServiceGrants|null} [serviceGrants] Policy serviceGrants
              * @property {muster.v1.IDeskPolicy|null} [desk] Policy desk
+             * @property {muster.v1.IStandingUnlock|null} [standing] Policy standing
              */
 
             /**
@@ -16013,6 +16276,14 @@ export const muster = $root.muster = (() => {
              */
             Policy.prototype.desk = null;
 
+            /**
+             * Policy standing.
+             * @member {muster.v1.IStandingUnlock|null|undefined} standing
+             * @memberof muster.v1.Policy
+             * @instance
+             */
+            Policy.prototype.standing = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
@@ -16072,6 +16343,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.ServiceGrants.encode(message.serviceGrants, writer.uint32(/* id 9, wireType 2 =*/74).fork(), q + 1).ldelim();
                 if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
                     $root.muster.v1.DeskPolicy.encode(message.desk, writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
+                if (message.standing != null && Object.hasOwnProperty.call(message, "standing"))
+                    $root.muster.v1.StandingUnlock.encode(message.standing, writer.uint32(/* id 11, wireType 2 =*/90).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -16153,6 +16426,10 @@ export const muster = $root.muster = (() => {
                             message.desk = $root.muster.v1.DeskPolicy.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 11: {
+                            message.standing = $root.muster.v1.StandingUnlock.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -16182,6 +16459,155 @@ export const muster = $root.muster = (() => {
             };
 
             return Policy;
+        })();
+
+        v1.StandingUnlock = (function() {
+
+            /**
+             * Properties of a StandingUnlock.
+             * @memberof muster.v1
+             * @interface IStandingUnlock
+             * @property {boolean|null} [enabled] StandingUnlock enabled
+             * @property {number|null} [delaySeconds] StandingUnlock delaySeconds
+             */
+
+            /**
+             * Constructs a new StandingUnlock.
+             * @memberof muster.v1
+             * @classdesc Represents a StandingUnlock.
+             * @implements IStandingUnlock
+             * @constructor
+             * @param {muster.v1.IStandingUnlock=} [properties] Properties to set
+             */
+            function StandingUnlock(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * StandingUnlock enabled.
+             * @member {boolean} enabled
+             * @memberof muster.v1.StandingUnlock
+             * @instance
+             */
+            StandingUnlock.prototype.enabled = false;
+
+            /**
+             * StandingUnlock delaySeconds.
+             * @member {number} delaySeconds
+             * @memberof muster.v1.StandingUnlock
+             * @instance
+             */
+            StandingUnlock.prototype.delaySeconds = 0;
+
+            /**
+             * Creates a new StandingUnlock instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.StandingUnlock
+             * @static
+             * @param {muster.v1.IStandingUnlock=} [properties] Properties to set
+             * @returns {muster.v1.StandingUnlock} StandingUnlock instance
+             */
+            StandingUnlock.create = function create(properties) {
+                return new StandingUnlock(properties);
+            };
+
+            /**
+             * Encodes the specified StandingUnlock message. Does not implicitly {@link muster.v1.StandingUnlock.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.StandingUnlock
+             * @static
+             * @param {muster.v1.IStandingUnlock} message StandingUnlock message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            StandingUnlock.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.enabled);
+                if (message.delaySeconds != null && Object.hasOwnProperty.call(message, "delaySeconds"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint32(message.delaySeconds);
+                return writer;
+            };
+
+            /**
+             * Decodes a StandingUnlock message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.StandingUnlock
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.StandingUnlock} StandingUnlock
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            StandingUnlock.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.StandingUnlock();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.delaySeconds = reader.uint32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for StandingUnlock
+             * @function getTypeUrl
+             * @memberof muster.v1.StandingUnlock
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            StandingUnlock.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.StandingUnlock";
+            };
+
+            return StandingUnlock;
         })();
 
         v1.ServiceGrants = (function() {
@@ -16975,6 +17401,7 @@ export const muster = $root.muster = (() => {
              * @interface IDeskPolicy
              * @property {boolean|null} [enabled] DeskPolicy enabled
              * @property {boolean|null} [followDeskLocks] DeskPolicy followDeskLocks
+             * @property {string|null} [lockSource] DeskPolicy lockSource
              * @property {boolean|null} [allowRelay] DeskPolicy allowRelay
              * @property {Array.<muster.v1.IDeskGrant>|null} [grants] DeskPolicy grants
              * @property {string|null} [stoppedReason] DeskPolicy stoppedReason
@@ -17014,6 +17441,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             DeskPolicy.prototype.followDeskLocks = false;
+
+            /**
+             * DeskPolicy lockSource.
+             * @member {string} lockSource
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.lockSource = "";
 
             /**
              * DeskPolicy allowRelay.
@@ -17108,6 +17543,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message["interface"]);
                 if (message.clipboardNotice != null && Object.hasOwnProperty.call(message, "clipboardNotice"))
                     writer.uint32(/* id 9, wireType 0 =*/72).bool(message.clipboardNotice);
+                if (message.lockSource != null && Object.hasOwnProperty.call(message, "lockSource"))
+                    writer.uint32(/* id 10, wireType 2 =*/82).string(message.lockSource);
                 return writer;
             };
 
@@ -17151,6 +17588,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.followDeskLocks = reader.bool();
+                            break;
+                        }
+                    case 10: {
+                            message.lockSource = reader.string();
                             break;
                         }
                     case 3: {
@@ -17888,6 +18329,7 @@ export const muster = $root.muster = (() => {
              * @memberof muster.v1
              * @interface IDeskOptions
              * @property {boolean|null} [followDeskLocks] DeskOptions followDeskLocks
+             * @property {string|null} [lockSource] DeskOptions lockSource
              * @property {boolean|null} [allowRelay] DeskOptions allowRelay
              * @property {string|null} ["interface"] DeskOptions interface
              */
@@ -17916,6 +18358,14 @@ export const muster = $root.muster = (() => {
             DeskOptions.prototype.followDeskLocks = null;
 
             /**
+             * DeskOptions lockSource.
+             * @member {string|null|undefined} lockSource
+             * @memberof muster.v1.DeskOptions
+             * @instance
+             */
+            DeskOptions.prototype.lockSource = null;
+
+            /**
              * DeskOptions allowRelay.
              * @member {boolean|null|undefined} allowRelay
              * @memberof muster.v1.DeskOptions
@@ -17937,6 +18387,12 @@ export const muster = $root.muster = (() => {
             // Virtual OneOf for proto3 optional field
             Object.defineProperty(DeskOptions.prototype, "_followDeskLocks", {
                 get: $util.oneOfGetter($oneOfFields = ["followDeskLocks"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(DeskOptions.prototype, "_lockSource", {
+                get: $util.oneOfGetter($oneOfFields = ["lockSource"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -17986,6 +18442,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.allowRelay);
                 if (message["interface"] != null && Object.hasOwnProperty.call(message, "interface"))
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message["interface"]);
+                if (message.lockSource != null && Object.hasOwnProperty.call(message, "lockSource"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.lockSource);
                 return writer;
             };
 
@@ -18025,6 +18483,10 @@ export const muster = $root.muster = (() => {
                     switch (tag >>> 3) {
                     case 1: {
                             message.followDeskLocks = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.lockSource = reader.string();
                             break;
                         }
                     case 2: {
@@ -26866,6 +27328,7 @@ export const muster = $root.muster = (() => {
              * @property {number|Long|null} [lastTurnUnix] AgentSession lastTurnUnix
              * @property {muster.v1.ITurnProgress|null} [turnProgress] AgentSession turnProgress
              * @property {string|null} [composerSuggestionState] AgentSession composerSuggestionState
+             * @property {boolean|null} [processEndable] AgentSession processEndable
              */
 
             /**
@@ -27142,6 +27605,14 @@ export const muster = $root.muster = (() => {
             AgentSession.prototype.composerSuggestionState = "";
 
             /**
+             * AgentSession processEndable.
+             * @member {boolean} processEndable
+             * @memberof muster.v1.AgentSession
+             * @instance
+             */
+            AgentSession.prototype.processEndable = false;
+
+            /**
              * Creates a new AgentSession instance using the specified properties.
              * @function create
              * @memberof muster.v1.AgentSession
@@ -27235,6 +27706,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.TurnProgress.encode(message.turnProgress, writer.uint32(/* id 31, wireType 2 =*/250).fork(), q + 1).ldelim();
                 if (message.composerSuggestionState != null && Object.hasOwnProperty.call(message, "composerSuggestionState"))
                     writer.uint32(/* id 32, wireType 2 =*/258).string(message.composerSuggestionState);
+                if (message.processEndable != null && Object.hasOwnProperty.call(message, "processEndable"))
+                    writer.uint32(/* id 33, wireType 0 =*/264).bool(message.processEndable);
                 return writer;
             };
 
@@ -27402,6 +27875,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 32: {
                             message.composerSuggestionState = reader.string();
+                            break;
+                        }
+                    case 33: {
+                            message.processEndable = reader.bool();
                             break;
                         }
                     default:
@@ -29015,6 +29492,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [toolCallId] AgentMessage toolCallId
              * @property {string|null} [toolStatus] AgentMessage toolStatus
              * @property {Array.<muster.v1.IInteractionQuestion>|null} [questions] AgentMessage questions
+             * @property {Array.<Uint8Array>|null} [imageSha256] AgentMessage imageSha256
              * @property {Array.<Uint8Array>|null} [previewJpegs] AgentMessage previewJpegs
              * @property {muster.v1.IAgentWorkSpan|null} [work] AgentMessage work
              * @property {muster.v1.IDisplayText|null} [textText] AgentMessage textText
@@ -29030,6 +29508,7 @@ export const muster = $root.muster = (() => {
              */
             function AgentMessage(properties) {
                 this.questions = [];
+                this.imageSha256 = [];
                 this.previewJpegs = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
@@ -29126,6 +29605,14 @@ export const muster = $root.muster = (() => {
             AgentMessage.prototype.questions = $util.emptyArray;
 
             /**
+             * AgentMessage imageSha256.
+             * @member {Array.<Uint8Array>} imageSha256
+             * @memberof muster.v1.AgentMessage
+             * @instance
+             */
+            AgentMessage.prototype.imageSha256 = $util.emptyArray;
+
+            /**
              * AgentMessage previewJpegs.
              * @member {Array.<Uint8Array>} previewJpegs
              * @memberof muster.v1.AgentMessage
@@ -29205,6 +29692,9 @@ export const muster = $root.muster = (() => {
                 if (message.questions != null && message.questions.length)
                     for (let i = 0; i < message.questions.length; ++i)
                         $root.muster.v1.InteractionQuestion.encode(message.questions[i], writer.uint32(/* id 13, wireType 2 =*/106).fork(), q + 1).ldelim();
+                if (message.imageSha256 != null && message.imageSha256.length)
+                    for (let i = 0; i < message.imageSha256.length; ++i)
+                        writer.uint32(/* id 14, wireType 2 =*/114).bytes(message.imageSha256[i]);
                 if (message.textText != null && Object.hasOwnProperty.call(message, "textText"))
                     $root.muster.v1.DisplayText.encode(message.textText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
@@ -29288,6 +29778,12 @@ export const muster = $root.muster = (() => {
                             if (!(message.questions && message.questions.length))
                                 message.questions = [];
                             message.questions.push($root.muster.v1.InteractionQuestion.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 14: {
+                            if (!(message.imageSha256 && message.imageSha256.length))
+                                message.imageSha256 = [];
+                            message.imageSha256.push(reader.bytes());
                             break;
                         }
                     case 12: {
@@ -30415,12 +30911,192 @@ export const muster = $root.muster = (() => {
             return TurnFileChange;
         })();
 
+        v1.TranscriptImage = (function() {
+
+            /**
+             * Properties of a TranscriptImage.
+             * @memberof muster.v1
+             * @interface ITranscriptImage
+             * @property {string|null} [messageId] TranscriptImage messageId
+             * @property {number|null} [index] TranscriptImage index
+             * @property {Uint8Array|null} [sha256] TranscriptImage sha256
+             * @property {number|null} [offset] TranscriptImage offset
+             */
+
+            /**
+             * Constructs a new TranscriptImage.
+             * @memberof muster.v1
+             * @classdesc Represents a TranscriptImage.
+             * @implements ITranscriptImage
+             * @constructor
+             * @param {muster.v1.ITranscriptImage=} [properties] Properties to set
+             */
+            function TranscriptImage(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * TranscriptImage messageId.
+             * @member {string} messageId
+             * @memberof muster.v1.TranscriptImage
+             * @instance
+             */
+            TranscriptImage.prototype.messageId = "";
+
+            /**
+             * TranscriptImage index.
+             * @member {number} index
+             * @memberof muster.v1.TranscriptImage
+             * @instance
+             */
+            TranscriptImage.prototype.index = 0;
+
+            /**
+             * TranscriptImage sha256.
+             * @member {Uint8Array} sha256
+             * @memberof muster.v1.TranscriptImage
+             * @instance
+             */
+            TranscriptImage.prototype.sha256 = $util.newBuffer([]);
+
+            /**
+             * TranscriptImage offset.
+             * @member {number} offset
+             * @memberof muster.v1.TranscriptImage
+             * @instance
+             */
+            TranscriptImage.prototype.offset = 0;
+
+            /**
+             * Creates a new TranscriptImage instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.TranscriptImage
+             * @static
+             * @param {muster.v1.ITranscriptImage=} [properties] Properties to set
+             * @returns {muster.v1.TranscriptImage} TranscriptImage instance
+             */
+            TranscriptImage.create = function create(properties) {
+                return new TranscriptImage(properties);
+            };
+
+            /**
+             * Encodes the specified TranscriptImage message. Does not implicitly {@link muster.v1.TranscriptImage.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.TranscriptImage
+             * @static
+             * @param {muster.v1.ITranscriptImage} message TranscriptImage message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            TranscriptImage.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.messageId != null && Object.hasOwnProperty.call(message, "messageId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.messageId);
+                if (message.index != null && Object.hasOwnProperty.call(message, "index"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint32(message.index);
+                if (message.sha256 != null && Object.hasOwnProperty.call(message, "sha256"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).bytes(message.sha256);
+                if (message.offset != null && Object.hasOwnProperty.call(message, "offset"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint32(message.offset);
+                return writer;
+            };
+
+            /**
+             * Decodes a TranscriptImage message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.TranscriptImage
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.TranscriptImage} TranscriptImage
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            TranscriptImage.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.TranscriptImage();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.messageId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.index = reader.uint32();
+                            break;
+                        }
+                    case 3: {
+                            message.sha256 = reader.bytes();
+                            break;
+                        }
+                    case 4: {
+                            message.offset = reader.uint32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for TranscriptImage
+             * @function getTypeUrl
+             * @memberof muster.v1.TranscriptImage
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            TranscriptImage.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.TranscriptImage";
+            };
+
+            return TranscriptImage;
+        })();
+
         v1.AgentMessagesRequest = (function() {
 
             /**
              * Properties of an AgentMessagesRequest.
              * @memberof muster.v1
              * @interface IAgentMessagesRequest
+             * @property {muster.v1.ITranscriptImage|null} [image] AgentMessagesRequest image
              * @property {string|null} [session] AgentMessagesRequest session
              * @property {number|null} [tail] AgentMessagesRequest tail
              * @property {string|null} [beforeId] AgentMessagesRequest beforeId
@@ -30447,6 +31123,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * AgentMessagesRequest image.
+             * @member {muster.v1.ITranscriptImage|null|undefined} image
+             * @memberof muster.v1.AgentMessagesRequest
+             * @instance
+             */
+            AgentMessagesRequest.prototype.image = null;
 
             /**
              * AgentMessagesRequest session.
@@ -30576,6 +31260,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 9, wireType 2 =*/74).string(message.workId);
                 if (message.workHash != null && Object.hasOwnProperty.call(message, "workHash"))
                     writer.uint32(/* id 10, wireType 2 =*/82).bytes(message.workHash);
+                if (message.image != null && Object.hasOwnProperty.call(message, "image"))
+                    $root.muster.v1.TranscriptImage.encode(message.image, writer.uint32(/* id 11, wireType 2 =*/90).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -30613,6 +31299,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 11: {
+                            message.image = $root.muster.v1.TranscriptImage.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     case 1: {
                             message.session = reader.string();
                             break;
@@ -32999,6 +33689,155 @@ export const muster = $root.muster = (() => {
             };
 
             return AgentInterruptRequest;
+        })();
+
+        v1.AgentEndProcessRequest = (function() {
+
+            /**
+             * Properties of an AgentEndProcessRequest.
+             * @memberof muster.v1
+             * @interface IAgentEndProcessRequest
+             * @property {string|null} [opId] AgentEndProcessRequest opId
+             * @property {string|null} [session] AgentEndProcessRequest session
+             */
+
+            /**
+             * Constructs a new AgentEndProcessRequest.
+             * @memberof muster.v1
+             * @classdesc Represents an AgentEndProcessRequest.
+             * @implements IAgentEndProcessRequest
+             * @constructor
+             * @param {muster.v1.IAgentEndProcessRequest=} [properties] Properties to set
+             */
+            function AgentEndProcessRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AgentEndProcessRequest opId.
+             * @member {string} opId
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @instance
+             */
+            AgentEndProcessRequest.prototype.opId = "";
+
+            /**
+             * AgentEndProcessRequest session.
+             * @member {string} session
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @instance
+             */
+            AgentEndProcessRequest.prototype.session = "";
+
+            /**
+             * Creates a new AgentEndProcessRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @static
+             * @param {muster.v1.IAgentEndProcessRequest=} [properties] Properties to set
+             * @returns {muster.v1.AgentEndProcessRequest} AgentEndProcessRequest instance
+             */
+            AgentEndProcessRequest.create = function create(properties) {
+                return new AgentEndProcessRequest(properties);
+            };
+
+            /**
+             * Encodes the specified AgentEndProcessRequest message. Does not implicitly {@link muster.v1.AgentEndProcessRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @static
+             * @param {muster.v1.IAgentEndProcessRequest} message AgentEndProcessRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AgentEndProcessRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.opId != null && Object.hasOwnProperty.call(message, "opId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.opId);
+                if (message.session != null && Object.hasOwnProperty.call(message, "session"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.session);
+                return writer;
+            };
+
+            /**
+             * Decodes an AgentEndProcessRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AgentEndProcessRequest} AgentEndProcessRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AgentEndProcessRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AgentEndProcessRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.opId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.session = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AgentEndProcessRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AgentEndProcessRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AgentEndProcessRequest";
+            };
+
+            return AgentEndProcessRequest;
         })();
 
         v1.AgentFilesRequest = (function() {
@@ -42807,6 +43646,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [prompt] AgentNativeCreateRequest prompt
              * @property {string|null} [model] AgentNativeCreateRequest model
              * @property {string|null} [effort] AgentNativeCreateRequest effort
+             * @property {string|null} [orcaAgent] AgentNativeCreateRequest orcaAgent
              */
 
             /**
@@ -42873,6 +43713,14 @@ export const muster = $root.muster = (() => {
             AgentNativeCreateRequest.prototype.effort = "";
 
             /**
+             * AgentNativeCreateRequest orcaAgent.
+             * @member {string} orcaAgent
+             * @memberof muster.v1.AgentNativeCreateRequest
+             * @instance
+             */
+            AgentNativeCreateRequest.prototype.orcaAgent = "";
+
+            /**
              * Creates a new AgentNativeCreateRequest instance using the specified properties.
              * @function create
              * @memberof muster.v1.AgentNativeCreateRequest
@@ -42912,6 +43760,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
                 if (message.effort != null && Object.hasOwnProperty.call(message, "effort"))
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.effort);
+                if (message.orcaAgent != null && Object.hasOwnProperty.call(message, "orcaAgent"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.orcaAgent);
                 return writer;
             };
 
@@ -42973,6 +43823,10 @@ export const muster = $root.muster = (() => {
                             message.effort = reader.string();
                             break;
                         }
+                    case 7: {
+                            message.orcaAgent = reader.string();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -43004,29 +43858,30 @@ export const muster = $root.muster = (() => {
             return AgentNativeCreateRequest;
         })();
 
-        v1.VisionRequest = (function() {
+        v1.AxRequest = (function() {
 
             /**
-             * Properties of a VisionRequest.
+             * Properties of an AxRequest.
              * @memberof muster.v1
-             * @interface IVisionRequest
-             * @property {muster.v1.VisionRequest.Action|null} [action] VisionRequest action
-             * @property {boolean|null} [enabled] VisionRequest enabled
-             * @property {string|null} [apiFormat] VisionRequest apiFormat
-             * @property {string|null} [baseUrl] VisionRequest baseUrl
-             * @property {string|null} [model] VisionRequest model
-             * @property {string|null} [apiKey] VisionRequest apiKey
+             * @interface IAxRequest
+             * @property {muster.v1.AxRequest.Verb|null} [verb] AxRequest verb
+             * @property {string|null} [app] AxRequest app
+             * @property {string|null} [ref] AxRequest ref
+             * @property {string|null} [text] AxRequest text
+             * @property {string|null} [key] AxRequest key
+             * @property {number|null} [maxNodes] AxRequest maxNodes
+             * @property {string|null} [opId] AxRequest opId
              */
 
             /**
-             * Constructs a new VisionRequest.
+             * Constructs a new AxRequest.
              * @memberof muster.v1
-             * @classdesc Represents a VisionRequest.
-             * @implements IVisionRequest
+             * @classdesc Represents an AxRequest.
+             * @implements IAxRequest
              * @constructor
-             * @param {muster.v1.IVisionRequest=} [properties] Properties to set
+             * @param {muster.v1.IAxRequest=} [properties] Properties to set
              */
-            function VisionRequest(properties) {
+            function AxRequest(properties) {
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -43034,108 +43889,118 @@ export const muster = $root.muster = (() => {
             }
 
             /**
-             * VisionRequest action.
-             * @member {muster.v1.VisionRequest.Action} action
-             * @memberof muster.v1.VisionRequest
+             * AxRequest verb.
+             * @member {muster.v1.AxRequest.Verb} verb
+             * @memberof muster.v1.AxRequest
              * @instance
              */
-            VisionRequest.prototype.action = 0;
+            AxRequest.prototype.verb = 0;
 
             /**
-             * VisionRequest enabled.
-             * @member {boolean} enabled
-             * @memberof muster.v1.VisionRequest
+             * AxRequest app.
+             * @member {string} app
+             * @memberof muster.v1.AxRequest
              * @instance
              */
-            VisionRequest.prototype.enabled = false;
+            AxRequest.prototype.app = "";
 
             /**
-             * VisionRequest apiFormat.
-             * @member {string} apiFormat
-             * @memberof muster.v1.VisionRequest
+             * AxRequest ref.
+             * @member {string} ref
+             * @memberof muster.v1.AxRequest
              * @instance
              */
-            VisionRequest.prototype.apiFormat = "";
+            AxRequest.prototype.ref = "";
 
             /**
-             * VisionRequest baseUrl.
-             * @member {string} baseUrl
-             * @memberof muster.v1.VisionRequest
+             * AxRequest text.
+             * @member {string} text
+             * @memberof muster.v1.AxRequest
              * @instance
              */
-            VisionRequest.prototype.baseUrl = "";
+            AxRequest.prototype.text = "";
 
             /**
-             * VisionRequest model.
-             * @member {string} model
-             * @memberof muster.v1.VisionRequest
+             * AxRequest key.
+             * @member {string} key
+             * @memberof muster.v1.AxRequest
              * @instance
              */
-            VisionRequest.prototype.model = "";
+            AxRequest.prototype.key = "";
 
             /**
-             * VisionRequest apiKey.
-             * @member {string} apiKey
-             * @memberof muster.v1.VisionRequest
+             * AxRequest maxNodes.
+             * @member {number} maxNodes
+             * @memberof muster.v1.AxRequest
              * @instance
              */
-            VisionRequest.prototype.apiKey = "";
+            AxRequest.prototype.maxNodes = 0;
 
             /**
-             * Creates a new VisionRequest instance using the specified properties.
+             * AxRequest opId.
+             * @member {string} opId
+             * @memberof muster.v1.AxRequest
+             * @instance
+             */
+            AxRequest.prototype.opId = "";
+
+            /**
+             * Creates a new AxRequest instance using the specified properties.
              * @function create
-             * @memberof muster.v1.VisionRequest
+             * @memberof muster.v1.AxRequest
              * @static
-             * @param {muster.v1.IVisionRequest=} [properties] Properties to set
-             * @returns {muster.v1.VisionRequest} VisionRequest instance
+             * @param {muster.v1.IAxRequest=} [properties] Properties to set
+             * @returns {muster.v1.AxRequest} AxRequest instance
              */
-            VisionRequest.create = function create(properties) {
-                return new VisionRequest(properties);
+            AxRequest.create = function create(properties) {
+                return new AxRequest(properties);
             };
 
             /**
-             * Encodes the specified VisionRequest message. Does not implicitly {@link muster.v1.VisionRequest.verify|verify} messages.
+             * Encodes the specified AxRequest message. Does not implicitly {@link muster.v1.AxRequest.verify|verify} messages.
              * @function encode
-             * @memberof muster.v1.VisionRequest
+             * @memberof muster.v1.AxRequest
              * @static
-             * @param {muster.v1.IVisionRequest} message VisionRequest message or plain object to encode
+             * @param {muster.v1.IAxRequest} message AxRequest message or plain object to encode
              * @param {$protobuf.Writer} [writer] Writer to encode to
              * @returns {$protobuf.Writer} Writer
              */
-            VisionRequest.encode = function encode(message, writer, q) {
+            AxRequest.encode = function encode(message, writer, q) {
                 if (!writer)
                     writer = $Writer.create();
                 if (q === undefined)
                     q = 0;
                 if (q > $util.recursionLimit)
                     throw Error("max depth exceeded");
-                if (message.action != null && Object.hasOwnProperty.call(message, "action"))
-                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.action);
-                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
-                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.enabled);
-                if (message.apiFormat != null && Object.hasOwnProperty.call(message, "apiFormat"))
-                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.apiFormat);
-                if (message.baseUrl != null && Object.hasOwnProperty.call(message, "baseUrl"))
-                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.baseUrl);
-                if (message.model != null && Object.hasOwnProperty.call(message, "model"))
-                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
-                if (message.apiKey != null && Object.hasOwnProperty.call(message, "apiKey"))
-                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.apiKey);
+                if (message.verb != null && Object.hasOwnProperty.call(message, "verb"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.verb);
+                if (message.app != null && Object.hasOwnProperty.call(message, "app"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.app);
+                if (message.ref != null && Object.hasOwnProperty.call(message, "ref"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.ref);
+                if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.text);
+                if (message.key != null && Object.hasOwnProperty.call(message, "key"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.key);
+                if (message.maxNodes != null && Object.hasOwnProperty.call(message, "maxNodes"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).uint32(message.maxNodes);
+                if (message.opId != null && Object.hasOwnProperty.call(message, "opId"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.opId);
                 return writer;
             };
 
             /**
-             * Decodes a VisionRequest message from the specified reader or buffer.
+             * Decodes an AxRequest message from the specified reader or buffer.
              * @function decode
-             * @memberof muster.v1.VisionRequest
+             * @memberof muster.v1.AxRequest
              * @static
              * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
              * @param {number} [length] Message length if known beforehand
-             * @returns {muster.v1.VisionRequest} VisionRequest
+             * @returns {muster.v1.AxRequest} AxRequest
              * @throws {Error} If the payload is not a reader or valid buffer
              * @throws {$protobuf.util.ProtocolError} If required fields are missing
              */
-            VisionRequest.decode = function decode(reader, length, error, long) {
+            AxRequest.decode = function decode(reader, length, error, long) {
                 if (!(reader instanceof $Reader))
                     reader = $Reader.create(reader);
                 if (long === undefined)
@@ -43152,7 +44017,1506 @@ export const muster = $root.muster = (() => {
                     length = reader.len;
                     reader.len = end;
                 }
-                message = new $root.muster.v1.VisionRequest();
+                message = new $root.muster.v1.AxRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.verb = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.app = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.ref = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.text = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.key = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.maxNodes = reader.uint32();
+                            break;
+                        }
+                    case 7: {
+                            message.opId = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.AxRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxRequest";
+            };
+
+            /**
+             * Verb enum.
+             * @name muster.v1.AxRequest.Verb
+             * @enum {number}
+             * @property {number} APPS=0 APPS value
+             * @property {number} SNAPSHOT=1 SNAPSHOT value
+             * @property {number} PRESS=2 PRESS value
+             * @property {number} FOCUS=3 FOCUS value
+             * @property {number} SET_VALUE=4 SET_VALUE value
+             * @property {number} KEY=5 KEY value
+             */
+            AxRequest.Verb = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "APPS"] = 0;
+                values[valuesById[1] = "SNAPSHOT"] = 1;
+                values[valuesById[2] = "PRESS"] = 2;
+                values[valuesById[3] = "FOCUS"] = 3;
+                values[valuesById[4] = "SET_VALUE"] = 4;
+                values[valuesById[5] = "KEY"] = 5;
+                return values;
+            })();
+
+            return AxRequest;
+        })();
+
+        v1.AxApp = (function() {
+
+            /**
+             * Properties of an AxApp.
+             * @memberof muster.v1
+             * @interface IAxApp
+             * @property {number|null} [pid] AxApp pid
+             * @property {string|null} [bundleId] AxApp bundleId
+             * @property {string|null} [name] AxApp name
+             * @property {boolean|null} [frontmost] AxApp frontmost
+             * @property {boolean|null} [allowed] AxApp allowed
+             * @property {string|null} [refused] AxApp refused
+             * @property {muster.v1.IDisplayText|null} [refusedText] AxApp refusedText
+             */
+
+            /**
+             * Constructs a new AxApp.
+             * @memberof muster.v1
+             * @classdesc Represents an AxApp.
+             * @implements IAxApp
+             * @constructor
+             * @param {muster.v1.IAxApp=} [properties] Properties to set
+             */
+            function AxApp(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxApp pid.
+             * @member {number} pid
+             * @memberof muster.v1.AxApp
+             * @instance
+             */
+            AxApp.prototype.pid = 0;
+
+            /**
+             * AxApp bundleId.
+             * @member {string} bundleId
+             * @memberof muster.v1.AxApp
+             * @instance
+             */
+            AxApp.prototype.bundleId = "";
+
+            /**
+             * AxApp name.
+             * @member {string} name
+             * @memberof muster.v1.AxApp
+             * @instance
+             */
+            AxApp.prototype.name = "";
+
+            /**
+             * AxApp frontmost.
+             * @member {boolean} frontmost
+             * @memberof muster.v1.AxApp
+             * @instance
+             */
+            AxApp.prototype.frontmost = false;
+
+            /**
+             * AxApp allowed.
+             * @member {boolean} allowed
+             * @memberof muster.v1.AxApp
+             * @instance
+             */
+            AxApp.prototype.allowed = false;
+
+            /**
+             * AxApp refused.
+             * @member {string} refused
+             * @memberof muster.v1.AxApp
+             * @instance
+             */
+            AxApp.prototype.refused = "";
+
+            /**
+             * AxApp refusedText.
+             * @member {muster.v1.IDisplayText|null|undefined} refusedText
+             * @memberof muster.v1.AxApp
+             * @instance
+             */
+            AxApp.prototype.refusedText = null;
+
+            /**
+             * Creates a new AxApp instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxApp
+             * @static
+             * @param {muster.v1.IAxApp=} [properties] Properties to set
+             * @returns {muster.v1.AxApp} AxApp instance
+             */
+            AxApp.create = function create(properties) {
+                return new AxApp(properties);
+            };
+
+            /**
+             * Encodes the specified AxApp message. Does not implicitly {@link muster.v1.AxApp.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxApp
+             * @static
+             * @param {muster.v1.IAxApp} message AxApp message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxApp.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.pid != null && Object.hasOwnProperty.call(message, "pid"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint32(message.pid);
+                if (message.bundleId != null && Object.hasOwnProperty.call(message, "bundleId"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.bundleId);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.name);
+                if (message.frontmost != null && Object.hasOwnProperty.call(message, "frontmost"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.frontmost);
+                if (message.allowed != null && Object.hasOwnProperty.call(message, "allowed"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.allowed);
+                if (message.refused != null && Object.hasOwnProperty.call(message, "refused"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.refused);
+                if (message.refusedText != null && Object.hasOwnProperty.call(message, "refusedText"))
+                    $root.muster.v1.DisplayText.encode(message.refusedText, writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes an AxApp message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxApp
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxApp} AxApp
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxApp.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxApp();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.pid = reader.uint32();
+                            break;
+                        }
+                    case 2: {
+                            message.bundleId = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.frontmost = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.allowed = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            message.refused = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.refusedText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxApp
+             * @function getTypeUrl
+             * @memberof muster.v1.AxApp
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxApp.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxApp";
+            };
+
+            return AxApp;
+        })();
+
+        v1.AxNode = (function() {
+
+            /**
+             * Properties of an AxNode.
+             * @memberof muster.v1
+             * @interface IAxNode
+             * @property {string|null} [ref] AxNode ref
+             * @property {number|null} [depth] AxNode depth
+             * @property {string|null} [role] AxNode role
+             * @property {string|null} [subrole] AxNode subrole
+             * @property {string|null} [title] AxNode title
+             * @property {string|null} [description] AxNode description
+             * @property {string|null} [value] AxNode value
+             * @property {string|null} [identifier] AxNode identifier
+             * @property {string|null} [placeholder] AxNode placeholder
+             * @property {boolean|null} [enabled] AxNode enabled
+             * @property {boolean|null} [focused] AxNode focused
+             * @property {boolean|null} [selected] AxNode selected
+             * @property {Array.<string>|null} [actions] AxNode actions
+             * @property {boolean|null} [secure] AxNode secure
+             * @property {boolean|null} [valueSettable] AxNode valueSettable
+             */
+
+            /**
+             * Constructs a new AxNode.
+             * @memberof muster.v1
+             * @classdesc Represents an AxNode.
+             * @implements IAxNode
+             * @constructor
+             * @param {muster.v1.IAxNode=} [properties] Properties to set
+             */
+            function AxNode(properties) {
+                this.actions = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxNode ref.
+             * @member {string} ref
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.ref = "";
+
+            /**
+             * AxNode depth.
+             * @member {number} depth
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.depth = 0;
+
+            /**
+             * AxNode role.
+             * @member {string} role
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.role = "";
+
+            /**
+             * AxNode subrole.
+             * @member {string} subrole
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.subrole = "";
+
+            /**
+             * AxNode title.
+             * @member {string} title
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.title = "";
+
+            /**
+             * AxNode description.
+             * @member {string} description
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.description = "";
+
+            /**
+             * AxNode value.
+             * @member {string} value
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.value = "";
+
+            /**
+             * AxNode identifier.
+             * @member {string} identifier
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.identifier = "";
+
+            /**
+             * AxNode placeholder.
+             * @member {string} placeholder
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.placeholder = "";
+
+            /**
+             * AxNode enabled.
+             * @member {boolean} enabled
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.enabled = false;
+
+            /**
+             * AxNode focused.
+             * @member {boolean} focused
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.focused = false;
+
+            /**
+             * AxNode selected.
+             * @member {boolean} selected
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.selected = false;
+
+            /**
+             * AxNode actions.
+             * @member {Array.<string>} actions
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.actions = $util.emptyArray;
+
+            /**
+             * AxNode secure.
+             * @member {boolean} secure
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.secure = false;
+
+            /**
+             * AxNode valueSettable.
+             * @member {boolean} valueSettable
+             * @memberof muster.v1.AxNode
+             * @instance
+             */
+            AxNode.prototype.valueSettable = false;
+
+            /**
+             * Creates a new AxNode instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxNode
+             * @static
+             * @param {muster.v1.IAxNode=} [properties] Properties to set
+             * @returns {muster.v1.AxNode} AxNode instance
+             */
+            AxNode.create = function create(properties) {
+                return new AxNode(properties);
+            };
+
+            /**
+             * Encodes the specified AxNode message. Does not implicitly {@link muster.v1.AxNode.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxNode
+             * @static
+             * @param {muster.v1.IAxNode} message AxNode message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxNode.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.ref != null && Object.hasOwnProperty.call(message, "ref"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.ref);
+                if (message.depth != null && Object.hasOwnProperty.call(message, "depth"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint32(message.depth);
+                if (message.role != null && Object.hasOwnProperty.call(message, "role"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.role);
+                if (message.subrole != null && Object.hasOwnProperty.call(message, "subrole"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.subrole);
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.title);
+                if (message.description != null && Object.hasOwnProperty.call(message, "description"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.description);
+                if (message.value != null && Object.hasOwnProperty.call(message, "value"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.value);
+                if (message.identifier != null && Object.hasOwnProperty.call(message, "identifier"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.identifier);
+                if (message.placeholder != null && Object.hasOwnProperty.call(message, "placeholder"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.placeholder);
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.enabled);
+                if (message.focused != null && Object.hasOwnProperty.call(message, "focused"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).bool(message.focused);
+                if (message.selected != null && Object.hasOwnProperty.call(message, "selected"))
+                    writer.uint32(/* id 12, wireType 0 =*/96).bool(message.selected);
+                if (message.actions != null && message.actions.length)
+                    for (let i = 0; i < message.actions.length; ++i)
+                        writer.uint32(/* id 13, wireType 2 =*/106).string(message.actions[i]);
+                if (message.secure != null && Object.hasOwnProperty.call(message, "secure"))
+                    writer.uint32(/* id 14, wireType 0 =*/112).bool(message.secure);
+                if (message.valueSettable != null && Object.hasOwnProperty.call(message, "valueSettable"))
+                    writer.uint32(/* id 15, wireType 0 =*/120).bool(message.valueSettable);
+                return writer;
+            };
+
+            /**
+             * Decodes an AxNode message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxNode
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxNode} AxNode
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxNode.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxNode();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.ref = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.depth = reader.uint32();
+                            break;
+                        }
+                    case 3: {
+                            message.role = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.subrole = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.title = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.description = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.value = reader.string();
+                            break;
+                        }
+                    case 8: {
+                            message.identifier = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.placeholder = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    case 11: {
+                            message.focused = reader.bool();
+                            break;
+                        }
+                    case 12: {
+                            message.selected = reader.bool();
+                            break;
+                        }
+                    case 13: {
+                            if (!(message.actions && message.actions.length))
+                                message.actions = [];
+                            message.actions.push(reader.string());
+                            break;
+                        }
+                    case 14: {
+                            message.secure = reader.bool();
+                            break;
+                        }
+                    case 15: {
+                            message.valueSettable = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxNode
+             * @function getTypeUrl
+             * @memberof muster.v1.AxNode
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxNode.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxNode";
+            };
+
+            return AxNode;
+        })();
+
+        v1.AxSnapshot = (function() {
+
+            /**
+             * Properties of an AxSnapshot.
+             * @memberof muster.v1
+             * @interface IAxSnapshot
+             * @property {number|null} [pid] AxSnapshot pid
+             * @property {string|null} [bundleId] AxSnapshot bundleId
+             * @property {string|null} [capture] AxSnapshot capture
+             * @property {string|null} [window] AxSnapshot window
+             * @property {Array.<muster.v1.IAxNode>|null} [nodes] AxSnapshot nodes
+             * @property {boolean|null} [complete] AxSnapshot complete
+             */
+
+            /**
+             * Constructs a new AxSnapshot.
+             * @memberof muster.v1
+             * @classdesc Represents an AxSnapshot.
+             * @implements IAxSnapshot
+             * @constructor
+             * @param {muster.v1.IAxSnapshot=} [properties] Properties to set
+             */
+            function AxSnapshot(properties) {
+                this.nodes = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxSnapshot pid.
+             * @member {number} pid
+             * @memberof muster.v1.AxSnapshot
+             * @instance
+             */
+            AxSnapshot.prototype.pid = 0;
+
+            /**
+             * AxSnapshot bundleId.
+             * @member {string} bundleId
+             * @memberof muster.v1.AxSnapshot
+             * @instance
+             */
+            AxSnapshot.prototype.bundleId = "";
+
+            /**
+             * AxSnapshot capture.
+             * @member {string} capture
+             * @memberof muster.v1.AxSnapshot
+             * @instance
+             */
+            AxSnapshot.prototype.capture = "";
+
+            /**
+             * AxSnapshot window.
+             * @member {string} window
+             * @memberof muster.v1.AxSnapshot
+             * @instance
+             */
+            AxSnapshot.prototype.window = "";
+
+            /**
+             * AxSnapshot nodes.
+             * @member {Array.<muster.v1.IAxNode>} nodes
+             * @memberof muster.v1.AxSnapshot
+             * @instance
+             */
+            AxSnapshot.prototype.nodes = $util.emptyArray;
+
+            /**
+             * AxSnapshot complete.
+             * @member {boolean} complete
+             * @memberof muster.v1.AxSnapshot
+             * @instance
+             */
+            AxSnapshot.prototype.complete = false;
+
+            /**
+             * Creates a new AxSnapshot instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxSnapshot
+             * @static
+             * @param {muster.v1.IAxSnapshot=} [properties] Properties to set
+             * @returns {muster.v1.AxSnapshot} AxSnapshot instance
+             */
+            AxSnapshot.create = function create(properties) {
+                return new AxSnapshot(properties);
+            };
+
+            /**
+             * Encodes the specified AxSnapshot message. Does not implicitly {@link muster.v1.AxSnapshot.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxSnapshot
+             * @static
+             * @param {muster.v1.IAxSnapshot} message AxSnapshot message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxSnapshot.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.pid != null && Object.hasOwnProperty.call(message, "pid"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint32(message.pid);
+                if (message.bundleId != null && Object.hasOwnProperty.call(message, "bundleId"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.bundleId);
+                if (message.capture != null && Object.hasOwnProperty.call(message, "capture"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.capture);
+                if (message.window != null && Object.hasOwnProperty.call(message, "window"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.window);
+                if (message.nodes != null && message.nodes.length)
+                    for (let i = 0; i < message.nodes.length; ++i)
+                        $root.muster.v1.AxNode.encode(message.nodes[i], writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
+                if (message.complete != null && Object.hasOwnProperty.call(message, "complete"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.complete);
+                return writer;
+            };
+
+            /**
+             * Decodes an AxSnapshot message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxSnapshot
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxSnapshot} AxSnapshot
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxSnapshot.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxSnapshot();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.pid = reader.uint32();
+                            break;
+                        }
+                    case 2: {
+                            message.bundleId = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.capture = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.window = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            if (!(message.nodes && message.nodes.length))
+                                message.nodes = [];
+                            message.nodes.push($root.muster.v1.AxNode.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 6: {
+                            message.complete = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxSnapshot
+             * @function getTypeUrl
+             * @memberof muster.v1.AxSnapshot
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxSnapshot.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxSnapshot";
+            };
+
+            return AxSnapshot;
+        })();
+
+        v1.AxOutcome = (function() {
+
+            /**
+             * Properties of an AxOutcome.
+             * @memberof muster.v1
+             * @interface IAxOutcome
+             * @property {muster.v1.AxOutcome.Status|null} [status] AxOutcome status
+             * @property {string|null} [opId] AxOutcome opId
+             * @property {string|null} [message] AxOutcome message
+             * @property {muster.v1.IDisplayText|null} [messageText] AxOutcome messageText
+             * @property {boolean|null} [tookForeground] AxOutcome tookForeground
+             * @property {string|null} [value] AxOutcome value
+             * @property {boolean|null} [repeated] AxOutcome repeated
+             * @property {boolean|null} [valueRead] AxOutcome valueRead
+             */
+
+            /**
+             * Constructs a new AxOutcome.
+             * @memberof muster.v1
+             * @classdesc Represents an AxOutcome.
+             * @implements IAxOutcome
+             * @constructor
+             * @param {muster.v1.IAxOutcome=} [properties] Properties to set
+             */
+            function AxOutcome(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxOutcome status.
+             * @member {muster.v1.AxOutcome.Status} status
+             * @memberof muster.v1.AxOutcome
+             * @instance
+             */
+            AxOutcome.prototype.status = 0;
+
+            /**
+             * AxOutcome opId.
+             * @member {string} opId
+             * @memberof muster.v1.AxOutcome
+             * @instance
+             */
+            AxOutcome.prototype.opId = "";
+
+            /**
+             * AxOutcome message.
+             * @member {string} message
+             * @memberof muster.v1.AxOutcome
+             * @instance
+             */
+            AxOutcome.prototype.message = "";
+
+            /**
+             * AxOutcome messageText.
+             * @member {muster.v1.IDisplayText|null|undefined} messageText
+             * @memberof muster.v1.AxOutcome
+             * @instance
+             */
+            AxOutcome.prototype.messageText = null;
+
+            /**
+             * AxOutcome tookForeground.
+             * @member {boolean} tookForeground
+             * @memberof muster.v1.AxOutcome
+             * @instance
+             */
+            AxOutcome.prototype.tookForeground = false;
+
+            /**
+             * AxOutcome value.
+             * @member {string} value
+             * @memberof muster.v1.AxOutcome
+             * @instance
+             */
+            AxOutcome.prototype.value = "";
+
+            /**
+             * AxOutcome repeated.
+             * @member {boolean} repeated
+             * @memberof muster.v1.AxOutcome
+             * @instance
+             */
+            AxOutcome.prototype.repeated = false;
+
+            /**
+             * AxOutcome valueRead.
+             * @member {boolean} valueRead
+             * @memberof muster.v1.AxOutcome
+             * @instance
+             */
+            AxOutcome.prototype.valueRead = false;
+
+            /**
+             * Creates a new AxOutcome instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxOutcome
+             * @static
+             * @param {muster.v1.IAxOutcome=} [properties] Properties to set
+             * @returns {muster.v1.AxOutcome} AxOutcome instance
+             */
+            AxOutcome.create = function create(properties) {
+                return new AxOutcome(properties);
+            };
+
+            /**
+             * Encodes the specified AxOutcome message. Does not implicitly {@link muster.v1.AxOutcome.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxOutcome
+             * @static
+             * @param {muster.v1.IAxOutcome} message AxOutcome message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxOutcome.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.status != null && Object.hasOwnProperty.call(message, "status"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.status);
+                if (message.opId != null && Object.hasOwnProperty.call(message, "opId"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.opId);
+                if (message.message != null && Object.hasOwnProperty.call(message, "message"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.message);
+                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
+                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.tookForeground != null && Object.hasOwnProperty.call(message, "tookForeground"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.tookForeground);
+                if (message.value != null && Object.hasOwnProperty.call(message, "value"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.value);
+                if (message.repeated != null && Object.hasOwnProperty.call(message, "repeated"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.repeated);
+                if (message.valueRead != null && Object.hasOwnProperty.call(message, "valueRead"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).bool(message.valueRead);
+                return writer;
+            };
+
+            /**
+             * Decodes an AxOutcome message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxOutcome
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxOutcome} AxOutcome
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxOutcome.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxOutcome();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.status = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.opId = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.message = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 5: {
+                            message.tookForeground = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            message.value = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.repeated = reader.bool();
+                            break;
+                        }
+                    case 8: {
+                            message.valueRead = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxOutcome
+             * @function getTypeUrl
+             * @memberof muster.v1.AxOutcome
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxOutcome.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxOutcome";
+            };
+
+            /**
+             * Status enum.
+             * @name muster.v1.AxOutcome.Status
+             * @enum {number}
+             * @property {number} UNKNOWN=0 UNKNOWN value
+             * @property {number} APPLIED=1 APPLIED value
+             * @property {number} REJECTED=2 REJECTED value
+             */
+            AxOutcome.Status = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "UNKNOWN"] = 0;
+                values[valuesById[1] = "APPLIED"] = 1;
+                values[valuesById[2] = "REJECTED"] = 2;
+                return values;
+            })();
+
+            return AxOutcome;
+        })();
+
+        v1.AxReply = (function() {
+
+            /**
+             * Properties of an AxReply.
+             * @memberof muster.v1
+             * @interface IAxReply
+             * @property {Array.<muster.v1.IAxApp>|null} [apps] AxReply apps
+             * @property {muster.v1.IAxSnapshot|null} [snapshot] AxReply snapshot
+             * @property {muster.v1.IAxOutcome|null} [outcome] AxReply outcome
+             */
+
+            /**
+             * Constructs a new AxReply.
+             * @memberof muster.v1
+             * @classdesc Represents an AxReply.
+             * @implements IAxReply
+             * @constructor
+             * @param {muster.v1.IAxReply=} [properties] Properties to set
+             */
+            function AxReply(properties) {
+                this.apps = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxReply apps.
+             * @member {Array.<muster.v1.IAxApp>} apps
+             * @memberof muster.v1.AxReply
+             * @instance
+             */
+            AxReply.prototype.apps = $util.emptyArray;
+
+            /**
+             * AxReply snapshot.
+             * @member {muster.v1.IAxSnapshot|null|undefined} snapshot
+             * @memberof muster.v1.AxReply
+             * @instance
+             */
+            AxReply.prototype.snapshot = null;
+
+            /**
+             * AxReply outcome.
+             * @member {muster.v1.IAxOutcome|null|undefined} outcome
+             * @memberof muster.v1.AxReply
+             * @instance
+             */
+            AxReply.prototype.outcome = null;
+
+            /**
+             * Creates a new AxReply instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxReply
+             * @static
+             * @param {muster.v1.IAxReply=} [properties] Properties to set
+             * @returns {muster.v1.AxReply} AxReply instance
+             */
+            AxReply.create = function create(properties) {
+                return new AxReply(properties);
+            };
+
+            /**
+             * Encodes the specified AxReply message. Does not implicitly {@link muster.v1.AxReply.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxReply
+             * @static
+             * @param {muster.v1.IAxReply} message AxReply message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxReply.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.apps != null && message.apps.length)
+                    for (let i = 0; i < message.apps.length; ++i)
+                        $root.muster.v1.AxApp.encode(message.apps[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.snapshot != null && Object.hasOwnProperty.call(message, "snapshot"))
+                    $root.muster.v1.AxSnapshot.encode(message.snapshot, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.outcome != null && Object.hasOwnProperty.call(message, "outcome"))
+                    $root.muster.v1.AxOutcome.encode(message.outcome, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes an AxReply message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxReply
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxReply} AxReply
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxReply.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxReply();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.apps && message.apps.length))
+                                message.apps = [];
+                            message.apps.push($root.muster.v1.AxApp.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            message.snapshot = $root.muster.v1.AxSnapshot.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 3: {
+                            message.outcome = $root.muster.v1.AxOutcome.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxReply
+             * @function getTypeUrl
+             * @memberof muster.v1.AxReply
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxReply.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxReply";
+            };
+
+            return AxReply;
+        })();
+
+        v1.AxAgentRequest = (function() {
+
+            /**
+             * Properties of an AxAgentRequest.
+             * @memberof muster.v1
+             * @interface IAxAgentRequest
+             * @property {muster.v1.AxAgentRequest.Action|null} [action] AxAgentRequest action
+             * @property {string|null} [baseUrl] AxAgentRequest baseUrl
+             * @property {string|null} [model] AxAgentRequest model
+             * @property {string|null} [auth] AxAgentRequest auth
+             * @property {string|null} [apiKey] AxAgentRequest apiKey
+             * @property {Array.<string>|null} [apps] AxAgentRequest apps
+             * @property {string|null} [sessionToken] AxAgentRequest sessionToken
+             * @property {string|null} [gateway] AxAgentRequest gateway
+             * @property {boolean|null} [ifUnset] AxAgentRequest ifUnset
+             */
+
+            /**
+             * Constructs a new AxAgentRequest.
+             * @memberof muster.v1
+             * @classdesc Represents an AxAgentRequest.
+             * @implements IAxAgentRequest
+             * @constructor
+             * @param {muster.v1.IAxAgentRequest=} [properties] Properties to set
+             */
+            function AxAgentRequest(properties) {
+                this.apps = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxAgentRequest action.
+             * @member {muster.v1.AxAgentRequest.Action} action
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.action = 0;
+
+            /**
+             * AxAgentRequest baseUrl.
+             * @member {string|null|undefined} baseUrl
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.baseUrl = null;
+
+            /**
+             * AxAgentRequest model.
+             * @member {string|null|undefined} model
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.model = null;
+
+            /**
+             * AxAgentRequest auth.
+             * @member {string|null|undefined} auth
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.auth = null;
+
+            /**
+             * AxAgentRequest apiKey.
+             * @member {string} apiKey
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.apiKey = "";
+
+            /**
+             * AxAgentRequest apps.
+             * @member {Array.<string>} apps
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.apps = $util.emptyArray;
+
+            /**
+             * AxAgentRequest sessionToken.
+             * @member {string} sessionToken
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.sessionToken = "";
+
+            /**
+             * AxAgentRequest gateway.
+             * @member {string} gateway
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.gateway = "";
+
+            /**
+             * AxAgentRequest ifUnset.
+             * @member {boolean} ifUnset
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.ifUnset = false;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(AxAgentRequest.prototype, "_baseUrl", {
+                get: $util.oneOfGetter($oneOfFields = ["baseUrl"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(AxAgentRequest.prototype, "_model", {
+                get: $util.oneOfGetter($oneOfFields = ["model"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(AxAgentRequest.prototype, "_auth", {
+                get: $util.oneOfGetter($oneOfFields = ["auth"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
+             * Creates a new AxAgentRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxAgentRequest
+             * @static
+             * @param {muster.v1.IAxAgentRequest=} [properties] Properties to set
+             * @returns {muster.v1.AxAgentRequest} AxAgentRequest instance
+             */
+            AxAgentRequest.create = function create(properties) {
+                return new AxAgentRequest(properties);
+            };
+
+            /**
+             * Encodes the specified AxAgentRequest message. Does not implicitly {@link muster.v1.AxAgentRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxAgentRequest
+             * @static
+             * @param {muster.v1.IAxAgentRequest} message AxAgentRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxAgentRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.action != null && Object.hasOwnProperty.call(message, "action"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.action);
+                if (message.baseUrl != null && Object.hasOwnProperty.call(message, "baseUrl"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.baseUrl);
+                if (message.model != null && Object.hasOwnProperty.call(message, "model"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.model);
+                if (message.auth != null && Object.hasOwnProperty.call(message, "auth"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.auth);
+                if (message.apiKey != null && Object.hasOwnProperty.call(message, "apiKey"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.apiKey);
+                if (message.apps != null && message.apps.length)
+                    for (let i = 0; i < message.apps.length; ++i)
+                        writer.uint32(/* id 6, wireType 2 =*/50).string(message.apps[i]);
+                if (message.sessionToken != null && Object.hasOwnProperty.call(message, "sessionToken"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.sessionToken);
+                if (message.gateway != null && Object.hasOwnProperty.call(message, "gateway"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.gateway);
+                if (message.ifUnset != null && Object.hasOwnProperty.call(message, "ifUnset"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.ifUnset);
+                return writer;
+            };
+
+            /**
+             * Decodes an AxAgentRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxAgentRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxAgentRequest} AxAgentRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxAgentRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxAgentRequest();
                 while (reader.pos < end) {
                     let tag = reader.uint32();
                     if (tag === error)
@@ -43163,23 +45527,37 @@ export const muster = $root.muster = (() => {
                             break;
                         }
                     case 2: {
-                            message.enabled = reader.bool();
-                            break;
-                        }
-                    case 3: {
-                            message.apiFormat = reader.string();
-                            break;
-                        }
-                    case 4: {
                             message.baseUrl = reader.string();
                             break;
                         }
-                    case 5: {
+                    case 3: {
                             message.model = reader.string();
                             break;
                         }
-                    case 6: {
+                    case 4: {
+                            message.auth = reader.string();
+                            break;
+                        }
+                    case 5: {
                             message.apiKey = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            if (!(message.apps && message.apps.length))
+                                message.apps = [];
+                            message.apps.push(reader.string());
+                            break;
+                        }
+                    case 8: {
+                            message.sessionToken = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.gateway = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.ifUnset = reader.bool();
                             break;
                         }
                     default:
@@ -43196,68 +45574,71 @@ export const muster = $root.muster = (() => {
             };
 
             /**
-             * Gets the default type url for VisionRequest
+             * Gets the default type url for AxAgentRequest
              * @function getTypeUrl
-             * @memberof muster.v1.VisionRequest
+             * @memberof muster.v1.AxAgentRequest
              * @static
              * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns {string} The default type url
              */
-            VisionRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+            AxAgentRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
                 if (typeUrlPrefix === undefined) {
                     typeUrlPrefix = "type.googleapis.com";
                 }
-                return typeUrlPrefix + "/muster.v1.VisionRequest";
+                return typeUrlPrefix + "/muster.v1.AxAgentRequest";
             };
 
             /**
              * Action enum.
-             * @name muster.v1.VisionRequest.Action
+             * @name muster.v1.AxAgentRequest.Action
              * @enum {number}
              * @property {number} GET=0 GET value
              * @property {number} SAVE=1 SAVE value
              * @property {number} TEST=2 TEST value
              * @property {number} CLEAR_KEY=3 CLEAR_KEY value
+             * @property {number} SESSION=4 SESSION value
+             * @property {number} ALLOW=5 ALLOW value
+             * @property {number} REMOVE=6 REMOVE value
+             * @property {number} END_SESSION=7 END_SESSION value
+             * @property {number} USE_GATEWAY=8 USE_GATEWAY value
              */
-            VisionRequest.Action = (function() {
+            AxAgentRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
                 values[valuesById[0] = "GET"] = 0;
                 values[valuesById[1] = "SAVE"] = 1;
                 values[valuesById[2] = "TEST"] = 2;
                 values[valuesById[3] = "CLEAR_KEY"] = 3;
+                values[valuesById[4] = "SESSION"] = 4;
+                values[valuesById[5] = "ALLOW"] = 5;
+                values[valuesById[6] = "REMOVE"] = 6;
+                values[valuesById[7] = "END_SESSION"] = 7;
+                values[valuesById[8] = "USE_GATEWAY"] = 8;
                 return values;
             })();
 
-            return VisionRequest;
+            return AxAgentRequest;
         })();
 
-        v1.VisionStatus = (function() {
+        v1.AxAgentGateway = (function() {
 
             /**
-             * Properties of a VisionStatus.
+             * Properties of an AxAgentGateway.
              * @memberof muster.v1
-             * @interface IVisionStatus
-             * @property {boolean|null} [supported] VisionStatus supported
-             * @property {boolean|null} [enabled] VisionStatus enabled
-             * @property {string|null} [apiFormat] VisionStatus apiFormat
-             * @property {string|null} [baseUrl] VisionStatus baseUrl
-             * @property {string|null} [model] VisionStatus model
-             * @property {boolean|null} [keyStored] VisionStatus keyStored
-             * @property {boolean|null} [screenRecording] VisionStatus screenRecording
-             * @property {string|null} [message] VisionStatus message
-             * @property {boolean|null} [busy] VisionStatus busy
-             * @property {muster.v1.IDisplayText|null} [messageText] VisionStatus messageText
+             * @interface IAxAgentGateway
+             * @property {string|null} [name] AxAgentGateway name
+             * @property {string|null} [label] AxAgentGateway label
+             * @property {string|null} [baseUrl] AxAgentGateway baseUrl
              */
 
             /**
-             * Constructs a new VisionStatus.
+             * Constructs a new AxAgentGateway.
              * @memberof muster.v1
-             * @classdesc Represents a VisionStatus.
-             * @implements IVisionStatus
+             * @classdesc Represents an AxAgentGateway.
+             * @implements IAxAgentGateway
              * @constructor
-             * @param {muster.v1.IVisionStatus=} [properties] Properties to set
+             * @param {muster.v1.IAxAgentGateway=} [properties] Properties to set
              */
-            function VisionStatus(properties) {
+            function AxAgentGateway(properties) {
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -43265,148 +45646,78 @@ export const muster = $root.muster = (() => {
             }
 
             /**
-             * VisionStatus supported.
-             * @member {boolean} supported
-             * @memberof muster.v1.VisionStatus
+             * AxAgentGateway name.
+             * @member {string} name
+             * @memberof muster.v1.AxAgentGateway
              * @instance
              */
-            VisionStatus.prototype.supported = false;
+            AxAgentGateway.prototype.name = "";
 
             /**
-             * VisionStatus enabled.
-             * @member {boolean} enabled
-             * @memberof muster.v1.VisionStatus
+             * AxAgentGateway label.
+             * @member {string} label
+             * @memberof muster.v1.AxAgentGateway
              * @instance
              */
-            VisionStatus.prototype.enabled = false;
+            AxAgentGateway.prototype.label = "";
 
             /**
-             * VisionStatus apiFormat.
-             * @member {string} apiFormat
-             * @memberof muster.v1.VisionStatus
-             * @instance
-             */
-            VisionStatus.prototype.apiFormat = "";
-
-            /**
-             * VisionStatus baseUrl.
+             * AxAgentGateway baseUrl.
              * @member {string} baseUrl
-             * @memberof muster.v1.VisionStatus
+             * @memberof muster.v1.AxAgentGateway
              * @instance
              */
-            VisionStatus.prototype.baseUrl = "";
+            AxAgentGateway.prototype.baseUrl = "";
 
             /**
-             * VisionStatus model.
-             * @member {string} model
-             * @memberof muster.v1.VisionStatus
-             * @instance
-             */
-            VisionStatus.prototype.model = "";
-
-            /**
-             * VisionStatus keyStored.
-             * @member {boolean} keyStored
-             * @memberof muster.v1.VisionStatus
-             * @instance
-             */
-            VisionStatus.prototype.keyStored = false;
-
-            /**
-             * VisionStatus screenRecording.
-             * @member {boolean} screenRecording
-             * @memberof muster.v1.VisionStatus
-             * @instance
-             */
-            VisionStatus.prototype.screenRecording = false;
-
-            /**
-             * VisionStatus message.
-             * @member {string} message
-             * @memberof muster.v1.VisionStatus
-             * @instance
-             */
-            VisionStatus.prototype.message = "";
-
-            /**
-             * VisionStatus busy.
-             * @member {boolean} busy
-             * @memberof muster.v1.VisionStatus
-             * @instance
-             */
-            VisionStatus.prototype.busy = false;
-
-            /**
-             * VisionStatus messageText.
-             * @member {muster.v1.IDisplayText|null|undefined} messageText
-             * @memberof muster.v1.VisionStatus
-             * @instance
-             */
-            VisionStatus.prototype.messageText = null;
-
-            /**
-             * Creates a new VisionStatus instance using the specified properties.
+             * Creates a new AxAgentGateway instance using the specified properties.
              * @function create
-             * @memberof muster.v1.VisionStatus
+             * @memberof muster.v1.AxAgentGateway
              * @static
-             * @param {muster.v1.IVisionStatus=} [properties] Properties to set
-             * @returns {muster.v1.VisionStatus} VisionStatus instance
+             * @param {muster.v1.IAxAgentGateway=} [properties] Properties to set
+             * @returns {muster.v1.AxAgentGateway} AxAgentGateway instance
              */
-            VisionStatus.create = function create(properties) {
-                return new VisionStatus(properties);
+            AxAgentGateway.create = function create(properties) {
+                return new AxAgentGateway(properties);
             };
 
             /**
-             * Encodes the specified VisionStatus message. Does not implicitly {@link muster.v1.VisionStatus.verify|verify} messages.
+             * Encodes the specified AxAgentGateway message. Does not implicitly {@link muster.v1.AxAgentGateway.verify|verify} messages.
              * @function encode
-             * @memberof muster.v1.VisionStatus
+             * @memberof muster.v1.AxAgentGateway
              * @static
-             * @param {muster.v1.IVisionStatus} message VisionStatus message or plain object to encode
+             * @param {muster.v1.IAxAgentGateway} message AxAgentGateway message or plain object to encode
              * @param {$protobuf.Writer} [writer] Writer to encode to
              * @returns {$protobuf.Writer} Writer
              */
-            VisionStatus.encode = function encode(message, writer, q) {
+            AxAgentGateway.encode = function encode(message, writer, q) {
                 if (!writer)
                     writer = $Writer.create();
                 if (q === undefined)
                     q = 0;
                 if (q > $util.recursionLimit)
                     throw Error("max depth exceeded");
-                if (message.supported != null && Object.hasOwnProperty.call(message, "supported"))
-                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.supported);
-                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
-                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.enabled);
-                if (message.apiFormat != null && Object.hasOwnProperty.call(message, "apiFormat"))
-                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.apiFormat);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.name);
+                if (message.label != null && Object.hasOwnProperty.call(message, "label"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.label);
                 if (message.baseUrl != null && Object.hasOwnProperty.call(message, "baseUrl"))
-                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.baseUrl);
-                if (message.model != null && Object.hasOwnProperty.call(message, "model"))
-                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
-                if (message.keyStored != null && Object.hasOwnProperty.call(message, "keyStored"))
-                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.keyStored);
-                if (message.screenRecording != null && Object.hasOwnProperty.call(message, "screenRecording"))
-                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.screenRecording);
-                if (message.message != null && Object.hasOwnProperty.call(message, "message"))
-                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.message);
-                if (message.busy != null && Object.hasOwnProperty.call(message, "busy"))
-                    writer.uint32(/* id 9, wireType 0 =*/72).bool(message.busy);
-                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
-                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.baseUrl);
                 return writer;
             };
 
             /**
-             * Decodes a VisionStatus message from the specified reader or buffer.
+             * Decodes an AxAgentGateway message from the specified reader or buffer.
              * @function decode
-             * @memberof muster.v1.VisionStatus
+             * @memberof muster.v1.AxAgentGateway
              * @static
              * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
              * @param {number} [length] Message length if known beforehand
-             * @returns {muster.v1.VisionStatus} VisionStatus
+             * @returns {muster.v1.AxAgentGateway} AxAgentGateway
              * @throws {Error} If the payload is not a reader or valid buffer
              * @throws {$protobuf.util.ProtocolError} If required fields are missing
              */
-            VisionStatus.decode = function decode(reader, length, error, long) {
+            AxAgentGateway.decode = function decode(reader, length, error, long) {
                 if (!(reader instanceof $Reader))
                     reader = $Reader.create(reader);
                 if (long === undefined)
@@ -43423,50 +45734,22 @@ export const muster = $root.muster = (() => {
                     length = reader.len;
                     reader.len = end;
                 }
-                message = new $root.muster.v1.VisionStatus();
+                message = new $root.muster.v1.AxAgentGateway();
                 while (reader.pos < end) {
                     let tag = reader.uint32();
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
                     case 1: {
-                            message.supported = reader.bool();
+                            message.name = reader.string();
                             break;
                         }
                     case 2: {
-                            message.enabled = reader.bool();
+                            message.label = reader.string();
                             break;
                         }
                     case 3: {
-                            message.apiFormat = reader.string();
-                            break;
-                        }
-                    case 4: {
                             message.baseUrl = reader.string();
-                            break;
-                        }
-                    case 5: {
-                            message.model = reader.string();
-                            break;
-                        }
-                    case 6: {
-                            message.keyStored = reader.bool();
-                            break;
-                        }
-                    case 7: {
-                            message.screenRecording = reader.bool();
-                            break;
-                        }
-                    case 8: {
-                            message.message = reader.string();
-                            break;
-                        }
-                    case 9: {
-                            message.busy = reader.bool();
-                            break;
-                        }
-                    case 20: {
-                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -43483,21 +45766,523 @@ export const muster = $root.muster = (() => {
             };
 
             /**
-             * Gets the default type url for VisionStatus
+             * Gets the default type url for AxAgentGateway
              * @function getTypeUrl
-             * @memberof muster.v1.VisionStatus
+             * @memberof muster.v1.AxAgentGateway
              * @static
              * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns {string} The default type url
              */
-            VisionStatus.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+            AxAgentGateway.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
                 if (typeUrlPrefix === undefined) {
                     typeUrlPrefix = "type.googleapis.com";
                 }
-                return typeUrlPrefix + "/muster.v1.VisionStatus";
+                return typeUrlPrefix + "/muster.v1.AxAgentGateway";
             };
 
-            return VisionStatus;
+            return AxAgentGateway;
+        })();
+
+        v1.AxAgentSession = (function() {
+
+            /**
+             * Properties of an AxAgentSession.
+             * @memberof muster.v1
+             * @interface IAxAgentSession
+             * @property {string|null} [baseUrl] AxAgentSession baseUrl
+             * @property {string|null} [token] AxAgentSession token
+             * @property {string|null} [model] AxAgentSession model
+             * @property {number|Long|null} [expiresUnix] AxAgentSession expiresUnix
+             */
+
+            /**
+             * Constructs a new AxAgentSession.
+             * @memberof muster.v1
+             * @classdesc Represents an AxAgentSession.
+             * @implements IAxAgentSession
+             * @constructor
+             * @param {muster.v1.IAxAgentSession=} [properties] Properties to set
+             */
+            function AxAgentSession(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxAgentSession baseUrl.
+             * @member {string} baseUrl
+             * @memberof muster.v1.AxAgentSession
+             * @instance
+             */
+            AxAgentSession.prototype.baseUrl = "";
+
+            /**
+             * AxAgentSession token.
+             * @member {string} token
+             * @memberof muster.v1.AxAgentSession
+             * @instance
+             */
+            AxAgentSession.prototype.token = "";
+
+            /**
+             * AxAgentSession model.
+             * @member {string} model
+             * @memberof muster.v1.AxAgentSession
+             * @instance
+             */
+            AxAgentSession.prototype.model = "";
+
+            /**
+             * AxAgentSession expiresUnix.
+             * @member {number|Long} expiresUnix
+             * @memberof muster.v1.AxAgentSession
+             * @instance
+             */
+            AxAgentSession.prototype.expiresUnix = $util.Long ? $util.Long.fromBits(0,0,false) : 0;
+
+            /**
+             * Creates a new AxAgentSession instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxAgentSession
+             * @static
+             * @param {muster.v1.IAxAgentSession=} [properties] Properties to set
+             * @returns {muster.v1.AxAgentSession} AxAgentSession instance
+             */
+            AxAgentSession.create = function create(properties) {
+                return new AxAgentSession(properties);
+            };
+
+            /**
+             * Encodes the specified AxAgentSession message. Does not implicitly {@link muster.v1.AxAgentSession.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxAgentSession
+             * @static
+             * @param {muster.v1.IAxAgentSession} message AxAgentSession message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxAgentSession.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.baseUrl != null && Object.hasOwnProperty.call(message, "baseUrl"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.baseUrl);
+                if (message.token != null && Object.hasOwnProperty.call(message, "token"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.token);
+                if (message.model != null && Object.hasOwnProperty.call(message, "model"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.model);
+                if (message.expiresUnix != null && Object.hasOwnProperty.call(message, "expiresUnix"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).int64(message.expiresUnix);
+                return writer;
+            };
+
+            /**
+             * Decodes an AxAgentSession message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxAgentSession
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxAgentSession} AxAgentSession
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxAgentSession.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxAgentSession();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.baseUrl = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.token = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.model = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.expiresUnix = reader.int64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxAgentSession
+             * @function getTypeUrl
+             * @memberof muster.v1.AxAgentSession
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxAgentSession.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxAgentSession";
+            };
+
+            return AxAgentSession;
+        })();
+
+        v1.AxAgentStatus = (function() {
+
+            /**
+             * Properties of an AxAgentStatus.
+             * @memberof muster.v1
+             * @interface IAxAgentStatus
+             * @property {boolean|null} [supported] AxAgentStatus supported
+             * @property {string|null} [baseUrl] AxAgentStatus baseUrl
+             * @property {string|null} [model] AxAgentStatus model
+             * @property {string|null} [auth] AxAgentStatus auth
+             * @property {boolean|null} [keyStored] AxAgentStatus keyStored
+             * @property {Array.<string>|null} [apps] AxAgentStatus apps
+             * @property {string|null} [message] AxAgentStatus message
+             * @property {muster.v1.IDisplayText|null} [messageText] AxAgentStatus messageText
+             * @property {boolean|null} [busy] AxAgentStatus busy
+             * @property {muster.v1.IAxAgentSession|null} [session] AxAgentStatus session
+             * @property {muster.v1.AxAgentStatus.Settings|null} [settings] AxAgentStatus settings
+             * @property {Array.<muster.v1.IAxAgentGateway>|null} [gateways] AxAgentStatus gateways
+             */
+
+            /**
+             * Constructs a new AxAgentStatus.
+             * @memberof muster.v1
+             * @classdesc Represents an AxAgentStatus.
+             * @implements IAxAgentStatus
+             * @constructor
+             * @param {muster.v1.IAxAgentStatus=} [properties] Properties to set
+             */
+            function AxAgentStatus(properties) {
+                this.apps = [];
+                this.gateways = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AxAgentStatus supported.
+             * @member {boolean} supported
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.supported = false;
+
+            /**
+             * AxAgentStatus baseUrl.
+             * @member {string} baseUrl
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.baseUrl = "";
+
+            /**
+             * AxAgentStatus model.
+             * @member {string} model
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.model = "";
+
+            /**
+             * AxAgentStatus auth.
+             * @member {string} auth
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.auth = "";
+
+            /**
+             * AxAgentStatus keyStored.
+             * @member {boolean} keyStored
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.keyStored = false;
+
+            /**
+             * AxAgentStatus apps.
+             * @member {Array.<string>} apps
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.apps = $util.emptyArray;
+
+            /**
+             * AxAgentStatus message.
+             * @member {string} message
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.message = "";
+
+            /**
+             * AxAgentStatus messageText.
+             * @member {muster.v1.IDisplayText|null|undefined} messageText
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.messageText = null;
+
+            /**
+             * AxAgentStatus busy.
+             * @member {boolean} busy
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.busy = false;
+
+            /**
+             * AxAgentStatus session.
+             * @member {muster.v1.IAxAgentSession|null|undefined} session
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.session = null;
+
+            /**
+             * AxAgentStatus settings.
+             * @member {muster.v1.AxAgentStatus.Settings} settings
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.settings = 0;
+
+            /**
+             * AxAgentStatus gateways.
+             * @member {Array.<muster.v1.IAxAgentGateway>} gateways
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.gateways = $util.emptyArray;
+
+            /**
+             * Creates a new AxAgentStatus instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AxAgentStatus
+             * @static
+             * @param {muster.v1.IAxAgentStatus=} [properties] Properties to set
+             * @returns {muster.v1.AxAgentStatus} AxAgentStatus instance
+             */
+            AxAgentStatus.create = function create(properties) {
+                return new AxAgentStatus(properties);
+            };
+
+            /**
+             * Encodes the specified AxAgentStatus message. Does not implicitly {@link muster.v1.AxAgentStatus.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AxAgentStatus
+             * @static
+             * @param {muster.v1.IAxAgentStatus} message AxAgentStatus message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AxAgentStatus.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.supported != null && Object.hasOwnProperty.call(message, "supported"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.supported);
+                if (message.baseUrl != null && Object.hasOwnProperty.call(message, "baseUrl"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.baseUrl);
+                if (message.model != null && Object.hasOwnProperty.call(message, "model"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.model);
+                if (message.auth != null && Object.hasOwnProperty.call(message, "auth"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.auth);
+                if (message.keyStored != null && Object.hasOwnProperty.call(message, "keyStored"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.keyStored);
+                if (message.apps != null && message.apps.length)
+                    for (let i = 0; i < message.apps.length; ++i)
+                        writer.uint32(/* id 6, wireType 2 =*/50).string(message.apps[i]);
+                if (message.message != null && Object.hasOwnProperty.call(message, "message"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.message);
+                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
+                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 8, wireType 2 =*/66).fork(), q + 1).ldelim();
+                if (message.busy != null && Object.hasOwnProperty.call(message, "busy"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).bool(message.busy);
+                if (message.session != null && Object.hasOwnProperty.call(message, "session"))
+                    $root.muster.v1.AxAgentSession.encode(message.session, writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
+                if (message.settings != null && Object.hasOwnProperty.call(message, "settings"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).int32(message.settings);
+                if (message.gateways != null && message.gateways.length)
+                    for (let i = 0; i < message.gateways.length; ++i)
+                        $root.muster.v1.AxAgentGateway.encode(message.gateways[i], writer.uint32(/* id 12, wireType 2 =*/98).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes an AxAgentStatus message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AxAgentStatus
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AxAgentStatus} AxAgentStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AxAgentStatus.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AxAgentStatus();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.supported = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.baseUrl = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.model = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.auth = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.keyStored = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            if (!(message.apps && message.apps.length))
+                                message.apps = [];
+                            message.apps.push(reader.string());
+                            break;
+                        }
+                    case 7: {
+                            message.message = reader.string();
+                            break;
+                        }
+                    case 8: {
+                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 9: {
+                            message.busy = reader.bool();
+                            break;
+                        }
+                    case 10: {
+                            message.session = $root.muster.v1.AxAgentSession.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 11: {
+                            message.settings = reader.int32();
+                            break;
+                        }
+                    case 12: {
+                            if (!(message.gateways && message.gateways.length))
+                                message.gateways = [];
+                            message.gateways.push($root.muster.v1.AxAgentGateway.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AxAgentStatus
+             * @function getTypeUrl
+             * @memberof muster.v1.AxAgentStatus
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AxAgentStatus.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AxAgentStatus";
+            };
+
+            /**
+             * Settings enum.
+             * @name muster.v1.AxAgentStatus.Settings
+             * @enum {number}
+             * @property {number} READABLE=0 READABLE value
+             * @property {number} STORE_FAILED=1 STORE_FAILED value
+             * @property {number} UNKNOWN_FORM=2 UNKNOWN_FORM value
+             */
+            AxAgentStatus.Settings = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "READABLE"] = 0;
+                values[valuesById[1] = "STORE_FAILED"] = 1;
+                values[valuesById[2] = "UNKNOWN_FORM"] = 2;
+                return values;
+            })();
+
+            return AxAgentStatus;
         })();
 
         v1.VoiceInputRequest = (function() {
@@ -43754,6 +46539,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [baseUrl] VoiceInputPreset baseUrl
              * @property {string|null} [model] VoiceInputPreset model
              * @property {string|null} [hint] VoiceInputPreset hint
+             * @property {boolean|null} [onDevice] VoiceInputPreset onDevice
              * @property {muster.v1.IDisplayText|null} [labelText] VoiceInputPreset labelText
              * @property {muster.v1.IDisplayText|null} [hintText] VoiceInputPreset hintText
              */
@@ -43822,6 +46608,14 @@ export const muster = $root.muster = (() => {
             VoiceInputPreset.prototype.hint = "";
 
             /**
+             * VoiceInputPreset onDevice.
+             * @member {boolean} onDevice
+             * @memberof muster.v1.VoiceInputPreset
+             * @instance
+             */
+            VoiceInputPreset.prototype.onDevice = false;
+
+            /**
              * VoiceInputPreset labelText.
              * @member {muster.v1.IDisplayText|null|undefined} labelText
              * @memberof muster.v1.VoiceInputPreset
@@ -43877,6 +46671,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
                 if (message.hint != null && Object.hasOwnProperty.call(message, "hint"))
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.hint);
+                if (message.onDevice != null && Object.hasOwnProperty.call(message, "onDevice"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.onDevice);
                 if (message.labelText != null && Object.hasOwnProperty.call(message, "labelText"))
                     $root.muster.v1.DisplayText.encode(message.labelText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 if (message.hintText != null && Object.hasOwnProperty.call(message, "hintText"))
@@ -43940,6 +46736,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 6: {
                             message.hint = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.onDevice = reader.bool();
                             break;
                         }
                     case 20: {
@@ -47366,6 +50166,334 @@ export const muster = $root.muster = (() => {
             return AgentDispatchStatus;
         })();
 
+        v1.AgentHandoffRequest = (function() {
+
+            /**
+             * Properties of an AgentHandoffRequest.
+             * @memberof muster.v1
+             * @interface IAgentHandoffRequest
+             * @property {string|null} [session] AgentHandoffRequest session
+             * @property {string|null} [provider] AgentHandoffRequest provider
+             * @property {string|null} [peer] AgentHandoffRequest peer
+             * @property {muster.v1.IAgentHandoff|null} [save] AgentHandoffRequest save
+             */
+
+            /**
+             * Constructs a new AgentHandoffRequest.
+             * @memberof muster.v1
+             * @classdesc Represents an AgentHandoffRequest.
+             * @implements IAgentHandoffRequest
+             * @constructor
+             * @param {muster.v1.IAgentHandoffRequest=} [properties] Properties to set
+             */
+            function AgentHandoffRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AgentHandoffRequest session.
+             * @member {string} session
+             * @memberof muster.v1.AgentHandoffRequest
+             * @instance
+             */
+            AgentHandoffRequest.prototype.session = "";
+
+            /**
+             * AgentHandoffRequest provider.
+             * @member {string} provider
+             * @memberof muster.v1.AgentHandoffRequest
+             * @instance
+             */
+            AgentHandoffRequest.prototype.provider = "";
+
+            /**
+             * AgentHandoffRequest peer.
+             * @member {string} peer
+             * @memberof muster.v1.AgentHandoffRequest
+             * @instance
+             */
+            AgentHandoffRequest.prototype.peer = "";
+
+            /**
+             * AgentHandoffRequest save.
+             * @member {muster.v1.IAgentHandoff|null|undefined} save
+             * @memberof muster.v1.AgentHandoffRequest
+             * @instance
+             */
+            AgentHandoffRequest.prototype.save = null;
+
+            /**
+             * Creates a new AgentHandoffRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AgentHandoffRequest
+             * @static
+             * @param {muster.v1.IAgentHandoffRequest=} [properties] Properties to set
+             * @returns {muster.v1.AgentHandoffRequest} AgentHandoffRequest instance
+             */
+            AgentHandoffRequest.create = function create(properties) {
+                return new AgentHandoffRequest(properties);
+            };
+
+            /**
+             * Encodes the specified AgentHandoffRequest message. Does not implicitly {@link muster.v1.AgentHandoffRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AgentHandoffRequest
+             * @static
+             * @param {muster.v1.IAgentHandoffRequest} message AgentHandoffRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AgentHandoffRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.session != null && Object.hasOwnProperty.call(message, "session"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.session);
+                if (message.provider != null && Object.hasOwnProperty.call(message, "provider"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.provider);
+                if (message.peer != null && Object.hasOwnProperty.call(message, "peer"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.peer);
+                if (message.save != null && Object.hasOwnProperty.call(message, "save"))
+                    $root.muster.v1.AgentHandoff.encode(message.save, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes an AgentHandoffRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AgentHandoffRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AgentHandoffRequest} AgentHandoffRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AgentHandoffRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AgentHandoffRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.session = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.provider = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.peer = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.save = $root.muster.v1.AgentHandoff.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AgentHandoffRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.AgentHandoffRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AgentHandoffRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AgentHandoffRequest";
+            };
+
+            return AgentHandoffRequest;
+        })();
+
+        v1.AgentHandoff = (function() {
+
+            /**
+             * Properties of an AgentHandoff.
+             * @memberof muster.v1
+             * @interface IAgentHandoff
+             * @property {string|null} [text] AgentHandoff text
+             * @property {string|null} [anchor] AgentHandoff anchor
+             */
+
+            /**
+             * Constructs a new AgentHandoff.
+             * @memberof muster.v1
+             * @classdesc Represents an AgentHandoff.
+             * @implements IAgentHandoff
+             * @constructor
+             * @param {muster.v1.IAgentHandoff=} [properties] Properties to set
+             */
+            function AgentHandoff(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AgentHandoff text.
+             * @member {string} text
+             * @memberof muster.v1.AgentHandoff
+             * @instance
+             */
+            AgentHandoff.prototype.text = "";
+
+            /**
+             * AgentHandoff anchor.
+             * @member {string} anchor
+             * @memberof muster.v1.AgentHandoff
+             * @instance
+             */
+            AgentHandoff.prototype.anchor = "";
+
+            /**
+             * Creates a new AgentHandoff instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AgentHandoff
+             * @static
+             * @param {muster.v1.IAgentHandoff=} [properties] Properties to set
+             * @returns {muster.v1.AgentHandoff} AgentHandoff instance
+             */
+            AgentHandoff.create = function create(properties) {
+                return new AgentHandoff(properties);
+            };
+
+            /**
+             * Encodes the specified AgentHandoff message. Does not implicitly {@link muster.v1.AgentHandoff.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AgentHandoff
+             * @static
+             * @param {muster.v1.IAgentHandoff} message AgentHandoff message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AgentHandoff.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.text);
+                if (message.anchor != null && Object.hasOwnProperty.call(message, "anchor"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.anchor);
+                return writer;
+            };
+
+            /**
+             * Decodes an AgentHandoff message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AgentHandoff
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AgentHandoff} AgentHandoff
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AgentHandoff.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AgentHandoff();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.text = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.anchor = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AgentHandoff
+             * @function getTypeUrl
+             * @memberof muster.v1.AgentHandoff
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AgentHandoff.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AgentHandoff";
+            };
+
+            return AgentHandoff;
+        })();
+
         return v1;
     })();
 
@@ -47398,6 +50526,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.INetworkSetAccessModeRequest|null} [setNetworkAccessMode] Intent setNetworkAccessMode
              * @property {muster.app.ISetPolicy|null} [setPolicy] Intent setPolicy
              * @property {muster.app.IEditApplicationAccess|null} [editApplicationAccess] Intent editApplicationAccess
+             * @property {boolean|null} [setOrcaSeparateHistory] Intent setOrcaSeparateHistory
              * @property {muster.app.ISelectDevice|null} [selectDevice] Intent selectDevice
              * @property {muster.app.ISetRelay|null} [setRelay] Intent setRelay
              * @property {muster.app.IRequestAccessibility|null} [requestAccessibility] Intent requestAccessibility
@@ -47423,7 +50552,8 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IMulticaServiceRequest|null} [multicaService] Intent multicaService
              * @property {muster.v1.IMulticaMutation|null} [multicaMutation] Intent multicaMutation
              * @property {boolean|null} [multicaMutationAcknowledge] Intent multicaMutationAcknowledge
-             * @property {muster.v1.IVisionRequest|null} [vision] Intent vision
+             * @property {muster.v1.IAxAgentRequest|null} [axAgent] Intent axAgent
+             * @property {muster.app.IAgentEndProcess|null} [agentEndProcess] Intent agentEndProcess
              * @property {muster.v1.IVoiceInputRequest|null} [voiceInput] Intent voiceInput
              * @property {muster.app.IVoiceTranscribe|null} [voiceTranscribe] Intent voiceTranscribe
              * @property {muster.app.INewSessionSelect|null} [newSessionSelect] Intent newSessionSelect
@@ -47440,6 +50570,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IAgentRespond|null} [agentRespond] Intent agentRespond
              * @property {muster.app.IAgentInterrupt|null} [agentInterrupt] Intent agentInterrupt
              * @property {muster.app.IAgentLoadEarlier|null} [agentLoadEarlier] Intent agentLoadEarlier
+             * @property {muster.app.IAgentHandoff|null} [agentHandoff] Intent agentHandoff
              * @property {muster.app.IOpenDesktopChats|null} [openDesktopChats] Intent openDesktopChats
              * @property {muster.app.IDesktopChatOpen|null} [desktopChatOpen] Intent desktopChatOpen
              * @property {muster.app.IChatOptionsLoad|null} [chatOptionsLoad] Intent chatOptionsLoad
@@ -47605,6 +50736,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             Intent.prototype.editApplicationAccess = null;
+
+            /**
+             * Intent setOrcaSeparateHistory.
+             * @member {boolean|null|undefined} setOrcaSeparateHistory
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.setOrcaSeparateHistory = null;
 
             /**
              * Intent selectDevice.
@@ -47807,12 +50946,20 @@ export const muster = $root.muster = (() => {
             Intent.prototype.multicaMutationAcknowledge = null;
 
             /**
-             * Intent vision.
-             * @member {muster.v1.IVisionRequest|null|undefined} vision
+             * Intent axAgent.
+             * @member {muster.v1.IAxAgentRequest|null|undefined} axAgent
              * @memberof muster.app.Intent
              * @instance
              */
-            Intent.prototype.vision = null;
+            Intent.prototype.axAgent = null;
+
+            /**
+             * Intent agentEndProcess.
+             * @member {muster.app.IAgentEndProcess|null|undefined} agentEndProcess
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.agentEndProcess = null;
 
             /**
              * Intent voiceInput.
@@ -47941,6 +51088,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             Intent.prototype.agentLoadEarlier = null;
+
+            /**
+             * Intent agentHandoff.
+             * @member {muster.app.IAgentHandoff|null|undefined} agentHandoff
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.agentHandoff = null;
 
             /**
              * Intent openDesktopChats.
@@ -48243,12 +51398,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * Intent it.
-             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
+             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
              * @memberof muster.app.Intent
              * @instance
              */
             Object.defineProperty(Intent.prototype, "it", {
-                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
+                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "setOrcaSeparateHistory", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "axAgent", "agentEndProcess", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "agentHandoff", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -48390,8 +51545,6 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.ResolveAgentSend.encode(message.resolveAgentSend, writer.uint32(/* id 91, wireType 2 =*/730).fork(), q + 1).ldelim();
                 if (message.agentCatalogAction != null && Object.hasOwnProperty.call(message, "agentCatalogAction"))
                     $root.muster.app.AgentCatalogAction.encode(message.agentCatalogAction, writer.uint32(/* id 92, wireType 2 =*/738).fork(), q + 1).ldelim();
-                if (message.vision != null && Object.hasOwnProperty.call(message, "vision"))
-                    $root.muster.v1.VisionRequest.encode(message.vision, writer.uint32(/* id 93, wireType 2 =*/746).fork(), q + 1).ldelim();
                 if (message.agentOrganize != null && Object.hasOwnProperty.call(message, "agentOrganize"))
                     $root.muster.app.AgentOrganize.encode(message.agentOrganize, writer.uint32(/* id 94, wireType 2 =*/754).fork(), q + 1).ldelim();
                 if (message.multicaSelect != null && Object.hasOwnProperty.call(message, "multicaSelect"))
@@ -48436,6 +51589,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.DesktopStreamSettings.encode(message.setDesktopStreamSettings, writer.uint32(/* id 180, wireType 2 =*/1442).fork(), q + 1).ldelim();
                 if (message.setMemberPresence != null && Object.hasOwnProperty.call(message, "setMemberPresence"))
                     $root.muster.v1.NetworkPresenceRequest.encode(message.setMemberPresence, writer.uint32(/* id 181, wireType 2 =*/1450).fork(), q + 1).ldelim();
+                if (message.setOrcaSeparateHistory != null && Object.hasOwnProperty.call(message, "setOrcaSeparateHistory"))
+                    writer.uint32(/* id 182, wireType 0 =*/1456).bool(message.setOrcaSeparateHistory);
                 if (message.fileGuard != null && Object.hasOwnProperty.call(message, "fileGuard"))
                     $root.muster.app.FileGuardAction.encode(message.fileGuard, writer.uint32(/* id 320, wireType 2 =*/2562).fork(), q + 1).ldelim();
                 if (message.voiceInput != null && Object.hasOwnProperty.call(message, "voiceInput"))
@@ -48452,6 +51607,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.NewSessionCreate.encode(message.newSessionCreate, writer.uint32(/* id 345, wireType 2 =*/2762).fork(), q + 1).ldelim();
                 if (message.report != null && Object.hasOwnProperty.call(message, "report"))
                     $root.muster.app.ReportAction.encode(message.report, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.agentHandoff != null && Object.hasOwnProperty.call(message, "agentHandoff"))
+                    $root.muster.app.AgentHandoff.encode(message.agentHandoff, writer.uint32(/* id 349, wireType 2 =*/2794).fork(), q + 1).ldelim();
                 if (message.setLocale != null && Object.hasOwnProperty.call(message, "setLocale"))
                     writer.uint32(/* id 360, wireType 2 =*/2882).string(message.setLocale);
                 if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
@@ -48466,6 +51623,10 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.OpenSettings.encode(message.openSettings, writer.uint32(/* id 374, wireType 2 =*/2994).fork(), q + 1).ldelim();
                 if (message.appUpdateAction != null && Object.hasOwnProperty.call(message, "appUpdateAction"))
                     $root.muster.app.AppUpdateAction.encode(message.appUpdateAction, writer.uint32(/* id 417, wireType 2 =*/3338).fork(), q + 1).ldelim();
+                if (message.axAgent != null && Object.hasOwnProperty.call(message, "axAgent"))
+                    $root.muster.v1.AxAgentRequest.encode(message.axAgent, writer.uint32(/* id 418, wireType 2 =*/3346).fork(), q + 1).ldelim();
+                if (message.agentEndProcess != null && Object.hasOwnProperty.call(message, "agentEndProcess"))
+                    $root.muster.app.AgentEndProcess.encode(message.agentEndProcess, writer.uint32(/* id 419, wireType 2 =*/3354).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -48557,6 +51718,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 157: {
                             message.editApplicationAccess = $root.muster.app.EditApplicationAccess.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 182: {
+                            message.setOrcaSeparateHistory = reader.bool();
                             break;
                         }
                     case 17: {
@@ -48659,8 +51824,12 @@ export const muster = $root.muster = (() => {
                             message.multicaMutationAcknowledge = reader.bool();
                             break;
                         }
-                    case 93: {
-                            message.vision = $root.muster.v1.VisionRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                    case 418: {
+                            message.axAgent = $root.muster.v1.AxAgentRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 419: {
+                            message.agentEndProcess = $root.muster.app.AgentEndProcess.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 340: {
@@ -48725,6 +51894,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 36: {
                             message.agentLoadEarlier = $root.muster.app.AgentLoadEarlier.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 349: {
+                            message.agentHandoff = $root.muster.app.AgentHandoff.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 37: {
@@ -53154,7 +56327,7 @@ export const muster = $root.muster = (() => {
              * @interface IApplicationAccessView
              * @property {Array.<string>|null} [bundles] ApplicationAccessView bundles
              * @property {string|null} [orcaBundleId] ApplicationAccessView orcaBundleId
-             * @property {boolean|null} [orcaEnabled] ApplicationAccessView orcaEnabled
+             * @property {boolean|null} [orcaSeparateHistory] ApplicationAccessView orcaSeparateHistory
              * @property {boolean|null} [changed] ApplicationAccessView changed
              */
 
@@ -53191,12 +56364,12 @@ export const muster = $root.muster = (() => {
             ApplicationAccessView.prototype.orcaBundleId = "";
 
             /**
-             * ApplicationAccessView orcaEnabled.
-             * @member {boolean} orcaEnabled
+             * ApplicationAccessView orcaSeparateHistory.
+             * @member {boolean} orcaSeparateHistory
              * @memberof muster.app.ApplicationAccessView
              * @instance
              */
-            ApplicationAccessView.prototype.orcaEnabled = false;
+            ApplicationAccessView.prototype.orcaSeparateHistory = false;
 
             /**
              * ApplicationAccessView changed.
@@ -53239,10 +56412,10 @@ export const muster = $root.muster = (() => {
                         writer.uint32(/* id 1, wireType 2 =*/10).string(message.bundles[i]);
                 if (message.orcaBundleId != null && Object.hasOwnProperty.call(message, "orcaBundleId"))
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.orcaBundleId);
-                if (message.orcaEnabled != null && Object.hasOwnProperty.call(message, "orcaEnabled"))
-                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.orcaEnabled);
                 if (message.changed != null && Object.hasOwnProperty.call(message, "changed"))
                     writer.uint32(/* id 4, wireType 0 =*/32).bool(message.changed);
+                if (message.orcaSeparateHistory != null && Object.hasOwnProperty.call(message, "orcaSeparateHistory"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.orcaSeparateHistory);
                 return writer;
             };
 
@@ -53290,8 +56463,8 @@ export const muster = $root.muster = (() => {
                             message.orcaBundleId = reader.string();
                             break;
                         }
-                    case 3: {
-                            message.orcaEnabled = reader.bool();
+                    case 5: {
+                            message.orcaSeparateHistory = reader.bool();
                             break;
                         }
                     case 4: {
@@ -54009,6 +57182,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [provider] NativeCreate provider
              * @property {string|null} [directory] NativeCreate directory
              * @property {string|null} [prompt] NativeCreate prompt
+             * @property {string|null} [effort] NativeCreate effort
              * @property {string|null} [model] NativeCreate model
              */
 
@@ -54060,6 +57234,14 @@ export const muster = $root.muster = (() => {
             NativeCreate.prototype.prompt = "";
 
             /**
+             * NativeCreate effort.
+             * @member {string} effort
+             * @memberof muster.app.NativeCreate
+             * @instance
+             */
+            NativeCreate.prototype.effort = "";
+
+            /**
              * NativeCreate model.
              * @member {string} model
              * @memberof muster.app.NativeCreate
@@ -54105,6 +57287,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.prompt);
                 if (message.model != null && Object.hasOwnProperty.call(message, "model"))
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
+                if (message.effort != null && Object.hasOwnProperty.call(message, "effort"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.effort);
                 return writer;
             };
 
@@ -54156,6 +57340,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 4: {
                             message.prompt = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.effort = reader.string();
                             break;
                         }
                     case 5: {
@@ -54987,10 +58175,18 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [deviceId] NewSessionView deviceId
              * @property {string|null} [provider] NewSessionView provider
              * @property {Array.<muster.app.INewSessionPlace>|null} [places] NewSessionView places
+             * @property {string|null} [placeKind] NewSessionView placeKind
+             * @property {boolean|null} [placesLoading] NewSessionView placesLoading
+             * @property {string|null} [placesError] NewSessionView placesError
              * @property {Array.<string>|null} [models] NewSessionView models
              * @property {boolean|null} [canBrowse] NewSessionView canBrowse
              * @property {muster.app.INewSessionBrowser|null} [browser] NewSessionView browser
              * @property {boolean|null} [creating] NewSessionView creating
+             * @property {boolean|null} [fixedTarget] NewSessionView fixedTarget
+             * @property {boolean|null} [requiresUnlocked] NewSessionView requiresUnlocked
+             * @property {Array.<muster.v1.ICreationModel>|null} [modelChoices] NewSessionView modelChoices
+             * @property {Array.<string>|null} [efforts] NewSessionView efforts
+             * @property {boolean|null} [selectsOrcaAgent] NewSessionView selectsOrcaAgent
              */
 
             /**
@@ -55005,6 +58201,8 @@ export const muster = $root.muster = (() => {
                 this.devices = [];
                 this.places = [];
                 this.models = [];
+                this.modelChoices = [];
+                this.efforts = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -55044,6 +58242,30 @@ export const muster = $root.muster = (() => {
             NewSessionView.prototype.places = $util.emptyArray;
 
             /**
+             * NewSessionView placeKind.
+             * @member {string} placeKind
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placeKind = "";
+
+            /**
+             * NewSessionView placesLoading.
+             * @member {boolean} placesLoading
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placesLoading = false;
+
+            /**
+             * NewSessionView placesError.
+             * @member {string} placesError
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.placesError = "";
+
+            /**
              * NewSessionView models.
              * @member {Array.<string>} models
              * @memberof muster.app.NewSessionView
@@ -55074,6 +58296,46 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             NewSessionView.prototype.creating = false;
+
+            /**
+             * NewSessionView fixedTarget.
+             * @member {boolean} fixedTarget
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.fixedTarget = false;
+
+            /**
+             * NewSessionView requiresUnlocked.
+             * @member {boolean} requiresUnlocked
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.requiresUnlocked = false;
+
+            /**
+             * NewSessionView modelChoices.
+             * @member {Array.<muster.v1.ICreationModel>} modelChoices
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.modelChoices = $util.emptyArray;
+
+            /**
+             * NewSessionView efforts.
+             * @member {Array.<string>} efforts
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.efforts = $util.emptyArray;
+
+            /**
+             * NewSessionView selectsOrcaAgent.
+             * @member {boolean} selectsOrcaAgent
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.selectsOrcaAgent = false;
 
             /**
              * Creates a new NewSessionView instance using the specified properties.
@@ -55122,6 +58384,24 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.NewSessionBrowser.encode(message.browser, writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
                 if (message.creating != null && Object.hasOwnProperty.call(message, "creating"))
                     writer.uint32(/* id 8, wireType 0 =*/64).bool(message.creating);
+                if (message.selectsOrcaAgent != null && Object.hasOwnProperty.call(message, "selectsOrcaAgent"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).bool(message.selectsOrcaAgent);
+                if (message.fixedTarget != null && Object.hasOwnProperty.call(message, "fixedTarget"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.fixedTarget);
+                if (message.requiresUnlocked != null && Object.hasOwnProperty.call(message, "requiresUnlocked"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).bool(message.requiresUnlocked);
+                if (message.placeKind != null && Object.hasOwnProperty.call(message, "placeKind"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.placeKind);
+                if (message.placesLoading != null && Object.hasOwnProperty.call(message, "placesLoading"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.placesLoading);
+                if (message.placesError != null && Object.hasOwnProperty.call(message, "placesError"))
+                    writer.uint32(/* id 14, wireType 2 =*/114).string(message.placesError);
+                if (message.modelChoices != null && message.modelChoices.length)
+                    for (let i = 0; i < message.modelChoices.length; ++i)
+                        $root.muster.v1.CreationModel.encode(message.modelChoices[i], writer.uint32(/* id 15, wireType 2 =*/122).fork(), q + 1).ldelim();
+                if (message.efforts != null && message.efforts.length)
+                    for (let i = 0; i < message.efforts.length; ++i)
+                        writer.uint32(/* id 16, wireType 2 =*/130).string(message.efforts[i]);
                 return writer;
             };
 
@@ -55179,6 +58459,18 @@ export const muster = $root.muster = (() => {
                             message.places.push($root.muster.app.NewSessionPlace.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
+                    case 12: {
+                            message.placeKind = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            message.placesLoading = reader.bool();
+                            break;
+                        }
+                    case 14: {
+                            message.placesError = reader.string();
+                            break;
+                        }
                     case 5: {
                             if (!(message.models && message.models.length))
                                 message.models = [];
@@ -55195,6 +58487,30 @@ export const muster = $root.muster = (() => {
                         }
                     case 8: {
                             message.creating = reader.bool();
+                            break;
+                        }
+                    case 10: {
+                            message.fixedTarget = reader.bool();
+                            break;
+                        }
+                    case 11: {
+                            message.requiresUnlocked = reader.bool();
+                            break;
+                        }
+                    case 15: {
+                            if (!(message.modelChoices && message.modelChoices.length))
+                                message.modelChoices = [];
+                            message.modelChoices.push($root.muster.v1.CreationModel.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 16: {
+                            if (!(message.efforts && message.efforts.length))
+                                message.efforts = [];
+                            message.efforts.push(reader.string());
+                            break;
+                        }
+                    case 9: {
+                            message.selectsOrcaAgent = reader.bool();
                             break;
                         }
                     default:
@@ -55537,6 +58853,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [directory] NewSessionCreate directory
              * @property {string|null} [model] NewSessionCreate model
              * @property {string|null} [prompt] NewSessionCreate prompt
+             * @property {string|null} [effort] NewSessionCreate effort
              * @property {boolean|null} [catboss] NewSessionCreate catboss
              */
 
@@ -55596,6 +58913,14 @@ export const muster = $root.muster = (() => {
             NewSessionCreate.prototype.prompt = "";
 
             /**
+             * NewSessionCreate effort.
+             * @member {string} effort
+             * @memberof muster.app.NewSessionCreate
+             * @instance
+             */
+            NewSessionCreate.prototype.effort = "";
+
+            /**
              * NewSessionCreate catboss.
              * @member {boolean} catboss
              * @memberof muster.app.NewSessionCreate
@@ -55643,6 +58968,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.prompt);
                 if (message.catboss != null && Object.hasOwnProperty.call(message, "catboss"))
                     writer.uint32(/* id 6, wireType 0 =*/48).bool(message.catboss);
+                if (message.effort != null && Object.hasOwnProperty.call(message, "effort"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.effort);
                 return writer;
             };
 
@@ -55698,6 +59025,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 5: {
                             message.prompt = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.effort = reader.string();
                             break;
                         }
                     case 6: {
@@ -56912,6 +60243,140 @@ export const muster = $root.muster = (() => {
             return AgentOrganize;
         })();
 
+        app.AgentEndProcess = (function() {
+
+            /**
+             * Properties of an AgentEndProcess.
+             * @memberof muster.app
+             * @interface IAgentEndProcess
+             * @property {string|null} [rowKey] AgentEndProcess rowKey
+             */
+
+            /**
+             * Constructs a new AgentEndProcess.
+             * @memberof muster.app
+             * @classdesc Represents an AgentEndProcess.
+             * @implements IAgentEndProcess
+             * @constructor
+             * @param {muster.app.IAgentEndProcess=} [properties] Properties to set
+             */
+            function AgentEndProcess(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AgentEndProcess rowKey.
+             * @member {string} rowKey
+             * @memberof muster.app.AgentEndProcess
+             * @instance
+             */
+            AgentEndProcess.prototype.rowKey = "";
+
+            /**
+             * Creates a new AgentEndProcess instance using the specified properties.
+             * @function create
+             * @memberof muster.app.AgentEndProcess
+             * @static
+             * @param {muster.app.IAgentEndProcess=} [properties] Properties to set
+             * @returns {muster.app.AgentEndProcess} AgentEndProcess instance
+             */
+            AgentEndProcess.create = function create(properties) {
+                return new AgentEndProcess(properties);
+            };
+
+            /**
+             * Encodes the specified AgentEndProcess message. Does not implicitly {@link muster.app.AgentEndProcess.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.AgentEndProcess
+             * @static
+             * @param {muster.app.IAgentEndProcess} message AgentEndProcess message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AgentEndProcess.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.rowKey != null && Object.hasOwnProperty.call(message, "rowKey"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.rowKey);
+                return writer;
+            };
+
+            /**
+             * Decodes an AgentEndProcess message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.AgentEndProcess
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.AgentEndProcess} AgentEndProcess
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AgentEndProcess.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.AgentEndProcess();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.rowKey = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AgentEndProcess
+             * @function getTypeUrl
+             * @memberof muster.app.AgentEndProcess
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AgentEndProcess.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.AgentEndProcess";
+            };
+
+            return AgentEndProcess;
+        })();
+
         app.AgentOrganizationTarget = (function() {
 
             /**
@@ -57112,6 +60577,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [activity] AgentCatalogRow activity
              * @property {string|null} [activityHint] AgentCatalogRow activityHint
              * @property {boolean|null} [canArchive] AgentCatalogRow canArchive
+             * @property {boolean|null} [canEndProcess] AgentCatalogRow canEndProcess
              */
 
             /**
@@ -57251,6 +60717,14 @@ export const muster = $root.muster = (() => {
             AgentCatalogRow.prototype.canArchive = false;
 
             /**
+             * AgentCatalogRow canEndProcess.
+             * @member {boolean} canEndProcess
+             * @memberof muster.app.AgentCatalogRow
+             * @instance
+             */
+            AgentCatalogRow.prototype.canEndProcess = false;
+
+            /**
              * Creates a new AgentCatalogRow instance using the specified properties.
              * @function create
              * @memberof muster.app.AgentCatalogRow
@@ -57309,6 +60783,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 14, wireType 2 =*/114).string(message.activity);
                 if (message.activityHint != null && Object.hasOwnProperty.call(message, "activityHint"))
                     writer.uint32(/* id 15, wireType 2 =*/122).string(message.activityHint);
+                if (message.canEndProcess != null && Object.hasOwnProperty.call(message, "canEndProcess"))
+                    writer.uint32(/* id 16, wireType 0 =*/128).bool(message.canEndProcess);
                 return writer;
             };
 
@@ -57406,6 +60882,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 13: {
                             message.canArchive = reader.bool();
+                            break;
+                        }
+                    case 16: {
+                            message.canEndProcess = reader.bool();
                             break;
                         }
                     default:
@@ -58344,6 +61824,171 @@ export const muster = $root.muster = (() => {
             };
 
             return AgentSend;
+        })();
+
+        app.AgentHandoff = (function() {
+
+            /**
+             * Properties of an AgentHandoff.
+             * @memberof muster.app
+             * @interface IAgentHandoff
+             * @property {muster.app.AgentHandoff.Action|null} [action] AgentHandoff action
+             * @property {string|null} [peer] AgentHandoff peer
+             */
+
+            /**
+             * Constructs a new AgentHandoff.
+             * @memberof muster.app
+             * @classdesc Represents an AgentHandoff.
+             * @implements IAgentHandoff
+             * @constructor
+             * @param {muster.app.IAgentHandoff=} [properties] Properties to set
+             */
+            function AgentHandoff(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AgentHandoff action.
+             * @member {muster.app.AgentHandoff.Action} action
+             * @memberof muster.app.AgentHandoff
+             * @instance
+             */
+            AgentHandoff.prototype.action = 0;
+
+            /**
+             * AgentHandoff peer.
+             * @member {string} peer
+             * @memberof muster.app.AgentHandoff
+             * @instance
+             */
+            AgentHandoff.prototype.peer = "";
+
+            /**
+             * Creates a new AgentHandoff instance using the specified properties.
+             * @function create
+             * @memberof muster.app.AgentHandoff
+             * @static
+             * @param {muster.app.IAgentHandoff=} [properties] Properties to set
+             * @returns {muster.app.AgentHandoff} AgentHandoff instance
+             */
+            AgentHandoff.create = function create(properties) {
+                return new AgentHandoff(properties);
+            };
+
+            /**
+             * Encodes the specified AgentHandoff message. Does not implicitly {@link muster.app.AgentHandoff.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.AgentHandoff
+             * @static
+             * @param {muster.app.IAgentHandoff} message AgentHandoff message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AgentHandoff.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.action != null && Object.hasOwnProperty.call(message, "action"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.action);
+                if (message.peer != null && Object.hasOwnProperty.call(message, "peer"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.peer);
+                return writer;
+            };
+
+            /**
+             * Decodes an AgentHandoff message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.AgentHandoff
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.AgentHandoff} AgentHandoff
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AgentHandoff.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.AgentHandoff();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.action = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.peer = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AgentHandoff
+             * @function getTypeUrl
+             * @memberof muster.app.AgentHandoff
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AgentHandoff.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.AgentHandoff";
+            };
+
+            /**
+             * Action enum.
+             * @name muster.app.AgentHandoff.Action
+             * @enum {number}
+             * @property {number} UNSPECIFIED=0 UNSPECIFIED value
+             * @property {number} SAVE=1 SAVE value
+             * @property {number} RECEIVE=2 RECEIVE value
+             */
+            AgentHandoff.Action = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "UNSPECIFIED"] = 0;
+                values[valuesById[1] = "SAVE"] = 1;
+                values[valuesById[2] = "RECEIVE"] = 2;
+                return values;
+            })();
+
+            return AgentHandoff;
         })();
 
         app.ChatDraft = (function() {
@@ -61663,6 +65308,8 @@ export const muster = $root.muster = (() => {
              * Properties of an OpenFile.
              * @memberof muster.app
              * @interface IOpenFile
+             * @property {muster.v1.ITranscriptImage|null} [image] OpenFile image
+             * @property {Uint8Array|null} [preview] OpenFile preview
              * @property {string|null} [path] OpenFile path
              */
 
@@ -61680,6 +65327,22 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * OpenFile image.
+             * @member {muster.v1.ITranscriptImage|null|undefined} image
+             * @memberof muster.app.OpenFile
+             * @instance
+             */
+            OpenFile.prototype.image = null;
+
+            /**
+             * OpenFile preview.
+             * @member {Uint8Array} preview
+             * @memberof muster.app.OpenFile
+             * @instance
+             */
+            OpenFile.prototype.preview = $util.newBuffer([]);
 
             /**
              * OpenFile path.
@@ -61719,6 +65382,10 @@ export const muster = $root.muster = (() => {
                     throw Error("max depth exceeded");
                 if (message.path != null && Object.hasOwnProperty.call(message, "path"))
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.path);
+                if (message.image != null && Object.hasOwnProperty.call(message, "image"))
+                    $root.muster.v1.TranscriptImage.encode(message.image, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.preview != null && Object.hasOwnProperty.call(message, "preview"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).bytes(message.preview);
                 return writer;
             };
 
@@ -61756,6 +65423,14 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 2: {
+                            message.image = $root.muster.v1.TranscriptImage.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 3: {
+                            message.preview = reader.bytes();
+                            break;
+                        }
                     case 1: {
                             message.path = reader.string();
                             break;
@@ -62366,6 +66041,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.FileGuardAction.Action|null} [action] FileGuardAction action
              * @property {string|null} [ruleId] FileGuardAction ruleId
              * @property {muster.app.IFileGuardRuleView|null} [rule] FileGuardAction rule
+             * @property {Uint8Array|null} [data] FileGuardAction data
              */
 
             /**
@@ -62408,6 +66084,14 @@ export const muster = $root.muster = (() => {
             FileGuardAction.prototype.rule = null;
 
             /**
+             * FileGuardAction data.
+             * @member {Uint8Array} data
+             * @memberof muster.app.FileGuardAction
+             * @instance
+             */
+            FileGuardAction.prototype.data = $util.newBuffer([]);
+
+            /**
              * Creates a new FileGuardAction instance using the specified properties.
              * @function create
              * @memberof muster.app.FileGuardAction
@@ -62441,6 +66125,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.ruleId);
                 if (message.rule != null && Object.hasOwnProperty.call(message, "rule"))
                     $root.muster.app.FileGuardRuleView.encode(message.rule, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.data != null && Object.hasOwnProperty.call(message, "data"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).bytes(message.data);
                 return writer;
             };
 
@@ -62490,6 +66176,10 @@ export const muster = $root.muster = (() => {
                             message.rule = $root.muster.app.FileGuardRuleView.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 4: {
+                            message.data = reader.bytes();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -62532,6 +66222,10 @@ export const muster = $root.muster = (() => {
              * @property {number} APPLY=7 APPLY value
              * @property {number} DISCARD=8 DISCARD value
              * @property {number} OPEN_SETTINGS=9 OPEN_SETTINGS value
+             * @property {number} INSTALL_PROFILE=10 INSTALL_PROFILE value
+             * @property {number} EXPORT_ACCESS_PROFILE=11 EXPORT_ACCESS_PROFILE value
+             * @property {number} IMPORT=12 IMPORT value
+             * @property {number} EXPORT_POLICY=13 EXPORT_POLICY value
              */
             FileGuardAction.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -62545,6 +66239,10 @@ export const muster = $root.muster = (() => {
                 values[valuesById[7] = "APPLY"] = 7;
                 values[valuesById[8] = "DISCARD"] = 8;
                 values[valuesById[9] = "OPEN_SETTINGS"] = 9;
+                values[valuesById[10] = "INSTALL_PROFILE"] = 10;
+                values[valuesById[11] = "EXPORT_ACCESS_PROFILE"] = 11;
+                values[valuesById[12] = "IMPORT"] = 12;
+                values[valuesById[13] = "EXPORT_POLICY"] = 13;
                 return values;
             })();
 
@@ -62558,14 +66256,18 @@ export const muster = $root.muster = (() => {
              * @memberof muster.app
              * @interface IFileGuardRuleView
              * @property {string|null} [id] FileGuardRuleView id
-             * @property {string|null} [path] FileGuardRuleView path
-             * @property {boolean|null} [subtree] FileGuardRuleView subtree
              * @property {Array.<string>|null} [operations] FileGuardRuleView operations
              * @property {boolean|null} [audit] FileGuardRuleView audit
-             * @property {Array.<string>|null} [allowed] FileGuardRuleView allowed
              * @property {boolean|null} [allowPlatformBinaries] FileGuardRuleView allowPlatformBinaries
              * @property {string|null} [summary] FileGuardRuleView summary
              * @property {string|null} [note] FileGuardRuleView note
+             * @property {string|null} [name] FileGuardRuleView name
+             * @property {boolean|null} [enabled] FileGuardRuleView enabled
+             * @property {Array.<muster.app.IFileGuardPathView>|null} [paths] FileGuardRuleView paths
+             * @property {Array.<muster.app.IFileGuardIdentityView>|null} [block] FileGuardRuleView block
+             * @property {Array.<muster.app.IFileGuardIdentityView>|null} [allow] FileGuardRuleView allow
+             * @property {boolean|null} [othersBlocked] FileGuardRuleView othersBlocked
+             * @property {string|null} [title] FileGuardRuleView title
              */
 
             /**
@@ -62578,7 +66280,9 @@ export const muster = $root.muster = (() => {
              */
             function FileGuardRuleView(properties) {
                 this.operations = [];
-                this.allowed = [];
+                this.paths = [];
+                this.block = [];
+                this.allow = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -62592,22 +66296,6 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             FileGuardRuleView.prototype.id = "";
-
-            /**
-             * FileGuardRuleView path.
-             * @member {string} path
-             * @memberof muster.app.FileGuardRuleView
-             * @instance
-             */
-            FileGuardRuleView.prototype.path = "";
-
-            /**
-             * FileGuardRuleView subtree.
-             * @member {boolean} subtree
-             * @memberof muster.app.FileGuardRuleView
-             * @instance
-             */
-            FileGuardRuleView.prototype.subtree = false;
 
             /**
              * FileGuardRuleView operations.
@@ -62624,14 +66312,6 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             FileGuardRuleView.prototype.audit = false;
-
-            /**
-             * FileGuardRuleView allowed.
-             * @member {Array.<string>} allowed
-             * @memberof muster.app.FileGuardRuleView
-             * @instance
-             */
-            FileGuardRuleView.prototype.allowed = $util.emptyArray;
 
             /**
              * FileGuardRuleView allowPlatformBinaries.
@@ -62656,6 +66336,62 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             FileGuardRuleView.prototype.note = "";
+
+            /**
+             * FileGuardRuleView name.
+             * @member {string} name
+             * @memberof muster.app.FileGuardRuleView
+             * @instance
+             */
+            FileGuardRuleView.prototype.name = "";
+
+            /**
+             * FileGuardRuleView enabled.
+             * @member {boolean} enabled
+             * @memberof muster.app.FileGuardRuleView
+             * @instance
+             */
+            FileGuardRuleView.prototype.enabled = false;
+
+            /**
+             * FileGuardRuleView paths.
+             * @member {Array.<muster.app.IFileGuardPathView>} paths
+             * @memberof muster.app.FileGuardRuleView
+             * @instance
+             */
+            FileGuardRuleView.prototype.paths = $util.emptyArray;
+
+            /**
+             * FileGuardRuleView block.
+             * @member {Array.<muster.app.IFileGuardIdentityView>} block
+             * @memberof muster.app.FileGuardRuleView
+             * @instance
+             */
+            FileGuardRuleView.prototype.block = $util.emptyArray;
+
+            /**
+             * FileGuardRuleView allow.
+             * @member {Array.<muster.app.IFileGuardIdentityView>} allow
+             * @memberof muster.app.FileGuardRuleView
+             * @instance
+             */
+            FileGuardRuleView.prototype.allow = $util.emptyArray;
+
+            /**
+             * FileGuardRuleView othersBlocked.
+             * @member {boolean} othersBlocked
+             * @memberof muster.app.FileGuardRuleView
+             * @instance
+             */
+            FileGuardRuleView.prototype.othersBlocked = false;
+
+            /**
+             * FileGuardRuleView title.
+             * @member {string} title
+             * @memberof muster.app.FileGuardRuleView
+             * @instance
+             */
+            FileGuardRuleView.prototype.title = "";
 
             /**
              * Creates a new FileGuardRuleView instance using the specified properties.
@@ -62687,24 +66423,34 @@ export const muster = $root.muster = (() => {
                     throw Error("max depth exceeded");
                 if (message.id != null && Object.hasOwnProperty.call(message, "id"))
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.id);
-                if (message.path != null && Object.hasOwnProperty.call(message, "path"))
-                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.path);
-                if (message.subtree != null && Object.hasOwnProperty.call(message, "subtree"))
-                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.subtree);
                 if (message.operations != null && message.operations.length)
                     for (let i = 0; i < message.operations.length; ++i)
                         writer.uint32(/* id 4, wireType 2 =*/34).string(message.operations[i]);
                 if (message.audit != null && Object.hasOwnProperty.call(message, "audit"))
                     writer.uint32(/* id 5, wireType 0 =*/40).bool(message.audit);
-                if (message.allowed != null && message.allowed.length)
-                    for (let i = 0; i < message.allowed.length; ++i)
-                        writer.uint32(/* id 6, wireType 2 =*/50).string(message.allowed[i]);
                 if (message.allowPlatformBinaries != null && Object.hasOwnProperty.call(message, "allowPlatformBinaries"))
                     writer.uint32(/* id 7, wireType 0 =*/56).bool(message.allowPlatformBinaries);
                 if (message.summary != null && Object.hasOwnProperty.call(message, "summary"))
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message.summary);
                 if (message.note != null && Object.hasOwnProperty.call(message, "note"))
                     writer.uint32(/* id 9, wireType 2 =*/74).string(message.note);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.name);
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.enabled);
+                if (message.paths != null && message.paths.length)
+                    for (let i = 0; i < message.paths.length; ++i)
+                        $root.muster.app.FileGuardPathView.encode(message.paths[i], writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
+                if (message.block != null && message.block.length)
+                    for (let i = 0; i < message.block.length; ++i)
+                        $root.muster.app.FileGuardIdentityView.encode(message.block[i], writer.uint32(/* id 15, wireType 2 =*/122).fork(), q + 1).ldelim();
+                if (message.allow != null && message.allow.length)
+                    for (let i = 0; i < message.allow.length; ++i)
+                        $root.muster.app.FileGuardIdentityView.encode(message.allow[i], writer.uint32(/* id 16, wireType 2 =*/130).fork(), q + 1).ldelim();
+                if (message.othersBlocked != null && Object.hasOwnProperty.call(message, "othersBlocked"))
+                    writer.uint32(/* id 17, wireType 0 =*/136).bool(message.othersBlocked);
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 18, wireType 2 =*/146).string(message.title);
                 return writer;
             };
 
@@ -62746,14 +66492,6 @@ export const muster = $root.muster = (() => {
                             message.id = reader.string();
                             break;
                         }
-                    case 2: {
-                            message.path = reader.string();
-                            break;
-                        }
-                    case 3: {
-                            message.subtree = reader.bool();
-                            break;
-                        }
                     case 4: {
                             if (!(message.operations && message.operations.length))
                                 message.operations = [];
@@ -62762,12 +66500,6 @@ export const muster = $root.muster = (() => {
                         }
                     case 5: {
                             message.audit = reader.bool();
-                            break;
-                        }
-                    case 6: {
-                            if (!(message.allowed && message.allowed.length))
-                                message.allowed = [];
-                            message.allowed.push(reader.string());
                             break;
                         }
                     case 7: {
@@ -62780,6 +66512,40 @@ export const muster = $root.muster = (() => {
                         }
                     case 9: {
                             message.note = reader.string();
+                            break;
+                        }
+                    case 12: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    case 14: {
+                            if (!(message.paths && message.paths.length))
+                                message.paths = [];
+                            message.paths.push($root.muster.app.FileGuardPathView.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 15: {
+                            if (!(message.block && message.block.length))
+                                message.block = [];
+                            message.block.push($root.muster.app.FileGuardIdentityView.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 16: {
+                            if (!(message.allow && message.allow.length))
+                                message.allow = [];
+                            message.allow.push($root.muster.app.FileGuardIdentityView.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 17: {
+                            message.othersBlocked = reader.bool();
+                            break;
+                        }
+                    case 18: {
+                            message.title = reader.string();
                             break;
                         }
                     default:
@@ -62811,6 +66577,349 @@ export const muster = $root.muster = (() => {
             };
 
             return FileGuardRuleView;
+        })();
+
+        app.FileGuardPathView = (function() {
+
+            /**
+             * Properties of a FileGuardPathView.
+             * @memberof muster.app
+             * @interface IFileGuardPathView
+             * @property {string|null} [path] FileGuardPathView path
+             * @property {boolean|null} [subtree] FileGuardPathView subtree
+             */
+
+            /**
+             * Constructs a new FileGuardPathView.
+             * @memberof muster.app
+             * @classdesc Represents a FileGuardPathView.
+             * @implements IFileGuardPathView
+             * @constructor
+             * @param {muster.app.IFileGuardPathView=} [properties] Properties to set
+             */
+            function FileGuardPathView(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * FileGuardPathView path.
+             * @member {string} path
+             * @memberof muster.app.FileGuardPathView
+             * @instance
+             */
+            FileGuardPathView.prototype.path = "";
+
+            /**
+             * FileGuardPathView subtree.
+             * @member {boolean} subtree
+             * @memberof muster.app.FileGuardPathView
+             * @instance
+             */
+            FileGuardPathView.prototype.subtree = false;
+
+            /**
+             * Creates a new FileGuardPathView instance using the specified properties.
+             * @function create
+             * @memberof muster.app.FileGuardPathView
+             * @static
+             * @param {muster.app.IFileGuardPathView=} [properties] Properties to set
+             * @returns {muster.app.FileGuardPathView} FileGuardPathView instance
+             */
+            FileGuardPathView.create = function create(properties) {
+                return new FileGuardPathView(properties);
+            };
+
+            /**
+             * Encodes the specified FileGuardPathView message. Does not implicitly {@link muster.app.FileGuardPathView.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.FileGuardPathView
+             * @static
+             * @param {muster.app.IFileGuardPathView} message FileGuardPathView message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            FileGuardPathView.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.path != null && Object.hasOwnProperty.call(message, "path"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.path);
+                if (message.subtree != null && Object.hasOwnProperty.call(message, "subtree"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.subtree);
+                return writer;
+            };
+
+            /**
+             * Decodes a FileGuardPathView message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.FileGuardPathView
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.FileGuardPathView} FileGuardPathView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            FileGuardPathView.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.FileGuardPathView();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.path = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.subtree = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for FileGuardPathView
+             * @function getTypeUrl
+             * @memberof muster.app.FileGuardPathView
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            FileGuardPathView.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.FileGuardPathView";
+            };
+
+            return FileGuardPathView;
+        })();
+
+        app.FileGuardIdentityView = (function() {
+
+            /**
+             * Properties of a FileGuardIdentityView.
+             * @memberof muster.app
+             * @interface IFileGuardIdentityView
+             * @property {string|null} [kind] FileGuardIdentityView kind
+             * @property {string|null} [team] FileGuardIdentityView team
+             * @property {string|null} [value] FileGuardIdentityView value
+             * @property {boolean|null} [tree] FileGuardIdentityView tree
+             * @property {string|null} [note] FileGuardIdentityView note
+             */
+
+            /**
+             * Constructs a new FileGuardIdentityView.
+             * @memberof muster.app
+             * @classdesc Represents a FileGuardIdentityView.
+             * @implements IFileGuardIdentityView
+             * @constructor
+             * @param {muster.app.IFileGuardIdentityView=} [properties] Properties to set
+             */
+            function FileGuardIdentityView(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * FileGuardIdentityView kind.
+             * @member {string} kind
+             * @memberof muster.app.FileGuardIdentityView
+             * @instance
+             */
+            FileGuardIdentityView.prototype.kind = "";
+
+            /**
+             * FileGuardIdentityView team.
+             * @member {string} team
+             * @memberof muster.app.FileGuardIdentityView
+             * @instance
+             */
+            FileGuardIdentityView.prototype.team = "";
+
+            /**
+             * FileGuardIdentityView value.
+             * @member {string} value
+             * @memberof muster.app.FileGuardIdentityView
+             * @instance
+             */
+            FileGuardIdentityView.prototype.value = "";
+
+            /**
+             * FileGuardIdentityView tree.
+             * @member {boolean} tree
+             * @memberof muster.app.FileGuardIdentityView
+             * @instance
+             */
+            FileGuardIdentityView.prototype.tree = false;
+
+            /**
+             * FileGuardIdentityView note.
+             * @member {string} note
+             * @memberof muster.app.FileGuardIdentityView
+             * @instance
+             */
+            FileGuardIdentityView.prototype.note = "";
+
+            /**
+             * Creates a new FileGuardIdentityView instance using the specified properties.
+             * @function create
+             * @memberof muster.app.FileGuardIdentityView
+             * @static
+             * @param {muster.app.IFileGuardIdentityView=} [properties] Properties to set
+             * @returns {muster.app.FileGuardIdentityView} FileGuardIdentityView instance
+             */
+            FileGuardIdentityView.create = function create(properties) {
+                return new FileGuardIdentityView(properties);
+            };
+
+            /**
+             * Encodes the specified FileGuardIdentityView message. Does not implicitly {@link muster.app.FileGuardIdentityView.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.FileGuardIdentityView
+             * @static
+             * @param {muster.app.IFileGuardIdentityView} message FileGuardIdentityView message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            FileGuardIdentityView.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.kind);
+                if (message.team != null && Object.hasOwnProperty.call(message, "team"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.team);
+                if (message.value != null && Object.hasOwnProperty.call(message, "value"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.value);
+                if (message.tree != null && Object.hasOwnProperty.call(message, "tree"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.tree);
+                if (message.note != null && Object.hasOwnProperty.call(message, "note"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.note);
+                return writer;
+            };
+
+            /**
+             * Decodes a FileGuardIdentityView message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.FileGuardIdentityView
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.FileGuardIdentityView} FileGuardIdentityView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            FileGuardIdentityView.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.FileGuardIdentityView();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.kind = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.team = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.value = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.tree = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.note = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for FileGuardIdentityView
+             * @function getTypeUrl
+             * @memberof muster.app.FileGuardIdentityView
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            FileGuardIdentityView.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.FileGuardIdentityView";
+            };
+
+            return FileGuardIdentityView;
         })();
 
         app.FileGuardOperationView = (function() {
@@ -63186,6 +67295,264 @@ export const muster = $root.muster = (() => {
             return FileGuardEventView;
         })();
 
+        app.FileGuardEventGroupView = (function() {
+
+            /**
+             * Properties of a FileGuardEventGroupView.
+             * @memberof muster.app
+             * @interface IFileGuardEventGroupView
+             * @property {string|null} [key] FileGuardEventGroupView key
+             * @property {string|null} [title] FileGuardEventGroupView title
+             * @property {string|null} [process] FileGuardEventGroupView process
+             * @property {string|null} [signingId] FileGuardEventGroupView signingId
+             * @property {string|null} [app] FileGuardEventGroupView app
+             * @property {string|null} [summary] FileGuardEventGroupView summary
+             * @property {boolean|null} [denied] FileGuardEventGroupView denied
+             * @property {string|null} [time] FileGuardEventGroupView time
+             * @property {Array.<muster.app.IFileGuardEventView>|null} [events] FileGuardEventGroupView events
+             */
+
+            /**
+             * Constructs a new FileGuardEventGroupView.
+             * @memberof muster.app
+             * @classdesc Represents a FileGuardEventGroupView.
+             * @implements IFileGuardEventGroupView
+             * @constructor
+             * @param {muster.app.IFileGuardEventGroupView=} [properties] Properties to set
+             */
+            function FileGuardEventGroupView(properties) {
+                this.events = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * FileGuardEventGroupView key.
+             * @member {string} key
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.key = "";
+
+            /**
+             * FileGuardEventGroupView title.
+             * @member {string} title
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.title = "";
+
+            /**
+             * FileGuardEventGroupView process.
+             * @member {string} process
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.process = "";
+
+            /**
+             * FileGuardEventGroupView signingId.
+             * @member {string} signingId
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.signingId = "";
+
+            /**
+             * FileGuardEventGroupView app.
+             * @member {string} app
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.app = "";
+
+            /**
+             * FileGuardEventGroupView summary.
+             * @member {string} summary
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.summary = "";
+
+            /**
+             * FileGuardEventGroupView denied.
+             * @member {boolean} denied
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.denied = false;
+
+            /**
+             * FileGuardEventGroupView time.
+             * @member {string} time
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.time = "";
+
+            /**
+             * FileGuardEventGroupView events.
+             * @member {Array.<muster.app.IFileGuardEventView>} events
+             * @memberof muster.app.FileGuardEventGroupView
+             * @instance
+             */
+            FileGuardEventGroupView.prototype.events = $util.emptyArray;
+
+            /**
+             * Creates a new FileGuardEventGroupView instance using the specified properties.
+             * @function create
+             * @memberof muster.app.FileGuardEventGroupView
+             * @static
+             * @param {muster.app.IFileGuardEventGroupView=} [properties] Properties to set
+             * @returns {muster.app.FileGuardEventGroupView} FileGuardEventGroupView instance
+             */
+            FileGuardEventGroupView.create = function create(properties) {
+                return new FileGuardEventGroupView(properties);
+            };
+
+            /**
+             * Encodes the specified FileGuardEventGroupView message. Does not implicitly {@link muster.app.FileGuardEventGroupView.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.FileGuardEventGroupView
+             * @static
+             * @param {muster.app.IFileGuardEventGroupView} message FileGuardEventGroupView message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            FileGuardEventGroupView.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.key != null && Object.hasOwnProperty.call(message, "key"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.key);
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.title);
+                if (message.process != null && Object.hasOwnProperty.call(message, "process"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.process);
+                if (message.signingId != null && Object.hasOwnProperty.call(message, "signingId"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.signingId);
+                if (message.app != null && Object.hasOwnProperty.call(message, "app"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.app);
+                if (message.summary != null && Object.hasOwnProperty.call(message, "summary"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.summary);
+                if (message.denied != null && Object.hasOwnProperty.call(message, "denied"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.denied);
+                if (message.time != null && Object.hasOwnProperty.call(message, "time"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.time);
+                if (message.events != null && message.events.length)
+                    for (let i = 0; i < message.events.length; ++i)
+                        $root.muster.app.FileGuardEventView.encode(message.events[i], writer.uint32(/* id 9, wireType 2 =*/74).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a FileGuardEventGroupView message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.FileGuardEventGroupView
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.FileGuardEventGroupView} FileGuardEventGroupView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            FileGuardEventGroupView.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.FileGuardEventGroupView();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.key = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.title = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.process = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.signingId = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.app = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.summary = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.denied = reader.bool();
+                            break;
+                        }
+                    case 8: {
+                            message.time = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            if (!(message.events && message.events.length))
+                                message.events = [];
+                            message.events.push($root.muster.app.FileGuardEventView.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for FileGuardEventGroupView
+             * @function getTypeUrl
+             * @memberof muster.app.FileGuardEventGroupView
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            FileGuardEventGroupView.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.FileGuardEventGroupView";
+            };
+
+            return FileGuardEventGroupView;
+        })();
+
         app.FileGuardView = (function() {
 
             /**
@@ -63206,12 +67573,20 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [canApply] FileGuardView canApply
              * @property {boolean|null} [canEdit] FileGuardView canEdit
              * @property {string|null} [message] FileGuardView message
-             * @property {Array.<muster.app.IFileGuardEventView>|null} [events] FileGuardView events
              * @property {Array.<muster.app.IFileGuardOperationView>|null} [operations] FileGuardView operations
              * @property {muster.app.IFileGuardRuleView|null} [editor] FileGuardView editor
              * @property {string|null} [editorError] FileGuardView editorError
              * @property {string|null} [editorField] FileGuardView editorField
              * @property {string|null} [allowedHint] FileGuardView allowedHint
+             * @property {boolean|null} [canInstallProfile] FileGuardView canInstallProfile
+             * @property {string|null} [installProfileLabel] FileGuardView installProfileLabel
+             * @property {boolean|null} [canExportAccessProfile] FileGuardView canExportAccessProfile
+             * @property {string|null} [refusedHint] FileGuardView refusedHint
+             * @property {boolean|null} [showsRules] FileGuardView showsRules
+             * @property {string|null} [importLocalLabel] FileGuardView importLocalLabel
+             * @property {string|null} [othersHint] FileGuardView othersHint
+             * @property {Array.<muster.app.IFileGuardEventGroupView>|null} [eventGroups] FileGuardView eventGroups
+             * @property {boolean|null} [canExportPolicy] FileGuardView canExportPolicy
              */
 
             /**
@@ -63224,8 +67599,8 @@ export const muster = $root.muster = (() => {
              */
             function FileGuardView(properties) {
                 this.rules = [];
-                this.events = [];
                 this.operations = [];
+                this.eventGroups = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -63345,14 +67720,6 @@ export const muster = $root.muster = (() => {
             FileGuardView.prototype.message = "";
 
             /**
-             * FileGuardView events.
-             * @member {Array.<muster.app.IFileGuardEventView>} events
-             * @memberof muster.app.FileGuardView
-             * @instance
-             */
-            FileGuardView.prototype.events = $util.emptyArray;
-
-            /**
              * FileGuardView operations.
              * @member {Array.<muster.app.IFileGuardOperationView>} operations
              * @memberof muster.app.FileGuardView
@@ -63391,6 +67758,78 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             FileGuardView.prototype.allowedHint = "";
+
+            /**
+             * FileGuardView canInstallProfile.
+             * @member {boolean} canInstallProfile
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.canInstallProfile = false;
+
+            /**
+             * FileGuardView installProfileLabel.
+             * @member {string} installProfileLabel
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.installProfileLabel = "";
+
+            /**
+             * FileGuardView canExportAccessProfile.
+             * @member {boolean} canExportAccessProfile
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.canExportAccessProfile = false;
+
+            /**
+             * FileGuardView refusedHint.
+             * @member {string} refusedHint
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.refusedHint = "";
+
+            /**
+             * FileGuardView showsRules.
+             * @member {boolean} showsRules
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.showsRules = false;
+
+            /**
+             * FileGuardView importLocalLabel.
+             * @member {string} importLocalLabel
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.importLocalLabel = "";
+
+            /**
+             * FileGuardView othersHint.
+             * @member {string} othersHint
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.othersHint = "";
+
+            /**
+             * FileGuardView eventGroups.
+             * @member {Array.<muster.app.IFileGuardEventGroupView>} eventGroups
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.eventGroups = $util.emptyArray;
+
+            /**
+             * FileGuardView canExportPolicy.
+             * @member {boolean} canExportPolicy
+             * @memberof muster.app.FileGuardView
+             * @instance
+             */
+            FileGuardView.prototype.canExportPolicy = false;
 
             /**
              * Creates a new FileGuardView instance using the specified properties.
@@ -63449,9 +67888,6 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 13, wireType 0 =*/104).bool(message.canEdit);
                 if (message.message != null && Object.hasOwnProperty.call(message, "message"))
                     writer.uint32(/* id 14, wireType 2 =*/114).string(message.message);
-                if (message.events != null && message.events.length)
-                    for (let i = 0; i < message.events.length; ++i)
-                        $root.muster.app.FileGuardEventView.encode(message.events[i], writer.uint32(/* id 15, wireType 2 =*/122).fork(), q + 1).ldelim();
                 if (message.operations != null && message.operations.length)
                     for (let i = 0; i < message.operations.length; ++i)
                         $root.muster.app.FileGuardOperationView.encode(message.operations[i], writer.uint32(/* id 16, wireType 2 =*/130).fork(), q + 1).ldelim();
@@ -63463,6 +67899,25 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 19, wireType 2 =*/154).string(message.editorField);
                 if (message.allowedHint != null && Object.hasOwnProperty.call(message, "allowedHint"))
                     writer.uint32(/* id 20, wireType 2 =*/162).string(message.allowedHint);
+                if (message.canInstallProfile != null && Object.hasOwnProperty.call(message, "canInstallProfile"))
+                    writer.uint32(/* id 21, wireType 0 =*/168).bool(message.canInstallProfile);
+                if (message.installProfileLabel != null && Object.hasOwnProperty.call(message, "installProfileLabel"))
+                    writer.uint32(/* id 22, wireType 2 =*/178).string(message.installProfileLabel);
+                if (message.canExportAccessProfile != null && Object.hasOwnProperty.call(message, "canExportAccessProfile"))
+                    writer.uint32(/* id 23, wireType 0 =*/184).bool(message.canExportAccessProfile);
+                if (message.refusedHint != null && Object.hasOwnProperty.call(message, "refusedHint"))
+                    writer.uint32(/* id 24, wireType 2 =*/194).string(message.refusedHint);
+                if (message.showsRules != null && Object.hasOwnProperty.call(message, "showsRules"))
+                    writer.uint32(/* id 25, wireType 0 =*/200).bool(message.showsRules);
+                if (message.importLocalLabel != null && Object.hasOwnProperty.call(message, "importLocalLabel"))
+                    writer.uint32(/* id 26, wireType 2 =*/210).string(message.importLocalLabel);
+                if (message.othersHint != null && Object.hasOwnProperty.call(message, "othersHint"))
+                    writer.uint32(/* id 27, wireType 2 =*/218).string(message.othersHint);
+                if (message.eventGroups != null && message.eventGroups.length)
+                    for (let i = 0; i < message.eventGroups.length; ++i)
+                        $root.muster.app.FileGuardEventGroupView.encode(message.eventGroups[i], writer.uint32(/* id 28, wireType 2 =*/226).fork(), q + 1).ldelim();
+                if (message.canExportPolicy != null && Object.hasOwnProperty.call(message, "canExportPolicy"))
+                    writer.uint32(/* id 29, wireType 0 =*/232).bool(message.canExportPolicy);
                 return writer;
             };
 
@@ -63558,12 +68013,6 @@ export const muster = $root.muster = (() => {
                             message.message = reader.string();
                             break;
                         }
-                    case 15: {
-                            if (!(message.events && message.events.length))
-                                message.events = [];
-                            message.events.push($root.muster.app.FileGuardEventView.decode(reader, reader.uint32(), undefined, long + 1));
-                            break;
-                        }
                     case 16: {
                             if (!(message.operations && message.operations.length))
                                 message.operations = [];
@@ -63584,6 +68033,44 @@ export const muster = $root.muster = (() => {
                         }
                     case 20: {
                             message.allowedHint = reader.string();
+                            break;
+                        }
+                    case 21: {
+                            message.canInstallProfile = reader.bool();
+                            break;
+                        }
+                    case 22: {
+                            message.installProfileLabel = reader.string();
+                            break;
+                        }
+                    case 23: {
+                            message.canExportAccessProfile = reader.bool();
+                            break;
+                        }
+                    case 24: {
+                            message.refusedHint = reader.string();
+                            break;
+                        }
+                    case 25: {
+                            message.showsRules = reader.bool();
+                            break;
+                        }
+                    case 26: {
+                            message.importLocalLabel = reader.string();
+                            break;
+                        }
+                    case 27: {
+                            message.othersHint = reader.string();
+                            break;
+                        }
+                    case 28: {
+                            if (!(message.eventGroups && message.eventGroups.length))
+                                message.eventGroups = [];
+                            message.eventGroups.push($root.muster.app.FileGuardEventGroupView.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 29: {
+                            message.canExportPolicy = reader.bool();
                             break;
                         }
                     default:
@@ -63665,6 +68152,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.ISendDiagnostic|null} [sendDiagnostic] Effect sendDiagnostic
              * @property {muster.app.ICopyText|null} [copyText] Effect copyText
              * @property {muster.app.IFileGuardEffect|null} [fileGuard] Effect fileGuard
+             * @property {muster.app.ITranscribeSpeech|null} [transcribeSpeech] Effect transcribeSpeech
              */
 
             /**
@@ -63794,17 +68282,25 @@ export const muster = $root.muster = (() => {
              */
             Effect.prototype.fileGuard = null;
 
+            /**
+             * Effect transcribeSpeech.
+             * @member {muster.app.ITranscribeSpeech|null|undefined} transcribeSpeech
+             * @memberof muster.app.Effect
+             * @instance
+             */
+            Effect.prototype.transcribeSpeech = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Effect ef.
-             * @member {"scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|undefined} ef
+             * @member {"scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"transcribeSpeech"|undefined} ef
              * @memberof muster.app.Effect
              * @instance
              */
             Object.defineProperty(Effect.prototype, "ef", {
-                get: $util.oneOfGetter($oneOfFields = ["scanQr", "authenticate", "notify", "openUrl", "cover", "localAuth", "authorizeDesktopHelper", "restartDesktop", "prepareDesktopUpdate", "finishDesktopUpdate", "activateNetwork", "sendDiagnostic", "copyText", "fileGuard"]),
+                get: $util.oneOfGetter($oneOfFields = ["scanQr", "authenticate", "notify", "openUrl", "cover", "localAuth", "authorizeDesktopHelper", "restartDesktop", "prepareDesktopUpdate", "finishDesktopUpdate", "activateNetwork", "sendDiagnostic", "copyText", "fileGuard", "transcribeSpeech"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -63864,6 +68360,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.CopyText.encode(message.copyText, writer.uint32(/* id 16, wireType 2 =*/130).fork(), q + 1).ldelim();
                 if (message.fileGuard != null && Object.hasOwnProperty.call(message, "fileGuard"))
                     $root.muster.app.FileGuardEffect.encode(message.fileGuard, writer.uint32(/* id 320, wireType 2 =*/2562).fork(), q + 1).ldelim();
+                if (message.transcribeSpeech != null && Object.hasOwnProperty.call(message, "transcribeSpeech"))
+                    $root.muster.app.TranscribeSpeech.encode(message.transcribeSpeech, writer.uint32(/* id 341, wireType 2 =*/2730).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -63957,6 +68455,10 @@ export const muster = $root.muster = (() => {
                             message.fileGuard = $root.muster.app.FileGuardEffect.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 341: {
+                            message.transcribeSpeech = $root.muster.app.TranscribeSpeech.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -63986,6 +68488,502 @@ export const muster = $root.muster = (() => {
             };
 
             return Effect;
+        })();
+
+        app.TranscribeSpeech = (function() {
+
+            /**
+             * Properties of a TranscribeSpeech.
+             * @memberof muster.app
+             * @interface ITranscribeSpeech
+             * @property {Uint8Array|null} [audio] TranscribeSpeech audio
+             * @property {string|null} [fileExtension] TranscribeSpeech fileExtension
+             * @property {string|null} [locale] TranscribeSpeech locale
+             * @property {boolean|null} [serverFallback] TranscribeSpeech serverFallback
+             * @property {number|null} [timeoutMs] TranscribeSpeech timeoutMs
+             */
+
+            /**
+             * Constructs a new TranscribeSpeech.
+             * @memberof muster.app
+             * @classdesc Represents a TranscribeSpeech.
+             * @implements ITranscribeSpeech
+             * @constructor
+             * @param {muster.app.ITranscribeSpeech=} [properties] Properties to set
+             */
+            function TranscribeSpeech(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * TranscribeSpeech audio.
+             * @member {Uint8Array} audio
+             * @memberof muster.app.TranscribeSpeech
+             * @instance
+             */
+            TranscribeSpeech.prototype.audio = $util.newBuffer([]);
+
+            /**
+             * TranscribeSpeech fileExtension.
+             * @member {string} fileExtension
+             * @memberof muster.app.TranscribeSpeech
+             * @instance
+             */
+            TranscribeSpeech.prototype.fileExtension = "";
+
+            /**
+             * TranscribeSpeech locale.
+             * @member {string} locale
+             * @memberof muster.app.TranscribeSpeech
+             * @instance
+             */
+            TranscribeSpeech.prototype.locale = "";
+
+            /**
+             * TranscribeSpeech serverFallback.
+             * @member {boolean} serverFallback
+             * @memberof muster.app.TranscribeSpeech
+             * @instance
+             */
+            TranscribeSpeech.prototype.serverFallback = false;
+
+            /**
+             * TranscribeSpeech timeoutMs.
+             * @member {number} timeoutMs
+             * @memberof muster.app.TranscribeSpeech
+             * @instance
+             */
+            TranscribeSpeech.prototype.timeoutMs = 0;
+
+            /**
+             * Creates a new TranscribeSpeech instance using the specified properties.
+             * @function create
+             * @memberof muster.app.TranscribeSpeech
+             * @static
+             * @param {muster.app.ITranscribeSpeech=} [properties] Properties to set
+             * @returns {muster.app.TranscribeSpeech} TranscribeSpeech instance
+             */
+            TranscribeSpeech.create = function create(properties) {
+                return new TranscribeSpeech(properties);
+            };
+
+            /**
+             * Encodes the specified TranscribeSpeech message. Does not implicitly {@link muster.app.TranscribeSpeech.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.TranscribeSpeech
+             * @static
+             * @param {muster.app.ITranscribeSpeech} message TranscribeSpeech message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            TranscribeSpeech.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.audio != null && Object.hasOwnProperty.call(message, "audio"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).bytes(message.audio);
+                if (message.fileExtension != null && Object.hasOwnProperty.call(message, "fileExtension"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.fileExtension);
+                if (message.locale != null && Object.hasOwnProperty.call(message, "locale"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.locale);
+                if (message.serverFallback != null && Object.hasOwnProperty.call(message, "serverFallback"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.serverFallback);
+                if (message.timeoutMs != null && Object.hasOwnProperty.call(message, "timeoutMs"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).uint32(message.timeoutMs);
+                return writer;
+            };
+
+            /**
+             * Decodes a TranscribeSpeech message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.TranscribeSpeech
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.TranscribeSpeech} TranscribeSpeech
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            TranscribeSpeech.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.TranscribeSpeech();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.audio = reader.bytes();
+                            break;
+                        }
+                    case 2: {
+                            message.fileExtension = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.locale = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.serverFallback = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.timeoutMs = reader.uint32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for TranscribeSpeech
+             * @function getTypeUrl
+             * @memberof muster.app.TranscribeSpeech
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            TranscribeSpeech.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.TranscribeSpeech";
+            };
+
+            return TranscribeSpeech;
+        })();
+
+        app.SpeechFacts = (function() {
+
+            /**
+             * Properties of a SpeechFacts.
+             * @memberof muster.app
+             * @interface ISpeechFacts
+             * @property {muster.app.SpeechFacts.Authorization|null} [authorization] SpeechFacts authorization
+             * @property {boolean|null} [recognizer] SpeechFacts recognizer
+             * @property {boolean|null} [supportsOnDevice] SpeechFacts supportsOnDevice
+             * @property {boolean|null} [available] SpeechFacts available
+             * @property {boolean|null} [onDevice] SpeechFacts onDevice
+             * @property {boolean|null} [recognized] SpeechFacts recognized
+             * @property {string|null} [text] SpeechFacts text
+             * @property {string|null} [errorDomain] SpeechFacts errorDomain
+             * @property {number|Long|null} [errorCode] SpeechFacts errorCode
+             * @property {string|null} [error] SpeechFacts error
+             * @property {boolean|null} [timedOut] SpeechFacts timedOut
+             */
+
+            /**
+             * Constructs a new SpeechFacts.
+             * @memberof muster.app
+             * @classdesc Represents a SpeechFacts.
+             * @implements ISpeechFacts
+             * @constructor
+             * @param {muster.app.ISpeechFacts=} [properties] Properties to set
+             */
+            function SpeechFacts(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * SpeechFacts authorization.
+             * @member {muster.app.SpeechFacts.Authorization} authorization
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.authorization = 0;
+
+            /**
+             * SpeechFacts recognizer.
+             * @member {boolean} recognizer
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.recognizer = false;
+
+            /**
+             * SpeechFacts supportsOnDevice.
+             * @member {boolean} supportsOnDevice
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.supportsOnDevice = false;
+
+            /**
+             * SpeechFacts available.
+             * @member {boolean} available
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.available = false;
+
+            /**
+             * SpeechFacts onDevice.
+             * @member {boolean} onDevice
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.onDevice = false;
+
+            /**
+             * SpeechFacts recognized.
+             * @member {boolean} recognized
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.recognized = false;
+
+            /**
+             * SpeechFacts text.
+             * @member {string} text
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.text = "";
+
+            /**
+             * SpeechFacts errorDomain.
+             * @member {string} errorDomain
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.errorDomain = "";
+
+            /**
+             * SpeechFacts errorCode.
+             * @member {number|Long} errorCode
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.errorCode = $util.Long ? $util.Long.fromBits(0,0,false) : 0;
+
+            /**
+             * SpeechFacts error.
+             * @member {string} error
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.error = "";
+
+            /**
+             * SpeechFacts timedOut.
+             * @member {boolean} timedOut
+             * @memberof muster.app.SpeechFacts
+             * @instance
+             */
+            SpeechFacts.prototype.timedOut = false;
+
+            /**
+             * Creates a new SpeechFacts instance using the specified properties.
+             * @function create
+             * @memberof muster.app.SpeechFacts
+             * @static
+             * @param {muster.app.ISpeechFacts=} [properties] Properties to set
+             * @returns {muster.app.SpeechFacts} SpeechFacts instance
+             */
+            SpeechFacts.create = function create(properties) {
+                return new SpeechFacts(properties);
+            };
+
+            /**
+             * Encodes the specified SpeechFacts message. Does not implicitly {@link muster.app.SpeechFacts.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.SpeechFacts
+             * @static
+             * @param {muster.app.ISpeechFacts} message SpeechFacts message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            SpeechFacts.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.authorization != null && Object.hasOwnProperty.call(message, "authorization"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.authorization);
+                if (message.recognizer != null && Object.hasOwnProperty.call(message, "recognizer"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.recognizer);
+                if (message.supportsOnDevice != null && Object.hasOwnProperty.call(message, "supportsOnDevice"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.supportsOnDevice);
+                if (message.available != null && Object.hasOwnProperty.call(message, "available"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.available);
+                if (message.onDevice != null && Object.hasOwnProperty.call(message, "onDevice"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.onDevice);
+                if (message.recognized != null && Object.hasOwnProperty.call(message, "recognized"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.recognized);
+                if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.text);
+                if (message.errorDomain != null && Object.hasOwnProperty.call(message, "errorDomain"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.errorDomain);
+                if (message.errorCode != null && Object.hasOwnProperty.call(message, "errorCode"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).int64(message.errorCode);
+                if (message.error != null && Object.hasOwnProperty.call(message, "error"))
+                    writer.uint32(/* id 10, wireType 2 =*/82).string(message.error);
+                if (message.timedOut != null && Object.hasOwnProperty.call(message, "timedOut"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).bool(message.timedOut);
+                return writer;
+            };
+
+            /**
+             * Decodes a SpeechFacts message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.SpeechFacts
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.SpeechFacts} SpeechFacts
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            SpeechFacts.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.SpeechFacts();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.authorization = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.recognizer = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.supportsOnDevice = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.available = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.onDevice = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            message.recognized = reader.bool();
+                            break;
+                        }
+                    case 7: {
+                            message.text = reader.string();
+                            break;
+                        }
+                    case 8: {
+                            message.errorDomain = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.errorCode = reader.int64();
+                            break;
+                        }
+                    case 10: {
+                            message.error = reader.string();
+                            break;
+                        }
+                    case 11: {
+                            message.timedOut = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for SpeechFacts
+             * @function getTypeUrl
+             * @memberof muster.app.SpeechFacts
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            SpeechFacts.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.SpeechFacts";
+            };
+
+            /**
+             * Authorization enum.
+             * @name muster.app.SpeechFacts.Authorization
+             * @enum {number}
+             * @property {number} NOT_DETERMINED=0 NOT_DETERMINED value
+             * @property {number} DENIED=1 DENIED value
+             * @property {number} RESTRICTED=2 RESTRICTED value
+             * @property {number} AUTHORIZED=3 AUTHORIZED value
+             */
+            SpeechFacts.Authorization = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "NOT_DETERMINED"] = 0;
+                values[valuesById[1] = "DENIED"] = 1;
+                values[valuesById[2] = "RESTRICTED"] = 2;
+                values[valuesById[3] = "AUTHORIZED"] = 3;
+                return values;
+            })();
+
+            return SpeechFacts;
         })();
 
         app.FileGuardEffect = (function() {
@@ -64172,6 +69170,8 @@ export const muster = $root.muster = (() => {
              * @property {Uint8Array|null} [status] FileGuardFacts status
              * @property {boolean|null} [applied] FileGuardFacts applied
              * @property {number|null} [osMajor] FileGuardFacts osMajor
+             * @property {string|null} [team] FileGuardFacts team
+             * @property {Uint8Array|null} [defaultPolicy] FileGuardFacts defaultPolicy
              */
 
             /**
@@ -64279,6 +69279,22 @@ export const muster = $root.muster = (() => {
             FileGuardFacts.prototype.osMajor = 0;
 
             /**
+             * FileGuardFacts team.
+             * @member {string} team
+             * @memberof muster.app.FileGuardFacts
+             * @instance
+             */
+            FileGuardFacts.prototype.team = "";
+
+            /**
+             * FileGuardFacts defaultPolicy.
+             * @member {Uint8Array} defaultPolicy
+             * @memberof muster.app.FileGuardFacts
+             * @instance
+             */
+            FileGuardFacts.prototype.defaultPolicy = $util.newBuffer([]);
+
+            /**
              * Creates a new FileGuardFacts instance using the specified properties.
              * @function create
              * @memberof muster.app.FileGuardFacts
@@ -64329,6 +69345,10 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 10, wireType 0 =*/80).bool(message.applied);
                 if (message.osMajor != null && Object.hasOwnProperty.call(message, "osMajor"))
                     writer.uint32(/* id 11, wireType 0 =*/88).int32(message.osMajor);
+                if (message.team != null && Object.hasOwnProperty.call(message, "team"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.team);
+                if (message.defaultPolicy != null && Object.hasOwnProperty.call(message, "defaultPolicy"))
+                    writer.uint32(/* id 13, wireType 2 =*/106).bytes(message.defaultPolicy);
                 return writer;
             };
 
@@ -64410,6 +69430,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 11: {
                             message.osMajor = reader.int32();
+                            break;
+                        }
+                    case 12: {
+                            message.team = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            message.defaultPolicy = reader.bytes();
                             break;
                         }
                     default:
@@ -67956,6 +72984,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IDesktopUpdateView|null} [desktopUpdate] ViewModel desktopUpdate
              * @property {muster.app.IDesktopChatsView|null} [desktopChats] ViewModel desktopChats
              * @property {muster.app.Screen|null} [workspace] ViewModel workspace
+             * @property {boolean|null} [canRenameDevices] ViewModel canRenameDevices
              * @property {boolean|null} [canInvite] ViewModel canInvite
              * @property {muster.app.IAccessView|null} [deviceAccess] ViewModel deviceAccess
              * @property {muster.app.IAccessView|null} [joinAccess] ViewModel joinAccess
@@ -67964,7 +72993,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IDeviceActions|null} [deviceActions] ViewModel deviceActions
              * @property {muster.v1.IMulticaStatus|null} [multica] ViewModel multica
              * @property {muster.v1.IMulticaPage|null} [multicaPage] ViewModel multicaPage
-             * @property {muster.v1.IVisionStatus|null} [vision] ViewModel vision
+             * @property {muster.v1.IAxAgentStatus|null} [axAgent] ViewModel axAgent
              * @property {muster.v1.IVoiceInputStatus|null} [voiceInput] ViewModel voiceInput
              * @property {Array.<muster.app.Screen>|null} [navigationPath] ViewModel navigationPath
              * @property {muster.app.IMulticaWorkspaceView|null} [multicaWorkspace] ViewModel multicaWorkspace
@@ -68234,6 +73263,14 @@ export const muster = $root.muster = (() => {
             ViewModel.prototype.workspace = 0;
 
             /**
+             * ViewModel canRenameDevices.
+             * @member {boolean} canRenameDevices
+             * @memberof muster.app.ViewModel
+             * @instance
+             */
+            ViewModel.prototype.canRenameDevices = false;
+
+            /**
              * ViewModel canInvite.
              * @member {boolean} canInvite
              * @memberof muster.app.ViewModel
@@ -68298,12 +73335,12 @@ export const muster = $root.muster = (() => {
             ViewModel.prototype.multicaPage = null;
 
             /**
-             * ViewModel vision.
-             * @member {muster.v1.IVisionStatus|null|undefined} vision
+             * ViewModel axAgent.
+             * @member {muster.v1.IAxAgentStatus|null|undefined} axAgent
              * @memberof muster.app.ViewModel
              * @instance
              */
-            ViewModel.prototype.vision = null;
+            ViewModel.prototype.axAgent = null;
 
             /**
              * ViewModel voiceInput.
@@ -68515,8 +73552,6 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.MulticaStatus.encode(message.multica, writer.uint32(/* id 35, wireType 2 =*/282).fork(), q + 1).ldelim();
                 if (message.multicaPage != null && Object.hasOwnProperty.call(message, "multicaPage"))
                     $root.muster.v1.MulticaPage.encode(message.multicaPage, writer.uint32(/* id 36, wireType 2 =*/290).fork(), q + 1).ldelim();
-                if (message.vision != null && Object.hasOwnProperty.call(message, "vision"))
-                    $root.muster.v1.VisionStatus.encode(message.vision, writer.uint32(/* id 37, wireType 2 =*/298).fork(), q + 1).ldelim();
                 if (message.sessionLoad != null && Object.hasOwnProperty.call(message, "sessionLoad"))
                     $root.muster.app.SessionLoadMarker.encode(message.sessionLoad, writer.uint32(/* id 38, wireType 2 =*/306).fork(), q + 1).ldelim();
                 if (message.multicaWorkspace != null && Object.hasOwnProperty.call(message, "multicaWorkspace"))
@@ -68548,6 +73583,10 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.SettingsTarget.encode(message.settingsSection, writer.uint32(/* id 373, wireType 2 =*/2986).fork(), q + 1).ldelim();
                 if (message.appUpdate != null && Object.hasOwnProperty.call(message, "appUpdate"))
                     $root.muster.app.AppUpdatePrompt.encode(message.appUpdate, writer.uint32(/* id 417, wireType 2 =*/3338).fork(), q + 1).ldelim();
+                if (message.canRenameDevices != null && Object.hasOwnProperty.call(message, "canRenameDevices"))
+                    writer.uint32(/* id 418, wireType 0 =*/3344).bool(message.canRenameDevices);
+                if (message.axAgent != null && Object.hasOwnProperty.call(message, "axAgent"))
+                    $root.muster.v1.AxAgentStatus.encode(message.axAgent, writer.uint32(/* id 419, wireType 2 =*/3354).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -68707,6 +73746,10 @@ export const muster = $root.muster = (() => {
                             message.workspace = reader.int32();
                             break;
                         }
+                    case 418: {
+                            message.canRenameDevices = reader.bool();
+                            break;
+                        }
                     case 29: {
                             message.canInvite = reader.bool();
                             break;
@@ -68741,8 +73784,8 @@ export const muster = $root.muster = (() => {
                             message.multicaPage = $root.muster.v1.MulticaPage.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
-                    case 37: {
-                            message.vision = $root.muster.v1.VisionStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                    case 419: {
+                            message.axAgent = $root.muster.v1.AxAgentStatus.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 340: {
@@ -71420,6 +76463,13 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [currentEffort] ChatView currentEffort
              * @property {boolean|null} [modelEditable] ChatView modelEditable
              * @property {muster.app.IComposerVoiceView|null} [voice] ChatView voice
+             * @property {string|null} [handoffPeer] ChatView handoffPeer
+             * @property {string|null} [handoffSave] ChatView handoffSave
+             * @property {string|null} [handoffReceive] ChatView handoffReceive
+             * @property {boolean|null} [handoffBusy] ChatView handoffBusy
+             * @property {string|null} [handoffPreviousRevision] ChatView handoffPreviousRevision
+             * @property {Array.<muster.app.ISubagentGroup>|null} [subagentGroups] ChatView subagentGroups
+             * @property {string|null} [endProcessKey] ChatView endProcessKey
              */
 
             /**
@@ -71436,6 +76486,7 @@ export const muster = $root.muster = (() => {
                 this.trace = [];
                 this.codeRuns = [];
                 this.compactWrapUpIds = [];
+                this.subagentGroups = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -71819,6 +76870,62 @@ export const muster = $root.muster = (() => {
             ChatView.prototype.voice = null;
 
             /**
+             * ChatView handoffPeer.
+             * @member {string} handoffPeer
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.handoffPeer = "";
+
+            /**
+             * ChatView handoffSave.
+             * @member {string} handoffSave
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.handoffSave = "";
+
+            /**
+             * ChatView handoffReceive.
+             * @member {string} handoffReceive
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.handoffReceive = "";
+
+            /**
+             * ChatView handoffBusy.
+             * @member {boolean} handoffBusy
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.handoffBusy = false;
+
+            /**
+             * ChatView handoffPreviousRevision.
+             * @member {string} handoffPreviousRevision
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.handoffPreviousRevision = "";
+
+            /**
+             * ChatView subagentGroups.
+             * @member {Array.<muster.app.ISubagentGroup>} subagentGroups
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.subagentGroups = $util.emptyArray;
+
+            /**
+             * ChatView endProcessKey.
+             * @member {string} endProcessKey
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.endProcessKey = "";
+
+            /**
              * Creates a new ChatView instance using the specified properties.
              * @function create
              * @memberof muster.app.ChatView
@@ -71945,6 +77052,21 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 47, wireType 0 =*/376).bool(message.modelEditable);
                 if (message.voice != null && Object.hasOwnProperty.call(message, "voice"))
                     $root.muster.app.ComposerVoiceView.encode(message.voice, writer.uint32(/* id 48, wireType 2 =*/386).fork(), q + 1).ldelim();
+                if (message.handoffPeer != null && Object.hasOwnProperty.call(message, "handoffPeer"))
+                    writer.uint32(/* id 49, wireType 2 =*/394).string(message.handoffPeer);
+                if (message.handoffSave != null && Object.hasOwnProperty.call(message, "handoffSave"))
+                    writer.uint32(/* id 50, wireType 2 =*/402).string(message.handoffSave);
+                if (message.handoffReceive != null && Object.hasOwnProperty.call(message, "handoffReceive"))
+                    writer.uint32(/* id 51, wireType 2 =*/410).string(message.handoffReceive);
+                if (message.handoffBusy != null && Object.hasOwnProperty.call(message, "handoffBusy"))
+                    writer.uint32(/* id 52, wireType 0 =*/416).bool(message.handoffBusy);
+                if (message.handoffPreviousRevision != null && Object.hasOwnProperty.call(message, "handoffPreviousRevision"))
+                    writer.uint32(/* id 53, wireType 2 =*/426).string(message.handoffPreviousRevision);
+                if (message.subagentGroups != null && message.subagentGroups.length)
+                    for (let i = 0; i < message.subagentGroups.length; ++i)
+                        $root.muster.app.SubagentGroup.encode(message.subagentGroups[i], writer.uint32(/* id 54, wireType 2 =*/434).fork(), q + 1).ldelim();
+                if (message.endProcessKey != null && Object.hasOwnProperty.call(message, "endProcessKey"))
+                    writer.uint32(/* id 55, wireType 2 =*/442).string(message.endProcessKey);
                 return writer;
             };
 
@@ -72180,6 +77302,36 @@ export const muster = $root.muster = (() => {
                             message.voice = $root.muster.app.ComposerVoiceView.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 49: {
+                            message.handoffPeer = reader.string();
+                            break;
+                        }
+                    case 50: {
+                            message.handoffSave = reader.string();
+                            break;
+                        }
+                    case 51: {
+                            message.handoffReceive = reader.string();
+                            break;
+                        }
+                    case 52: {
+                            message.handoffBusy = reader.bool();
+                            break;
+                        }
+                    case 53: {
+                            message.handoffPreviousRevision = reader.string();
+                            break;
+                        }
+                    case 54: {
+                            if (!(message.subagentGroups && message.subagentGroups.length))
+                                message.subagentGroups = [];
+                            message.subagentGroups.push($root.muster.app.SubagentGroup.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 55: {
+                            message.endProcessKey = reader.string();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -72211,6 +77363,174 @@ export const muster = $root.muster = (() => {
             return ChatView;
         })();
 
+        app.SubagentGroup = (function() {
+
+            /**
+             * Properties of a SubagentGroup.
+             * @memberof muster.app
+             * @interface ISubagentGroup
+             * @property {string|null} [key] SubagentGroup key
+             * @property {Array.<string>|null} [sessionIds] SubagentGroup sessionIds
+             * @property {string|null} [title] SubagentGroup title
+             */
+
+            /**
+             * Constructs a new SubagentGroup.
+             * @memberof muster.app
+             * @classdesc Represents a SubagentGroup.
+             * @implements ISubagentGroup
+             * @constructor
+             * @param {muster.app.ISubagentGroup=} [properties] Properties to set
+             */
+            function SubagentGroup(properties) {
+                this.sessionIds = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * SubagentGroup key.
+             * @member {string} key
+             * @memberof muster.app.SubagentGroup
+             * @instance
+             */
+            SubagentGroup.prototype.key = "";
+
+            /**
+             * SubagentGroup sessionIds.
+             * @member {Array.<string>} sessionIds
+             * @memberof muster.app.SubagentGroup
+             * @instance
+             */
+            SubagentGroup.prototype.sessionIds = $util.emptyArray;
+
+            /**
+             * SubagentGroup title.
+             * @member {string} title
+             * @memberof muster.app.SubagentGroup
+             * @instance
+             */
+            SubagentGroup.prototype.title = "";
+
+            /**
+             * Creates a new SubagentGroup instance using the specified properties.
+             * @function create
+             * @memberof muster.app.SubagentGroup
+             * @static
+             * @param {muster.app.ISubagentGroup=} [properties] Properties to set
+             * @returns {muster.app.SubagentGroup} SubagentGroup instance
+             */
+            SubagentGroup.create = function create(properties) {
+                return new SubagentGroup(properties);
+            };
+
+            /**
+             * Encodes the specified SubagentGroup message. Does not implicitly {@link muster.app.SubagentGroup.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.SubagentGroup
+             * @static
+             * @param {muster.app.ISubagentGroup} message SubagentGroup message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            SubagentGroup.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.key != null && Object.hasOwnProperty.call(message, "key"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.key);
+                if (message.sessionIds != null && message.sessionIds.length)
+                    for (let i = 0; i < message.sessionIds.length; ++i)
+                        writer.uint32(/* id 2, wireType 2 =*/18).string(message.sessionIds[i]);
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.title);
+                return writer;
+            };
+
+            /**
+             * Decodes a SubagentGroup message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.SubagentGroup
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.SubagentGroup} SubagentGroup
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            SubagentGroup.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.SubagentGroup();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.key = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            if (!(message.sessionIds && message.sessionIds.length))
+                                message.sessionIds = [];
+                            message.sessionIds.push(reader.string());
+                            break;
+                        }
+                    case 3: {
+                            message.title = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for SubagentGroup
+             * @function getTypeUrl
+             * @memberof muster.app.SubagentGroup
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            SubagentGroup.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.SubagentGroup";
+            };
+
+            return SubagentGroup;
+        })();
+
         app.ComposerVoiceView = (function() {
 
             /**
@@ -72223,6 +77543,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [text] ComposerVoiceView text
              * @property {string|null} [error] ComposerVoiceView error
              * @property {boolean|null} [setup] ComposerVoiceView setup
+             * @property {boolean|null} [onDevice] ComposerVoiceView onDevice
              */
 
             /**
@@ -72289,6 +77610,14 @@ export const muster = $root.muster = (() => {
             ComposerVoiceView.prototype.setup = false;
 
             /**
+             * ComposerVoiceView onDevice.
+             * @member {boolean} onDevice
+             * @memberof muster.app.ComposerVoiceView
+             * @instance
+             */
+            ComposerVoiceView.prototype.onDevice = false;
+
+            /**
              * Creates a new ComposerVoiceView instance using the specified properties.
              * @function create
              * @memberof muster.app.ComposerVoiceView
@@ -72328,6 +77657,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.error);
                 if (message.setup != null && Object.hasOwnProperty.call(message, "setup"))
                     writer.uint32(/* id 6, wireType 0 =*/48).bool(message.setup);
+                if (message.onDevice != null && Object.hasOwnProperty.call(message, "onDevice"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.onDevice);
                 return writer;
             };
 
@@ -72387,6 +77718,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 6: {
                             message.setup = reader.bool();
+                            break;
+                        }
+                    case 7: {
+                            message.onDevice = reader.bool();
                             break;
                         }
                     default:
@@ -74927,6 +80262,7 @@ export const muster = $root.muster = (() => {
              * Properties of a FileView.
              * @memberof muster.app
              * @interface IFileView
+             * @property {boolean|null} [transcriptImage] FileView transcriptImage
              * @property {string|null} [deviceId] FileView deviceId
              * @property {string|null} [session] FileView session
              * @property {string|null} [path] FileView path
@@ -74952,6 +80288,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * FileView transcriptImage.
+             * @member {boolean} transcriptImage
+             * @memberof muster.app.FileView
+             * @instance
+             */
+            FileView.prototype.transcriptImage = false;
 
             /**
              * FileView deviceId.
@@ -75071,6 +80415,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message.currentPath);
                 if (message.error != null && Object.hasOwnProperty.call(message, "error"))
                     writer.uint32(/* id 9, wireType 2 =*/74).string(message.error);
+                if (message.transcriptImage != null && Object.hasOwnProperty.call(message, "transcriptImage"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.transcriptImage);
                 return writer;
             };
 
@@ -75108,6 +80454,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 13: {
+                            message.transcriptImage = reader.bool();
+                            break;
+                        }
                     case 1: {
                             message.deviceId = reader.string();
                             break;
@@ -78277,6 +83627,185 @@ export const muster = $root.muster = (() => {
             return values;
         })();
 
+        app.SubscriptionWindow = (function() {
+
+            /**
+             * Properties of a SubscriptionWindow.
+             * @memberof muster.app
+             * @interface ISubscriptionWindow
+             * @property {string|null} [provider] SubscriptionWindow provider
+             * @property {number|null} [minutes] SubscriptionWindow minutes
+             * @property {number|null} [remaining] SubscriptionWindow remaining
+             * @property {number|Long|null} [resetUnix] SubscriptionWindow resetUnix
+             */
+
+            /**
+             * Constructs a new SubscriptionWindow.
+             * @memberof muster.app
+             * @classdesc Represents a SubscriptionWindow.
+             * @implements ISubscriptionWindow
+             * @constructor
+             * @param {muster.app.ISubscriptionWindow=} [properties] Properties to set
+             */
+            function SubscriptionWindow(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * SubscriptionWindow provider.
+             * @member {string} provider
+             * @memberof muster.app.SubscriptionWindow
+             * @instance
+             */
+            SubscriptionWindow.prototype.provider = "";
+
+            /**
+             * SubscriptionWindow minutes.
+             * @member {number} minutes
+             * @memberof muster.app.SubscriptionWindow
+             * @instance
+             */
+            SubscriptionWindow.prototype.minutes = 0;
+
+            /**
+             * SubscriptionWindow remaining.
+             * @member {number} remaining
+             * @memberof muster.app.SubscriptionWindow
+             * @instance
+             */
+            SubscriptionWindow.prototype.remaining = 0;
+
+            /**
+             * SubscriptionWindow resetUnix.
+             * @member {number|Long} resetUnix
+             * @memberof muster.app.SubscriptionWindow
+             * @instance
+             */
+            SubscriptionWindow.prototype.resetUnix = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * Creates a new SubscriptionWindow instance using the specified properties.
+             * @function create
+             * @memberof muster.app.SubscriptionWindow
+             * @static
+             * @param {muster.app.ISubscriptionWindow=} [properties] Properties to set
+             * @returns {muster.app.SubscriptionWindow} SubscriptionWindow instance
+             */
+            SubscriptionWindow.create = function create(properties) {
+                return new SubscriptionWindow(properties);
+            };
+
+            /**
+             * Encodes the specified SubscriptionWindow message. Does not implicitly {@link muster.app.SubscriptionWindow.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.SubscriptionWindow
+             * @static
+             * @param {muster.app.ISubscriptionWindow} message SubscriptionWindow message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            SubscriptionWindow.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.provider != null && Object.hasOwnProperty.call(message, "provider"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.provider);
+                if (message.minutes != null && Object.hasOwnProperty.call(message, "minutes"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint32(message.minutes);
+                if (message.remaining != null && Object.hasOwnProperty.call(message, "remaining"))
+                    writer.uint32(/* id 3, wireType 1 =*/25).double(message.remaining);
+                if (message.resetUnix != null && Object.hasOwnProperty.call(message, "resetUnix"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint64(message.resetUnix);
+                return writer;
+            };
+
+            /**
+             * Decodes a SubscriptionWindow message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.SubscriptionWindow
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.SubscriptionWindow} SubscriptionWindow
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            SubscriptionWindow.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.SubscriptionWindow();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.provider = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.minutes = reader.uint32();
+                            break;
+                        }
+                    case 3: {
+                            message.remaining = reader.double();
+                            break;
+                        }
+                    case 4: {
+                            message.resetUnix = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for SubscriptionWindow
+             * @function getTypeUrl
+             * @memberof muster.app.SubscriptionWindow
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            SubscriptionWindow.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.SubscriptionWindow";
+            };
+
+            return SubscriptionWindow;
+        })();
+
         app.MenuBarView = (function() {
 
             /**
@@ -78304,6 +83833,7 @@ export const muster = $root.muster = (() => {
              * @property {number|Long|null} [focusId] MenuBarView focusId
              * @property {string|null} [announce] MenuBarView announce
              * @property {number|Long|null} [announceId] MenuBarView announceId
+             * @property {Array.<muster.app.ISubscriptionWindow>|null} [subscriptionWindows] MenuBarView subscriptionWindows
              * @property {boolean|null} [panelOpen] MenuBarView panelOpen
              */
 
@@ -78320,6 +83850,7 @@ export const muster = $root.muster = (() => {
                 this.sessions = [];
                 this.offlineHosts = [];
                 this.devices = [];
+                this.subscriptionWindows = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -78495,6 +84026,14 @@ export const muster = $root.muster = (() => {
             MenuBarView.prototype.announceId = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
 
             /**
+             * MenuBarView subscriptionWindows.
+             * @member {Array.<muster.app.ISubscriptionWindow>} subscriptionWindows
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.subscriptionWindows = $util.emptyArray;
+
+            /**
              * MenuBarView panelOpen.
              * @member {boolean} panelOpen
              * @memberof muster.app.MenuBarView
@@ -78578,6 +84117,9 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 21, wireType 0 =*/168).uint64(message.announceId);
                 if (message.panelOpen != null && Object.hasOwnProperty.call(message, "panelOpen"))
                     writer.uint32(/* id 22, wireType 0 =*/176).bool(message.panelOpen);
+                if (message.subscriptionWindows != null && message.subscriptionWindows.length)
+                    for (let i = 0; i < message.subscriptionWindows.length; ++i)
+                        $root.muster.app.SubscriptionWindow.encode(message.subscriptionWindows[i], writer.uint32(/* id 23, wireType 2 =*/186).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -78705,6 +84247,12 @@ export const muster = $root.muster = (() => {
                         }
                     case 21: {
                             message.announceId = reader.uint64();
+                            break;
+                        }
+                    case 23: {
+                            if (!(message.subscriptionWindows && message.subscriptionWindows.length))
+                                message.subscriptionWindows = [];
+                            message.subscriptionWindows.push($root.muster.app.SubscriptionWindow.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     case 22: {
@@ -80180,6 +85728,9 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.app.IPermissionRow>|null} [permissions] DeskView permissions
              * @property {muster.app.IDeskLayoutView|null} [layout] DeskView layout
              * @property {muster.app.IDeskDraftView|null} [draft] DeskView draft
+             * @property {string|null} [lockSource] DeskView lockSource
+             * @property {Array.<muster.app.IDeskChoice>|null} [lockSources] DeskView lockSources
+             * @property {string|null} [lockLabel] DeskView lockLabel
              * @property {boolean|null} [allowRelay] DeskView allowRelay
              * @property {string|null} ["interface"] DeskView interface
              * @property {Array.<muster.app.IDeskChoice>|null} [interfaceOptions] DeskView interfaceOptions
@@ -80206,6 +85757,7 @@ export const muster = $root.muster = (() => {
                 this.members = [];
                 this.candidates = [];
                 this.permissions = [];
+                this.lockSources = [];
                 this.interfaceOptions = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
@@ -80446,6 +85998,30 @@ export const muster = $root.muster = (() => {
             DeskView.prototype.draft = null;
 
             /**
+             * DeskView lockSource.
+             * @member {string} lockSource
+             * @memberof muster.app.DeskView
+             * @instance
+             */
+            DeskView.prototype.lockSource = "";
+
+            /**
+             * DeskView lockSources.
+             * @member {Array.<muster.app.IDeskChoice>} lockSources
+             * @memberof muster.app.DeskView
+             * @instance
+             */
+            DeskView.prototype.lockSources = $util.emptyArray;
+
+            /**
+             * DeskView lockLabel.
+             * @member {string} lockLabel
+             * @memberof muster.app.DeskView
+             * @instance
+             */
+            DeskView.prototype.lockLabel = "";
+
+            /**
              * DeskView allowRelay.
              * @member {boolean} allowRelay
              * @memberof muster.app.DeskView
@@ -80655,6 +86231,13 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 40, wireType 2 =*/322).string(message.releaseLine);
                 if (message.loadingText != null && Object.hasOwnProperty.call(message, "loadingText"))
                     writer.uint32(/* id 41, wireType 2 =*/330).string(message.loadingText);
+                if (message.lockSource != null && Object.hasOwnProperty.call(message, "lockSource"))
+                    writer.uint32(/* id 42, wireType 2 =*/338).string(message.lockSource);
+                if (message.lockSources != null && message.lockSources.length)
+                    for (let i = 0; i < message.lockSources.length; ++i)
+                        $root.muster.app.DeskChoice.encode(message.lockSources[i], writer.uint32(/* id 43, wireType 2 =*/346).fork(), q + 1).ldelim();
+                if (message.lockLabel != null && Object.hasOwnProperty.call(message, "lockLabel"))
+                    writer.uint32(/* id 44, wireType 2 =*/354).string(message.lockLabel);
                 return writer;
             };
 
@@ -80812,6 +86395,20 @@ export const muster = $root.muster = (() => {
                         }
                     case 29: {
                             message.draft = $root.muster.app.DeskDraftView.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 42: {
+                            message.lockSource = reader.string();
+                            break;
+                        }
+                    case 43: {
+                            if (!(message.lockSources && message.lockSources.length))
+                                message.lockSources = [];
+                            message.lockSources.push($root.muster.app.DeskChoice.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 44: {
+                            message.lockLabel = reader.string();
                             break;
                         }
                     case 30: {
@@ -85127,6 +90724,7 @@ export const muster = $root.muster = (() => {
              * @interface IDeskIntent
              * @property {boolean|null} [setEnabled] DeskIntent setEnabled
              * @property {muster.app.IDeskShare|null} [setShare] DeskIntent setShare
+             * @property {string|null} [setLockSource] DeskIntent setLockSource
              * @property {boolean|null} [setAllowRelay] DeskIntent setAllowRelay
              * @property {string|null} [setInterface] DeskIntent setInterface
              * @property {muster.app.IDragTile|null} [dragTile] DeskIntent dragTile
@@ -85166,6 +90764,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             DeskIntent.prototype.setShare = null;
+
+            /**
+             * DeskIntent setLockSource.
+             * @member {string|null|undefined} setLockSource
+             * @memberof muster.app.DeskIntent
+             * @instance
+             */
+            DeskIntent.prototype.setLockSource = null;
 
             /**
              * DeskIntent setAllowRelay.
@@ -85228,12 +90834,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * DeskIntent op.
-             * @member {"setEnabled"|"setShare"|"setAllowRelay"|"setInterface"|"dragTile"|"selectTile"|"moveTile"|"place"|"pauseForQuit"|undefined} op
+             * @member {"setEnabled"|"setShare"|"setLockSource"|"setAllowRelay"|"setInterface"|"dragTile"|"selectTile"|"moveTile"|"place"|"pauseForQuit"|undefined} op
              * @memberof muster.app.DeskIntent
              * @instance
              */
             Object.defineProperty(DeskIntent.prototype, "op", {
-                get: $util.oneOfGetter($oneOfFields = ["setEnabled", "setShare", "setAllowRelay", "setInterface", "dragTile", "selectTile", "moveTile", "place", "pauseForQuit"]),
+                get: $util.oneOfGetter($oneOfFields = ["setEnabled", "setShare", "setLockSource", "setAllowRelay", "setInterface", "dragTile", "selectTile", "moveTile", "place", "pauseForQuit"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -85283,6 +90889,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.DeskPlace.encode(message.place, writer.uint32(/* id 8, wireType 2 =*/66).fork(), q + 1).ldelim();
                 if (message.pauseForQuit != null && Object.hasOwnProperty.call(message, "pauseForQuit"))
                     writer.uint32(/* id 9, wireType 0 =*/72).uint64(message.pauseForQuit);
+                if (message.setLockSource != null && Object.hasOwnProperty.call(message, "setLockSource"))
+                    writer.uint32(/* id 10, wireType 2 =*/82).string(message.setLockSource);
                 return writer;
             };
 
@@ -85326,6 +90934,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.setShare = $root.muster.app.DeskShare.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 10: {
+                            message.setLockSource = reader.string();
                             break;
                         }
                     case 3: {

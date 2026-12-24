@@ -154,7 +154,7 @@ pub fn choices(tree: &AxTree, menu: usize, kind: Kind) -> Result<Vec<ChatChoice>
         )));
     }
     if kind == Kind::Effort {
-        if let Some((level, track)) = power(tree, menu) {
+        if let Some((level, entry)) = keyboard_power(tree, menu) {
             let mut choices = vec![ChatChoice {
                 node: menu,
                 name: level.name.clone(),
@@ -162,7 +162,9 @@ pub fn choices(tree: &AxTree, menu: usize, kind: Kind) -> Result<Vec<ChatChoice>
                 selected: true,
             }];
             let middle = chat::middle_position(level.total);
-            if level.position < middle {
+            if level.position < middle
+                && let Some(track) = chat::power_track(tree, entry)
+            {
                 choices.push(ChatChoice {
                     node: track,
                     name: chat::RAISE_TO_MIDDLE.into(),
@@ -195,12 +197,18 @@ pub fn choices(tree: &AxTree, menu: usize, kind: Kind) -> Result<Vec<ChatChoice>
 /// A centre click may only raise a lower value to the middle; it must never
 /// silently lower a stronger setting or pretend to offer arbitrary levels.
 pub fn power(tree: &AxTree, panel: usize) -> Option<(chat::PowerLevel, usize)> {
-    let entries = chat::menu_entries(tree, panel);
-    let power = entries.iter().find(|e| e.label == "Power" && e.enabled)?;
-    let level = chat::panel_status(tree, panel)
-        .iter()
-        .find_map(|s| chat::power_level(s))?;
-    Some((level, chat::power_track(tree, power.node)?))
+    let (level, entry) = keyboard_power(tree, panel)?;
+    Some((level, chat::power_track(tree, entry)?))
+}
+
+/// Only the focused menu item receives keys. A sibling track is never
+/// treated as a child or clicked. Refuse ambiguous items or statuses.
+pub fn keyboard_power(tree: &AxTree, panel: usize) -> Option<(chat::PowerLevel, usize)> {
+    let entry = power_entry(tree, panel)?;
+    let status = chat::panel_status(tree, panel);
+    let mut levels = status.iter().filter_map(|s| chat::power_level(s));
+    let level = levels.next()?;
+    levels.next().is_none().then_some((level, entry))
 }
 
 pub const POWER_NOTE: &str = "This app exposes Power as a slider: Accessibility can only raise a lower setting to the middle. Other levels must be changed in the desktop app.";
@@ -238,7 +246,7 @@ pub fn confirmed(choices: &[ChatChoice], kind: Kind, name: &str) -> bool {
 }
 
 /// The stable start of every refusal of a new session's requested model or
-/// effort (ADR 0181). Such a creation sent nothing, and asking again
+/// effort (ADR 0007). Such a creation sent nothing, and asking again
 /// unchanged is refused again, so callers treat it as final.
 pub const CREATE_REFUSED: &str = "The new session's model and effort were not set";
 
@@ -368,10 +376,11 @@ pub fn level_confirmed(levels: &[ChatChoice], name: &str, shown: &str) -> bool {
 /// The ChatGPT app's "Power" item: its slider takes arrow keys while the
 /// item itself is focused.
 pub fn power_entry(tree: &AxTree, panel: usize) -> Option<usize> {
-    chat::menu_entries(tree, panel)
-        .iter()
-        .find(|e| e.label == "Power" && e.enabled)
-        .map(|e| e.node)
+    let mut matches = chat::menu_entries(tree, panel)
+        .into_iter()
+        .filter(|e| e.label == "Power" && e.enabled);
+    let item = matches.next()?;
+    matches.next().is_none().then_some(item.node)
 }
 
 /// One arrow key on the focused Power item.
@@ -643,6 +652,20 @@ mod tests {
         assert!(choose(&c, "Ultra").unwrap().selected);
         assert!(choose(&c, "High").is_err());
     }
+    #[test]
+    fn sibling_track_allows_only_keyboard_power_and_readback() {
+        let tree = tree(
+            "AXWebArea\n  AXGroup title=\"Select effort\"\n    AXGroup/AXApplicationStatus\n      AXStaticText value=\"GPT-8 Example Extended, 3 of 5.\"\n    AXGroup/AXEmptyGroup\n    AXMenuItem title=\"Power\"",
+        );
+        assert!(power(&tree, 1).is_none());
+        let (level, entry) = keyboard_power(&tree, 1).unwrap();
+        assert_eq!(level.position, 3);
+        assert_eq!(tree.nodes[entry].label(), "Power");
+        let choices = choices(&tree, 1, Kind::Effort).unwrap();
+        assert_eq!(choices.len(), 1);
+        assert!(confirmed(&choices, Kind::Effort, "GPT-8 Example Extended"));
+    }
+
     #[test]
     fn combined_power_panel_only_offers_a_safe_middle_step() {
         for (position, expected) in [(2, 2), (3, 1), (4, 1)] {

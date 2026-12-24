@@ -1,4 +1,4 @@
-//! Independent, host-owned terminal-directory shells (ADR 0473).
+//! Independent, host-owned terminal-directory shells (ADR 0015).
 use super::*;
 
 #[derive(Clone, Debug)]

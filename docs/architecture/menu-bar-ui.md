@@ -4,14 +4,13 @@
 
 Part of the [Muster architecture](../ARCHITECTURE.md), §3.6.7. Section numbers are shared across all parts; this part's own sections (§1–§13) are local to it and are cited from elsewhere as "menu-bar-ui §*n*".
 
-- Status: design approved by the owner on 2026-12-09 and recorded in [ADR 0421](../adr/0421-desk-displays-and-menu-bar-design.md). It is a design, not a record of implementation or device acceptance.
-- Companions: [desk-and-displays.md](desk-and-displays.md), cited below as "desk-and-displays §*n*" (it was synthesised from a trust-first architecture proposal with parts of an incremental and a latency-first proposal); [desk-plan.md](desk-plan.md), which schedules every slice and device test; and the clean-room input specification [DESK_INPUT_SPEC.md](../DESK_INPUT_SPEC.md) (added by slice S2), cited as "input-spec". This document was synthesised from three UI proposals: attention-first (the base), native and spatial. None of the proposals is committed. Owner decisions D1–D12 (ADR 0421) are fixed and not reopened.
-- History: the design was cross-checked against the architecture, the input spec and the code on 2026-12-09, then revised the same day in a review round and an owner round. Those rounds aligned every citation and field number with desk-and-displays.md; replaced the earlier UI ADR names with slices S15–S19 (ADR 0435–0439); added the Post Event permission row and removed the input-helper fallback; tied invites to `Invite` frames; settled Take Back and own-mouse takeover, the default rights (on, off, off), the chord's restore of this Mac's own dim and the chord-stop state; ported MenuRenderTests 9–11 as `PanelFrame` tests; gave the delegate the model, three pre-core status item states and one meaning per action id with a typed `presentation`; gave the ambient feed its own message path and store; fixed the displays rules for locked targets, repeated dims and arrival order; and applied owner decisions D9–D12 (Secure Input keeps the solid edges, Muster Remote may replace a desk visitor after its takeover prompt, ⌃⌥⇧X is the only release chord, File › New Window is removed, and the remaining defaults as designed). The item-by-item change lists are not kept; this document states the result.
+- Status: design approved by the owner. Its decisions are consolidated in [ADR 0017](../adr/0017-desk-and-displays.md), which wins where the two differ. It is a design, not a record of implementation or device acceptance. Parts that are not built are marked where they appear: the login launch (S19, §5.5), desk-wide dimming and displays of other Macs (S13), the "Show Muster in the menu bar" row (§2.2), the Keep Awake mirror in Settings (§5.2), the right-click menu's ⌥ item (§4.12) and the token lint (§7).
+- Companions: [desk-and-displays.md](desk-and-displays.md), cited below as "desk-and-displays §*n*" (it was synthesised from a trust-first architecture proposal with parts of an incremental and a latency-first proposal); [desk-plan.md](desk-plan.md), which schedules every slice and device test; and the clean-room input specification [DESK_INPUT_SPEC.md](../DESK_INPUT_SPEC.md) (added by slice S2), cited as "input-spec". This document was synthesised from three UI proposals: attention-first (the base), native and spatial. None of the proposals is committed. Owner decisions D1–D12 ([archived ADR 0421](../adr/archive/0421-desk-displays-and-menu-bar-design.md)) are fixed and not reopened.
 
-- Path shorthand: `MA:` = `src/native/apple/MusterApp/`, `C:` = `src/muster/crates/`, `F:` = the Flowbar repository's `Sources/Flowbar/`. Line numbers are at HEAD `d415ac43` unless marked `origin/main` (`b9f876c4` when written; `origin/main` is now `6f4a3db5`, so each slice re-anchors its citations).
+- Path shorthand: `MA:` = `src/native/apple/MusterApp/`, `C:` = `src/muster/crates/`, `F:` = the Flowbar repository's `Sources/Flowbar/`. Line numbers are from the time of writing and drift, so search for the named symbol. A citation marked `origin/main` was read from the main branch of that time.
 - Clean room: this document treats input capture and injection as "an OS adapter that captures and injects input" (D1). Its contract is `DESK_INPUT_SPEC.md`, which this document does not describe.
-- **ADR numbers.** D8 says new ADRs start at 0417, and the owner reserved **0421–0441** for this work (S1 = 0421 … S21 = 0441, `desk-plan.md` §0.2). 0417 is merged on `origin/main`; 0418–0420 were held by local branches, so the block starts at 0421 (desk-plan §3.1). The UI work is delivered as slices **S15–S19, ADR 0435–0439**: S15 (menu bar summary and ambient feed), S16 (desk and monitors projections), S17 (status item and panel), S18 (Settings pages and the arrangement sheet) and S19 (login launch). A merged ADR keeps its number, and a branch ADR moves to a later one.
-- **Naming.** In code the feature areas are `Desk*` and `Monitors*`. `Monitors` replaces the trust-first proposal's earlier `screens` name, which reads as the existing `Screen` navigation enum (`app.proto` `enum Screen`, Swift typealias `MA:Sources/MusterCore/MusterCore.swift:7-11`). In the UI they are **Shared Macs** (共享的 Mac; the panel section and the Settings page, ADR 0436 and ADR 0455 U-d) and **Displays** (显示器). The UI never says "Universal Control" (Apple's product name) or 桌面 (which means "desktop" in macOS Chinese). The set of Macs is "your Macs" / "shared Macs" (共享的 Mac).
+- **Record numbers.** The UI work was delivered as slices S15 (menu bar summary and ambient feed), S16 (desk and monitors projections), S17 (status item and panel) and S18 (Settings pages and the arrangement sheet). Their records are archived ADR 0435–0438, consolidated in [ADR 0017](../adr/0017-desk-and-displays.md). S19 (login launch) is not built. Later desk and menu bar work amends ADR 0017 and takes no new record number.
+- **Naming.** In code the feature areas are `Desk*` and `Monitors*`. `Monitors` replaces the trust-first proposal's earlier `screens` name, which reads as the existing `Screen` navigation enum (`app.proto` `enum Screen`, Swift typealias `MA:Sources/MusterCore/MusterCore.swift:7-11`). In the UI they are **Shared Macs** (共享的 Mac; the panel section and the Settings page, [archived ADR 0436](../adr/archive/0436-sharing-and-display-projections.md) U-d) and **Displays** (显示器). The UI never says "Universal Control" (Apple's product name) or 桌面 (which means "desktop" in macOS Chinese). The set of Macs is "your Macs" / "shared Macs" (共享的 Mac).
 
 ---
 
@@ -32,7 +31,7 @@ The panel is an AppKit `NSStatusItem` that opens a non-activating `NSPanel` host
 | # | Principle | Consequence in this design |
 |---|---|---|
 | P1 | **Rust decides, Swift draws.** | Shells switch only on proto enums. No Swift aggregation of `agents.sections` or `AgentSession.state`. No Swift snap, availability, rights, order, colour assignment or status text (desk-and-displays §8.3). |
-| P2 | **Waiting is not working** (ADR 0411). | A session that waits for someone never spins and never shows a clock. Only a running turn shows `TurnProgressLabel`. |
+| P2 | **Waiting is not working** (ADR 0010). | A session that waits for someone never spins and never shows a clock. Only a running turn shows `TurnProgressLabel`. |
 | P3 | **Attention is earned and bounded.** | At most 3 attention rows and 4 session rows, each list followed by a Rust "N more" row. The icon badge has one value with a fixed priority. |
 | P4 | **The receiver owns its Mac.** | Each grant is a switch on the Mac it opens. A request from another Mac only asks; it never grants (desk-and-displays §6.5). |
 | P5 | **An action reports its result where it started.** | Dim all, Restore, Apply and every grant change show a typed result per Mac in the panel. They are never silent and never shown only as a toast. |
@@ -72,7 +71,7 @@ Also dropped from the native proposal: text over translucent glass, which failed
 | Right-click menu | Not supported. | `button.sendAction(on: [.leftMouseUp, .rightMouseUp])`, then branch on the event type. |
 | Hide the icon (D4) | `isInserted:` binding. | `statusItem.isVisible`. |
 | Dimmed glyph while the service is unavailable | Not available. | `button.appearsDisabled`. |
-| Cost | Fewer lines. | About 250 lines of AppKit glue in `MA:Sources/MusterUI/MenuBar/` under `#if os(macOS)`, beside the pure parts (`StatusGlyphs`, `PanelFrame`), so `swift test` covers them; `MA:Apps/macOS` keeps only `@main` and the delegate (ADR 0437 §3, §8). Budgeted in slice S17. |
+| Cost | Fewer lines. | About 250 lines of AppKit glue in `MA:Sources/MusterUI/MenuBar/` under `#if os(macOS)`, beside the pure parts (`StatusGlyphs`, `PanelFrame`), so `swift test` covers them; `MA:Apps/macOS` keeps only `@main` and the delegate (archived ADR 0437 §3, §8). Budgeted in slice S17. |
 
 **Panel window.**
 - Style mask `[.nonactivatingPanel, .borderless, .fullSizeContentView]`.
@@ -89,7 +88,7 @@ Also dropped from the native proposal: text over translucent glass, which failed
 - `NSWorkspace.activeSpaceDidChangeNotification`;
 - opening the main window or Settings from the panel.
 
-A confirmation the panel shows is inline in its row, not a sheet or a separate alert window (ADR 0437 §7): a second window over the non-activating panel would take key focus or fall under the outside-click rule. No popover is ever opened inside the panel (Flowbar opened them).
+A confirmation the panel shows is inline in its row, not a sheet or a separate alert window (archived ADR 0437 §7): a second window over the non-activating panel would take key focus or fall under the outside-click rule. No popover is ever opened inside the panel (Flowbar opened them).
 
 **Right-click menu** (a standard `NSMenu`, built from the same ViewModel):
 - Open Muster
@@ -99,7 +98,7 @@ A confirmation the panel shows is inline in its row, not a sheet or a separate a
 
 **Ownership and start-up.**
 - **The delegate owns the model.** A new `@NSApplicationDelegateAdaptor(MusterAppDelegate.self)` in `MA:Apps/macOS/MusterMacApp.swift`. `MusterAppDelegate` is a `@MainActor` `NSObject`, `NSApplicationDelegate` and `ObservableObject` with `let model = MusterModel()`. `MusterMacApp` drops its `@StateObject` (`MusterMacApp.swift:19`) and passes `appDelegate.model` to `MusterRootView(model:)` and `MusterSettingsCommands(model:)`, which already take `@ObservedObject var model`. Today the app has no delegate (`MusterMacApp.swift:12-19`).
-- **Core start.** It moves out of the window's `.task` (`MusterMacApp.swift:26-45`) into `MusterModel.startOnce()`, which `applicationDidFinishLaunching` calls before it creates the status item. One flag guards the whole body, so the window's `.task`, which only calls `startOnce()`, never runs it again: `MusterModel.start` alone is not idempotent, since after a gate a second call clears the gate and checks again (ADR 0437 §1).
+- **Core start.** It moves out of the window's `.task` (`MusterMacApp.swift:26-45`) into `MusterModel.startOnce()`, which `applicationDidFinishLaunching` calls before it creates the status item. One flag guards the whole body, so the window's `.task`, which only calls `startOnce()`, never runs it again: `MusterModel.start` alone is not idempotent, since after a gate a second call clears the gate and checks again (archived ADR 0437 §1).
 - **Pre-core states.** While `core == nil` no ViewModel exists, so Swift decides the item's state alone, from `MusterModel`:
   - **Starting** (`gate == nil`, `startError == nil`): the IDLE glyph with `appearsDisabled = true` and the tooltip "Muster is starting". A click shows a minimal panel: the header, "Starting Muster…", "Open Muster" and "Quit Muster".
   - **Needs setup** (`gate != nil`): the dimmed glyph with the PROBLEM badge and the tooltip "Muster's service needs setup".
@@ -110,7 +109,8 @@ A confirmation the panel shows is inline in its row, not a sheet or a separate a
 
 ### 2.2 Visibility preference
 
-- **Setting.** Settings › General has "Show Muster in the menu bar", default on. It is a Swift `@AppStorage("menuBarShown")` value. Like Keep Awake (ADR 0084: "a local OS preference with no session, authorization or send state", `docs/adr/0084-keep-awake-menu.md:43-47`), it is a presentation preference.
+- **Not built.** This setting is open (archived ADR 0437 §11 item 8). The status item is always shown, and Swift reports `item.isVisible` as `status_item_shown`.
+- **Setting.** Settings › General has "Show Muster in the menu bar", default on. It is a Swift `@AppStorage("menuBarShown")` value. Like Keep Awake ([archived ADR 0084](../adr/archive/0084-keep-awake-menu.md): "a local OS preference with no session, authorization or send state", `docs/adr/archive/0084-keep-awake-menu.md:44-48`), it is a presentation preference.
 - **Reporting.** Swift reports the value to Rust in `MenuPanel{status_item_shown}`, because Rust keeps the ambient session feed only while the item is shown (§9.5).
 - **With the icon hidden:**
   - sharing and displays keep working, because they run in musterd;
@@ -128,7 +128,7 @@ enum MenuBarBadge { MENU_BAR_BADGE_NONE = 0; MENU_BAR_BADGE_WORKING = 1; MENU_BA
 enum ServiceState { SERVICE_READY = 0; SERVICE_STARTING = 1; SERVICE_NEEDS_SETUP = 2; SERVICE_UNREACHABLE = 3; }
 ```
 
-**Mode** shows where this Mac's input is going. Rust derives it from the desk mode (`DeskStatus.mode`, ADR 0436 §8):
+**Mode** shows where this Mac's input is going. Rust derives it from the desk mode (`DeskStatus.mode`, archived ADR 0436 §8):
 
 | Desk engine on this Mac | Mode |
 |---|---|
@@ -167,7 +167,7 @@ PROBLEM outranks NEEDS_YOU because a problem can mean that input sharing or the 
 - **Tests.**
   - `StatusIconTests` renders all 12 at 1× and 2× and asserts that every pair differs in at least 6 pixels at 1×.
   - A 1× legibility review on a non-Retina display is device test T8.
-- **No animation.** WORKING is a static ring, never a spinner (P9; ADR 0411: waiting markers do not spin, and a menu bar spinner would draw the eye all day).
+- **No animation.** WORKING is a static ring, never a spinner (P9; ADR 0010: waiting markers do not spin, and a menu bar spinner would draw the eye all day).
 
 ---
 
@@ -180,11 +180,11 @@ The section order is fixed presentation in Swift. The rows inside each section, 
 | # | Section | Scope label | Shown when | Row anatomy |
 |---|---|---|---|---|
 | 0 | **Header** (fixed, not scrolled) | — | always | 16 pt `MusterMark` (full colour) · "Muster" (`sessionTitle`) · Rust `summary` line (`secondary`, `textSecondary`) · trailing "Open" button (⌘O). |
-| 1 | **Needs attention** | per row (`scope_label`, e.g. "This Mac", "Mac-B") | `attention` non-empty | 16 pt glyph box (by `AttentionKind`) · title (`control`, `textPrimary`) · detail (`caption`, tone colour for FAILED and ATTENTION, else `textSecondary`) · up to 2 inline buttons from `actions` (role-styled); a button with a `confirm` (Allow…, Stop Sharing…) opens it inline, with no checkboxes (§4.3, ADR 0436). Rust caps it at 3 rows, then an `attention_more` row ("2 more in Muster", which opens the main window). |
-| 2 | **Sessions** | "All devices" | always (empty state below) | glyph by `MenuSessionKind` · title, one line, truncated at the tail · trailing `TurnProgressLabel` for WORKING only · second line `origin_label` (client once, then device: ADR 0366) and `hint`. NEEDS_* rows come first, then WORKING. At most 4, then `sessions_more`. Then one `offline_hosts` row per offline host that had such sessions ("Mac-A is offline · 2 sessions unconfirmed", ADR 0366 Consequences). |
-| 3 | **Shared Macs** | This Mac | `desk.supported` | Only the labeled sharing switch or its loading placeholder. Configuration lives in Settings. See [ADR 0497](../adr/0497-sharing-menu-switch.md). |
+| 1 | **Needs attention** | per row (`scope_label`, e.g. "This Mac", "Mac-B") | `attention` non-empty | 16 pt glyph box (by `AttentionKind`) · title (`control`, `textPrimary`) · detail (`caption`, tone colour for FAILED and ATTENTION, else `textSecondary`) · up to 2 inline buttons from `actions` (role-styled); a button with a `confirm` (Allow…, Stop Sharing…) opens it inline, with no checkboxes (§4.3, ADR 0017). Rust caps it at 3 rows, then an `attention_more` row ("2 more in Muster", which opens the main window). |
+| 2 | **Sessions** | "All devices" | always (empty state below) | glyph by `MenuSessionKind` · title, one line, truncated at the tail · trailing `TurnProgressLabel` for WORKING only · second line `origin_label` (client once, then device: ADR 0009) and `hint`. NEEDS_* rows come first, then WORKING. At most 4, then `sessions_more`. Then one `offline_hosts` row per offline host that had such sessions ("Mac-A is offline · 2 sessions unconfirmed", archived ADR 0366 Consequences). |
+| 3 | **Shared Macs** | This Mac | `desk.supported` | Only the labeled sharing switch or its loading placeholder. Configuration lives in Settings. See [ADR 0017](../adr/0017-desk-and-displays.md). |
 | 4 | **Displays** | "This Mac" or "This Mac and N Macs" (Rust `scope_label`) | `monitors.supported` | one group per Mac: this Mac expanded, others collapsed ("Mac-B · 2 displays"). A row is: 16 pt glyph (built-in or external) · name · slider or blocked text · percent (`caption`, monospaced digits) · state glyph (pending, deferred, failed) · "…" menu. Then a "Disconnected" sub-list with Reconnect. Then the Dim all / Restore row and the outcome strip. |
-| 5 | **Devices** | "All devices" | always | 16 pt kind glyph · name ("(this Mac)" from Rust) · presence text. Rust order (ADR 0389). At most 6, then "All devices…". |
+| 5 | **Devices** | "All devices" | always | 16 pt kind glyph · name ("(this Mac)" from Rust) · presence text. Rust order (ADR 0020). At most 6, then "All devices…". |
 | 6 | **Footer** (fixed, not scrolled) | — | always | "Settings…" (⌘,) · "Quit Muster" (⌘Q), with Rust caption `quit_caption` when sharing will continue · ⌥ changes Quit to "Pause Sharing and Quit" (§4.12). |
 
 **Why this order.**
@@ -193,7 +193,7 @@ The section order is fixed presentation in Swift. The rows inside each section, 
 - Shared Macs comes before Displays. Displays depends on the shared Macs (desk-wide dim), which fixes Flowbar's order.
 - Devices comes last as reference.
 
-**Row spacing.** Rows sit 6 pt apart with a 16 pt glyph box (ADR 0106 §"Conversation content", `docs/adr/0106-deepseek-harness-session-adaptation.md:52-55`). Sections are 12 pt apart, with a hairline `separator` between them. A row's minimum height is 28 pt with one line and 40 pt with two. A whole row is a button only when it has exactly one obvious target (a session row or a device row). Otherwise only its buttons are interactive.
+**Row spacing.** Rows sit 6 pt apart with a 16 pt glyph box (archived ADR 0106 §"Conversation content", `docs/adr/archive/0106-deepseek-harness-session-adaptation.md:53-56`). Sections are 12 pt apart, with a hairline `separator` between them. A row's minimum height is 28 pt with one line and 40 pt with two. A whole row is a button only when it has exactly one obvious target (a session row or a device row). Otherwise only its buttons are interactive.
 
 ### 3.2 This Mac versus all devices
 
@@ -223,7 +223,7 @@ The section order is fixed presentation in Swift. The rows inside each section, 
 | Displays | no controllable display | "Brightness can't be changed on these displays". Dim all is still offered while some Mac in the group has a display. |
 
 **Permission missing.** A missing permission appears in two places, with the same `PermissionRow` (§4.10):
-- in Needs attention, when an *enabled* feature needs it. Sharing counts as enabled while it is on **and** at least one Mac is shared (`enabled && any(grant.share)`, ADR 0455): sharing is on by default (ADR 0450), and a fresh Mac must not show a problem;
+- in Needs attention, when an *enabled* feature needs it. Sharing counts as enabled while it is on **and** at least one Mac is shared (`enabled && any(grant.share)`): sharing is on by default (ADR 0017), and a fresh Mac must not show a problem;
 - in the corresponding Settings page for sharing, or the display status line for displays.
 
 The row names the process that holds the grant (musterd, not "Muster", `DesktopSetupView.swift:59-67`).
@@ -239,7 +239,7 @@ The row names the process that holds the grant (musterd, not "Muster", `DesktopS
 ### 3.4 Copy rules
 
 - Sentence case. Name the Mac and the outcome. No "Error:" prefix in shown text.
-- One spoken exception (ADR 0436 §2.7): VoiceOver reads an arrangement issue's tone before its text, "Error: …" for FAILED and "Warning: …" for ATTENTION, because the symbol and colour that show the tone on screen are not spoken.
+- One spoken exception (archived ADR 0436 §2.7): VoiceOver reads an arrangement issue's tone before its text, "Error: …" for FAILED and "Warning: …" for ATTENTION, because the symbol and colour that show the tone on screen are not spoken.
 - Text says what happened and what to do, in that order. For example: "Mac-C is locked. Its displays will be restored when it unlocks."
 
 ### 3.5 Height and scrolling
@@ -257,7 +257,7 @@ Rust orders attention rows by tone (FAILED before ATTENTION), then by age, newes
 
 | `AttentionKind` | Trigger (Rust) | Tone | Actions (`PanelAction.id`) | Clears when |
 |---|---|---|---|---|
-| DESK_INVITE | Another Mac added this Mac and sent an `Invite` frame (desk-and-displays §6.5) | ATTENTION | `allow` (a `Confirm` with no checkboxes, ADR 0436), `decline` | accepted, declined, or 24 h expiry |
+| DESK_INVITE | Another Mac added this Mac and sent an `Invite` frame (desk-and-displays §6.5) | ATTENTION | `allow` (a `Confirm` with no checkboxes, ADR 0017), `decline` | accepted, declined, or 24 h expiry |
 | PERMISSION | An enabled feature needs a permission whose state is MISSING or RESTART_REQUIRED | FAILED | `request`, `open_settings`, `restart_service` | Rust reads GRANTED |
 | DESK_INTERRUPTED | 3 interruptions in 60 s turned sharing off (input-spec R87; desk-and-displays §5.9) | FAILED | `turn_on` | the switch is turned on, or the row is dismissed |
 | DESK_ENDED | A session ended without this person's action: `SILENCE` (link lost), `ADAPTER_DOWN`, `GRANT_REVOKED` by the other Mac, `LOCAL_INPUT` (the driven Mac's own mouse, §4.2), `RELEASED` (Take Back on the driven Mac), `REMOTE_CONTROLLED` (Muster Remote replaced this Mac's session on the driven Mac, §4.2), or `CHORD` from another member, which stopped the desk (desk-and-displays §5.9) | ATTENTION; FAILED for `ADAPTER_DOWN` | `dismiss`; `open_muster_settings` for `GRANT_REVOKED`; `resume` for `CHORD` | the next crossing, Resume, dismissal, or 10 min |
@@ -267,7 +267,7 @@ Rust orders attention rows by tone (FAILED before ATTENTION), then by age, newes
 | SERVICE | `ServiceState` NEEDS_SETUP or UNREACHABLE (shown as the setup card, §3.3, not as a row) | FAILED | `open_muster`, `restart_service` | READY |
 | RELAY_BLOCKED | A member is refused with `RELAY_PATH` while this person tries to cross | ATTENTION | `open_muster_settings` (relay switch) | a direct path, or `allow_relay` turned on |
 | NEEDS_UPDATE | A member lacks `desk.v1` or `monitors.v1` after being added (desk-and-displays §4.1) | ATTENTION | `dismiss` | the member updates |
-| CLIPBOARD_NOTICE | Legacy policy migration detail, excluded from the panel by ADR 0497 | — | — | — |
+| CLIPBOARD_NOTICE | Legacy policy migration detail, excluded from the panel by ADR 0017 | — | — | — |
 
 Dismissal is Rust state (`MenuAction{action_id: "dismiss"}`), so the row stays dismissed across panel openings and app launches.
 
@@ -281,14 +281,14 @@ Every interaction below sends a typed intent and renders the next ViewModel. "Ru
 
 ### 4.1 Open the main window to a session
 
-1. A session row's click (or Return on the focused row) sends `MenuAction{row_key, action_id: "open"}`. app-core finds the matching `AgentSession` (device plus session id) in the menu feed's own snapshot (`state.menu_sessions`, §9.5), sets `state.selected` to that device and calls `show_chat` directly. It does not go through `Intent.open_agent`, whose listed-session check and second lookup (`C:muster-app-core/src/update/agents.rs:407-421`) only know the main list's filtered sessions, so a feed-only session would toast and not open. Identity stays device/provider/UUID (ADR 0103/0104), and the chat uses the same draft key as one opened from the main list.
+1. A session row's click (or Return on the focused row) sends `MenuAction{row_key, action_id: "open"}`. app-core finds the matching `AgentSession` (device plus session id) in the menu feed's own snapshot (`state.menu_sessions`, §9.5), sets `state.selected` to that device and calls `show_chat` directly. It does not go through `Intent.open_agent`, whose listed-session check and second lookup (`C:muster-app-core/src/update/agents.rs:407-421`) only know the main list's filtered sessions, so a feed-only session would toast and not open. Identity stays device/provider/UUID (ADR 0009), and the chat uses the same draft key as one opened from the main list.
 2. Swift's `WindowPresenter.showMain()` then raises the window, in this order:
    - search `NSApp.windows` for a window whose identifier starts with `main`, including a minimized one (no `isVisible` filter, because a minimized window reports false), excluding the `NSPanel` and sheets;
    - if one exists: `deminiaturize(nil)` when it is miniaturized, then `makeKeyAndOrderFront(nil)`;
    - only when none exists: the captured `openWindow(id: "main")`, from a `WindowOpenerBridge` in `Commands` (Commands can read `@Environment(\.openWindow)`);
    - then `NSApp.activate()`.
 
-   `WindowGroup(id: "main")` stays: a single `Window` scene would quit the app when it closes and change ADR 0185's reopen behaviour. Device test T6 covers no window, a minimized window and an open window; each ends with exactly one main window.
+   `WindowGroup(id: "main")` stays: a single `Window` scene would quit the app when it closes and change ADR 0018's reopen behaviour. Device test T6 covers no window, a minimized window and an open window; each ends with exactly one main window.
 3. The panel closes.
 4. Rust clears `FAILED_UNSEEN` for that session when the chat opens (§9.4).
 
@@ -299,14 +299,14 @@ Other targets:
 
 ### 4.2 Start, pause and resume sharing
 
-The panel shows the global switch only. The following sharing status lines and detailed controls live in Settings › Shared Macs (ADR 0497).
+The panel shows the global switch only. The following sharing status lines and detailed controls live in Settings › Shared Macs (ADR 0017).
 
-- **Switch.** The section's switch is `DeskPolicy.enabled` for **this Mac only** (desk-and-displays §5.9). It starts **On**: sharing is on by default until this Mac's owner turns it off (ADR 0450; `DeskPolicy.enabled_by_default` says no choice was made). It sends `DeskIntent.set_enabled(b)`, which records the owner's choice, and Rust answers with the new mode.
+- **Switch.** The section's switch is `DeskPolicy.enabled` for **this Mac only** (desk-and-displays §5.9). It starts **On**: sharing is on by default until this Mac's owner turns it off (ADR 0017; `DeskPolicy.enabled_by_default` says no choice was made). It sends `DeskIntent.set_enabled(b)`, which records the owner's choice, and Rust answers with the new mode.
   - **Off → On.** Rust may answer NEEDS_PERMISSION, with a `PermissionRow` in the status line and in Needs attention. The switch stays **On**, so the intent is kept, and sharing starts by itself when the permission arrives. The status line reads "Waiting for permission: Accessibility".
   - **On → Off** is Pause. Rust revokes any visitor (reason `PAUSED`) and returns this Mac's input home. Pause also stops sending and receiving the clipboard: transfers in flight are aborted and the pasteboard helper exits (desk-and-displays §6.3). Other Macs see this Mac as paused, and its tiles can be crossed like an offline tile (desk-and-displays §5.9). Nothing else changes: grants and layout stay.
-- **Flowbar's Universal Control connected.** While the owner never chose, the switch reads off, with no action, until Universal Control is disconnected in Flowbar; then it is on again by itself (ADR 0450). After the owner chose on, the stop is sticky and the switch can be turned on once Universal Control is disconnected (ADR 0429).
+- **Flowbar's Universal Control connected.** While the owner never chose, the switch reads off, with no action, until Universal Control is disconnected in Flowbar; then it is on again by itself (ADR 0017). After the owner chose on, the stop is sticky and the switch can be turned on once Universal Control is disconnected (ADR 0017).
 - **Interrupted.** The adapter stopped by itself, so this is a preserving pause that resumes automatically. The status line shows "Interrupted · resuming" in `TONE_PROGRESS`. After 3 interruptions in 60 s Rust sets `enabled = false` with a persisted reason. The switch turns off, an attention row explains why ("Sharing stopped after repeated interruptions"), and its action is "Turn On Again".
-- **Remote viewer has the keyboard** (input-spec R146; desk-and-displays §5.8 `RemoteViewerCapture`). Swift's Remote viewer reports capture start and end with an intent S10 adds at the next free number (ADR 0436 has none: it leaves S10 out). app-core opens `DeskRequest.remote_capture` as a held request on capture start and cancels it on capture end; musterd holds `RemoteViewerCapture` only while that request is open, so the flag also clears when the app exits, crashes or is force-quit. Mode is UNAVAILABLE and the detail line reads "Paused while Remote has the keyboard". There is no action, because it clears when the viewer releases.
+- **Remote viewer has the keyboard** (input-spec R146; desk-and-displays §5.8 `RemoteViewerCapture`). *Not built:* S10 never landed, so no intent exists. Swift's Remote viewer would report capture start and end with an intent S10 adds at the next free number. app-core opens `DeskRequest.remote_capture` as a held request on capture start and cancels it on capture end; musterd holds `RemoteViewerCapture` only while that request is open, so the flag also clears when the app exits, crashes or is force-quit. Mode is UNAVAILABLE and the detail line reads "Paused while Remote has the keyboard". There is no action, because it clears when the viewer releases.
 - **Secure input on this Mac.** This Mac's edges are solid while Secure Input is on (input-spec R133). Detail: "Typing stays on this Mac while a password field is focused". There is no action. Flowbar deliberately stopped pausing for Secure Input (commit `b6b9af0`); the owner kept this design anyway (decision 9, Q13).
 - **Take back** (on a Mac being driven). While RECEIVING, the status line reads "Mac-B is using this Mac's keyboard and mouse" with a "Take Back" button (`DeskView.take_back` → `DeskRequest.release`). It revokes the visitor with reason `RELEASED` and keeps sharing on (desk-and-displays §5.6 rule 7).
   - **Own mouse.** Moving this Mac's own mouse has the same effect while this Mac is Home (input-spec R8 item 3 and D17, Flowbar test 26). While this Mac is itself sending to a third Mac, its hardware drives that stream and does not revoke the visitor (R145, Flowbar test 27, behaviour preserved; desk-and-displays §5.6 rules 1–2).
@@ -316,20 +316,20 @@ The panel shows the global switch only. The following sharing status lines and d
   - **On Mac-B**, the pointer returns home and a DESK_ENDED row (reason `REMOTE_CONTROLLED`) reads "Mac-A is now controlled with Muster Remote", with `dismiss`.
   - **While Remote controls Mac-A**, other Macs' access lines for it read "Mac-A is controlled with Muster Remote", and their pointers stop at its edges. There is no action; crossing works again when the viewer disconnects.
 - **Stopped by a chord.** When another member presses the release chord, the desk stops for everyone (input-spec R90). Mode is `DESK_STOPPED`. The status line names `stopped_by`, the member that delivered the stop, with "via <Mac>" when that is not the stamp's author: the author is an unauthenticated tie-break (desk-and-displays §5.9), so the text never claims more than which Mac delivered it. "Resume Sharing" sends `menu_action{row_key, action_id: "resume_desk"}` with its row's key (`desk` for `DeskView.resume`, or the chord's ended row) → `DeskRequest.resume` (a new run epoch with a stamp above the highest seen, desk-and-displays §5.9). Resume is offered on every Mac whose switch is on.
-- **No desk-wide Start or Pause.** A Mac whose owner turned sharing off is paused: other Macs cross its tiles like an offline tile (desk-and-displays §5.8). The member row says so ("Mac-C isn't sharing"). Since sharing is on by default (ADR 0450), this appears only after that owner turned it off, or while it is stopped or held off by Flowbar.
+- **No desk-wide Start or Pause.** A Mac whose owner turned sharing off is paused: other Macs cross its tiles like an offline tile (desk-and-displays §5.8). The member row says so ("Mac-C isn't sharing"). Since sharing is on by default (ADR 0017), this appears only after that owner turned it off, or while it is stopped or held off by Flowbar.
 
 ### 4.3 Add or remove a Mac
 
-> **ADR 0455 (2026-12-11).** One right per Mac: Add and Allow have no checkboxes, and the added or allowed Mac is shared (keyboard and mouse plus the clipboard; displays from ADR 0433). The steps below are updated to match; the app's intents and rows are ADR 0436's.
+> **ADR 0017.** One right per Mac: Add and Allow have no checkboxes, and the added or allowed Mac is shared (keyboard and mouse plus the clipboard; displays would join with S13, which is not built). The steps below are updated to match; the app's intents and rows follow ADR 0017.
 
 **Add (on X, the Mac that grants: X's grant lets the added Mac's keyboard and mouse come in, and the clipboard go both ways).**
 1. Settings › Shared Macs lists **candidates**: Rust's paired macOS desktops that advertise `desk.v1` (desk-and-displays §4.1, §5.1).
-2. "Add…" opens a small confirmation, "Add Mac-B?", with no checkboxes (ADR 0455; before it, three checkboxes with defaults on, off, off).
+2. "Add…" opens a small confirmation, "Add Mac-B?", with no checkboxes (ADR 0017; before it, three checkboxes with defaults on, off, off).
 3. A one-line Rust caption says what sharing lets **Mac-B do with this Mac**: use its keyboard and mouse, and share the clipboard with it.
 4. The fixed note, part of Rust's `add_message`, reads: "While this Mac is locked, Mac-B can only move its pointer." The privacy note reads exactly "Items a password manager marks as concealed are never shared".
 5. "Add" ends in `DeskRequest.add_member` with `share` on.
 
-**What Y sees.** X sends Y an `Invite` frame. Y accepts invites only from candidates (paired macOS desktops that advertise `desk.v1`), with no entry needed, and keeps one pending per peer: a newer one replaces it, at most 1 per minute, expiring after 24 h (desk-and-displays §4.1, §4.7, §6.5). While Y shares and until Y's owner allows X, Y is a wall for X: X's pointer stops at Y's edge, and X's row reads "Waiting for Mac-B to allow" (below). X sends Y no `Enter` meanwhile: Y's `Status` to X carries no input right (desk-and-displays §5.1, ADR 0449). While Y's sharing is off, Y is not a wall but paused: X crosses Y's tiles like an offline tile and sends Y no `Enter` (desk-and-displays §5.8), and X's row reads "Mac-B isn't sharing" (§4.2). A paused Y reports no input right whatever it granted, so X cannot tell yet whether Y allows it. On Y the panel shows an attention row of kind `DESK_INVITE`:
+**What Y sees.** X sends Y an `Invite` frame. Y accepts invites only from candidates (paired macOS desktops that advertise `desk.v1`), with no entry needed, and keeps one pending per peer: a newer one replaces it, at most 1 per minute, expiring after 24 h (desk-and-displays §4.1, §4.7, §6.5). While Y shares and until Y's owner allows X, Y is a wall for X: X's pointer stops at Y's edge, and X's row reads "Waiting for Mac-B to allow" (below). X sends Y no `Enter` meanwhile: Y's `Status` to X carries no input right (desk-and-displays §5.1, ADR 0017). While Y's sharing is off, Y is not a wall but paused: X crosses Y's tiles like an offline tile and sends Y no `Enter` (desk-and-displays §5.8), and X's row reads "Mac-B isn't sharing" (§4.2). A paused Y reports no input right whatever it granted, so X cannot tell yet whether Y allows it. On Y the panel shows an attention row of kind `DESK_INVITE`:
 
 ```
 [⇄] Mac-A wants to share with this Mac                         Mac-A
@@ -338,7 +338,7 @@ The panel shows the global switch only. The following sharing status lines and d
 ```
 
 **Allow on Y.**
-- "Allow…" asks once more and sends nothing yet: the locked-Mac note and the privacy note, then "Allow" and "Cancel", with no checkboxes (ADR 0455; before it, the three checkboxes). The same applies to the Settings candidate row's "Add…".
+- "Allow…" asks once more and sends nothing yet: the locked-Mac note and the privacy note, then "Allow" and "Cancel", with no checkboxes (ADR 0017; before it, the three checkboxes). The same applies to the Settings candidate row's "Add…".
 - "Allow" ends in `DeskRequest.accept_invite` with `share` on.
 - The grant is for the requesting Mac only (D5: Macs are added one by one). Other Macs paired with X stay walls on Y and appear as candidates in Y's Settings. There is no "allow all".
 - "Decline" sends `DeclineInvite`. The invite disappears, and a new one from the same Mac is accepted after the rate limit. Nothing is blocked permanently: removing a device from the roster is the existing path for that.
@@ -352,22 +352,22 @@ The panel shows the global switch only. The following sharing status lines and d
 - **Incoming request.** If Y added X first, X shows Y's invite. In Settings, X's candidate row for Y reads "Mac-B added this Mac — Add Mac-B?" (from the incremental architecture proposal).
 
 **Remove.** Settings member row › "Remove from Shared Macs…".
-- Confirmation (Rust text): "Mac-B will no longer be able to use this Mac's keyboard and mouse or share its clipboard, and this Mac will stop moving onto Mac-B." (ADR 0455: displays are named only from ADR 0433.)
+- Confirmation (Rust text): "Mac-B will no longer be able to use this Mac's keyboard and mouse or share its clipboard, and this Mac will stop moving onto Mac-B." (Displays are not named: S13, which would share them, is not built.)
 - It sends `RemoveMember`. Rust revokes within 250 ms (desk-and-displays §6.7) and closes both directions. The other Mac's row changes to "Mac-A removed this Mac" (reason `GRANT_REVOKED`).
 - The panel has no Remove. A destructive change of membership belongs on the page that lists members.
 
 ### 4.4 Grant and revoke
 
-- **Where.** Each member has one switch in Settings › Shared Macs. The panel exposes only the switch for this Mac (ADR 0497).
-- **Both ways.** Turning one Mac's switch off stops both directions (ADR 0455): that Mac cannot come here, this Mac stops moving onto it (a crossing already on it comes home within the same 250 ms), and no clip goes either way. The entry, its place and its colour stay, so turning it on again needs no new invite. One-way desks are no longer possible.
+- **Where.** Each member has one switch in Settings › Shared Macs. The panel exposes only the switch for this Mac (ADR 0017).
+- **Both ways.** Turning one Mac's switch off stops both directions (ADR 0017): that Mac cannot come here, this Mac stops moving onto it (a crossing already on it comes home within the same 250 ms), and no clip goes either way. The entry, its place and its colour stay, so turning it on again needs no new invite. One-way desks are no longer possible.
 - **Revoke is immediate.** Turning the switch off needs no confirmation, because it only takes access away. Rust's ≤ 250 ms revocation applies (desk-and-displays §6.7).
-- **Fast revoke.** Settings asks for confirmation before stopping sharing from the map or member menu (ADR 0436).
+- **Fast revoke.** Settings asks for confirmation before stopping sharing from the map or member menu (ADR 0017).
 - **Granting needs a deliberate act.** It happens only in the Add, Allow and Share confirmations. Turning a member's switch on shows Rust's Share Confirm ("Share with Mac-B?", with what is shared, the locked-Mac rule and the concealed note; an alert in Settings) and never offers "don't ask again". No surface has a one-click grant: app-core drops `DeskIntent.set_share` with `on: true`.
-- **The clipboard follows sharing** (ADR 0455). There is no clipboard switch, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. A peer that is available and lets this Mac's keyboard and mouse in but not its clipboard may run an older Muster; its row may say so, never as a promise (ADR 0436).
+- **The clipboard follows sharing** (ADR 0017). There is no clipboard switch, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. A peer that is available and lets this Mac's keyboard and mouse in but not its clipboard may run an older Muster; its row may say so, never as a promise (ADR 0017).
 - **Clipboard notice.** The legacy policy flag remains available for older clients. The panel excludes the informational notice. Settings retains the clipboard and privacy explanation.
-- **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows one "Shared Macs" tile with Rust's count and "Manage…", which deep-links to Settings › Shared Macs, and inside it a **read-only** mirror: one line per member with its name and Rust's inbound access line (`DeskMemberRow.inbound`, "Mac-B can use this Mac" or "Not shared with Mac-B") in that line's tone (ADR 0438 §6). The draft ignores `desk` when it enables Save, and a desk-only change keeps its edits. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
+- **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows one "Shared Macs" tile with Rust's count and "Manage…", which deep-links to Settings › Shared Macs, and inside it a **read-only** mirror: one line per member with its name and Rust's inbound access line (`DeskMemberRow.inbound`, "Mac-B can use this Mac" or "Not shared with Mac-B") in that line's tone (archived ADR 0438 §6). The draft ignores `desk` when it enables Save, and a desk-only change keeps its edits. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
 - **Relay.** A member refused because the path is relayed (`RELAY_PATH`, with `allow_relay` off by default) shows "Not connected directly — sharing over a relay is off" with "Allow Over Relay…". That action opens Settings at the receiver-owned "Allow sharing over relay connections" switch, which states its cost: latency, and the relay seeing keystroke timing (desk-and-displays §14 item 15).
-- **Interface** (ADR 0452). A member unavailable with `INTERFACE_DOWN` shows "Not connected over <interface>", naming `DeskPeerStatus.lane.interface` (or the binding when no interface is known). It offers no fallback of its own: the pair is bound until an owner loosens the binding. When this Mac's binding is explicit or the pair learned, this Mac's owner chooses Automatic again (which forgets what was learned) or PeerLink; when the peer's binding is explicit (`lane.peer_binding`), only the peer's owner can, and the row names the peer and its binding. Until the interface picker in Settings › Shared Macs › Options lands (S18), the choice is `muster desk options --interface`.
+- **Interface** (ADR 0017). A member unavailable with `INTERFACE_DOWN` shows "Not connected over <interface>", naming `DeskPeerStatus.lane.interface` (or the binding when no interface is known). It offers no fallback of its own: the pair is bound until an owner loosens the binding. When this Mac's binding is explicit or the pair learned, this Mac's owner chooses Automatic again (which forgets what was learned) or PeerLink; when the peer's binding is explicit (`lane.peer_binding`), only the peer's owner can, and the row names the peer and its binding. Until the interface picker in Settings › Shared Macs › Options lands (S18), the choice is `muster desk options --interface`.
 
 ### 4.5 Arrangement editor
 
@@ -378,7 +378,7 @@ The panel shows the global switch only. The following sharing status lines and d
 - **The draft lives in app-core,** so closing and reopening the window keeps it. Flowbar rebuilt its hosting controller and discarded the draft.
 
 **Canvas.**
-- Rust supplies every tile's rect in desk points, the extent, its `color_slot`, `this_mac`, `state` (`TileState` ONLINE, PAUSED or OFFLINE) and `pointer_here` (ADR 0436 §2.3).
+- Rust supplies every tile's rect in desk points, the extent, its `color_slot`, `this_mac`, `state` (`TileState` ONLINE, PAUSED or OFFLINE) and `pointer_here` (archived ADR 0436 §2.3).
 - Swift scales the extent to fit the canvas with 24 pt padding. Scaling is presentation (desk-and-displays §8.3).
 - Each tile shows:
   - the display name, plus a Mac name label on the Mac's largest tile;
@@ -429,7 +429,7 @@ Hint text is never greyed by `.disabled`. Flowbar greyed its own hint.
 - **Apply never pauses sharing.** This fixes Flowbar's "Apply pauses sharing; editing is impossible while sharing".
 - **The tile under the pointer** shows the pointer glyph. If the person drags that tile, Rust adds an info issue (`TONE_PLAIN`): "The pointer is on this display now; the new edges apply to your next move."
 - **Disconnected members** can still be arranged. Their tiles come from their last cached inventory (a connected member's come only from the inventory sent on the current link, desk-and-displays §4.6), and Apply is allowed, so Flowbar's "dragging works while disconnected but Apply does not" goes away. Arranging one's own Mac's inventory needs nothing remote.
-- **Put one Mac beside another** (ADR 0451; not built yet). A Mac tile's menu offers "Put Mac-B on the Right of Mac-A", and the same for left, above and below, for any Mac and any side. It sends `DeskRequest.place`, the same request as `muster desk place`: one step, no drag and no Apply, and every Mac shows the result at once. The automatic placement of two Macs that meet is only a starting point (desk-and-displays §5.10); this action and dragging both change it, and later display changes keep what the person chose.
+- **Put one Mac beside another** (ADR 0017; not built yet). A Mac tile's menu offers "Put Mac-B on the Right of Mac-A", and the same for left, above and below, for any Mac and any side. It sends `DeskRequest.place`, the same request as `muster desk place`: one step, no drag and no Apply, and every Mac shows the result at once. The automatic placement of two Macs that meet is only a starting point (desk-and-displays §5.10); this action and dragging both change it, and later display changes keep what the person chose.
 
 ### 4.7 When a brightness slider applies
 
@@ -439,7 +439,7 @@ Rust sets `MonitorRow.apply` and the preview interval per display. Swift never d
 |---|---|---|---|---|
 | This Mac, DisplayServices | CONTINUOUS | `SetLevel{key, percent, phase: PREVIEW}` every `preview_interval_ms` (Rust: 50 ms), latest wins. Not recorded and not verified. | `SetLevel{phase: COMMIT}` → record, write, verify | yes |
 | This Mac, software (gamma scale) | CONTINUOUS | same | same | yes (peak-ratio check, desk-and-displays §7.2) |
-| This Mac, DDC/CI | ON_RELEASE | the thumb moves, nothing is sent | COMMIT. ≥ 250 ms between writes per display (desk-and-displays §7.2–7.3; ADR 0223). | read-back |
+| This Mac, DDC/CI | ON_RELEASE | the thumb moves, nothing is sent | COMMIT. ≥ 250 ms between writes per display (desk-and-displays §7.2–7.3; ADR 0004). | read-back |
 | Another Mac (any method) | ON_RELEASE | nothing is sent | one `SetLevel` RPC per release, routed by `Envelope.target` | by the target |
 
 **Write states** (`MonitorRow.write`):
@@ -474,7 +474,7 @@ A raised cover means the Mac is unavailable. The cover always wins, and musterd 
 **Dim all** (`monitors.dim_all`):
 - **First use** shows a confirmation sheet on the panel (`PanelAction.confirm`), with Rust text: "Dim 5 displays on 3 Macs? Restore Brightness or the release chord on this Mac brings them back." The chord restores the dim this Mac requested (input-spec R90, desk-and-displays §7.5). It has a "Don't ask again" checkbox (`offer_dont_ask`).
 - Rust stores "don't ask" in musterd's kv as `monitors.ask_before_dim` (`MonitorsRequest.set_ask_before_dim`), so it is per Mac and survives reinstalling the app (desk-and-displays §9).
-- The order is Dim all's `PanelAction`, sent as `menu_action` with its `dont_ask` → `MonitorsRequest.dim_desk{targets}` → fan-out (desk-and-displays §7.5; S13 adds the action, ADR 0436 has none).
+- The order is Dim all's `PanelAction`, sent as `menu_action` with its `dont_ask` → `MonitorsRequest.dim_desk{targets}` → fan-out (desk-and-displays §7.5; S13 would add the action, and S13 is not built).
 - **A second dim keeps the first level.** A Mac captures its pre-dim level only when no dim is outstanding there, so dimming twice, or a dim from another Mac on top of this one, still restores the original level (desk-and-displays §7.8).
 - **The newest dim owns the chord.** If another Mac dims a display after this Mac, that Mac becomes the dim's requester, and this Mac's release chord no longer restores it. Restore Brightness still does.
 
@@ -511,7 +511,7 @@ Mac-C      Locked — not dimmed                [Retry]    !
 
 **Disconnect** is on this Mac only: the panel row's "…" menu, and Settings › Displays.
 - "Disconnect…" asks for confirmation (Rust text): "Disconnect Studio Display? It turns off as if unplugged until you reconnect it here or restart this Mac."
-- After the inline Confirm (a sheet in Settings), it sends `menu_action{row_key: "monitors.<uuid>", action_id: "disconnect"}` → `MonitorsRequest.disconnect(uuid)` (ADR 0436 §2.6).
+- After the inline Confirm (a sheet in Settings), it sends `menu_action{row_key: "monitors.<uuid>", action_id: "disconnect"}` → `MonitorsRequest.disconnect(uuid)` (archived ADR 0436 §2.6).
 - **The last display.** If disconnecting would leave no active display, Rust disables the action with the reason "Keep at least one display connected". musterd also re-checks immediately before the call (desk-and-displays §7.6).
 
 **Reconnect.**
@@ -531,9 +531,9 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
 | Accessibility | **musterd** (`DesktopSetupView.swift:62-64`; signed `dev.linsheng.musterd`, `MA:project.yml:105`). The adapter runs inside musterd (input-spec R6); there is no input helper. input-spec R102 expects the bundle's identity; device steps A1/D1 record what the pane shows (desk-and-displays §14 item 18). | Sharing is on, or the existing Remote and agent control need it | "Request Access" (existing `device_request_accessibility`, `muster.proto:83`); "Open Accessibility Settings"; the holder path with "Copy" and the text "Add musterd with ＋ if it isn't listed" | Rust re-reads on `MenuPanel{open}`, on app foreground, and when musterd's adapter reports a change. Sharing starts by itself if the switch is on. |
 | Input Monitoring | **Unknown until device steps A1 and D1** (input-spec OPEN-7; desk-and-displays §3). Rust reports it once measured. | Sharing is on **and** Rust reports `MISSING`. The row is hidden while the state is unknown. | "Request Access" (`device_request_input_monitoring = 348`, desk-and-displays §4.4); "Open Input Monitoring Settings" | as above |
 | Post Event (injection) | **musterd** (input-spec R102–R103); macOS lists it in the Accessibility pane | Sharing is on **and** `DeviceState.post_event = 23` is not granted. Without it this Mac cannot be driven, and its member line says so (R105). | "Request Access" (`DeskRequest.request_permission`); "Open Accessibility Settings" | as above |
-| Screen Recording | **Muster.app's bundle** (ADR 0125; `DesktopSetupView.swift:72-81`) | Remote desktop hosting is on. Neither keyboard-and-mouse sharing nor Displays needs it. | "Open Screen Recording Settings", then, once the person returns, "Restart Service" | macOS caches the check inside the process, so only a restart reveals the new state. Rust shows `RESTART_REQUIRED` after the settings pane was opened from this row, until the restart. |
+| Screen Recording | **Muster.app's bundle** (ADR 0018; `DesktopSetupView.swift:72-81`) | Remote desktop hosting is on. Neither keyboard-and-mouse sharing nor Displays needs it. | "Open Screen Recording Settings", then, once the person returns, "Restart Service" | macOS caches the check inside the process, so only a restart reveals the new state. Rust shows `RESTART_REQUIRED` after the settings pane was opened from this row, until the restart. |
 
-- **Sharing is on** in this table means the switch on **and** at least one Mac shared (ADR 0450; ADR 0455: `enabled && any(grant.share)`). Sharing is on by default, so a fresh Mac without Accessibility reads `UNAVAILABLE`/`ADAPTER_DOWN`; it shows no permission row and no PROBLEM badge until a Mac is shared.
+- **Sharing is on** in this table means the switch on **and** at least one Mac shared (ADR 0017: `enabled && any(grant.share)`). Sharing is on by default, so a fresh Mac without Accessibility reads `UNAVAILABLE`/`ADAPTER_DOWN`; it shows no permission row and no PROBLEM badge until a Mac is shared.
 - **Settings links.** Rust, not Swift, picks the pane. For the `open_settings` fix, app-core chooses an `x-apple.systempreferences:` URL from `kind` (`Privacy_Accessibility` for Accessibility and Post Event, `Privacy_ListenEvent`, `Privacy_ScreenCapture`), as `file_guard.rs` `settings_url()` does, and emits the existing `OpenUrl` effect. It also records that the pane was opened, which the `RESTART_REQUIRED` rule above needs.
 - **Wording.** "Enable musterd", never "Enable Muster". The existing Settings copy "Enable Muster under … Accessibility" (`NetworkScreens.swift:895`) is corrected in the same slice, since the entry is musterd's.
 - **Only what is needed.** A permission that no enabled feature needs is never shown as a problem. Flowbar showed "Open Accessibility settings" even when granted.
@@ -545,18 +545,18 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
   1. **Panel, while SENDING or POINTING:** "Controlling Mac-B · Press ⌃⌥⇧X to return." (`release_hint`). This is on the source Mac, whose menu bar stays visible.
   2. **Settings › Shared Macs,** always, in the "Release" row.
 
-  The Mac being driven shows no banner of its own (owner decision, 2026-12-10; ADR 0429 §3).
+  The Mac being driven shows no banner of its own (owner decision; archived ADR 0429 §3).
 - **Other shortcuts.** While this Mac sends, every key except the release chord goes to the Mac being driven (input-spec R88). The design makes no claim that other shortcuts stay local; Settings lists only the active release chord (`DeskView.release_chord`).
 
 ### 4.12 What Quit means
 
-- **"Quit Muster"** (panel footer, right-click menu, app menu ⌘Q) quits **the app**: the window, the panel, the status item, and Keep Awake's `caffeinate` child (ADR 0084 ties it to the app's pid).
+- **"Quit Muster"** (panel footer, right-click menu, app menu ⌘Q) quits **the app**: the window, the panel, the status item, and Keep Awake's `caffeinate` child (ADR 0018 ties it to the app's pid).
 - **musterd keeps running.** Keyboard-and-mouse sharing, hardware brightness and **software dimming** continue. The display helper is musterd's, so software dimming survives the app (fixes Flowbar's loss of software dims on quit).
-- **The footer caption** appears when `quit_keeps_sharing` is true (sharing is enabled and at least one Mac is shared, since sharing is on by default, ADR 0450, ADR 0455): "Sharing with your other Macs continues" (Rust `quit_caption`).
-- **Holding ⌥** turns the item into **"Pause Sharing and Quit"** (from the spatial UI proposal). It sends `DeskIntent.pause_for_quit(id)` and terminates when `DeskView.paused_for_quit` echoes the id, or after 2 s with a logged warning (ADR 0436 §8). Like any Pause, it also stops the clipboard in both directions (§4.2). It is built in the panel footer (and ⌥⌘Q while the panel is open); the right-click menu's ⌥ item is open (ADR 0437 §11 item 8), so Quit there always leaves sharing running.
+- **The footer caption** appears when `quit_keeps_sharing` is true (sharing is enabled and at least one Mac is shared, since sharing is on by default, ADR 0017): "Sharing with your other Macs continues" (Rust `quit_caption`).
+- **Holding ⌥** turns the item into **"Pause Sharing and Quit"** (from the spatial UI proposal). It sends `DeskIntent.pause_for_quit(id)` and terminates when `DeskView.paused_for_quit` echoes the id, or after 2 s with a logged warning (archived ADR 0436 §8). Like any Pause, it also stops the clipboard in both directions (§4.2). It is built in the panel footer (and ⌥⌘Q while the panel is open); the right-click menu's ⌥ item is open (archived ADR 0437 §11 item 8), so Quit there always leaves sharing running.
 - **Remote capture.** The one piece of desk state tied to the app is the held Remote capture request (§4.2). It ends with the app, so quitting never leaves this Mac's edges solid.
 - **Stopping musterd** is not offered here. The existing Settings › This device restart path remains.
-- **After Quit** the status item disappears. Opening Muster from the Dock or Spotlight restores both (ADR 0185 reopen forwarding unchanged).
+- **After Quit** the status item disappears. Opening Muster from the Dock or Spotlight restores both (ADR 0018 reopen forwarding unchanged).
 
 ---
 
@@ -570,16 +570,16 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
   - **Today.** The selection is Swift `@State private var category` (`NetworkScreens.swift:566`). Titles are already localized through `Category.title` (`:577-587`).
   - **New.** `Intent.open_settings = 374` (`OpenSettings{section}`) navigates to `Screen.SETTINGS` and sets `ViewModel.settings_section = 373` (`SettingsTarget{section, id}`, one-shot). The Settings list selects `section` once per `id` and sends `OpenSettings` when the person picks a category. `SETTINGS_SECTION_UNSPECIFIED = 0` means "no page chosen": macOS renders it as General, as `category ?? .general` does today (`:633`, `:976`); iOS renders it as the category list, and its Back button sends `OpenSettings{UNSPECIFIED}`.
   - **Why.** The panel, attention rows ("Fix…", "Manage…", "Allow Over Relay…") and the right-click menu must deep-link to a page in the same window. The change is for deep-linking, not localization. The existing visibility rules move unchanged. The slice also builds the iOS app (plan block X+ios), because `NetworkScreens.swift` compiles there.
-- **Access to this device** (`NetworkScreens.swift:986-998`) shows the same "Shared Macs" tile as Members, with "Manage…" and the read-only mirror of each member's inbound line (§4.4; ADR 0438 §6).
-- **Settings › Members.** One "Shared Macs" tile beside the existing `DeviceControlTiles` (ADR 0212, `NetworkScreens.swift:1004-1031`), not one per member: it shows `DeskView.members_tile` ("Shared Macs: 2") and `DeskView.manage` ("Manage…", which opens Settings › Shared Macs). It is `SharedMacsTile`, drawn like the private `DeviceControlTile` (`:1033`) but with a button instead of a switch (§8; ADR 0438 §6).
+- **Access to this device** (`NetworkScreens.swift:986-998`) shows the same "Shared Macs" tile as Members, with "Manage…" and the read-only mirror of each member's inbound line (§4.4; archived ADR 0438 §6).
+- **Settings › Members.** One "Shared Macs" tile beside the existing `DeviceControlTiles` (ADR 0004, `NetworkScreens.swift:1004-1031`), not one per member: it shows `DeskView.members_tile` ("Shared Macs: 2") and `DeskView.manage` ("Manage…", which opens Settings › Shared Macs). It is `SharedMacsTile`, drawn like the private `DeviceControlTile` (`:1033`) but with a button instead of a switch (§8; archived ADR 0438 §6).
 
 ### 5.2 Settings › General additions
 
 | Row | Storage | Default | Note |
 |---|---|---|---|
-| Show Muster in the menu bar | Swift `@AppStorage("menuBarShown")`, reported in `MenuPanel{status_item_shown}` | on | §2.2. A presentation preference (ADR 0084 precedent). |
-| Open Muster at login | musterd: `Intent.set_open_at_login = 375` → `Request.desktop_app = 350` `DesktopAppRequest{open_at_login}`, projected as `DeviceState.open_app_at_login = 24`; kv `app.open_at_login` | on (D4) | §5.5. It lives in musterd because musterd launches the app. |
-| Keep Awake / Keep Screen On | the existing `@AppStorage` keys (`KeepAwakePreference.enabledKey/displayKey`, `MA:Sources/MusterUI/KeepAwake.swift:61-62`) | unchanged | A mirror of the app menu toggles (§5.4), built in slice S17. The toggles reuse the catalog keys "Keep Awake" and "Keep Screen On", call `Caffeinate.shared.apply()` on change as `KeepAwakeCommands` does (`KeepAwake.swift:68-75`), and are `#if os(macOS)`. The General page body is `generalSettings` (`NetworkScreens.swift:681`). |
+| Show Muster in the menu bar | Swift `@AppStorage("menuBarShown")`, reported in `MenuPanel{status_item_shown}` | on | Not built (§2.2). A presentation preference (ADR 0018 precedent). |
+| Open Muster at login | musterd: `Intent.set_open_at_login = 375` → `Request.desktop_app = 350` `DesktopAppRequest{open_at_login}`, projected as `DeviceState.open_app_at_login = 24`; kv `app.open_at_login` | on (D4) | Not built (§5.5). It would live in musterd because musterd launches the app. |
+| Keep Awake / Keep Screen On | the existing `@AppStorage` keys (`KeepAwakePreference.enabledKey/displayKey`, `MA:Sources/MusterUI/KeepAwake.swift:61-62`) | unchanged | Not built (archived ADR 0437 §11 item 8). A mirror of the app menu toggles (§5.4), planned for slice S17. The toggles reuse the catalog keys "Keep Awake" and "Keep Screen On", call `Caffeinate.shared.apply()` on change as `KeepAwakeCommands` does (`KeepAwake.swift:68-75`), and are `#if os(macOS)`. The General page body is `generalSettings` (`NetworkScreens.swift:681`). |
 
 ### 5.3 The main window itself
 
@@ -588,48 +588,50 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
 - **Setup stays in the window.** The panel's setup card only opens the window (§3.3).
 - **One main window.** File › New Window would create more main windows on the same `MusterModel`, and each window's `scenePhase` drives `core.lifecycle`, so one window's Background could clear the watches another still shows. The item is removed (`CommandGroup(replacing: .newItem)`, as `MusterDev/main.swift:77` does; owner decision 12, Q14), in slice S17.
 
-### 5.4 Keep Awake placement against ADR 0084
+### 5.4 Keep Awake placement against ADR 0018
 
-- **Stays in the app menu.** Keep Awake keeps the place the owner asked for (`KeepAwake.swift:66-77`; ADR 0084 Decision), and is mirrored in Settings › General.
+- **Stays in the app menu.** Keep Awake keeps the place the owner asked for (`KeepAwake.swift:66-77`; ADR 0018). A mirror in Settings › General is planned but not built.
 - **Not in the panel.** D4 lists the panel's contents, and Keep Awake is not among them. Keep Awake is also tied to the app's pid, whereas the panel's other switches control musterd state that outlives the app. Putting it next to them would suggest it continues after Quit, which it does not.
-- **Slice S19's ADR (0439) extends ADR 0084 on two points:**
-  1. ADR 0084 rejected a status item because "The app has none today" (`docs/adr/0084-keep-awake-menu.md:58-59`). This is no longer true. The extension records why Keep Awake still stays out of the status item: the panel's scope (D4) and the pid coupling.
-  2. Muster.app now opens at login (§5.5). Keep Awake is on by default (`KeepAwake.swift:61`), so `caffeinate` runs from login whenever the person has not turned it off. The owner accepted this default (decision 12, Q5).
+- **S19 would extend ADR 0018 on two points** (S19 is not built):
+  1. [archived ADR 0084](../adr/archive/0084-keep-awake-menu.md) rejected a status item because "The app has none today" (`docs/adr/archive/0084-keep-awake-menu.md:59-60`). This is no longer true. The extension records why Keep Awake still stays out of the status item: the panel's scope (D4) and the pid coupling.
+  2. Muster.app would open at login (§5.5). Keep Awake is on by default (`KeepAwake.swift:61`), so `caffeinate` would run from login whenever the person has not turned it off. The owner accepted this default (decision 12, Q5).
 
 ### 5.5 Launch at login
 
-**Mechanism: musterd hands the app a login launch.** This honours ADR 0405, which says "Do not register the GUI app as a login item" (`docs/adr/0405-macos-launchagent-local-install-and-autostart.md:16`).
+> **Not built.** musterd does not open the app at login, and the app is not a login item ([ADR 0018](../adr/0018-mac-app.md)). This section is the design S19 would build; building it amends ADR 0017 and ADR 0018.
 
-- **Trigger.** musterd already starts at login from the system LaunchAgent (ADR 0227/0405). After it sees the console session finish logging in (`session_signals`, desk-and-displays §8.5), it runs, once:
+**Mechanism: musterd hands the app a login launch.** This honours ADR 0018; [archived ADR 0405](../adr/archive/0405-macos-launchagent-local-install-and-autostart.md) says "Do not register the GUI app as a login item" (`docs/adr/archive/0405-macos-launchagent-local-install-and-autostart.md:17`).
+
+- **Trigger.** musterd already starts at login from the system LaunchAgent (ADR 0018). After it sees the console session finish logging in (`session_signals`, desk-and-displays §8.5), it runs, once:
 
   `/usr/bin/open -n -g -a <bundle> --args --launched-at-login`
 
-  It uses the same `this_app()` resolution as ADR 0185's hand-off (`C:muster-platform/src/macos/handoff.rs:228`), through a `launch()` variant (`:393`) that waits for `open` off the main thread and returns its exit status. A plain `open` would resolve to musterd's own Launch Services record (ADR 0185).
+  It uses the same `this_app()` resolution as ADR 0018's hand-off (`C:muster-platform/src/macos/handoff.rs:228`), through a `launch()` variant (`:393`) that waits for `open` off the main thread and returns its exit status. A plain `open` would resolve to musterd's own Launch Services record (ADR 0018).
 - **Guard.** The launch happens at most once per console login session (desk-and-displays §8.5).
   - musterd requires the Aqua session and console login done, and skips the launch if the setting is off or an app process already runs (`app_pid`, `handoff.rs:420`).
   - `app.login_launched = {audit session id}` is written in musterd's kv once the first check after login has run, whatever its outcome: launched, setting off, app already running, or the 60 s retry window expired. A later check in the same session, such as after a `KeepAlive` restart of musterd, therefore never opens an app the person quit or opens one late.
   - It retries for up to 60 s while Launch Services refuses, re-checking `app_pid` before every retry.
-- **One launch at a time.** The login path and ADR 0185's hand-off share one `STARTING` slot (`{ urls, reopen_pending, windowless }`). A Dock click during the windowless login launch, or during the `PROCESS_NOT_READY` branch (`handoff.rs:271-276`), is queued and forwarded once the app is ready, never dropped, so the person gets one app with one window.
+- **One launch at a time.** The login path and ADR 0018's hand-off share one `STARTING` slot (`{ urls, reopen_pending, windowless }`). A Dock click during the windowless login launch, or during the `PROCESS_NOT_READY` branch (`handoff.rs:271-276`), is queued and forwarded once the app is ready, never dropped, so the person gets one app with one window.
 - **No window at login.** The app sees `--launched-at-login`; the flag parser is `MA:Sources/MusterUI/LaunchOptions.swift`, so it is testable under `swift test`.
   - On macOS 15 and later: the `WindowGroup` uses `.defaultLaunchBehavior(.suppressed)` when the flag is present.
   - On macOS 14 (the deployment target, `MA:project.yml:10`): the delegate closes the initial window before it is ordered front.
 
   Device test T4 checks both, including that no window flashes. If the start ends at the setup gate or fails, the app opens the main window, because the gate needs the person (§2.1; a T4 sub-case).
 - **Effect.** The status item, the ambient feed and Keep Awake start at login. The main window opens only when the person opens Muster.
-- **ADR 0185 is extended.** `aevt/oapp` stays unhandled (`docs/adr/0185-the-daemon-hands-launch-requests-to-the-app.md:85-86`) and URLs forward as before. Slice S19 (ADR 0439) adds the login launch as a third path in the same module and changes the reopen rule: a reopen during a windowless launch or before the app is ready is queued, not dropped.
+- **ADR 0018 would be extended.** `aevt/oapp` stays unhandled (`docs/adr/archive/0185-the-daemon-hands-launch-requests-to-the-app.md:86-87`) and URLs forward as before. S19 would add the login launch as a third path in the same module and change the reopen rule: a reopen during a windowless launch or before the app is ready is queued, not dropped.
 
 **Rejected unless device test T3 passes: `SMAppService.mainApp`** (desk-and-displays §8.5, fallback).
 - **Concerns.**
-  - It contradicts ADR 0405:16.
-  - Launch Services may resolve the login launch to musterd's record (ADR 0185 Context), which would hand it back through `open -n` and show a window.
+  - It contradicts ADR 0018's rule that the app is not a login item.
+  - Launch Services may resolve the login launch to musterd's record (ADR 0018; archived ADR 0185 Context), which would hand it back through `open -n` and show a window.
   - It shows Muster in System Settings › Login Items as a second, separately switchable entry next to the musterd agent.
-- **If T3 shows a clean, windowless launch,** slice S19's ADR may choose it instead, and must then say explicitly that it supersedes ADR 0405:16.
+- **If T3 shows a clean, windowless launch,** S19 may choose it instead, and must then amend that rule of ADR 0018 explicitly.
 
 ---
 
 ## 6. ASCII wireframes
 
-Glyph key: `[M]` Muster mark · `◌` working (static ring; the clock ticks) · `●` presence online · `○` offline · `◐` reconnecting · `!` failed · `?` needs you · `⇄` sharing request · `▭` display · `▸`/`▾` disclosure · `↗` pointer · `( ●)` switch on · `(○ )` switch off · `[ … ]` button. All text is illustrative English; Rust supplies every non-static string. The wireframes predate ADR 0436 and ADR 0455; their section and page labels now read "Shared Macs", and where any other text differs, ADR 0436's names and strings win.
+Glyph key: `[M]` Muster mark · `◌` working (static ring; the clock ticks) · `●` presence online · `○` offline · `◐` reconnecting · `!` failed · `?` needs you · `⇄` sharing request · `▭` display · `▸`/`▾` disclosure · `↗` pointer · `( ●)` switch on · `(○ )` switch off · `[ … ]` button. All text is illustrative English; Rust supplies every non-static string. The wireframes predate the frozen contract ([archived ADR 0436](../adr/archive/0436-sharing-and-display-projections.md)) and the one switch ([archived ADR 0455](../adr/archive/0455-one-sharing-switch.md)); their section and page labels now read "Shared Macs", and where any other text differs, the names and strings of ADR 0017 win.
 
 ### 6.1 Panel: default (nothing needs you, sharing ready)
 
@@ -711,7 +713,7 @@ Glyph key: `[M]` Muster mark · `◌` working (static ring; the clock ticks) · 
 +------------------------------------------------------------+
 ```
 
-`?` rows never spin and show no clock (ADR 0411). "Failed" rows leave the list when the session is opened or dismissed from its "…" menu.
+`?` rows never spin and show no clock (ADR 0010). "Failed" rows leave the list when the session is opened or dismissed from its "…" menu.
 
 ### 6.3 Panel: while sharing
 
@@ -822,7 +824,7 @@ Service unreachable replaces the body:
 
 ### 6.6 Settings › Shared Macs (the "Desk" page)
 
-ADR 0455: one switch for this Mac ("Share with other Macs") and one per member ("Share with Mac-B"); no clipboard or displays switches, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. The page's new name is ADR 0436's.
+[archived ADR 0455](../adr/archive/0455-one-sharing-switch.md): one switch for this Mac ("Share with other Macs") and one per member ("Share with Mac-B"); no clipboard or displays switches, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. The page's new name comes from [archived ADR 0436](../adr/archive/0436-sharing-and-display-projections.md).
 
 ```
 +-------------------------------+----------------------------------------------------+
@@ -868,7 +870,7 @@ ADR 0455: one switch for this Mac ("Share with other Macs") and one per member (
 +-------------------------------+----------------------------------------------------+
 ```
 
-The section headers "Add a Mac", "Options", "Release" and "Permissions", the relay switch's label and its footer, and the picker's label "Connect over" are static Swift literals (ADR 0436 §2.7). Each member shows its `inbound` and `outbound` access lines as Rust words them (ADR 0438 §2). Every other line is Rust text: the Release line is `DeskView.release_line`, never a Swift sentence around `release_chord`. "Lock this Mac when a shared Mac locks" is S10's (ADR 0430); ADR 0436 projects no field for it, so the page does not draw it yet.
+The section headers "Add a Mac", "Options", "Release" and "Permissions", the relay switch's label and its footer, and the picker's label "Connect over" are static Swift literals (archived ADR 0436 §2.7). Each member shows its `inbound` and `outbound` access lines as Rust words them (archived ADR 0438 §2). Every other line is Rust text: the Release line is `DeskView.release_line`, never a Swift sentence around `release_chord`. Lock together is a picker in Options, drawn only when `DeskView` lists lock sources: Off, This Mac, or one shared Mac to follow (ADR 0017 §8). It came with [archived ADR 0498](../adr/archive/0498-device-controls.md), not with S10.
 
 ### 6.7 Settings › Displays
 
@@ -921,7 +923,7 @@ The line under each display name is `MonitorRow.detail`, Rust text from the help
 - `#81858c`, 3.71;
 - white on `#B5775D`, 3.64.
 
-**New system.** One token system, `MusterTokens`, in `MA:Sources/MusterUI/DesignSystem/MusterTokens.swift`. The folder exists on `origin/main` with `TurnProgressLabel.swift`. Every new surface in this design uses only these tokens. Existing surfaces migrate as they change: ADR 0342's out-of-scope list (`docs/adr/0342-codex-typography-tokens.md:208-209`) stays untouched by this slice.
+**New system.** One token system, `MusterTokens`, in `MA:Sources/MusterUI/DesignSystem/MusterTokens.swift`. The folder exists on `origin/main` with `TurnProgressLabel.swift`. Every new surface in this design uses only these tokens. Existing surfaces migrate as they change: archived ADR 0342's out-of-scope list (`docs/adr/archive/0342-codex-typography-tokens.md:209-210`) stays untouched by this slice.
 
 ### 7.1 Colour roles
 
@@ -989,7 +991,7 @@ Every text pair is at least 4.5:1, and every non-text identity stroke is at leas
 |---|---|---|
 | `space.xxs` | 2 | glyph-to-badge offset |
 | `space.xs` | 4 | label-to-detail gap; panel top offset from the status button |
-| `space.s` | 6 | between rows (ADR 0106) |
+| `space.s` | 6 | between rows (ADR 0012) |
 | `space.m` | 8 | inside rows; screen-edge clamp |
 | `space.l` | 12 | panel horizontal padding; between sections |
 | `space.xl` | 16 | sheet padding |
@@ -997,7 +999,7 @@ Every text pair is at least 4.5:1, and every non-text identity stroke is at leas
 | `radius.s` | 4 | chips, badges, outcome glyph wells |
 | `radius.m` | 8 | rows (hover and selection), buttons, mini map, tiles |
 | `radius.l` | 12 | panel window, sheets, cards |
-| `icon.glyphBox` | 16 | row glyphs (ADR 0106) |
+| `icon.glyphBox` | 16 | row glyphs (ADR 0012) |
 | `icon.inline` | 12 | state glyphs (pending, failed) |
 | `icon.control` | 13 | glyphs inside buttons (matches `ChatFont.control` 13 pt) |
 | `icon.menuBar` | 18 | status item canvas (§2.3) |
@@ -1019,7 +1021,7 @@ Every text pair is at least 4.5:1, and every non-text identity stroke is at leas
 | Percent, timers, ms | `caption` + `.monospacedDigit()` | 12 / 16 | `textSecondary` |
 | Chips ("This Mac", "Both ways") | `badge` | 11 / 14 | role colour |
 | Settings page title | `screenTitle` | 18 semibold / 24 | `textPrimary` |
-| Turn progress | `TurnProgressLabel` (ADR 0411) | inherits `caption` | `textSecondary` |
+| Turn progress | `TurnProgressLabel` (ADR 0010) | inherits `caption` | `textSecondary` |
 
 `ChatFont.micro` (10 pt, `:211`) is **not** used. Han glyphs at 10 pt are below a comfortable reading size.
 
@@ -1059,7 +1061,7 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
   - It asserts that every `Muster_App_Tone` case maps to a foreground that appears in `textPairs` against `panel`, `surface` and its wash.
   - It asserts that identity slots never equal a status role's value.
   - It asserts that every `ActionRole`'s (label, fill) pair, including PRIMARY's (`onAccent`, `accent`), is in `textPairs`.
-- **`scripts/check-design-tokens.py`** runs next to `check-i18n.py` (`scripts/check-i18n.py` on `origin/main`). It is not built yet (ADR 0437 §11 item 8). Its scope is the folders `MA:Sources/MusterUI/MenuBar/`, `Settings/` (where ADR 0438 put the Shared Macs and Displays pages; there is no `Desk/` folder), `Monitors/` and `DesignSystem/`, plus any new top-level file listed by exact name. It matches by directory, not by filename prefix, so the existing `Desktop*.swift` files, which use `.secondary` and `.red`, stay out of scope. In scope it rejects:
+- **`scripts/check-design-tokens.py`** runs next to `check-i18n.py` (`scripts/check-i18n.py` on `origin/main`). It is not built yet (archived ADR 0437 §11 item 8). Its scope is the folders `MA:Sources/MusterUI/MenuBar/`, `Settings/` (where ADR 0017 put the Shared Macs and Displays pages; there is no `Desk/` folder), `Monitors/` and `DesignSystem/`, plus any new top-level file listed by exact name. It matches by directory, not by filename prefix, so the existing `Desktop*.swift` files, which use `.secondary` and `.red`, stay out of scope. In scope it rejects:
   - `Color(red:`, `Color(hex`, `Color(.sRGB`;
   - `.orange`, `.green`, `.red`, `.blue`, `.yellow`, `.gray`, `.secondary` as foreground styles;
   - `Color("` (asset lookups);
@@ -1074,20 +1076,20 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
 
 | Component | Build or reuse | Where | Notes |
 |---|---|---|---|
-| `StatusItemController` | build | `MA:Sources/MusterUI/MenuBar/StatusItemController.swift` (`#if os(macOS)`; ADR 0437) | AppKit glue over the pure `StatusItemState` and `StatusMenu`: owns the `NSStatusItem`, installs the glyphs from `StatusGlyphs`, the right-click menu, the left-click toggle and the pre-core states (§2.1). It observes `model.vm.menuBar`. |
+| `StatusItemController` | build | `MA:Sources/MusterUI/MenuBar/StatusItemController.swift` (`#if os(macOS)`; ADR 0017) | AppKit glue over the pure `StatusItemState` and `StatusMenu`: owns the `NSStatusItem`, installs the glyphs from `StatusGlyphs`, the right-click menu, the left-click toggle and the pre-core states (§2.1). It observes `model.vm.menuBar`. |
 | `StatusGlyphs` | build | `MA:Sources/MusterUI/MenuBar/StatusGlyphs.swift` (`#if os(macOS)`) | The mode × badge table and the compositor of the 12 template images, from the PDFs in `MA:Sources/MusterUI/Resources/StatusGlyphs/` (`Bundle.module`). Tested by `StatusIconTests`. |
-| `MenuPanelController` | build | `MA:Sources/MusterUI/MenuBar/MenuPanelController.swift` (`#if os(macOS)`; ADR 0437) | Owns the non-activating `NSPanel`: placement, close triggers, the global click monitor and `MenuPanel{open}` reporting. Hosts `MenuPanelView` in an `NSHostingView` with `sizingOptions = []` and applies the content's fitting height through `PanelFrame` (§2.1). |
+| `MenuPanelController` | build | `MA:Sources/MusterUI/MenuBar/MenuPanelController.swift` (`#if os(macOS)`; ADR 0017) | Owns the non-activating `NSPanel`: placement, close triggers, the global click monitor and `MenuPanel{open}` reporting. Hosts `MenuPanelView` in an `NSHostingView` with `sizingOptions = []` and applies the content's fitting height through `PanelFrame` (§2.1). |
 | `PanelFrame` | build | `MA:Sources/MusterUI/MenuBar/PanelFrame.swift` (`#if os(macOS)`) | A pure function from (content size, status-item rect, visible frame, current frame) to the new frame: top edge fixed, sub-0.5 pt changes ignored, clamped (§3.5). Tested by `PanelFrameTests`. |
-| `WindowPresenter` + `WindowOpenerBridge` | build | `MA:Sources/MusterUI/MenuBar/` (`#if os(macOS)`; ADR 0437) | Raises the main window: an existing one first, including a minimized one; `openWindow(id: "main")` only when none exists (§4.1). |
+| `WindowPresenter` + `WindowOpenerBridge` | build | `MA:Sources/MusterUI/MenuBar/` (`#if os(macOS)`; ADR 0017) | Raises the main window: an existing one first, including a minimized one; `openWindow(id: "main")` only when none exists (§4.1). |
 | `LaunchOptions` | build | `MA:Sources/MusterUI/LaunchOptions.swift` | Parses `--launched-at-login` (§5.5). `MusterMacApp.swift` only calls it. |
 | `MenuPanelView` | build | `MA:Sources/MusterUI/MenuBar/MenuPanelView.swift` (`#if os(macOS)`) | Header, one `ScrollView`, footer. Renders `MenuBarView`, `DeskView` and `MonitorsView`. |
 | `PanelSection` | build | `MenuBar/` | Title, scope label, separator. Content comes from rows. |
-| `PanelRow` | build | `MenuBar/` | 16 pt glyph box, title, detail, trailing accessory. Rows are 6 pt apart (ADR 0106). Hover uses `wash`. A full-row button only when there is a single target. |
-| `PanelActionButtons` | build | `MenuBar/` | Renders `[PanelAction]` with role styles: PRIMARY is `MusterPrimaryButtonStyle` (§7.5), SECONDARY is `.bordered`, DESTRUCTIVE is `.bordered` with `danger` text. Presents `confirm` inline in the panel and as a sheet or an alert in Settings (ADR 0436). Every action is sent by `id` as `MenuAction{row_key, action_id}` with the carrying message's `key`, and the window is raised afterwards only for `RAISE_MAIN_WINDOW`. Swift never branches on `id`, and styles never depend on the label (ADR 0412). |
+| `PanelRow` | build | `MenuBar/` | 16 pt glyph box, title, detail, trailing accessory. Rows are 6 pt apart (ADR 0012). Hover uses `wash`. A full-row button only when there is a single target. |
+| `PanelActionButtons` | build | `MenuBar/` | Renders `[PanelAction]` with role styles: PRIMARY is `MusterPrimaryButtonStyle` (§7.5), SECONDARY is `.bordered`, DESTRUCTIVE is `.bordered` with `danger` text. Presents `confirm` inline in the panel and as a sheet or an alert in Settings (ADR 0017). Every action is sent by `id` as `MenuAction{row_key, action_id}` with the carrying message's `key`, and the window is raised afterwards only for `RAISE_MAIN_WINDOW`. Swift never branches on `id`, and styles never depend on the label (ADR 0018). |
 | `MusterPrimaryButtonStyle` | build | `MA:Sources/MusterUI/DesignSystem/MusterPrimaryButtonStyle.swift` | `accent` fill, `onAccent` label, token pairs for pressed and disabled (§7.5). |
-| `AttentionRow` | build | `MenuBar/` | `PanelRow` + `PanelActionButtons`. Allow is a `Confirm` with no checkboxes (ADR 0436). |
+| `AttentionRow` | build | `MenuBar/` | `PanelRow` + `PanelActionButtons`. Allow is a `Confirm` with no checkboxes (ADR 0017). |
 | `MenuSessionRowView` | build | `MenuBar/` | Draws `MenuSessionRow`. The trailing `TurnProgressLabel` appears only when `progress` is set. Its accessibility label adds the progress phrase (§11.1). |
-| `TurnProgressLabel` | **reuse** | `MA:Sources/MusterUI/DesignSystem/TurnProgressLabel.swift:14` (`origin/main`) | Draws " · tokens · clock" with no title (the row has the title), with system timer text, so a tick causes no re-render (ADR 0411). It is `accessibilityHidden` (`:27`). Takes the `ChatTurnProgress` that Rust put on the row. A new `ChatTurnProgress` overload of `TurnProgress.title(_:now:)` builds the row's spoken phrase. |
+| `TurnProgressLabel` | **reuse** | `MA:Sources/MusterUI/DesignSystem/TurnProgressLabel.swift:14` (`origin/main`) | Draws " · tokens · clock" with no title (the row has the title), with system timer text, so a tick causes no re-render (ADR 0010). It is `accessibilityHidden` (`:27`). Takes the `ChatTurnProgress` that Rust put on the row. A new `ChatTurnProgress` overload of `TurnProgress.title(_:now:)` builds the row's spoken phrase. |
 | `SharedMacsMiniMap` | build | `MA:Sources/MusterUI/MenuBar/SharedMacsMiniMap.swift` | Scales Rust rects into 160 pt (Settings › Shared Macs, the same view with a `height`). Identity stroke and fill, offline hatching, a pointer glyph on `pointer_here`, and a source → target arrow from `DeskLayoutView.arrow`. Each tile is an accessibility element. It is not interactive in the panel except as a whole: click → Arrange…, context menu → fast revoke. |
 | `ArrangementCanvas` | build | `MA:Sources/MusterUI/Desk/ArrangementSheet.swift` | Drag (raw position while moving, Rust snap on end), guides, issues, inspector, keyboard nudges. |
 | `DeskSettingsView`, `MonitorsSettingsView` | build | `MA:Sources/MusterUI/Desk/DeskSettingsView.swift`, `MA:Sources/MusterUI/Monitors/MonitorsSettingsView.swift` | The new Settings pages (§5.1), inside the token lint. `NetworkScreens.swift` only routes to them. |
@@ -1108,28 +1110,28 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
 ### 9.1 Rules
 
 1. **Typed fields only.**
-   - Every state a shell styles or branches on is a proto `enum` (`Tone`, `MenuBarMode`, `MenuBarBadge`, `AttentionKind`, `MenuSessionKind`, `DeskMode`, `AccessState`, `TileState`, `Presence`, `ApplyMode`, `MonitorWrite`, `DisplayBlock`, `PermissionKind`, `PermissionState`, `ActionRole`, `SettingsSection`, `MenuFocus`; S13 adds `OutcomeCode`). ADR 0436 lists them.
-   - Display text sits next to the enum and is never compared. This is ADR 0412's `ChatBlock.tone` pattern (`app.proto:1146-1149` on `origin/main`). New messages use an enum instead of a string so that Swift's switch is exhaustive. The existing string `ChatBlock.tone` is not changed.
-2. **Actions are `{id, label, role}`** (ADR 0412 slice 3). The shell shows `label`, styles by `role` and sends `id` back. Whether an action exists and is enabled is Rust's decision, with `disabled_reason` as text.
+   - Every state a shell styles or branches on is a proto `enum` (`Tone`, `MenuBarMode`, `MenuBarBadge`, `AttentionKind`, `MenuSessionKind`, `DeskMode`, `AccessState`, `TileState`, `Presence`, `ApplyMode`, `MonitorWrite`, `DisplayBlock`, `PermissionKind`, `PermissionState`, `ActionRole`, `SettingsSection`, `MenuFocus`; S13 adds `OutcomeCode`). ADR 0017 lists them.
+   - Display text sits next to the enum and is never compared. This is ADR 0018's `ChatBlock.tone` pattern (`app.proto:1146-1149` on `origin/main`). New messages use an enum instead of a string so that Swift's switch is exhaustive. The existing string `ChatBlock.tone` is not changed.
+2. **Actions are `{id, label, role}`** (archived ADR 0412 slice 3). The shell shows `label`, styles by `role` and sends `id` back. Whether an action exists and is enabled is Rust's decision, with `disabled_reason` as text.
 3. **No Swift aggregation.**
    - Swift never reads `AgentsView.sections`, `AgentSession.state`, `AgentSession.turn_progress` (whose proto comment says "Shells never read it", `muster.proto:991-992` on `origin/main`) or `descendant_activity` for the panel.
    - Swift never counts, filters, orders, caps or deduplicates rows.
    - The icon's mode and badge, the summary line, the "N more" counts and the offline-host rows all come from Rust.
-4. **Waiting is not working** (ADR 0411). `MenuSessionRow.progress` is set only for `MENU_SESSION_WORKING`, which means the host reports `state == running`. Process liveness alone does not count: ADR 0366's shared "active" badge covers liveness, and the panel's WORKING does not. `progress` is never set for NEEDS_* kinds, even though the host sets `turn_progress` during `waiting_approval` (ADR 0411 Decision).
-5. **Text comes from `muster-i18n`** in new domains `menu`, `desk` and `monitors`. musterd sends `Reason`, outcome and state **codes** over RPC, never text. app-core renders them in the viewer's locale. musterd text is not localized until ADR 0412 slice 3, so this keeps the panel bilingual without waiting for it.
+4. **Waiting is not working** (ADR 0010). `MenuSessionRow.progress` is set only for `MENU_SESSION_WORKING`, which means the host reports `state == running`. Process liveness alone does not count: ADR 0009's shared "active" badge covers liveness, and the panel's WORKING does not. `progress` is never set for NEEDS_* kinds, even though the host sets `turn_progress` during `waiting_approval` (ADR 0010 Decision).
+5. **Text comes from `muster-i18n`** in new domains `menu`, `desk` and `monitors`. musterd sends `Reason`, outcome and state **codes** over RPC, never text. app-core renders them in the viewer's locale. musterd text is not localized until archived ADR 0412 slice 3, so this keeps the panel bilingual without waiting for it.
 6. **Phones and other shells.**
    - `MenuBarView.supported`, `DeskView.supported` and `MonitorsView.supported` are false unless `cfg!(target_os = "macos") && !state.embedded` (the `file_guard.rs:1061` gate).
    - Unknown fields are ignored by the Windows, Android and HarmonyOS shells.
 
 ### 9.2 Field allocation
 
-Rechecked on 2026-12-09 against `origin/main` `6f4a3db5` and every local and remote branch. ADR 0417 has merged, so `ViewModel` 417 and `Intent` 417 are now on `origin/main`. **Recheck before slices S6, S8–S16 and S19 merge** (each adds fields), including `Event`.
+The table records the allocation as the slices made it. `ViewModel` 417 and `Intent` 417 belong to the update prompt ([ADR 0021](../adr/0021-updates-and-distribution.md)). **Check `app.proto` and `muster.proto` for the next free number before adding a field**, including `Event`.
 
 | Proto | Message | Highest on `origin/main` | Highest on any branch | This design |
 |---|---|---|---|---|
-| `app.proto` | `ViewModel` | 417 (`AppUpdatePrompt`, ADR 0417); 347–416 free | 417 | **370** `desk`, **371** `monitors`, **372** `menu_bar`, **373** `settings_section` |
-| `app.proto` | `Intent` | 417 (`AppUpdateAction`, ADR 0417); 360 `set_locale`; 361–416 free | 417 | **370** `desk`, **371** `monitors`, **372** `menu_panel`, **373** `menu_action`, **374** `open_settings`, **375** `set_open_at_login` |
-| `app.proto` | `Effect` | 320 | 320 | **16** `copy_text` (ADR 0436) |
+| `app.proto` | `ViewModel` | 417 (`AppUpdatePrompt`, ADR 0021); 347–416 free | 417 | **370** `desk`, **371** `monitors`, **372** `menu_bar`, **373** `settings_section` |
+| `app.proto` | `Intent` | 417 (`AppUpdateAction`, ADR 0021); 360 `set_locale`; 361–416 free | 417 | **370** `desk`, **371** `monitors`, **372** `menu_panel`, **373** `menu_action`, **374** `open_settings`, **375** `set_open_at_login` |
+| `app.proto` | `Effect` | 320 | 320 | **16** `copy_text` (ADR 0017) |
 | `app.proto` | `Screen` | 16 (`REMOTE`) | 16 | none |
 | `muster.proto` | `Request` / `Response` | 345 / 344 | 345 / 344 | **346** `desk`, **347** `monitors`, **348** `device_request_input_monitoring`, **350** `desktop_app` (desk-and-displays §4.4); 349 stays free |
 | `muster.proto` | `Event` (`ev`) | 155 | 155 | **346** `desk`, **347** `monitors`: the watch streams take their `Request` numbers (desk-and-displays §4.4) |
@@ -1140,13 +1142,13 @@ Rechecked on 2026-12-09 against `origin/main` `6f4a3db5` and every local and rem
 
 ### 9.3 `app.proto` contract
 
-The menu bar part below is S15's, as shipped (ADR 0435), with ADR 0436's changes. **ADR 0436 §2 is the frozen contract for everything else:** `DeskView`, `MonitorsView`, `SettingsTarget`, `DeskIntent`, `MonitorsIntent`, `OpenSettings` and `CopyText`, with their field names and numbers, the row keys and action ids, and which controls are typed intents. This section no longer sketches them, so the two cannot drift.
+The menu bar part below is S15's, as shipped ([archived ADR 0435](../adr/archive/0435-menu-bar-summary-and-ambient-session-feed.md)), with the changes of [archived ADR 0436](../adr/archive/0436-sharing-and-display-projections.md). **Archived ADR 0436 §2 is the frozen contract for everything else:** `DeskView`, `MonitorsView`, `SettingsTarget`, `DeskIntent`, `MonitorsIntent`, `OpenSettings` and `CopyText`, with their field names and numbers, the row keys and action ids, and which controls are typed intents. This section no longer sketches them, so the two cannot drift.
 
 ```proto
 // ---- shared vocabulary ----
 enum Tone { TONE_PLAIN = 0; TONE_ATTENTION = 1; TONE_FAILED = 2; TONE_PROGRESS = 3; TONE_SUCCESS = 4; }
 enum ActionRole { ACTION_ROLE_SECONDARY = 0; ACTION_ROLE_PRIMARY = 1; ACTION_ROLE_DESTRUCTIVE = 2; }
-// Inline in the panel; a sheet or an alert in Settings (ADR 0436).
+// Inline in the panel; a sheet or an alert in Settings (ADR 0017).
 message Confirm { string title = 1; string message = 2; string confirm_label = 3; string cancel_label = 4; bool offer_dont_ask = 5; }
 enum Presentation { PRESENTATION_NONE = 0; PRESENTATION_RAISE_MAIN_WINDOW = 1; reserved 2; reserved "PRESENTATION_EXPAND_FORM"; }
 message PanelAction {
@@ -1169,11 +1171,11 @@ message MenuBarView {
   More attention_more = 8;
   repeated MenuSessionRow sessions = 9;       // NEEDS_* first, then WORKING, ≤ 4
   More sessions_more = 10;
-  repeated MenuHostNotice offline_hosts = 11; // ADR 0366: offline host → unconfirmed
+  repeated MenuHostNotice offline_hosts = 11; // ADR 0009: offline host → unconfirmed
   string sessions_empty = 12;                 // "No sessions need you"
-  repeated MenuDeviceRow devices = 13;        // Rust order (ADR 0389), ≤ 6
+  repeated MenuDeviceRow devices = 13;        // Rust order (ADR 0020), ≤ 6
   More devices_more = 14;
-  bool quit_keeps_sharing = 15;               // sharing on and a Mac shared (ADR 0436 §5)
+  bool quit_keeps_sharing = 15;               // sharing on and a Mac shared (archived ADR 0436 §5)
   string quit_caption = 16;
   string pause_and_quit_label = 17;           // ⌥ variant; empty when sharing is off
   MenuFocus focus = 18; uint64 focus_id = 19;          // one-shot, applied once per id
@@ -1184,22 +1186,22 @@ enum AttentionKind {
   ATTENTION_UNSPECIFIED = 0; ATTENTION_DESK_INVITE = 1; ATTENTION_PERMISSION = 2; ATTENTION_DESK_INTERRUPTED = 3;
   ATTENTION_DESK_ENDED = 4; ATTENTION_DIM_RESULT = 5; ATTENTION_DISPLAY_FAILED = 6; ATTENTION_RECONNECT_FAILED = 7;
   ATTENTION_SERVICE = 8; ATTENTION_RELAY_BLOCKED = 9; ATTENTION_NEEDS_UPDATE = 10;
-  ATTENTION_CLIPBOARD_NOTICE = 11;            // ADR 0455's one-time notice (ADR 0436)
+  ATTENTION_CLIPBOARD_NOTICE = 11;            // one-time clipboard notice (ADR 0017)
 }
 message MenuAttentionRow {
   string key = 1; AttentionKind kind = 2; Tone tone = 3;
   string title = 4; string detail = 5; string scope_label = 6;
   repeated PanelAction actions = 7;           // ≥ 1 for every kind (§9.7)
-  reserved 8; reserved "allow";               // the three-rights Allow form, removed by ADR 0436
+  reserved 8; reserved "allow";               // the three-rights Allow form, removed by ADR 0017
 }
 enum MenuSessionKind { MENU_SESSION_UNSPECIFIED = 0; MENU_SESSION_NEEDS_APPROVAL = 1; MENU_SESSION_SUBAGENT_NEEDS_YOU = 2; MENU_SESSION_FAILED_UNSEEN = 3; MENU_SESSION_WORKING = 4; }
 message MenuSessionRow {
-  string key = 1;                             // device/provider/UUID (ADR 0103/0104)
+  string key = 1;                             // device/provider/UUID (ADR 0009)
   MenuSessionKind kind = 2;
   string title = 3;
-  string origin_label = 4;                    // client once, then device (ADR 0366), same builder as AgentCatalogRow
+  string origin_label = 4;                    // client once, then device (ADR 0009), same builder as AgentCatalogRow
   string hint = 5;                            // catalog::list_activity hint text
-  ChatTurnProgress progress = 6;              // WORKING only (ADR 0411)
+  ChatTurnProgress progress = 6;              // WORKING only (ADR 0010)
   repeated PanelAction actions = 7;           // "Dismiss" for FAILED_UNSEEN; the row opens with MenuAction{key, "open"} (§4.1)
 }
 message MenuHostNotice { string device_id = 1; string text = 2; }
@@ -1214,24 +1216,24 @@ message MenuAction { string row_key = 1; string action_id = 2; reserved 3; reser
 ```
 
 **Not allocated.** Earlier versions of this section sketched fields for later slices. None has a number until its slice takes the next free one:
-- S10 (ADR 0430): `remote_capture_allowed` in `DeskView` and a `remote_capture` intent (R146), and the lock-together option (`follow_desk_locks`).
-- S13 (ADR 0433): `MonitorsView` `dim_all`, `restore_all`, `dim_scope_text`, `last_result` (`DeskDimResult`, `MacOutcome`, `OutcomeCode`) and `granted_by`; `MonitorRow.dimmed`; `DisplayBlock` `NOT_GRANTED` and `OFFLINE`. Dim all and Restore are `PanelAction`s. `MonitorsView.ask_before_dim` and `MonitorsIntent.set_ask_before_dim` are already allocated (ADR 0436 §6): Settings › Displays writes the stored setting before S13 makes it ask.
+- S10 (no record; not built): `remote_capture_allowed` in `DeskView` and a `remote_capture` intent (R146). Lock together took its fields later, with [archived ADR 0498](../adr/archive/0498-device-controls.md).
+- S13 (not built): `MonitorsView` `dim_all`, `restore_all`, `dim_scope_text`, `last_result` (`DeskDimResult`, `MacOutcome`, `OutcomeCode`) and `granted_by`; `MonitorRow.dimmed`; `DisplayBlock` `NOT_GRANTED` and `OFFLINE`. Dim all and Restore are `PanelAction`s. `MonitorsView.ask_before_dim` and `MonitorsIntent.set_ask_before_dim` are already allocated (archived ADR 0436 §6): Settings › Displays writes the stored setting before S13 makes it ask.
 
-**Removed.** `DeskView.send_clipboard`, `set_send_clipboard`, the member row's `input`, `clipboard` and `displays` and its clipboard line (one share right, ADR 0455); `DeskRightCode`, `RightOption` and `AllowForm`; `DeskIntent.act` and `MonitorsIntent.act` and the typed add, allow and remove arms (every button is a `PanelAction` sent as `menu_action`); `release_chords` (one chord, `release_chord`); `PermissionHolder` and the Screen Recording permission kind (musterd holds every sharing grant; no sharing feature needs Screen Recording).
+**Removed.** `DeskView.send_clipboard`, `set_send_clipboard`, the member row's `input`, `clipboard` and `displays` and its clipboard line (one share right, ADR 0017); `DeskRightCode`, `RightOption` and `AllowForm`; `DeskIntent.act` and `MonitorsIntent.act` and the typed add, allow and remove arms (every button is a `PanelAction` sent as `menu_action`); `release_chords` (one chord, `release_chord`); `PermissionHolder` and the Screen Recording permission kind (musterd holds every sharing grant; no sharing feature needs Screen Recording).
 
 ### 9.4 Where each projection comes from, and what it costs
 
 | Field | Computed in | From | Push or pull |
 |---|---|---|---|
 | `menu_bar.sessions`, `.offline_hosts`, `.badge` (session part) | app-core `update/menu_bar.rs` (new) | The ambient catalog feed (§9.5). Kind comes from the host's `AgentSession.state` (`running` → WORKING, `waiting_approval` → NEEDS_APPROVAL), `descendant_activity == waiting_approval` → SUBAGENT_NEEDS_YOU, and `last_turn_outcome == failed` with `last_turn_unix` newer than the acknowledgement watermark → FAILED_UNSEEN. `hint` reuses `catalog::list_activity` (`C:muster-app-core/src/catalog.rs:318`, `origin/main`). `origin_label` reuses the `AgentCatalogRow.source_label`/`launch_label` builder. Offline hosts come from presence, as in `list_activity(.., offline=true)`. | push (catalog watch events) |
-| `progress` on WORKING rows | app-core | Converts `AgentSession.turn_progress` to `ChatTurnProgress` the way the live Working block does (ADR 0411). `tokens_label` is Rust text. | push |
+| `progress` on WORKING rows | app-core | Converts `AgentSession.turn_progress` to `ChatTurnProgress` the way the live Working block does (ADR 0010). `tokens_label` is Rust text. | push |
 | Acknowledgement watermark | app-core | `MenuAction{action_id: "dismiss"}` and opening the chat set `seen[device/provider/UUID] = last_turn_unix`. It is stored in app-core's desktop state directory (`MusterConfig.desktop(dir:)`, `MusterMacApp.swift:33`) and bounded to 500 entries, least recently set dropped first. It is per viewer, so another Mac's panel is not affected. | — |
-| `menu_bar.devices` | app-core | The roster plus presence, already in state, in ADR 0389 order | push |
+| `menu_bar.devices` | app-core | The roster plus presence, already in state, in ADR 0020 order | push |
 | `desk.*` | musterd `desk` service → `DeskStatus` over `DeskRequest.watch`, streamed on `Event.ev` 346 (desk-and-displays §4.4, §8.4); app-core adds text, `summary` choice and draft state. `DeskStatus.diagnostics` is not projected; it is for `muster desk status --json`. | desk-and-displays §5, §6; `Reason` codes → `muster-i18n` text | push |
 | `monitors.*` | This Mac's group: the local `MonitorsRequest.watch`. From S13, each other Mac's group: a remote `MonitorsRequest.watch` that app-core holds per member that advertises `monitors.v1` and shares with this Mac, routed by `Envelope.target`; the target ends it when the right is lost or the link drops (desk-and-displays §7.7). Both stream `MonitorsStatus` on `Event.ev` 347. app-core adds text and the per-Mac roll-up. | desk-and-displays §7 | push, per Mac. `MenuPanel{open}` and Refresh send each watched Mac a `list` that re-reads DisplayServices (cheap) and **never** DDC (desk-and-displays §7.3, §8.4). No timers. |
-| `PermissionRow`s | app-core | `DeskStatus.permissions` (Accessibility, Input Monitoring and Listen Event, Post Event, `restart_required` and `holder_path`, read by musterd for itself, input-spec R104; ADR 0436 §7) | push, with the desk watch |
-| `quit_keeps_sharing` | app-core | `DeskPolicy.enabled` and at least one entry in `DeskPolicy.grants` with `share` (ADR 0450, ADR 0455) | push |
-| `settings_section` | app-core state | `OpenSettings`, one-shot with an id (ADR 0436 §9) | — |
+| `PermissionRow`s | app-core | `DeskStatus.permissions` (Accessibility, Input Monitoring and Listen Event, Post Event, `restart_required` and `holder_path`, read by musterd for itself, input-spec R104; archived ADR 0436 §7) | push, with the desk watch |
+| `quit_keeps_sharing` | app-core | `DeskPolicy.enabled` and at least one entry in `DeskPolicy.grants` with `share` (ADR 0017) | push |
+| `settings_section` | app-core state | `OpenSettings`, one-shot with an id (archived ADR 0436 §9) | — |
 | `color_slot` | musterd | assigned at `AddMember`, persisted as `desk.color_slots` | push |
 | `ask_before_dim` | musterd | kv `monitors.ask_before_dim` | push |
 
@@ -1243,10 +1245,10 @@ message MenuAction { string row_key = 1; string action_id = 2; reserved 3; reser
 4. **`DragTile.canvas_scale`, snap guides and live issues** come from `muster-desk::geometry` and `::arrange`. Slice S16.
 5. **`DeskTileView.a11y_position`** is an adjacency sentence from geometry. Slice S16.
 6. **Rust persists `color_slot`** in kv `desk.color_slots`. Slice S6.
-7. **`DesktopAppRequest{open_at_login}` = 350, `DeviceState.open_app_at_login = 24`, `Intent.set_open_at_login = 375`, and the login launch through `handoff.rs`.** Slice S19.
-8. **Rendered `MacOutcome` roll-up and `DeskDimResult.settled`.** Codes in slice S13, text in slice S16.
-9. **`DeskRequest.resume` and the held `DeskRequest.remote_capture`** (desk-and-displays §4.4). Slices S8 (resume) and S10 (Remote capture). `DeskOptions.send_clipboard` (S11) was folded into the one switch by ADR 0455.
-10. **Remote `MonitorsRequest.watch` and `dim_desk{targets}`** (desk-and-displays §7.5, §7.7). Slice S13, with its app side.
+7. **`DesktopAppRequest{open_at_login}` = 350, `DeviceState.open_app_at_login = 24`, `Intent.set_open_at_login = 375`, and the login launch through `handoff.rs`.** Slice S19 (not built).
+8. **Rendered `MacOutcome` roll-up and `DeskDimResult.settled`.** Codes in slice S13 (not built), text in slice S16.
+9. **`DeskRequest.resume` and the held `DeskRequest.remote_capture`** (desk-and-displays §4.4). Slices S8 (resume) and S10 (Remote capture, not built). `DeskOptions.send_clipboard` (S11) was folded into the one switch by [archived ADR 0455](../adr/archive/0455-one-sharing-switch.md).
+10. **Remote `MonitorsRequest.watch` and `dim_desk{targets}`** (desk-and-displays §7.5, §7.7). Slice S13 (not built), with its app side.
 11. **`MonitorRow.detail`** from the helper's display description (desk-and-displays §4.4 `MonitorPanel`). Slices S12 and S16.
 
 ### 9.5 Required app-core slice: the ambient session feed on the desktop
@@ -1257,7 +1259,7 @@ message MenuAction { string row_key = 1; string action_id = 2; reserved 3; reser
 2. `Lifecycle.Background` clears those watches (`C:muster-app-core/src/update/shell.rs:231`).
 3. On the desktop, `Backend::suspend` does nothing (`C:muster-app-core/src/backend.rs:272-281`), so the watches are the only thing lost. Even so, losing them blanks the panel.
 
-**Decision for slice S15 (ADR 0435).** While `MenuBarView.supported && status_item_shown`, app-core keeps `menu_watches: HashMap<DeviceId, Watch>`:
+**Decision for slice S15 ([archived ADR 0435](../adr/archive/0435-menu-bar-summary-and-ambient-session-feed.md)).** While `MenuBarView.supported && status_item_shown`, app-core keeps `menu_watches: HashMap<DeviceId, Watch>`:
 
 - one per reachable service device, regardless of `agents.device_id`, and never skipped because the main list watches the same device;
 - the same catalog watch RPC and page bound as `load_catalog`;
@@ -1274,7 +1276,7 @@ message MenuAction { string row_key = 1; string action_id = 2; reserved 3; reser
 
 ### 9.6 What Swift computes (allowed)
 
-- **Rendering:** codes to SF Symbols and token colours; scaling Rust rects to a canvas; the raw drag position during a drag; the thumb during a drag and after a release until Rust's row shows the level, refuses it or 2 s pass (ADR 0438 §4); throttling PREVIEW sends to Rust's `preview_interval_ms`.
+- **Rendering:** codes to SF Symbols and token colours; scaling Rust rects to a canvas; the raw drag position during a drag; the thumb during a drag and after a release until Rust's row shows the level, refuses it or 2 s pass (archived ADR 0438 §4); throttling PREVIEW sends to Rust's `preview_interval_ms`.
 - **Panel window:** placement, close triggers and scroll-to-focus.
 - **App lifecycle:** delegate, core start, the three pre-core status item states (§2.1), window presenter, the login-launch flag.
 - **Panel frame:** `PanelFrame` from the content's fitting height.
@@ -1291,7 +1293,7 @@ Nothing else.
   - mode precedence (RECEIVING over SENDING);
   - `service` maps to PROBLEM for NEEDS_SETUP and UNREACHABLE.
 - **Sessions:**
-  - `waiting_approval` produces NEEDS_APPROVAL with **no** `progress`, and `running` produces WORKING **with** `progress` (ADR 0411);
+  - `waiting_approval` produces NEEDS_APPROVAL with **no** `progress`, and `running` produces WORKING **with** `progress` (ADR 0010);
   - a process-alive session with no running turn is not WORKING;
   - caps of 3, 4, 4 and 6, with `More.count` equal to the remainder;
   - an offline host gives one notice row and no session rows from that host;
@@ -1313,7 +1315,7 @@ Nothing else.
 - **Desk:**
   - `AccessLine` covers every `Reason` code;
   - `summary` picks the more severe direction;
-  - a Mac whose share is off reads NOT_SHARED on both lines with the same text (ADR 0455);
+  - a Mac whose share is off reads NOT_SHARED on both lines with the same text (ADR 0017);
   - a peer available with input and without clipboard reads KEYBOARD_ONLY, "may run an older Muster";
   - sharing on means `enabled && any(grant.share)`: with every grant off there is no required permission row, no PROBLEM badge and no `quit_keeps_sharing`;
   - OFF without the service reads "Not running";
@@ -1355,22 +1357,24 @@ Nothing else.
 
 ## 10. ADR compliance check
 
-| ADR | Rule (cited) | How this design honours it | New ADR action |
+The design was checked against the records in force when it was written. Those records are archived in [docs/adr/archive/](../adr/archive/) now. The first column names each archived record and the current record that holds its rule; line references point into the archived files.
+
+| Archived record → current | Rule (cited) | How this design honours it | Record action |
 |---|---|---|---|
-| **0366** | One list activity per row, projected in Rust (`docs/adr/0366-session-list-activity-and-client.md:13`). Show the client once, then its device (`:15`). A cached row on an offline host shows unconfirmed activity (`:23`). | Each `MenuSessionRow` has one `kind` and a `hint` from the same `catalog::list_activity`. `origin_label` uses the catalog's builder (client, then device). An offline host becomes a `MenuHostNotice` ("unconfirmed"); its rows are never shown as working or waiting. | Slice S15's ADR (0435) records the panel as a **filtered summary** (needs-you and working only), not a catalog view, citing 0366. No supersession. |
-| **0103 / 0104** | Identity stays device/provider/UUID; never classify by a user-editable title; exactly three catalog categories (`0104:16-28`). | Row `key` and `open` carry device/provider/UUID. Classification uses `state`, `descendant_activity` and `last_turn_outcome`, never titles. The catalog's categories are untouched, and the panel does not group by category. | Cited in slice S15's ADR (0435). |
-| **0106** | Row anatomy: a 16 pt glyph box, rows 6 pt apart, completed rows carry no mark (`0106:52-56`). | `PanelRow` uses `icon.glyphBox = 16` and `space.s = 6`. WORKING rows carry the ring, failed rows stay explicit, and the panel has no "completed" rows. | — |
-| **0411** | Rust owns start and tokens. Waiting is not working: waiting markers do not spin (`origin/main` `0411:105-111`). "`turn_progress` also arrives in session list rows; list views do not show it" (`:138-139`). Shells never read `AgentSession.turn_progress` (`muster.proto:991-992` on `origin/main`). | `progress` is a Rust-projected `ChatTurnProgress`, on WORKING rows only. `TurnProgressLabel` is reused, so the system draws the clock. NEEDS_* rows have no clock and no spinner, and the menu bar badge never animates. | **Slice S15's ADR (0435) explicitly extends 0411.** The panel is a new summary view that *does* show the clock on running rows. 0411's Decision anticipates this reuse: the label "is there for a session header or list badge to reuse" (`:93-95`). The catalog list views keep not showing it. |
-| **0412** | Shells never branch on display text; language-neutral fields such as `ChatBlock.tone` (`origin/main` `0412:19`). Swift literals go in `Apps/Shared/Localizable.xcstrings`, new literals in English (`:20`). Actions become `{id, label, role}` (`:35`). `check-i18n.py` enforces this (`:23`). | All states are enums (§9.1). Actions are `PanelAction{id, label, role}`. Rust text comes from new `muster-i18n` domains. musterd sends codes, not text. Swift literals (section titles, scope labels, glyph-only accessibility hints) go in `Localizable.xcstrings`. The Settings `Category` raw-value titles move to the catalog (§5.1). | Cited. |
-| **0084** | Keep Awake lives in the app menu, tied to the app's pid. A status item was rejected because "The app has none today" (`0084:58-59`). | Keep Awake stays in the app menu and is mirrored in Settings › General. It is not in the panel (§5.4). | **Slice S19's ADR (0439) extends 0084:** a status item now exists (slice S17), and Keep Awake now starts at login (Q5). |
-| **0185** | musterd hands reopen and URL requests to the app with `open -n`. `aevt/oapp` stays unhandled. `WindowGroup` opens a window on reopen (`0185:51-86`). | URL forwarding is unchanged. The login launch is a new, guarded path in the same module (`handoff.rs`), using `open -n -g -a … --args --launched-at-login`, and the app suppresses its window for that flag (§5.5). The login launch and the hand-off share one `STARTING` slot, and a reopen during a windowless launch or before the app is ready is queued instead of dropped. | **Slice S19's ADR (0439) extends 0185** with the third path and the changed reopen rule. |
-| **0405** | "Do not register the GUI app as a login item" (`0405:16`). | Honoured by the musterd login launch. `SMAppService.mainApp` is used only if T3 passes. | Slice S19's ADR (0439) states compliance, or, on the T3 path only, explicitly supersedes 0405:16 in part. |
-| **0125** | Screen Recording belongs to the bundle, and only a restart takes it. | `PermissionRow` holder is APP_BUNDLE with RESTART_REQUIRED, and the fix offers Restart Service (§4.10). | — |
-| **0127 / 0128** | The daemon stays out of new Launch Services records. AppKit helpers live in `Contents/Helpers` with their own identity. | No `LSUIElement` and no activation-policy change: the Dock icon stays (D4). Display writes run in `muster-panel --monitors`. | — |
-| **0223** (supersedes 0222) | The Locked Use cover is a gamma table that ColorSync restores at release and macOS restores when its process dies (0223 decisions 4 and 6). Its context records that DDC resets the display link during lock, unlock and wake. The cover must win. | DEFERRED and blocked states make the quiet rules visible. Rows are blocked COVERED while a cover is up. Panel open never reads DDC. | — |
-| **0389** | Device order is Rust's. | `MenuDeviceRow` order is Rust's. | — |
-| **0342** | Codex typography tokens; listed surfaces out of scope (`0342:208-209`). | New surfaces use `ChatFont` roles only (§7.4). Out-of-scope surfaces are untouched. | — |
-| **0212** | `DeviceControlTiles` under each Mac in Settings › Members. | Adds one "Shared Macs" tile (`members_tile` and Manage…) in the same style (§5.1). | — |
+| **0366** → [ADR 0009](../adr/0009-session-catalog.md) | One list activity per row, projected in Rust (`docs/adr/archive/0366-session-list-activity-and-client.md:14`). Show the client once, then its device (`:16`). A cached row on an offline host shows unconfirmed activity (`:24`). | Each `MenuSessionRow` has one `kind` and a `hint` from the same `catalog::list_activity`. `origin_label` uses the catalog's builder (client, then device). An offline host becomes a `MenuHostNotice` ("unconfirmed"); its rows are never shown as working or waiting. | S15's record (archived 0435) records the panel as a **filtered summary** (needs-you and working only), not a catalog view, citing 0366. No supersession. |
+| **0103 / 0104** → [ADR 0009](../adr/0009-session-catalog.md) | Identity stays device/provider/UUID; never classify by a user-editable title; exactly three catalog categories (`0104:17-29`). | Row `key` and `open` carry device/provider/UUID. Classification uses `state`, `descendant_activity` and `last_turn_outcome`, never titles. The catalog's categories are untouched, and the panel does not group by category. | Cited in S15's record (archived 0435). |
+| **0106** → [ADR 0012](../adr/0012-deepseek-harness.md) | Row anatomy: a 16 pt glyph box, rows 6 pt apart, completed rows carry no mark (`0106:53-57`). | `PanelRow` uses `icon.glyphBox = 16` and `space.s = 6`. WORKING rows carry the ring, failed rows stay explicit, and the panel has no "completed" rows. | — |
+| **0411** → [ADR 0010](../adr/0010-conversation-view.md) | Rust owns start and tokens. Waiting is not working: waiting markers do not spin (`0411:106-112`). "`turn_progress` also arrives in session list rows; list views do not show it" (`:139-140`). Shells never read `AgentSession.turn_progress` (`muster.proto:991-992` on `origin/main`). | `progress` is a Rust-projected `ChatTurnProgress`, on WORKING rows only. `TurnProgressLabel` is reused, so the system draws the clock. NEEDS_* rows have no clock and no spinner, and the menu bar badge never animates. | **S15's record (archived 0435) explicitly extends 0411.** The panel is a new summary view that *does* show the clock on running rows. 0411's Decision anticipates this reuse: the label "is there for a session header or list badge to reuse" (`:94-96`). The catalog list views keep not showing it. |
+| **0412** → [ADR 0018](../adr/0018-mac-app.md) | Shells never branch on display text; language-neutral fields such as `ChatBlock.tone`. Swift literals go in `Apps/Shared/Localizable.xcstrings`, new literals in English. Actions become `{id, label, role}`. `check-i18n.py` enforces this. | All states are enums (§9.1). Actions are `PanelAction{id, label, role}`. Rust text comes from new `muster-i18n` domains. musterd sends codes, not text. Swift literals (section titles, scope labels, glyph-only accessibility hints) go in `Localizable.xcstrings`. The Settings `Category` raw-value titles move to the catalog (§5.1). | Cited. |
+| **0084** → [ADR 0018](../adr/0018-mac-app.md) | Keep Awake lives in the app menu, tied to the app's pid. A status item was rejected because "The app has none today" (`0084:59-60`). | Keep Awake stays in the app menu; its Settings › General mirror is not built. It is not in the panel (§5.4). | Not built. S19 would extend 0084's rule in ADR 0018: a status item now exists (slice S17), and Keep Awake would start at login (Q5). |
+| **0185** → [ADR 0018](../adr/0018-mac-app.md) | musterd hands reopen and URL requests to the app with `open -n`. `aevt/oapp` stays unhandled. `WindowGroup` opens a window on reopen (`0185:52-87`). | URL forwarding is unchanged. The login launch is a new, guarded path in the same module (`handoff.rs`), using `open -n -g -a … --args --launched-at-login`, and the app suppresses its window for that flag (§5.5). The login launch and the hand-off share one `STARTING` slot, and a reopen during a windowless launch or before the app is ready is queued instead of dropped. | Not built. S19 would extend 0185's rule in ADR 0018 with the third path and the changed reopen rule. |
+| **0405** → [ADR 0018](../adr/0018-mac-app.md) | "Do not register the GUI app as a login item" (`0405:17`). | Honoured: the app is not a login item, and the musterd login launch is not built. `SMAppService.mainApp` is used only if T3 passes. | Not built. S19 would state compliance, or, on the T3 path only, amend that rule of ADR 0018 in part. |
+| **0125** → [ADR 0018](../adr/0018-mac-app.md) | Screen Recording belongs to the bundle, and only a restart takes it. | `PermissionRow` holder is APP_BUNDLE with RESTART_REQUIRED, and the fix offers Restart Service (§4.10). | — |
+| **0127 / 0128** → [ADR 0018](../adr/0018-mac-app.md) | The daemon stays out of new Launch Services records. AppKit helpers live in `Contents/Helpers` with their own identity. | No `LSUIElement` and no activation-policy change: the Dock icon stays (D4). Display writes run in `muster-panel --monitors`. | — |
+| **0223** (supersedes 0222) → [ADR 0004](../adr/0004-locked-use.md) | The Locked Use cover is a gamma table that ColorSync restores at release and macOS restores when its process dies (0223 decisions 4 and 6). Its context records that DDC resets the display link during lock, unlock and wake. The cover must win. | DEFERRED and blocked states make the quiet rules visible. Rows are blocked COVERED while a cover is up. Panel open never reads DDC. | — |
+| **0389** → [ADR 0020](../adr/0020-mobile-apps.md) | Device order is Rust's. | `MenuDeviceRow` order is Rust's. | — |
+| **0342** → [ADR 0010](../adr/0010-conversation-view.md) | Codex typography tokens; listed surfaces out of scope (`0342:209-210`). | New surfaces use `ChatFont` roles only (§7.4). Out-of-scope surfaces are untouched. | — |
+| **0212** → [ADR 0004](../adr/0004-locked-use.md) | `DeviceControlTiles` under each Mac in Settings › Members. | Adds one "Shared Macs" tile (`members_tile` and Manage…) in the same style (§5.1). | — |
 | AGENTS.md | Shared Rust owns business logic; platforms stay thin. | §9.6 lists everything Swift computes. | — |
 
 ---
@@ -1385,7 +1389,7 @@ Nothing else.
 | Panel | "Muster" (catalog) | `.isModal` off; the panel is a dialog-like container | VoiceOver focus moves into the panel on open, to the first attention row if any, otherwise the header. Rust's `MENU_FOCUS_FIRST_ATTENTION` decides. |
 | Section header | title + scope ("Sessions, all devices") | `.isHeader` | VoiceOver's rotor navigates by heading. |
 | Attention row | title + detail + scope | buttons are separate elements | Kind is spoken through the title. |
-| Session row | title + `origin_label` + `hint`, plus a progress phrase on WORKING rows | button | Opens the session. `TurnProgressLabel` is `accessibilityHidden` (`TurnProgressLabel.swift:27`), so `MenuSessionRowView` builds the phrase: Rust's `progress.tokens_label`, then a clock Swift computes at render time with `TurnProgress.clock(now − TurnProgress.start(progress))`, through a new `ChatTurnProgress` overload of `TurnProgress.title(_:now:)`. Example: "Fix the login race, Codex on Mac-B, working, 3.4K tokens, 4:12". Rust never sends an elapsed string, which would go stale between pushes (ADR 0411). NEEDS_* rows have no phrase. |
+| Session row | title + `origin_label` + `hint`, plus a progress phrase on WORKING rows | button | Opens the session. `TurnProgressLabel` is `accessibilityHidden` (`TurnProgressLabel.swift:27`), so `MenuSessionRowView` builds the phrase: Rust's `progress.tokens_label`, then a clock Swift computes at render time with `TurnProgress.clock(now − TurnProgress.start(progress))`, through a new `ChatTurnProgress` overload of `TurnProgress.title(_:now:)`. Example: "Fix the login race, Codex on Mac-B, working, 3.4K tokens, 4:12". Rust never sends an elapsed string, which would go stale between pushes (ADR 0010). NEEDS_* rows have no phrase. |
 | Mini map | "Arrangement of shared Macs" | a container; each tile is an element with `a11y_position` (Rust) and `a11y_value` (Rust: its Mac, "Offline", "Not shared" or "Not sharing", "Pointer is here") | Activating the container opens Arrange…. |
 | Member row | name + `summary.text` + `presence_text` (Rust) | its switch is a separate element labelled `share_label` | Turning it on opens Rust's Share Confirm inline. |
 | Brightness slider | `a11y_label` (Rust: "Studio Display brightness, Mac-B") | `accessibilityValue` = "64 percent"; adjustable ±5% | Pending, deferred and failed states append `state_text`. |
@@ -1422,8 +1426,8 @@ Nothing else.
 ### 11.4 Strings and zh-Hans lengths
 
 **Sources.**
-- Rust text: `muster-i18n` catalogs `menu.toml`, `desk.toml` and `monitors.toml`, each entry with `en` and `zh-Hans` (ADR 0412 §1). Count plurals follow the existing `timeline.toml` pattern on `origin/main` (for example `turn_token`/`turn_tokens`, `file_read`/`file_reads`): two keys chosen in Rust by the count, a zh-Hans text that may be the same in both, a `note = "{count} is 1."` on the singular key, and no `same` marker. `same = true` stays only for an entry whose zh-Hans is meant to equal its own en (ADR 0412 §1).
-- Swift literals: `Apps/Shared/Localizable.xcstrings` (`origin/main`). New literals are English keys (ADR 0412 §3): section titles, scope labels, "Open", "Settings…", "Quit Muster", the pre-core texts ("Muster is starting", "Starting Muster…", "Muster's service needs setup", "Muster could not start", "Open Muster"), "Show Muster in the menu bar", "Open Muster at login" and its footer, and the new Settings category titles. The Keep Awake mirror reuses the existing "Keep Awake" and "Keep Screen On" keys.
+- Rust text: `muster-i18n` catalogs `menu.toml`, `desk.toml` and `monitors.toml`, each entry with `en` and `zh-Hans` (archived ADR 0412 §1). Count plurals follow the existing `timeline.toml` pattern on `origin/main` (for example `turn_token`/`turn_tokens`, `file_read`/`file_reads`): two keys chosen in Rust by the count, a zh-Hans text that may be the same in both, a `note = "{count} is 1."` on the singular key, and no `same` marker. `same = true` stays only for an entry whose zh-Hans is meant to equal its own en (archived ADR 0412 §1).
+- Swift literals: `Apps/Shared/Localizable.xcstrings` (`origin/main`). New literals are English keys (archived ADR 0412 §3): section titles, scope labels, "Open", "Settings…", "Quit Muster", the pre-core texts ("Muster is starting", "Starting Muster…", "Muster's service needs setup", "Muster could not start", "Open Muster"), "Show Muster in the menu bar", "Open Muster at login" and its footer, and the new Settings category titles. The Keep Awake mirror reuses the existing "Keep Awake" and "Keep Screen On" keys.
 
 **Product terms.** 键盘和鼠标 (keyboard and mouse), 显示器 (displays), 共享的 Mac (shared Macs), 调暗全部 (Dim All), 恢复亮度 (Restore Brightness), 收回控制 (Take Back), 需要你处理 (needs you), 正在工作 (working). Not 桌面. Not 通用控制, which is Apple's name for Universal Control.
 
@@ -1446,7 +1450,7 @@ Nothing else.
 - The scope label is the first thing dropped when a section header does not fit.
 - `MenuPanelSnapshotTests` render `en` and `zh-Hans` for Rust text; Swift literals in Chinese are checked on devices (§9.7, T8, U3).
 
-**Locale changes.** `Intent.set_locale` (360) re-renders, and Rust text changes language with the next render (ADR 0412 §2). The status item's tooltip updates with `icon_label`.
+**Locale changes.** `Intent.set_locale` (360) re-renders, and Rust text changes language with the next render (archived ADR 0412 §2). The status item's tooltip updates with `icon_label`.
 
 ---
 
@@ -1476,7 +1480,7 @@ Nothing else.
 | Dim and Restore results computed but not rendered (`UniversalController.swift:88`) | Outcome strip plus attention rows (§4.8). |
 | "Auto sync" brightness switch | Not ported in v1. D6 lists sliders, desk dim/restore and disconnect only (Q10). |
 | `vnc://` Screen Sharing launcher | Dropped. Muster Remote supersedes it. |
-| Emergency hint only in the desk window | In the panel while sending and in Settings (§4.11). The driven Mac shows no banner (owner decision, 2026-12-10). |
+| Emergency hint only in the desk window | In the panel while sending and in Settings (§4.11). The driven Mac shows no banner (owner decision). |
 | Peers cannot Start | Each Mac has its own switch. Nobody starts anything for others. |
 | Tests not hermetic | Rust tests use fake `DeskStatus`, `MonitorsStatus` and catalog feeds. Swift tests use fixture ViewModels. |
 | Software dims lost when the app quits | The display helper is musterd's (desk-and-displays §3). Quit keeps them (§4.12). |
@@ -1492,10 +1496,10 @@ Nothing else.
 
 **For the owner:**
 - **Q1.** *Resolved by the cross-check.* Flowbar's behaviour is kept: the driven Mac's own mouse takes it back while that Mac is Home (test 26, input-spec R8 item 3 and D17), and not while it sends to a third Mac (test 27, R145). Take Back exists either way (§4.2).
-- **Q2.** *Resolved (owner decision 12).* Default rights when adding or allowing a Mac: Keyboard and mouse **on**, Clipboard **off**, Displays **off** (desk-and-displays §6.1). The UI shows Rust's defaults, so changing them later is a Rust constant. *Superseded by ADR 0455 (owner, 2026-12-11):* one share right per Mac, on when added or allowed, with no checkboxes.
+- **Q2.** *Resolved (owner decision 12).* Default rights when adding or allowing a Mac: Keyboard and mouse **on**, Clipboard **off**, Displays **off** (desk-and-displays §6.1). The UI shows Rust's defaults, so changing them later is a Rust constant. *Superseded by ADR 0017:* one share right per Mac, on when added or allowed, with no checkboxes.
 - **Q3.** *Resolved (owner decision 12).* No desk-wide pause in v1 (desk-and-displays §14 item 8): a Mac pauses only itself; only the release chord stops the whole desk, and Resume restarts it. If added later, it would be an extra right-click item, "Pause on All Macs", written to the run register.
 - **Q4.** *Resolved (owner decision 11; input-spec OPEN-6, R89).* The only release chord is ⌃⌥⇧X, shared with Remote. ⌃⌥⌘Esc is not a release chord.
-- **Q5.** *Resolved (owner decision 12).* Keep Awake stays on by default and starts at login with the app (ADR 0084).
+- **Q5.** *Resolved (owner decision 12).* Keep Awake stays on by default and starts at login with the app (ADR 0018).
 - **Q6.** *Resolved (owner decision 12).* Quit leaves sharing and software dims running, with ⌥ for Pause Sharing and Quit.
 - **Q7.** *Resolved (owner decision 12).* Sharing over a relay is off by default, receiver-owned.
 - **Q8.** *Resolved (owner decision 12).* Dim All includes this Mac by default. The release chord on this Mac restores the dim it requested (input-spec R90), but only while this Mac is sending: on a Mac that is Home or locked the chord is not intercepted (R88), and a newer dim from another Mac takes it over (§4.8). Restore is also reachable by Return (focus), from any other Mac's panel, and from `muster monitors restore`, so recovery does not depend on the chord.
@@ -1510,7 +1514,7 @@ Nothing else.
 
 | Test | Checks | Decides |
 |---|---|---|
-| **T3** | `SMAppService.mainApp` registration with musterd's Launch Services record present (ADR 0185): does login open Muster.app windowless, without the hand-off loop? Run only if U1 fails. | whether slice S19's ADR may use it (and supersede 0405:16 in part) |
+| **T3** | `SMAppService.mainApp` registration with musterd's Launch Services record present (ADR 0018): does login open Muster.app windowless, without the hand-off loop? Run only if U1 fails. | whether S19 (not built) may use it (and amend ADR 0018's login-item rule) |
 | **T4** | `--launched-at-login`: no window flash on macOS 14 (delegate close) and macOS 15 (`.defaultLaunchBehavior(.suppressed)`); status item present; core started. Sub-case: when the start ends at the setup gate, the main window opens with the gate. | the login path |
 | **T5** | The non-activating `NSPanel` becomes key without raising the main window. Tab and arrow navigation and VoiceOver focus work, with Full Keyboard Access on and off, while another app is frontmost and in full-screen Spaces. | the host choice |
 | **T6** | `WindowPresenter.showMain()` with no window open, with the window minimized, and with the window already open: each case ends with exactly one main window, in front | the window presenter order |

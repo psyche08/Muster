@@ -1,18 +1,21 @@
 //! Adapt public Windows package activation and UI Automation to Code threads.
 //!
-//! Each stop names its stage (ADR 0384): the user's error says it briefly and
+//! Each stop names its stage (ADR 0005): the user's error says it briefly and
 //! one WARN line says it with counts and flags. Neither carries UI text.
 use super::{
     chat::{self, Element},
     link_clipboard, provider,
 };
 use muster_agent::{
-    Error, control_guard,
+    Error,
+    ax_engine::question,
+    control_guard,
     controller::{Controller, ProcessIdentity, ProcessState},
     desktop_chat::{AxNode, AxTree},
     model::{ControllerKind, PendingInteraction, SessionState},
+    native_code_answer::{self, Cards},
     native_code_send::{self, EditorFacts, Stage, Stop, Window},
-    native_send, native_sidebar, receipt,
+    native_send, native_sidebar, questions, receipt,
     unconfirmed::WriteGuard,
 };
 use std::{
@@ -42,7 +45,7 @@ use native_code_send::CHAT_ACTIONS;
 const BUTTONS: [&str; 2] = ["AXButton", "AXPopUpButton"];
 
 /// How long the thread's header may keep re-rendering after Codex was asked
-/// to open the thread (ADR 0398).
+/// to open the thread (ADR 0005).
 const SETTLE: Duration = Duration::from_secs(4);
 /// How long the header's Chat actions button must stay the same element
 /// before its menu is opened, and the pause between reads.
@@ -85,7 +88,7 @@ impl LinkStop {
     }
 }
 /// Whether a UI Automation call failed because its element went away
-/// between the snapshot and the call: Codex re-rendered it (ADR 0398).
+/// between the snapshot and the call: Codex re-rendered it (ADR 0005).
 fn gone(error: &windows::core::Error) -> bool {
     error.code().0 as u32 == UIA_E_ELEMENTNOTAVAILABLE
 }
@@ -116,6 +119,12 @@ struct Surface {
 struct Tree {
     ax: AxTree,
     elements: Vec<Element>,
+}
+/// One node of a question card: its element, and whether it read as
+/// selected when the snapshot was taken.
+struct Choice {
+    element: Element,
+    selected: bool,
 }
 /// One ProseMirror editor: its node, what the composer choice needs and,
 /// for one on screen, its value.
@@ -260,6 +269,41 @@ impl Tree {
         }
         Ok(editors)
     }
+    /// The composer's node when the adapter's rules find exactly one, for
+    /// a caller that only bounds a question card by it: nothing is logged.
+    fn composer_node(&self) -> Option<usize> {
+        let editors = self.editors().ok()?;
+        let facts: Vec<EditorFacts> = editors.iter().map(|(_, facts, _)| *facts).collect();
+        let (one, _) = native_code_send::choose_composer(&facts).ok()?;
+        Some(editors[one].0)
+    }
+    /// The snapshot as the question engine reads it, each node with its
+    /// element and what it read as selected. The composer bounds every
+    /// card: the profile's selector names it, and the adapter's own rules
+    /// where they find one (ADR 0005).
+    fn questions(self) -> Result<question::Tree<Choice>, Error> {
+        let composer: Vec<usize> = self.composer_node().into_iter().collect();
+        let elements = self
+            .elements
+            .into_iter()
+            .zip(&self.ax.nodes)
+            .map(|(element, node)| Choice {
+                element,
+                selected: node.selected,
+            })
+            .collect();
+        let tree = question::Tree::of_snapshot(
+            &self.ax,
+            &muster_agent::profile::CODEX,
+            &composer,
+            elements,
+        )
+        .ok_or_else(|| Stage::Snapshot.fail("a partial snapshot"))?;
+        if !tree.nodes.iter().any(|n| n.composer) {
+            return Err(Stage::Composer.fail("no composer bounds the question card"));
+        }
+        Ok(tree)
+    }
     fn composer(&self) -> Result<(usize, usize, IUIAutomationValuePattern), Error> {
         let editors = self.editors()?;
         if editors.is_empty() {
@@ -360,7 +404,7 @@ impl Surface {
     }
     /// Wait until the header's Chat actions button is the same element in
     /// two snapshots [`STEADY`] apart, so that the menu is not opened on a
-    /// header Codex is about to replace (ADR 0398). Returns at the deadline
+    /// header Codex is about to replace (ADR 0005). Returns at the deadline
     /// regardless; the read that follows reports what it finds.
     fn steady(&self, deadline: Instant) -> Result<(), Error> {
         let client = chat::client().map_err(uia)?;
@@ -415,19 +459,20 @@ impl Surface {
         }
         self.copied_link(&tree, native_code_send::url_kind(url))
     }
-    fn wait_menu(&self, names: &[&str], parent: &[&str]) -> Result<Element, Error> {
+    fn wait_menu(&self, names: &[&str], parent: &[&str]) -> Result<Option<Element>, Error> {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             let tree = self.tree()?;
-            if let [one] = tree.find(&["AXMenuItem"], names, |n| {
+            let items = tree.find(&["AXMenuItem"], names, |n| {
                 n.role == "AXMenu" && parent.contains(&n.title.as_str())
-            })[..]
+            });
+            if let [one] = items[..]
                 && tree.shown(one)
             {
-                return Ok(tree.elements[one].clone());
+                return Ok(Some(tree.elements[one].clone()));
             }
             if Instant::now() >= deadline {
-                return Err(Stage::ThreadLink.fail("a menu item did not appear within 3 s"));
+                return Ok(None);
             }
             thread::sleep(Duration::from_millis(80));
         }
@@ -475,6 +520,7 @@ impl Surface {
                 return Err(stop);
             }
             Err(LinkStop::Failed(_)) => {
+                self.check()?;
                 return Err(Error::Unavailable(
                     "Close any open Codex menu and retry when the chat is idle".into(),
                 )
@@ -482,21 +528,37 @@ impl Surface {
             }
         };
         let result = (|| {
-            let item = self.wait_menu(&copy, &[title]).map_err(|_| {
-                Error::Unavailable("Codex did not expose Copy in Chat actions".into())
-            })?;
+            let Some(item) = self.wait_menu(&copy, &[title])? else {
+                self.check()?;
+                // If Codex replaced the header before exposing Copy, restart
+                // only the bounded link read. No clipboard action has run.
+                let state = unsafe { opened.CurrentExpandCollapseState() };
+                if state
+                    .as_ref()
+                    .is_ok_and(|s| *s == ExpandCollapseState_Collapsed)
+                    || state.as_ref().is_err_and(gone)
+                {
+                    return Err(LinkStop::Changing(
+                        Stage::ThreadLink
+                            .missing("the title menu disappeared before Copy appeared"),
+                    ));
+                }
+                return Err(
+                    Error::Unavailable("Codex did not expose Copy in Chat actions".into()).into(),
+                );
+            };
             self.expand(Stage::ThreadLink, &item)?;
             let link = self
-                .wait_menu(&["Copy deeplink", "复制深层链接", "复制深度链接"], &copy)
-                .map_err(|_| {
+                .wait_menu(&["Copy deeplink", "复制深层链接", "复制深度链接"], &copy)?
+                .ok_or_else(|| {
                     Error::Unavailable(
                         "Codex did not expose the conversation deeplink action".into(),
                     )
                 })?;
-            link_clipboard::copied(self.identity.pid, || {
+            Ok(link_clipboard::copied(self.identity.pid, || {
                 self.check()?;
                 link.press().map_err(uia)
-            })
+            })?)
         })();
         if result.is_err() && self.check().is_ok() {
             unsafe {
@@ -504,14 +566,14 @@ impl Surface {
             }
         }
         // Choosing the item closes the menu; let the button say so before
-        // the next read opens it again (ADR 0398).
+        // the next read opens it again (ADR 0005).
         let closed = Instant::now() + Duration::from_secs(1);
         while Instant::now() < closed
             && unsafe { opened.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded)
         {
             thread::sleep(Duration::from_millis(50));
         }
-        Ok(result?)
+        result
     }
 }
 /// Dispatch only to the verified desktop package, while the caller's
@@ -565,7 +627,7 @@ impl Window for Surface {
         launch_route(route, || self.check())
     }
     /// Wait for a steady header, then read; read again while Codex is still
-    /// re-rendering the thread, for up to [`SETTLE`] (ADR 0398). Any other
+    /// re-rendering the thread, for up to [`SETTLE`] (ADR 0005). Any other
     /// stop ends the read at once.
     fn thread_link(&self) -> Result<String, Error> {
         let deadline = Instant::now() + SETTLE;
@@ -644,7 +706,7 @@ impl Window for Surface {
         }
         // `BSTR::new()` and `BSTR::from("")` are null pointers, which
         // Chromium's SetValue refuses; an allocated empty string is not
-        // (ADR 0398).
+        // (ADR 0005).
         let empty = unsafe { SysAllocString(w!("")) };
         unsafe { value.SetValue(&empty) }.map_err(uia)?;
         let deadline = Instant::now() + CLEARED;
@@ -714,9 +776,46 @@ impl Window for Surface {
     }
 }
 
+impl Surface {
+    fn value(control: &Element) -> Result<IUIAutomationValuePattern, Error> {
+        unsafe {
+            control
+                .control()
+                .map_err(uia)?
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+        }
+        .map_err(uia)
+    }
+}
+/// A Codex thread's question card, answered as the user would on it (ADR
+/// 0005): `native_code_answer` decides which controls answer the question.
+impl Cards for Surface {
+    type Control = Choice;
+    fn question_tree(&self) -> Result<question::Tree<Choice>, Error> {
+        self.tree()?.questions()
+    }
+    fn selected(&self, control: &Choice) -> Option<bool> {
+        Some(control.selected)
+    }
+    fn press_control(&self, control: &Choice) -> Result<(), Error> {
+        self.check()?;
+        control.element.press().map_err(uia)
+    }
+    fn field_value(&self, control: &Choice) -> Result<String, Error> {
+        Ok(unsafe { Self::value(&control.element)?.CurrentValue() }
+            .map_err(uia)?
+            .to_string())
+    }
+    fn write_field(&self, control: &Choice, text: &str) -> Result<(), Error> {
+        let value = Self::value(&control.element)?;
+        self.check()?;
+        unsafe { value.SetValue(&BSTR::from(text)) }.map_err(uia)
+    }
+}
+
 /// A read-only report of what this adapter sees in the running Codex app,
 /// for calibrating it against a new app build (`muster debug ax-code`; ADR
-/// 0384). Counts and flags only: no titles, addresses or text. Nothing is
+/// 0005). Counts and flags only: no titles, addresses or text. Nothing is
 /// pressed, focused or typed.
 pub(crate) fn diagnostic() -> Result<String, String> {
     chat::console_ready().map_err(|e| e.to_string())?;
@@ -804,6 +903,11 @@ pub(crate) fn diagnostic() -> Result<String, String> {
         "thread menu candidates: {}\n",
         tree.headers().len()
     ));
+    out.push_str(&format!(
+        "composer nodes bounding a question card: {} by the profile's labels, {} by the adapter's rules\n",
+        count(&|n| muster_agent::profile::CODEX.composer.matches(n)),
+        usize::from(tree.composer_node().is_some())
+    ));
     // Matched by title, as the adapter matches them; a button named only
     // in its help text is counted apart, since the adapter would miss it.
     out.push_str(&format!(
@@ -821,7 +925,25 @@ pub(crate) fn diagnostic() -> Result<String, String> {
         buttons(&["AXButton"], &SEND),
         buttons(&BUTTONS, &BUSY)
     ));
-    // Formats only, never the clipboard's data (ADR 0398).
+    // What a question card is answered with (ADR 0005), counted by the
+    // profile's labels; never the question or its options.
+    if let Some(cards) = muster_agent::profile::CODEX.questions.as_ref() {
+        out.push_str(&format!(
+            "question cards: {} Answer question buttons; {} enabled Submit, {} Next, {} Other controls; {} radio buttons ({} selected), {} checkboxes; {} answer fields showing a reply placeholder\n",
+            buttons(&["AXButton"], cards.open),
+            buttons(&["AXButton", "AXRadioButton", "AXCheckBox"], cards.submit),
+            buttons(&["AXButton"], cards.next),
+            buttons(&["AXButton", "AXRadioButton", "AXCheckBox"], cards.other),
+            count(&|n| n.role == "AXRadioButton"),
+            count(&|n| n.role == "AXRadioButton" && n.selected),
+            count(&|n| n.role == "AXCheckBox"),
+            count(&|n| matches!(n.role.as_str(), "AXTextArea" | "AXTextField")
+                && [&n.title, &n.description, &n.value, &n.placeholder]
+                    .iter()
+                    .any(|s| cards.editor_placeholders.contains(&s.trim()))),
+        ));
+    }
+    // Formats only, never the clipboard's data (ADR 0005).
     out.push_str(&match link_clipboard::borrowable() {
         Ok((formats, true)) => {
             format!(
@@ -836,22 +958,36 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     Ok(out)
 }
 
-/// What Muster does with a Codex desktop thread on Windows: it sends.
-const SENDS_ONLY: &str =
-    "Muster only sends prompts to Codex desktop on Windows; answer and stop turns in the Codex app";
+/// What Muster does with a Codex desktop thread on Windows: it sends, and
+/// answers question cards (ADR 0005).
+const SENDS_ONLY: &str = "Muster only sends prompts and answers question cards in Codex desktop on Windows; approve and stop turns in the Codex app";
 
 #[derive(Clone)]
 struct Code {
     process: ProcessIdentity,
     session: String,
     source: receipt::Source,
+    questions: questions::Source,
     pending: Arc<WriteGuard>,
+}
+impl Code {
+    /// The verified window of this controller's process, with the input
+    /// generation every press is checked against.
+    fn surface(&self) -> Result<Surface, Error> {
+        let pid = self.process.pid;
+        Ok(Surface {
+            identity: self.process,
+            input: chat::target_input_generation(pid),
+            root: chat::chat_window(pid)?,
+        })
+    }
 }
 // Only one operation may drive the app, even when requests name different threads.
 static WINDOW: Mutex<()> = Mutex::new(());
 pub fn attach_code(
     session: String,
     source: receipt::Source,
+    questions: questions::Source,
     pending: Arc<WriteGuard>,
 ) -> Result<Arc<dyn Controller>, Error> {
     let windows = provider::code_windows();
@@ -859,7 +995,7 @@ pub fn attach_code(
         return Err(Stage::Process.fail(format!("{} verified top-level windows", windows.len())));
     };
     // UIPI drops input to a process above this daemon's integrity level:
-    // a Definite refusal instead of presses that do nothing (ADR 0414).
+    // a Definite refusal instead of presses that do nothing (ADR 0006).
     if provider::elevated(pid) {
         return Err(Stage::Process.fail("the app runs as administrator"));
     }
@@ -867,6 +1003,7 @@ pub fn attach_code(
         process: ProcessIdentity { pid, start },
         session,
         source,
+        questions,
         pending,
     }))
 }
@@ -919,16 +1056,36 @@ impl Controller for Code {
             let _lock = WINDOW
                 .try_lock()
                 .map_err(|_| Error::Conflict("Another Codex desktop send is in progress".into()))?;
-            let pid = this.process.pid;
-            let surface = Surface {
-                identity: this.process,
-                input: chat::target_input_generation(pid),
-                root: chat::chat_window(pid)?,
-            };
+            let surface = this.surface()?;
             native_code_send::send(&surface, &this.session, &text, &this.source, &this.pending)
         })
         .await
         .map_err(|_| Error::Unavailable("The Codex desktop send worker stopped".into()))?
+    }
+    async fn answer_questions(
+        &self,
+        interaction: &str,
+        answers: &[muster_proto::v1::QuestionAnswer],
+    ) -> Result<(), Error> {
+        let this = self.clone();
+        let interaction = interaction.to_owned();
+        let answers = answers.to_vec();
+        control_guard::spawn_blocking(move || {
+            let _lock = WINDOW.try_lock().map_err(|_| {
+                Error::Conflict("Another Codex desktop operation is in progress".into())
+            })?;
+            let surface = this.surface()?;
+            native_code_answer::answer(
+                &surface,
+                &this.session,
+                &interaction,
+                &answers,
+                &this.questions,
+                &this.pending,
+            )
+        })
+        .await
+        .map_err(|_| Error::Unavailable("The Codex desktop answer worker stopped".into()))?
     }
     async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), Error> {
         Err(Error::Unavailable(SENDS_ONLY.into()))
@@ -946,7 +1103,7 @@ mod device {
     /// Run on the console of a PC where the Codex desktop app shows a
     /// thread the tester owns, with an empty composer. Writes a prompt into
     /// that composer, takes it back, and reads the composer again: the
-    /// take-back must work against Codex's own value provider (ADR 0398).
+    /// take-back must work against Codex's own value provider (ADR 0005).
     #[test]
     #[ignore = "drives the Codex desktop app on a device"]
     fn a_written_prompt_is_taken_back_out_of_the_composer() {
@@ -970,5 +1127,26 @@ mod device {
         surface.clear(&editor, TEXT).unwrap();
         let (_, left) = surface.editor().unwrap();
         assert!(native_code_send::blank(&left), "the prompt stayed");
+    }
+
+    /// Run on the console of a PC where the Codex desktop app shows a
+    /// thread. Reads the window as the question engine does, pressing
+    /// nothing: a composer must bound every card, or no card is answered
+    /// (ADR 0005).
+    #[test]
+    #[ignore = "reads the Codex desktop app on a device"]
+    fn the_open_thread_reads_as_a_question_tree_bounded_by_its_composer() {
+        let [(pid, start)] = provider::code_windows()[..] else {
+            panic!("open the Codex desktop app in one window");
+        };
+        let surface = Surface {
+            identity: ProcessIdentity { pid, start },
+            input: chat::target_input_generation(pid),
+            root: chat::chat_window(pid).unwrap(),
+        };
+        let tree = surface.question_tree().unwrap();
+        let composers = tree.nodes.iter().filter(|n| n.composer).count();
+        eprintln!("nodes: {}, composer nodes: {composers}", tree.nodes.len());
+        assert!(composers >= 1);
     }
 }

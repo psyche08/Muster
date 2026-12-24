@@ -1,4 +1,4 @@
-//! Settings navigation (ADR 0436 §9) on Mac-A's desktop core, and the
+//! Settings navigation (archived ADR 0436 §9) on Mac-A's desktop core, and the
 //! panel buttons that open a Settings page.
 
 use super::*;

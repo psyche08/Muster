@@ -1,4 +1,4 @@
-// Review Agent for macOS (ADR 0539): native windows over the review
+// Review Agent for macOS (ADR 0024): native windows over the review
 // engine. The delegate starts the engine at launch; every scene reads the
 // same AppModel. Closing the windows keeps the app (and reviews) running
 // in the menu bar; quitting stops the engine.

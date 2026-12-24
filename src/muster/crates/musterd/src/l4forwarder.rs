@@ -1,24 +1,32 @@
-//! Runs the bundled l4forwarder addon (ADR 0107) while this machine has a
+//! Runs the bundled l4forwarder addon (ADR 0024) while this machine has a
 //! configuration for it. musterd only supervises the process: the rules and
 //! every forwarding decision belong to the addon, and who may reach its
 //! listeners stays the roster's and the local policy's say.
 //!
 //! The configuration is `l4forwarder.json` in the state directory. Its
 //! appearance starts the addon, a change restarts it, its removal stops it;
-//! a file-system watch reports each, so nothing is polled (ADR 0108).
+//! a file-system watch reports each, so nothing is polled (ADR 0024).
 //! The addon's standard input is a pipe from musterd and it runs with
 //! `--supervised`, so it exits with musterd even when musterd is killed.
+//! Its standard error is a pipe too: a thread of musterd's own copies each
+//! line into `l4forwarder.log`, which is kept to two files (ADR 0022).
 
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::process::{Child, ChildStdin, Command};
+use muster_paths::RotatingFile;
+use tokio::process::{Child, ChildStderr, ChildStdin, Command};
 use tokio::sync::Notify;
 
 pub const CONFIG: &str = "l4forwarder.json";
 const LOG: &str = "l4forwarder.log";
+/// Past this size `l4forwarder.log` becomes `l4forwarder.log.1`.
+const LOG_LIMIT: u64 = 8 << 20;
+/// Output with no newline this long is written as a line of its own.
+const MAX_LINE: usize = 64 << 10;
 /// A larger file is not a configuration; it is treated as absent.
 const MAX_CONFIG: u64 = 1 << 20;
 /// A run this long resets the restart backoff.
@@ -137,18 +145,9 @@ impl Supervisor {
     }
 
     fn spawn(&self) -> std::io::Result<Running> {
-        let stderr = match &self.log {
-            Some(path) => {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                let file = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)?;
-                Stdio::from(file)
-            }
-            None => Stdio::inherit(),
+        let log = match &self.log {
+            Some(path) => Some(RotatingFile::open(path, LOG_LIMIT)?),
+            None => None,
         };
         let mut child = Command::new(&self.program)
             .arg("--config")
@@ -156,9 +155,16 @@ impl Supervisor {
             .arg("--supervised")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(stderr)
+            .stderr(if log.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::inherit()
+            })
             .kill_on_drop(true)
             .spawn()?;
+        if let (Some(log), Some(stderr)) = (log, child.stderr.take()) {
+            copy_output(stderr, log)?;
+        }
         Ok(Running {
             // Held apart from the child: `Child::wait` would close it.
             input: child.stdin.take(),
@@ -173,6 +179,49 @@ struct Running {
     /// Open for as long as the addon should run.
     input: Option<ChildStdin>,
     since: Instant,
+}
+
+/// Copies the addon's output into its log on a thread of its own, so a busy
+/// daemon executor never holds up a forwarder writing a line. The thread
+/// ends when the addon's end of the pipe closes.
+fn copy_output(stderr: ChildStderr, log: RotatingFile) -> std::io::Result<()> {
+    #[cfg(unix)]
+    let pipe = std::fs::File::from(stderr.into_owned_fd()?);
+    #[cfg(windows)]
+    let pipe = std::fs::File::from(stderr.into_owned_handle()?);
+    std::thread::Builder::new()
+        .name("l4forwarder-log".into())
+        .spawn(move || copy_lines(std::io::BufReader::new(pipe), log))?;
+    Ok(())
+}
+
+/// Writes each whole line of `from` to `to` as one record, until `from`
+/// ends. A line that cannot be written is dropped and reading goes on, so
+/// the addon never blocks on a full pipe.
+fn copy_lines(mut from: impl BufRead, mut to: impl Write) {
+    let mut line = Vec::new();
+    loop {
+        let (taken, ended) = match from.fill_buf() {
+            Ok([]) => break,
+            Ok(buf) => {
+                let room = MAX_LINE - line.len();
+                let end = buf.iter().take(room).position(|&b| b == b'\n');
+                let take = end.map_or(buf.len().min(room), |at| at + 1);
+                line.extend_from_slice(&buf[..take]);
+                (take, end.is_some())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        from.consume(taken);
+        if ended || line.len() >= MAX_LINE {
+            let _ = to.write_all(&line);
+            line.clear();
+        }
+    }
+    if !line.is_empty() {
+        let _ = to.write_all(&line);
+    }
 }
 
 /// Wakes `changed` on every event about the configuration file. It watches
@@ -240,6 +289,52 @@ async fn stop(child: &mut Option<Running>) {
     }
 }
 
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+
+    /// Records each `write` call, which `RotatingFile` keeps whole.
+    #[derive(Default)]
+    struct Records(Vec<Vec<u8>>);
+
+    impl Write for &mut Records {
+        fn write(&mut self, record: &[u8]) -> std::io::Result<usize> {
+            self.0.push(record.to_vec());
+            Ok(record.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn each_line_is_one_record_however_the_pipe_splits_it() {
+        let text = b"INFO first line\nWARN sec"
+            .iter()
+            .chain(b"ond\nunfinished");
+        let bytes: Vec<u8> = text.copied().collect();
+        // A 4-byte buffer hands lines over in pieces.
+        let mut records = Records::default();
+        copy_lines(
+            std::io::BufReader::with_capacity(4, &bytes[..]),
+            &mut records,
+        );
+        assert_eq!(
+            records.0,
+            [&b"INFO first line\n"[..], b"WARN second\n", b"unfinished"]
+        );
+    }
+
+    #[test]
+    fn a_line_without_an_end_is_cut_at_the_limit() {
+        let bytes = vec![b'x'; MAX_LINE * 2 + 1];
+        let mut records = Records::default();
+        copy_lines(&bytes[..], &mut records);
+        let lengths: Vec<usize> = records.0.iter().map(Vec::len).collect();
+        assert_eq!(lengths, [MAX_LINE, MAX_LINE, 1]);
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -265,7 +360,7 @@ mod tests {
         std::fs::write(
             &program,
             format!(
-                "#!/bin/sh\necho \"start $$ $*\" >> '{0}'\ncat > /dev/null\necho \"exit $$\" >> '{0}'\n",
+                "#!/bin/sh\necho \"start $$ $*\" >> '{0}'\necho \"addon $$ says hello\" >&2\ncat > /dev/null\necho \"exit $$\" >> '{0}'\n",
                 record.display()
             ),
         )
@@ -328,6 +423,9 @@ mod tests {
             start.ends_with(&format!("--config {} --supervised", config.display())),
             "{start}"
         );
+        // Its output reaches its log through musterd's copying thread.
+        let log = dir.path().join(LOG);
+        until("no output in the log", || lines(&log, "addon").len() == 1).await;
         // It keeps running across polls: its input stays open.
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(lines(&record, "exit").is_empty(), "stopped on its own");

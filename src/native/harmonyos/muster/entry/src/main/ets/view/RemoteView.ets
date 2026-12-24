@@ -1,7 +1,7 @@
 // The Remote desktop: the paired desktops, then one session's video with
 // the mouse and the keyboard. There is no field to send from: every key goes
 // to the host as it is typed, as from a desktop viewer, and the core turns it
-// into the host's key transitions (ADR 0389).
+// into the host's key transitions (ADR 0020).
 import { MusterCore } from '../core/MusterCore';
 import { EnterAction, KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from '../input/Keyboard';
 import { muster as pb } from '../proto/muster';

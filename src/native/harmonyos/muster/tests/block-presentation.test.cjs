@@ -1,6 +1,6 @@
 // Run with Node and the TypeScript compiler bundled with DevEco Studio.
 // Tests that every timeline block kind the core emits is drawn on purpose
-// (entry/src/main/ets/view/BlockPresentation.ts, ADR 0416). The kinds mirror
+// (entry/src/main/ets/view/BlockPresentation.ts, ADR 0009). The kinds mirror
 // muster-app-core's render/block_kinds.rs.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

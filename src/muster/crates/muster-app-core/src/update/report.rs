@@ -1,4 +1,4 @@
-//! Report a problem (ADR 0391). The owner picks a device and some of its
+//! Report a problem (ADR 0022). The owner picks a device and some of its
 //! sessions; the device prepares the report (its log tails and those
 //! sessions, redacted there) and the shell shows every file for review. Only
 //! an explicit submit has the device sign it and send it to the collector,

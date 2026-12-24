@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Muster.entitlements plus the right to install the file protection system
-     extension; used only when MUSTER_FILEGUARD=YES (ADR 0378). Keep the keys
+     extension; used only when MUSTER_FILEGUARD=YES (ADR 0023). Keep the keys
      both files share in step. -->
 <plist version="1.0">
 <dict>

@@ -1,4 +1,4 @@
-# The AX agent's background commands and its settings (ADR 0534).
+# The AX agent's background commands and its settings (ADR 0024).
 
 [not_listed]
 en = "{app} is not on the AX agent's app list; add it in Muster's settings"
@@ -212,3 +212,13 @@ zh-Hans = "没有使用该 token 的有效 AX agent 会话；未结束任何会�
 en = "Muster could not start its local endpoint for the AX agent: {error}"
 zh-Hans = "Muster 无法为 AX agent 启动本地端点：{error}"
 note = "{error} is the system's own message, usually in English."
+
+[gateway_used]
+en = "Using {gateway} on this Mac ({url}); Test connection checks it"
+zh-Hans = "已改用本机的 {gateway}（{url}）；可点“测试连接”检查"
+note = "{gateway} is a product name (CatBoss, Magpie); {url} is a loopback URL."
+
+[gateway_not_running]
+en = "{gateway} is not running on this Mac"
+zh-Hans = "这台 Mac 上没有运行 {gateway}"
+note = "{gateway} is a product name (CatBoss, Magpie) or the name a client sent."

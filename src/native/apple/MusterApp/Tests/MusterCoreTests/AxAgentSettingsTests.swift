@@ -1,4 +1,4 @@
-// Settings › Integrations › AX agent (ADR 0534 D5): the endpoint fields
+// Settings › Integrations › AX agent (archived ADR 0534 D5): the endpoint fields
 // follow musterd's answers, except those the owner is editing.
 #if canImport(SwiftUI)
 import MusterCore
@@ -149,7 +149,7 @@ final class AxAgentSettingsTests: XCTestCase {
     }
 
     /// A status whose settings musterd could not read carries none (ADR
-    /// 0534 D3): the draft keeps what it last loaded, so a key typed later
+    /// 0024 D3): the draft keeps what it last loaded, so a key typed later
     /// goes with the endpoint the owner saw, never with empty fields taken
     /// for the defaults; and a draft that never loaded stays unloaded.
     func testUnreadableSettingsChangeNothing() {

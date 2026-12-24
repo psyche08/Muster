@@ -601,7 +601,7 @@ fn claude_code_tasks_are_one_plan_card() {
 }
 
 /// The cards a reply must answer as the person, not through a peer
-/// (ADR 0505): a question, an offer and a closing question wait for them;
+/// (ADR 0006): a question, an offer and a closing question wait for them;
 /// a proposal and Muster's own queued message do not.
 #[test]
 fn questions_offers_and_closing_questions_await_the_person() {

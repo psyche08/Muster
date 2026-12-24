@@ -1,10 +1,10 @@
 //! Who may speak `desk.v1` with this Mac, and what this Mac's state is when
-//! a visitor asks to come in (ADR 0428; desk-and-displays §4.1, §5.1, §5.5).
+//! a visitor asks to come in (ADR 0017; desk-and-displays §4.1, §5.1, §5.5).
 //!
 //! **The gate.** Before any frame of a desk stream is processed, the peer
 //! must be a desk candidate: an active member of the signed roster, of kind
 //! `Desktop` (which leaves out phones and controlled-only members, ADR
-//! 0404), not this Mac, and advertising `desk.v1` in its `DeviceInfo`
+//! 0003), not this Mac, and advertising `desk.v1` in its `DeviceInfo`
 //! services. The roster half is the security check. The services and the
 //! platform are the peer's own report, read over the current connection,
 //! and only filter for compatibility. Identity always comes from the
@@ -71,7 +71,7 @@ pub(crate) fn entry(policy: &LocalPolicy, peer: &DeviceId) -> bool {
     policy.desk.grants.contains_key(peer)
 }
 
-/// Whether this Mac's owner added `peer` and shares with it (ADR 0455). A
+/// Whether this Mac's owner added `peer` and shares with it (ADR 0017). A
 /// Mac whose share is off keeps its entry, colour and place, but this Mac
 /// does not move onto it, as it does not let it in.
 pub(crate) fn shared(policy: &LocalPolicy, peer: &DeviceId) -> bool {
@@ -105,8 +105,8 @@ pub(crate) fn grants(daemon: &Daemon, peer: &DeviceId, locked: bool, run_active:
     })
 }
 
-/// `authorize(peer, Desk(Clipboard))` on a fresh `TargetState` (ADR 0431,
-/// desk-and-displays §6.3): this Mac shares with the peer (ADR 0455), and
+/// `authorize(peer, Desk(Clipboard))` on a fresh `TargetState` (ADR 0017,
+/// desk-and-displays §6.3): this Mac shares with the peer (ADR 0017), and
 /// this Mac is on, running, unlocked and uncovered. Each side asks it for
 /// its own half: the sender before each transfer, the receiver at the
 /// header and every chunk.
@@ -150,7 +150,7 @@ fn remote_host(daemon: &Daemon) -> bool {
 }
 
 /// This Mac's state for the seat (§5.8): the adapter's readiness, the
-/// `session` the signals and the adapter's displays give (ADR 0429), and
+/// `session` the signals and the adapter's displays give (ADR 0017), and
 /// Locked Use, the covers, Remote control and the owner's switch from the
 /// daemon.
 pub(crate) fn conditions(
@@ -169,7 +169,7 @@ pub(crate) fn conditions(
 /// (or a cover raised) between the two readings passes the conditions and
 /// fails the grant, and the seat's recheck ends the visit with
 /// `GRANT_REVOKED` instead of `PAUSED`, which the visitor then shows as
-/// the other Mac having stopped sharing with it (ADR 0436).
+/// the other Mac having stopped sharing with it (ADR 0017).
 pub(crate) fn admission(
     daemon: &Daemon,
     adapter: ReadinessState,

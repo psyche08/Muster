@@ -21,6 +21,7 @@ pub struct BorrowedDisclosure {
 pub type DisclosureSlot = Arc<Mutex<Option<BorrowedDisclosure>>>;
 type DisclosureOwner = (
     DisclosureSlot,
+    Arc<AtomicBool>,
     Arc<dyn Fn() -> Result<(), Error> + Send + Sync>,
 );
 
@@ -58,9 +59,35 @@ impl Navigation {
     pub fn enable_disclosure(
         &self,
         slot: DisclosureSlot,
+        sidebar: Arc<AtomicBool>,
         owner: impl Fn() -> Result<(), Error> + Send + Sync + 'static,
     ) {
-        let _ = self.0.disclosure.set((slot, Arc::new(owner)));
+        let _ = self.0.disclosure.set((slot, sidebar, Arc::new(owner)));
+    }
+
+    /// Only borrow a collapsed sidebar on an owned page. Journal before
+    /// dispatch, including when the platform cannot confirm the press.
+    pub fn reveal_sidebar(
+        press: impl FnOnce() -> Result<(), Error>,
+        check: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<bool, Error> {
+        let Some(scope) = NAVIGATION.try_with(Clone::clone).ok() else {
+            return Ok(false);
+        };
+        let Some((_, borrowed, owner)) = scope.0.disclosure.get() else {
+            return Ok(false);
+        };
+        if scope.1.is_some() || borrowed.load(Ordering::Acquire) {
+            return Ok(false);
+        }
+        owner()?;
+        check()?;
+        if borrowed.swap(true, Ordering::AcqRel) {
+            return Ok(false);
+        }
+        dispatch(false);
+        press()?;
+        Ok(true)
     }
 
     /// Journal before AXPress: even an error may follow a delivered press.
@@ -70,7 +97,7 @@ impl Navigation {
         check: impl FnOnce() -> Result<(), Error>,
     ) -> Result<(), Error> {
         let scope = NAVIGATION.try_with(Clone::clone).ok();
-        let (slot, owner) = scope
+        let (slot, _, owner) = scope
             .as_ref()
             .and_then(|n| n.0.disclosure.get())
             .ok_or_else(|| {
@@ -97,7 +124,7 @@ impl Navigation {
 
     pub(super) fn reached_child() {
         let _ = NAVIGATION.try_with(|scope| {
-            if let Some((slot, _)) = scope.0.disclosure.get()
+            if let Some((slot, _, _)) = scope.0.disclosure.get()
                 && let Some(entry) = slot.lock().unwrap().as_mut()
             {
                 entry.reached_child = true;
@@ -152,7 +179,7 @@ impl Navigation {
         let mut rx = self.0.workers.subscribe();
         let _ = rx.wait_for(|n| *n == 0).await;
     }
-    /// Not an `async fn`, which would hold `f` twice (ADR 0226).
+    /// Not an `async fn`, which would hold `f` twice (ADR 0001).
     pub fn scope<F: Future>(&self, f: F) -> tokio::task::futures::TaskLocalFuture<Navigation, F> {
         NAVIGATION.scope(self.clone(), f)
     }
@@ -237,7 +264,7 @@ mod tests {
         scope
             .scope(async {
                 assert!(Navigation::expand(&target, || panic!(), || Ok(())).is_err());
-                scope.enable_disclosure(slot.clone(), || Ok(()));
+                scope.enable_disclosure(slot.clone(), Default::default(), || Ok(()));
                 assert!(Navigation::expand(&target, || panic!(), refused).is_err());
                 assert!(!scope.dispatched() && slot.lock().unwrap().is_none());
                 assert!(Navigation::expand(&target, refused, || Ok(())).is_err());
@@ -247,6 +274,24 @@ mod tests {
                             == Some(&target)
                 );
                 assert!(Navigation::expand(&target, || panic!(), || Ok(())).is_err());
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn sidebar_press_is_owned_and_a_failed_press_is_not_retried() {
+        let scope = Navigation::default();
+        let borrowed = Arc::new(AtomicBool::new(false));
+        scope
+            .scope(async {
+                let refused = || Err(Error::Conflict("changed".into()));
+                assert!(!Navigation::reveal_sidebar(|| panic!(), || Ok(())).unwrap());
+                scope.enable_disclosure(Default::default(), borrowed.clone(), || Ok(()));
+                assert!(Navigation::reveal_sidebar(|| panic!(), refused).is_err());
+                assert!(!scope.dispatched());
+                assert!(Navigation::reveal_sidebar(refused, || Ok(())).is_err());
+                assert!(scope.dispatched() && borrowed.load(Ordering::Acquire));
+                assert!(!Navigation::reveal_sidebar(|| panic!(), || Ok(())).unwrap());
             })
             .await;
     }

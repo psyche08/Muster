@@ -33,8 +33,8 @@ struct Config {
     installed: bool,
     // Stable shared path retained after a physical data-directory migration.
     mount_dir: String,
-    // Per-provider runtime routes (ADR 0374), changed only by the ROUTE
-    // action. A missing provider is `auto`. Daemons before ADR 0374 ignore
+    // Per-provider runtime routes (ADR 0014), changed only by the ROUTE
+    // action. A missing provider is `auto`. Daemons before archived ADR 0374 ignore
     // this field and keep the automatic route.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     routes: std::collections::BTreeMap<String, RouteConfig>,
@@ -114,7 +114,7 @@ pub struct Manager {
     disk_tools: Option<PathBuf>,
 }
 /// Every `container exec` leaves about 75 KB in Apple's per-container runtime
-/// helper until the container stops (ADR 0456). Without a guest shell, a daemon
+/// helper until the container stops (ADR 0014). Without a guest shell, a daemon
 /// seen running is probed again only after this long or a container restart,
 /// and a guest shell that failed is not reopened sooner.
 const DAEMON_RECHECK: Duration = Duration::from_secs(300);
@@ -261,7 +261,7 @@ impl Manager {
     }
     /// The container inventory alone. Supervision reads only this every pass:
     /// `container list` costs Apple's runtime helper nothing, an exec does
-    /// (ADR 0456).
+    /// (ADR 0014).
     async fn listed(&self, mut c: Config) -> Result<(Config, Option<serde_json::Value>), Error> {
         let list = self
             .command(&["list", "--all", "--format", "json"], 10)
@@ -939,7 +939,7 @@ fn mount_sources(row: &serde_json::Value) -> impl Iterator<Item = &Path> {
         .filter_map(|mount| mount["source"].as_str().map(Path::new))
 }
 /// The data root and the shared path it is mounted at: the roots below which
-/// every bind-mount source must be a plain directory (ADR 0379).
+/// every bind-mount source must be a plain directory (ADR 0014).
 fn shared_roots(c: &Config) -> Vec<PathBuf> {
     [&c.data_dir, &c.mount_dir]
         .into_iter()
@@ -964,7 +964,7 @@ fn version_text(bytes: &[u8]) -> String {
 /// write the data root and could leave a link where a host write lands, so
 /// the bytes go to a new randomly named file, created exclusively (a link
 /// there refuses it), which is then renamed over `path`: a rename replaces a
-/// link at `path` instead of writing through it (ADR 0379).
+/// link at `path` instead of writing through it (ADR 0014).
 fn private_write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     use std::io::Write;
     let name = path.file_name().ok_or_else(|| {
@@ -1133,7 +1133,7 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
 }
 
 /// Copy a host Multica CLI already installed on this Mac into the host-only
-/// store (ADR 0379); `false` when none answers as Multica. Nothing is
+/// store (ADR 0014); `false` when none answers as Multica. Nothing is
 /// downloaded, so maintenance may call it.
 async fn provision_local_host_cli(manager: &Manager, c: &Config) -> Result<bool, Error> {
     #[cfg(test)]
@@ -1178,7 +1178,7 @@ async fn provision_local_host_cli(manager: &Manager, c: &Config) -> Result<bool,
 }
 
 /// Install the host Multica CLI into the host-only store beside the
-/// configuration, never into the data root the container mounts (ADR 0379).
+/// configuration, never into the data root the container mounts (ADR 0014).
 async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
     manager.installation.stage(muster_agent::display!(
         multica_daemon::STAGE_INSTALLING_HOST_CLI
@@ -1360,7 +1360,7 @@ mod tests {
         let fixture_host = fixture_host(&cli);
         let fixture_host = &fixture_host;
         let data = dir.path().join("Multica");
-        // A configuration written before ADR 0374 has no routes.
+        // A configuration written before archived ADR 0374 has no routes.
         std::fs::write(
             &manager.path,
             serde_json::json!({"data_dir": data, "container_name": "mlt", "runtime_bridge": true})
@@ -1921,7 +1921,7 @@ esac
         }
         assert!(data.join("runtime-command").is_file());
         // The host CLI is kept beside the configuration, never in the data
-        // root the container mounts (ADR 0379).
+        // root the container mounts (ADR 0014).
         assert!(!data.join("bin").exists());
         let host_cli = dir.path().join("multica-bin/multica");
         assert!(host_cli.is_file());

@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// A one-request-per-connection HTTP/1.1 server on 127.0.0.1 (ADR 0396).
+/// A one-request-per-connection HTTP/1.1 server on 127.0.0.1 (ADR 0001).
 ///
 /// Loopback only: on a phone the Mac reaches it through usbmuxd, on a
 /// simulator it is the Mac's own loopback. Every request must carry the
