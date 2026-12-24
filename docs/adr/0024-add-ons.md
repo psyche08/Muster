@@ -560,4 +560,8 @@ entry here: what changed, why, and how it was verified.
   Verified by the add-on's tests, and with two real checker models on a small
   file: at first they answered with a review, which was filled up into an
   empty list of verdicts, so checkers have a prompt of their own and an answer
-  of another kind is asked for again.
+  of another kind is asked for again. On the owner's Mac one review round then
+  ran with three checkers: they checked six findings two reviewers had both
+  reported, the lead continued its desktop session after the cap refused the
+  SDK, and no further session was opened. The checks took 21 of its 26
+  minutes, because a round waits for its slowest checker.
