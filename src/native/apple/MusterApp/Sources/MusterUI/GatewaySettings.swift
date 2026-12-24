@@ -79,7 +79,16 @@ struct GatewaySettings: View {
                         route("Translation agent", gateway: $draft.translationGateway, model: $draft.translationModel)
                         route("Speech recognition (ASR)", gateway: $draft.asrGateway, model: $draft.asrModel)
                         route("Read aloud (TTS)", gateway: $draft.ttsGateway, model: $draft.ttsModel)
+                        #if os(iOS)
+                        if draft.ttsGateway.isEmpty {
+                            Text("Default uses system voices for Chinese and English.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            TextField("Voice ID", text: $draft.voice)
+                        }
+                        #else
                         TextField("Voice ID", text: $draft.voice)
+                        #endif
                         TextField("Glossary · source = English", text: $draft.glossary, axis: .vertical)
                             .lineLimit(3...10)
                     }

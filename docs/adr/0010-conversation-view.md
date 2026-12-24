@@ -43,10 +43,15 @@ message is [ADR 0015](0015-terminals.md).
   bounded excerpt of the command, path or query; the trace uses the same
   title. Full arguments and output stay in the row's details. Codex
   reasoning summaries and Claude's displayable thinking are read. (was 0197)
-- **Defaults.** A reasoning block starts collapsed, at the top level and
-  inside a Working group (`default_expanded` is false). Changed-file
-  summaries start collapsed. Tool activity and Working groups keep their
-  defaults. (was 0032, 0352)
+- **Work visibility.** Shared Rust stores separate local Working and
+  Worked preferences, using completion of each group. Collapse commands
+  is the default for both. Reasoning, changed-file summaries and activity
+  groups containing shell commands start collapsed, including mixed groups.
+  Other activity starts expanded. Show all steps opens work, reasoning
+  and tool groups. Final output only omits intermediate work, tool rows
+  and usage footers. Keep user prompts, final replies, interactions,
+  notices and the live activity marker. The presentation choice never
+  edits history or trace data. (was 0032, 0352)
 - **Disclosure choices.** A reader's choice is kept in a store owned by the
   conversation's list, keyed by the root block id, the disclosure kind and
   the component id. It survives cell reuse, updates and history insertion,
@@ -219,6 +224,14 @@ requires a fresh key. Gateway RPC is LocalOnly, accepts a fixed operation
 and checks the settings revision before sending. HTTPS or loopback only,
 no redirects. AX retains its separate admission and proxy rules
 ([ADR 0024](0024-add-ons.md)).
+
+On iOS, Default for read-aloud uses system voices so reading a reply
+needs neither a server nor a connection to a Mac. Shared Rust validates
+the visible assistant message, selects its text and groups Chinese and
+English into ordered runs. The Apple shell maps each locale to a system
+voice and queues the utterances. A new request replaces playback. Missing
+voices fail locally. An explicit TTS gateway keeps its existing behavior
+and never falls back to a second provider on error.
 
 Shared Rust gives each open Codex or Claude conversation an independent
 in-memory translation history scoped to its history key, device, provider
@@ -419,6 +432,16 @@ to keep live updates responsive.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-24. Separate Working and Worked settings so live progress and
+  completed history can have different detail levels. Test all nine
+  combinations on desktop and CLI records, retained approvals and local
+  preference persistence.
+
+- 2026-12-24. Add on-device bilingual read-aloud on iOS (§5a) to keep
+  speech available away from a desktop gateway. Verify voice order,
+  punctuation, size limits and iOS voice mapping with the translation
+  and mobile navigation tests.
 
 - 2026-12-24. Add per-conversation control so the user can opt in or
   out before the first send. Test preference isolation, pending prompt

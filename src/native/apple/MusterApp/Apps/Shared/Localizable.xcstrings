@@ -385,6 +385,86 @@
         }
       }
     },
+    "Working" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进行中（Working）"
+          }
+        }
+      }
+    },
+    "Worked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成（Worked）"
+          }
+        }
+      }
+    },
+    "Show all steps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all steps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部展示"
+          }
+        }
+      }
+    },
+    "Collapse commands" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse commands"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "折叠命令"
+          }
+        }
+      }
+    },
+    "Final output only" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Final output only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只保留最终输出"
+          }
+        }
+      }
+    },
     "Read aloud (TTS)" : {
       "localizations" : {
         "en" : {
@@ -397,6 +477,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "语音合成（TTS）"
+          }
+        }
+      }
+    },
+    "Default uses system voices for Chinese and English." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default uses system voices for Chinese and English."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认使用系统语音朗读中文和英文。"
           }
         }
       }

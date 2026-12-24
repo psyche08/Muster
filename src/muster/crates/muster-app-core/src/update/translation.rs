@@ -256,7 +256,53 @@ fn identity(chat: &Chat) -> String {
 }
 
 fn han(text: &str) -> bool {
-    text.chars().any(|c|matches!(c,'\u{3400}'..='\u{4dbf}'|'\u{4e00}'..='\u{9fff}'|'\u{f900}'..='\u{faff}'|'\u{20000}'..='\u{323af}'))
+    text.chars().any(is_han)
+}
+
+fn is_han(c: char) -> bool {
+    matches!(c,'\u{3400}'..='\u{4dbf}'|'\u{4e00}'..='\u{9fff}'|'\u{f900}'..='\u{faff}'|'\u{20000}'..='\u{323af}')
+}
+
+fn can_speak(c: &v1::LlmConfig) -> bool {
+    cfg!(target_os = "ios") || !c.tts_gateway.is_empty()
+}
+
+// Keep digits, separators and whitespace with their surrounding speech.
+// A leading number takes the voice of the first word.
+fn device_speech(text: &str) -> Option<app::DeviceSpeech> {
+    if text.trim().is_empty() || text.len() > 96 * 1024 {
+        return None;
+    }
+    let mut runs = Vec::new();
+    let mut start = 0;
+    let mut current: Option<&str> = None;
+    for (i, ch) in text.char_indices() {
+        let locale = if is_han(ch) {
+            "zh-CN"
+        } else if ch.is_ascii_alphabetic() {
+            "en-US"
+        } else {
+            continue;
+        };
+        if let Some(previous) = current
+            && previous != locale
+        {
+            if runs.len() >= 511 {
+                return None;
+            }
+            runs.push(app::device_speech::Run {
+                locale: previous.into(),
+                text: text[start..i].into(),
+            });
+            start = i;
+        }
+        current = Some(locale);
+    }
+    runs.push(app::device_speech::Run {
+        locale: current.unwrap_or("en-US").into(),
+        text: text[start..].into(),
+    });
+    Some(app::DeviceSpeech { runs })
 }
 
 impl Runtime {
@@ -611,7 +657,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
 pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]) {
     let Some(c) = config(state) else { return };
     let translate = enabled(state, chat);
-    let speak = !c.tts_gateway.is_empty();
+    let speak = can_speak(c);
     if !translate && !speak {
         return;
     }
@@ -723,7 +769,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
                 dispatch_output(state, ctx, id, m.id.clone(), m.text.clone());
             }
         }
-        Ok(Intent::Speak) if !c.tts_gateway.is_empty() => {
+        Ok(Intent::Speak) if can_speak(&c) && state.foreground && state.screen == Screen::Chat => {
             let Some(m) = message else { return };
             let text = state
                 .translation
@@ -736,6 +782,20 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
                     })
                 })
                 .map_or_else(|| m.text.clone(), |r| r.pair.english.clone());
+            if c.tts_gateway.is_empty() {
+                state.translation.playing = None;
+                if let Some(request) = device_speech(&text) {
+                    effect(
+                        state,
+                        ctx,
+                        EffectKind::Playback,
+                        app::effect::Ef::SpeakOnDevice(request),
+                    );
+                } else {
+                    state.toast(t!(voice::PLAY_FAILED), true);
+                }
+                return;
+            }
             let token = state.op_id();
             state.translation.playing = Some(token.clone());
             start(
@@ -756,6 +816,31 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_speech_switches_voices_without_dropping_text() {
+        let text = "2026 年，Muster 3.1 已就绪。Ready!";
+        let speech = device_speech(text).unwrap();
+        let runs: Vec<_> = speech
+            .runs
+            .iter()
+            .map(|r| (r.locale.as_str(), r.text.as_str()))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                ("zh-CN", "2026 年，"),
+                ("en-US", "Muster 3.1 "),
+                ("zh-CN", "已就绪。"),
+                ("en-US", "Ready!")
+            ]
+        );
+        assert_eq!(device_speech("中文").unwrap().runs.len(), 1);
+        assert_eq!(device_speech("Ready.").unwrap().runs[0].locale, "en-US");
+        assert!(device_speech("  ").is_none());
+        assert!(device_speech(&"a一".repeat(257)).is_none());
+        assert!(device_speech(&"x".repeat(96 * 1024 + 1)).is_none());
+    }
 
     fn configure_test(state: &mut State) {
         state.foreground = true;

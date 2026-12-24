@@ -646,6 +646,22 @@ struct SettingsView: View {
         .navigationTitle(group.title)
     }
 
+    private func workStyle(_ title: LocalizedStringKey, completed: Bool,
+                           selection: Muster_App_WorkDisplay.Style) -> some View {
+        Picker(title, selection: Binding(get: { selection }, set: { style in
+            core.send(.setWorkDisplay(.with {
+                $0.completed = completed
+                $0.style = style
+            }))
+        })) {
+            Text("Show all steps").tag(Muster_App_WorkDisplay.Style.showAll)
+            Text("Collapse commands").tag(Muster_App_WorkDisplay.Style.collapseCommands)
+            Text("Final output only").tag(Muster_App_WorkDisplay.Style.finalOnly)
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier(completed ? "worked-style" : "working-style")
+    }
+
     @ViewBuilder
     private var generalSettings: some View {
         Section {
@@ -658,6 +674,10 @@ struct SettingsView: View {
         Section {
             ConversationStylePicker()
             ConversationRenderingPicker()
+            if vm.hasWorkDisplay {
+                workStyle("Working", completed: false, selection: vm.workDisplay.working)
+                workStyle("Worked", completed: true, selection: vm.workDisplay.worked)
+            }
         } header: {
             Text("Appearance")
         } footer: {

@@ -51710,6 +51710,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IVoiceInputRequest|null} [voiceInput] Intent voiceInput
              * @property {muster.app.IGatewaySettings|null} [gatewaySettings] Intent gatewaySettings
              * @property {muster.app.ITranslationAction|null} [translationAction] Intent translationAction
+             * @property {muster.app.ISetWorkDisplay|null} [setWorkDisplay] Intent setWorkDisplay
              * @property {muster.app.IVoiceTranscribe|null} [voiceTranscribe] Intent voiceTranscribe
              * @property {muster.app.INewSessionSelect|null} [newSessionSelect] Intent newSessionSelect
              * @property {muster.app.INewSessionBrowse|null} [newSessionBrowse] Intent newSessionBrowse
@@ -52141,6 +52142,14 @@ export const muster = $root.muster = (() => {
             Intent.prototype.translationAction = null;
 
             /**
+             * Intent setWorkDisplay.
+             * @member {muster.app.ISetWorkDisplay|null|undefined} setWorkDisplay
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.setWorkDisplay = null;
+
+            /**
              * Intent voiceTranscribe.
              * @member {muster.app.IVoiceTranscribe|null|undefined} voiceTranscribe
              * @memberof muster.app.Intent
@@ -52569,12 +52578,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * Intent it.
-             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
+             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"setWorkDisplay"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
              * @memberof muster.app.Intent
              * @instance
              */
             Object.defineProperty(Intent.prototype, "it", {
-                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "setOrcaSeparateHistory", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "axAgent", "agentEndProcess", "voiceInput", "gatewaySettings", "translationAction", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "agentHandoff", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
+                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "setOrcaSeparateHistory", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "axAgent", "agentEndProcess", "voiceInput", "gatewaySettings", "translationAction", "setWorkDisplay", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "agentHandoff", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -52802,6 +52811,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.GatewaySettings.encode(message.gatewaySettings, writer.uint32(/* id 420, wireType 2 =*/3362).fork(), q + 1).ldelim();
                 if (message.translationAction != null && Object.hasOwnProperty.call(message, "translationAction"))
                     $root.muster.app.TranslationAction.encode(message.translationAction, writer.uint32(/* id 421, wireType 2 =*/3370).fork(), q + 1).ldelim();
+                if (message.setWorkDisplay != null && Object.hasOwnProperty.call(message, "setWorkDisplay"))
+                    $root.muster.app.SetWorkDisplay.encode(message.setWorkDisplay, writer.uint32(/* id 422, wireType 2 =*/3378).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -53017,6 +53028,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 421: {
                             message.translationAction = $root.muster.app.TranslationAction.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 422: {
+                            message.setWorkDisplay = $root.muster.app.SetWorkDisplay.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 341: {
@@ -69762,6 +69777,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IFileGuardEffect|null} [fileGuard] Effect fileGuard
              * @property {Uint8Array|null} [playSpeech] Effect playSpeech
              * @property {muster.app.ITranscribeSpeech|null} [transcribeSpeech] Effect transcribeSpeech
+             * @property {muster.app.IDeviceSpeech|null} [speakOnDevice] Effect speakOnDevice
              */
 
             /**
@@ -69907,17 +69923,25 @@ export const muster = $root.muster = (() => {
              */
             Effect.prototype.transcribeSpeech = null;
 
+            /**
+             * Effect speakOnDevice.
+             * @member {muster.app.IDeviceSpeech|null|undefined} speakOnDevice
+             * @memberof muster.app.Effect
+             * @instance
+             */
+            Effect.prototype.speakOnDevice = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Effect ef.
-             * @member {"scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"playSpeech"|"transcribeSpeech"|undefined} ef
+             * @member {"scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"playSpeech"|"transcribeSpeech"|"speakOnDevice"|undefined} ef
              * @memberof muster.app.Effect
              * @instance
              */
             Object.defineProperty(Effect.prototype, "ef", {
-                get: $util.oneOfGetter($oneOfFields = ["scanQr", "authenticate", "notify", "openUrl", "cover", "localAuth", "authorizeDesktopHelper", "restartDesktop", "prepareDesktopUpdate", "finishDesktopUpdate", "activateNetwork", "sendDiagnostic", "copyText", "fileGuard", "playSpeech", "transcribeSpeech"]),
+                get: $util.oneOfGetter($oneOfFields = ["scanQr", "authenticate", "notify", "openUrl", "cover", "localAuth", "authorizeDesktopHelper", "restartDesktop", "prepareDesktopUpdate", "finishDesktopUpdate", "activateNetwork", "sendDiagnostic", "copyText", "fileGuard", "playSpeech", "transcribeSpeech", "speakOnDevice"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -69981,6 +70005,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.TranscribeSpeech.encode(message.transcribeSpeech, writer.uint32(/* id 341, wireType 2 =*/2730).fork(), q + 1).ldelim();
                 if (message.playSpeech != null && Object.hasOwnProperty.call(message, "playSpeech"))
                     writer.uint32(/* id 342, wireType 2 =*/2738).bytes(message.playSpeech);
+                if (message.speakOnDevice != null && Object.hasOwnProperty.call(message, "speakOnDevice"))
+                    $root.muster.app.DeviceSpeech.encode(message.speakOnDevice, writer.uint32(/* id 343, wireType 2 =*/2746).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -70082,6 +70108,10 @@ export const muster = $root.muster = (() => {
                             message.transcribeSpeech = $root.muster.app.TranscribeSpeech.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 343: {
+                            message.speakOnDevice = $root.muster.app.DeviceSpeech.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -70111,6 +70141,293 @@ export const muster = $root.muster = (() => {
             };
 
             return Effect;
+        })();
+
+        app.DeviceSpeech = (function() {
+
+            /**
+             * Properties of a DeviceSpeech.
+             * @memberof muster.app
+             * @interface IDeviceSpeech
+             * @property {Array.<muster.app.DeviceSpeech.IRun>|null} [runs] DeviceSpeech runs
+             */
+
+            /**
+             * Constructs a new DeviceSpeech.
+             * @memberof muster.app
+             * @classdesc Represents a DeviceSpeech.
+             * @implements IDeviceSpeech
+             * @constructor
+             * @param {muster.app.IDeviceSpeech=} [properties] Properties to set
+             */
+            function DeviceSpeech(properties) {
+                this.runs = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeviceSpeech runs.
+             * @member {Array.<muster.app.DeviceSpeech.IRun>} runs
+             * @memberof muster.app.DeviceSpeech
+             * @instance
+             */
+            DeviceSpeech.prototype.runs = $util.emptyArray;
+
+            /**
+             * Creates a new DeviceSpeech instance using the specified properties.
+             * @function create
+             * @memberof muster.app.DeviceSpeech
+             * @static
+             * @param {muster.app.IDeviceSpeech=} [properties] Properties to set
+             * @returns {muster.app.DeviceSpeech} DeviceSpeech instance
+             */
+            DeviceSpeech.create = function create(properties) {
+                return new DeviceSpeech(properties);
+            };
+
+            /**
+             * Encodes the specified DeviceSpeech message. Does not implicitly {@link muster.app.DeviceSpeech.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.DeviceSpeech
+             * @static
+             * @param {muster.app.IDeviceSpeech} message DeviceSpeech message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeviceSpeech.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.runs != null && message.runs.length)
+                    for (let i = 0; i < message.runs.length; ++i)
+                        $root.muster.app.DeviceSpeech.Run.encode(message.runs[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a DeviceSpeech message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.DeviceSpeech
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.DeviceSpeech} DeviceSpeech
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeviceSpeech.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.DeviceSpeech();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.runs && message.runs.length))
+                                message.runs = [];
+                            message.runs.push($root.muster.app.DeviceSpeech.Run.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeviceSpeech
+             * @function getTypeUrl
+             * @memberof muster.app.DeviceSpeech
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeviceSpeech.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.DeviceSpeech";
+            };
+
+            DeviceSpeech.Run = (function() {
+
+                /**
+                 * Properties of a Run.
+                 * @memberof muster.app.DeviceSpeech
+                 * @interface IRun
+                 * @property {string|null} [locale] Run locale
+                 * @property {string|null} [text] Run text
+                 */
+
+                /**
+                 * Constructs a new Run.
+                 * @memberof muster.app.DeviceSpeech
+                 * @classdesc Represents a Run.
+                 * @implements IRun
+                 * @constructor
+                 * @param {muster.app.DeviceSpeech.IRun=} [properties] Properties to set
+                 */
+                function Run(properties) {
+                    if (properties)
+                        for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                            if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                                this[keys[i]] = properties[keys[i]];
+                }
+
+                /**
+                 * Run locale.
+                 * @member {string} locale
+                 * @memberof muster.app.DeviceSpeech.Run
+                 * @instance
+                 */
+                Run.prototype.locale = "";
+
+                /**
+                 * Run text.
+                 * @member {string} text
+                 * @memberof muster.app.DeviceSpeech.Run
+                 * @instance
+                 */
+                Run.prototype.text = "";
+
+                /**
+                 * Creates a new Run instance using the specified properties.
+                 * @function create
+                 * @memberof muster.app.DeviceSpeech.Run
+                 * @static
+                 * @param {muster.app.DeviceSpeech.IRun=} [properties] Properties to set
+                 * @returns {muster.app.DeviceSpeech.Run} Run instance
+                 */
+                Run.create = function create(properties) {
+                    return new Run(properties);
+                };
+
+                /**
+                 * Encodes the specified Run message. Does not implicitly {@link muster.app.DeviceSpeech.Run.verify|verify} messages.
+                 * @function encode
+                 * @memberof muster.app.DeviceSpeech.Run
+                 * @static
+                 * @param {muster.app.DeviceSpeech.IRun} message Run message or plain object to encode
+                 * @param {$protobuf.Writer} [writer] Writer to encode to
+                 * @returns {$protobuf.Writer} Writer
+                 */
+                Run.encode = function encode(message, writer, q) {
+                    if (!writer)
+                        writer = $Writer.create();
+                    if (q === undefined)
+                        q = 0;
+                    if (q > $util.recursionLimit)
+                        throw Error("max depth exceeded");
+                    if (message.locale != null && Object.hasOwnProperty.call(message, "locale"))
+                        writer.uint32(/* id 1, wireType 2 =*/10).string(message.locale);
+                    if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                        writer.uint32(/* id 2, wireType 2 =*/18).string(message.text);
+                    return writer;
+                };
+
+                /**
+                 * Decodes a Run message from the specified reader or buffer.
+                 * @function decode
+                 * @memberof muster.app.DeviceSpeech.Run
+                 * @static
+                 * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+                 * @param {number} [length] Message length if known beforehand
+                 * @returns {muster.app.DeviceSpeech.Run} Run
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                Run.decode = function decode(reader, length, error, long) {
+                    if (!(reader instanceof $Reader))
+                        reader = $Reader.create(reader);
+                    if (long === undefined)
+                        long = 0;
+                    if (long > $Reader.recursionLimit)
+                        throw Error("maximum nesting depth exceeded");
+                    let end, message;
+                    if (length === undefined)
+                        end = reader.len;
+                    else {
+                        end = reader.pos + length;
+                        if (end > reader.len)
+                            throw RangeError("index out of range");
+                        length = reader.len;
+                        reader.len = end;
+                    }
+                    message = new $root.muster.app.DeviceSpeech.Run();
+                    while (reader.pos < end) {
+                        let tag = reader.uint32();
+                        if (tag === error)
+                            break;
+                        switch (tag >>> 3) {
+                        case 1: {
+                                message.locale = reader.string();
+                                break;
+                            }
+                        case 2: {
+                                message.text = reader.string();
+                                break;
+                            }
+                        default:
+                            reader.skipType(tag & 7, long);
+                            break;
+                        }
+                    }
+                    if (length !== undefined) {
+                        if (reader.pos !== end)
+                            throw RangeError("index out of range");
+                        reader.len = length;
+                    }
+                    return message;
+                };
+
+                /**
+                 * Gets the default type url for Run
+                 * @function getTypeUrl
+                 * @memberof muster.app.DeviceSpeech.Run
+                 * @static
+                 * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns {string} The default type url
+                 */
+                Run.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                    if (typeUrlPrefix === undefined) {
+                        typeUrlPrefix = "type.googleapis.com";
+                    }
+                    return typeUrlPrefix + "/muster.app.DeviceSpeech.Run";
+                };
+
+                return Run;
+            })();
+
+            return DeviceSpeech;
         })();
 
         app.TranscribeSpeech = (function() {
@@ -74618,6 +74935,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IMulticaPage|null} [multicaPage] ViewModel multicaPage
              * @property {muster.v1.IAxAgentStatus|null} [axAgent] ViewModel axAgent
              * @property {muster.app.IGatewayView|null} [gateway] ViewModel gateway
+             * @property {muster.app.IWorkDisplay|null} [workDisplay] ViewModel workDisplay
              * @property {muster.v1.IVoiceInputStatus|null} [voiceInput] ViewModel voiceInput
              * @property {Array.<muster.app.Screen>|null} [navigationPath] ViewModel navigationPath
              * @property {muster.app.IMulticaWorkspaceView|null} [multicaWorkspace] ViewModel multicaWorkspace
@@ -74975,6 +75293,14 @@ export const muster = $root.muster = (() => {
             ViewModel.prototype.gateway = null;
 
             /**
+             * ViewModel workDisplay.
+             * @member {muster.app.IWorkDisplay|null|undefined} workDisplay
+             * @memberof muster.app.ViewModel
+             * @instance
+             */
+            ViewModel.prototype.workDisplay = null;
+
+            /**
              * ViewModel voiceInput.
              * @member {muster.v1.IVoiceInputStatus|null|undefined} voiceInput
              * @memberof muster.app.ViewModel
@@ -75221,6 +75547,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.AxAgentStatus.encode(message.axAgent, writer.uint32(/* id 419, wireType 2 =*/3354).fork(), q + 1).ldelim();
                 if (message.gateway != null && Object.hasOwnProperty.call(message, "gateway"))
                     $root.muster.app.GatewayView.encode(message.gateway, writer.uint32(/* id 420, wireType 2 =*/3362).fork(), q + 1).ldelim();
+                if (message.workDisplay != null && Object.hasOwnProperty.call(message, "workDisplay"))
+                    $root.muster.app.WorkDisplay.encode(message.workDisplay, writer.uint32(/* id 422, wireType 2 =*/3378).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -75424,6 +75752,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 420: {
                             message.gateway = $root.muster.app.GatewayView.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 422: {
+                            message.workDisplay = $root.muster.app.WorkDisplay.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 340: {
@@ -93887,6 +94219,320 @@ export const muster = $root.muster = (() => {
             };
 
             return CopyText;
+        })();
+
+        app.WorkDisplay = (function() {
+
+            /**
+             * Properties of a WorkDisplay.
+             * @memberof muster.app
+             * @interface IWorkDisplay
+             * @property {muster.app.WorkDisplay.Style|null} [working] WorkDisplay working
+             * @property {muster.app.WorkDisplay.Style|null} [worked] WorkDisplay worked
+             */
+
+            /**
+             * Constructs a new WorkDisplay.
+             * @memberof muster.app
+             * @classdesc Represents a WorkDisplay.
+             * @implements IWorkDisplay
+             * @constructor
+             * @param {muster.app.IWorkDisplay=} [properties] Properties to set
+             */
+            function WorkDisplay(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * WorkDisplay working.
+             * @member {muster.app.WorkDisplay.Style} working
+             * @memberof muster.app.WorkDisplay
+             * @instance
+             */
+            WorkDisplay.prototype.working = 0;
+
+            /**
+             * WorkDisplay worked.
+             * @member {muster.app.WorkDisplay.Style} worked
+             * @memberof muster.app.WorkDisplay
+             * @instance
+             */
+            WorkDisplay.prototype.worked = 0;
+
+            /**
+             * Creates a new WorkDisplay instance using the specified properties.
+             * @function create
+             * @memberof muster.app.WorkDisplay
+             * @static
+             * @param {muster.app.IWorkDisplay=} [properties] Properties to set
+             * @returns {muster.app.WorkDisplay} WorkDisplay instance
+             */
+            WorkDisplay.create = function create(properties) {
+                return new WorkDisplay(properties);
+            };
+
+            /**
+             * Encodes the specified WorkDisplay message. Does not implicitly {@link muster.app.WorkDisplay.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.WorkDisplay
+             * @static
+             * @param {muster.app.IWorkDisplay} message WorkDisplay message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            WorkDisplay.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.working != null && Object.hasOwnProperty.call(message, "working"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.working);
+                if (message.worked != null && Object.hasOwnProperty.call(message, "worked"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.worked);
+                return writer;
+            };
+
+            /**
+             * Decodes a WorkDisplay message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.WorkDisplay
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.WorkDisplay} WorkDisplay
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            WorkDisplay.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.WorkDisplay();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.working = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.worked = reader.int32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for WorkDisplay
+             * @function getTypeUrl
+             * @memberof muster.app.WorkDisplay
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            WorkDisplay.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.WorkDisplay";
+            };
+
+            /**
+             * Style enum.
+             * @name muster.app.WorkDisplay.Style
+             * @enum {number}
+             * @property {number} COLLAPSE_COMMANDS=0 COLLAPSE_COMMANDS value
+             * @property {number} SHOW_ALL=1 SHOW_ALL value
+             * @property {number} FINAL_ONLY=2 FINAL_ONLY value
+             */
+            WorkDisplay.Style = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "COLLAPSE_COMMANDS"] = 0;
+                values[valuesById[1] = "SHOW_ALL"] = 1;
+                values[valuesById[2] = "FINAL_ONLY"] = 2;
+                return values;
+            })();
+
+            return WorkDisplay;
+        })();
+
+        app.SetWorkDisplay = (function() {
+
+            /**
+             * Properties of a SetWorkDisplay.
+             * @memberof muster.app
+             * @interface ISetWorkDisplay
+             * @property {boolean|null} [completed] SetWorkDisplay completed
+             * @property {muster.app.WorkDisplay.Style|null} [style] SetWorkDisplay style
+             */
+
+            /**
+             * Constructs a new SetWorkDisplay.
+             * @memberof muster.app
+             * @classdesc Represents a SetWorkDisplay.
+             * @implements ISetWorkDisplay
+             * @constructor
+             * @param {muster.app.ISetWorkDisplay=} [properties] Properties to set
+             */
+            function SetWorkDisplay(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * SetWorkDisplay completed.
+             * @member {boolean} completed
+             * @memberof muster.app.SetWorkDisplay
+             * @instance
+             */
+            SetWorkDisplay.prototype.completed = false;
+
+            /**
+             * SetWorkDisplay style.
+             * @member {muster.app.WorkDisplay.Style} style
+             * @memberof muster.app.SetWorkDisplay
+             * @instance
+             */
+            SetWorkDisplay.prototype.style = 0;
+
+            /**
+             * Creates a new SetWorkDisplay instance using the specified properties.
+             * @function create
+             * @memberof muster.app.SetWorkDisplay
+             * @static
+             * @param {muster.app.ISetWorkDisplay=} [properties] Properties to set
+             * @returns {muster.app.SetWorkDisplay} SetWorkDisplay instance
+             */
+            SetWorkDisplay.create = function create(properties) {
+                return new SetWorkDisplay(properties);
+            };
+
+            /**
+             * Encodes the specified SetWorkDisplay message. Does not implicitly {@link muster.app.SetWorkDisplay.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.SetWorkDisplay
+             * @static
+             * @param {muster.app.ISetWorkDisplay} message SetWorkDisplay message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            SetWorkDisplay.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.completed != null && Object.hasOwnProperty.call(message, "completed"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.completed);
+                if (message.style != null && Object.hasOwnProperty.call(message, "style"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.style);
+                return writer;
+            };
+
+            /**
+             * Decodes a SetWorkDisplay message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.SetWorkDisplay
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.SetWorkDisplay} SetWorkDisplay
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            SetWorkDisplay.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.SetWorkDisplay();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.completed = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.style = reader.int32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for SetWorkDisplay
+             * @function getTypeUrl
+             * @memberof muster.app.SetWorkDisplay
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            SetWorkDisplay.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.SetWorkDisplay";
+            };
+
+            return SetWorkDisplay;
         })();
 
         app.GatewaySettings = (function() {

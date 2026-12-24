@@ -6,6 +6,23 @@ import MusterCore
 
 final class NativeNavigationTests: XCTestCase {
     @MainActor
+    func testSystemReaderKeepsVoiceOrderAndText() throws {
+        var request = Muster_App_DeviceSpeech()
+        var chinese = Muster_App_DeviceSpeech.Run()
+        chinese.locale = "zh-CN"
+        chinese.text = "早上好，"
+        var english = Muster_App_DeviceSpeech.Run()
+        english.locale = "en-US"
+        english.text = "welcome!"
+        request.runs = [chinese, english]
+        XCTAssertNil(MusterModel.utterances(.init()))
+        let items = try XCTUnwrap(MusterModel.utterances(request))
+        XCTAssertEqual(items.map(\.speechString), ["早上好，", "welcome!"])
+        XCTAssertEqual(items.compactMap { $0.voice?.language }, ["zh-CN", "en-US"])
+    }
+
+
+    @MainActor
     func testCorePushAndNativePopUseTheSameStack() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let model = MusterModel(keys: SoftwareKeys())

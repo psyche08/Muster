@@ -49,6 +49,14 @@ public enum DesktopGate: Equatable {
 @MainActor
 public final class MusterModel: ObservableObject {
     private var speechPlayer: AVAudioPlayer?
+    #if os(iOS)
+    private lazy var reader: AVSpeechSynthesizer = {
+        let reader = AVSpeechSynthesizer()
+        // The composer may have left the app's audio session in record mode.
+        reader.usesApplicationAudioSession = false
+        return reader
+    }()
+    #endif
     private var appliedDiagnosticMarker = ""
     @Published public private(set) var vm = ViewModel()
     @Published public private(set) var started = false
@@ -405,9 +413,25 @@ public final class MusterModel: ObservableObject {
             copyToPasteboard(copy.text)
             core.answer(effect: id, ok: true)
         case .playSpeech(let data):
+            #if os(iOS)
+            reader.stopSpeaking(at: .immediate)
+            #endif
             speechPlayer?.stop()
             speechPlayer = try? AVAudioPlayer(data: data)
             core.answer(effect: id, ok: speechPlayer?.play() == true)
+        case .speakOnDevice(let request):
+            #if os(iOS)
+            guard let utterances = Self.utterances(request) else {
+                core.answer(effect: id, ok: false)
+                return
+            }
+            speechPlayer?.stop()
+            reader.stopSpeaking(at: .immediate)
+            for utterance in utterances { reader.speak(utterance) }
+            core.answer(effect: id, ok: true)
+            #else
+            core.answer(effect: id, ok: false)
+            #endif
         case .transcribeSpeech(let request):
             // The composer's recording, recognized on this device (ADR 0010);
             // Rust words whatever the facts say.
@@ -424,6 +448,22 @@ public final class MusterModel: ObservableObject {
         }
     }
 }
+
+#if os(iOS)
+extension MusterModel {
+    static func utterances(_ request: Muster_App_DeviceSpeech) -> [AVSpeechUtterance]? {
+        guard !request.runs.isEmpty else { return nil }
+        var utterances: [AVSpeechUtterance] = []
+        for run in request.runs {
+            guard let voice = AVSpeechSynthesisVoice(language: run.locale) else { return nil }
+            let utterance = AVSpeechUtterance(string: run.text)
+            utterance.voice = voice
+            utterances.append(utterance)
+        }
+        return utterances
+    }
+}
+#endif
 
 // MARK: - Platform pieces the effects use
 

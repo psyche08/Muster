@@ -180,6 +180,7 @@ mod block_kinds;
 fn session_timeline(
     chat: &crate::state::Chat,
     admitted: &[crate::state::AdmittedSend],
+    display: app::WorkDisplay,
 ) -> Vec<app::ChatBlock> {
     let mut blocks = chat.timeline_index.borrow_mut().window(
         &chat.messages,
@@ -189,6 +190,7 @@ fn session_timeline(
         matches!(chat.session.mode.as_str(), "cli" | "orca"),
         &chat.work,
     );
+    crate::timeline::apply_display(&mut blocks, display);
     crate::timeline::activity_indicator(
         &mut blocks,
         &chat.session.state,
@@ -247,6 +249,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         settings_section: state.settings_section,
         report: crate::update::report::view(state),
         gateway: Some(state.translation.view.clone()),
+        work_display: Some(state.work_display),
         voice_input: Some(state.voice_input.clone()),
         selected_device_has_services: service_devices
             .iter()
@@ -472,7 +475,11 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             message_count: chat.messages.len() as u32,
             content_revision: chat.content_revision,
             timeline: if content {
-                let mut timeline = session_timeline(chat, crate::update::admitted::open(state));
+                let mut timeline = session_timeline(
+                    chat,
+                    crate::update::admitted::open(state),
+                    state.work_display,
+                );
                 crate::update::translation::annotate(state, chat, &mut timeline);
                 crate::timeline::turn_progress(&mut timeline, &chat.session, &chat.messages);
                 timeline
@@ -797,7 +804,7 @@ impl CatalogCache {
 pub(crate) struct Renderer {
     previous: Option<app::ViewModel>,
     catalog: CatalogCache,
-    content_key: Option<(u64, String, String, bool)>,
+    content_key: Option<(u64, String, String, bool, app::WorkDisplay)>,
     timeline: Vec<app::ChatBlock>,
     trace: Vec<app::TraceSpan>,
     /// The display locale the caches above were rendered in (ADR 0018).
@@ -824,6 +831,7 @@ impl Renderer {
                 c.session.state.clone(),
                 c.session.descendant_activity.clone(),
                 matches!(c.session.mode.as_str(), "cli" | "orca"),
+                state.work_display,
             )
         });
         let mut comparison = vm.clone();
@@ -861,7 +869,11 @@ impl Renderer {
             self.timeline.clear();
             self.trace.clear();
             if let Some(chat) = state.chat.as_ref().filter(|_| key.is_some()) {
-                self.timeline = session_timeline(chat, crate::update::admitted::open(state));
+                self.timeline = session_timeline(
+                    chat,
+                    crate::update::admitted::open(state),
+                    state.work_display,
+                );
                 self.trace = crate::trace::spans(chat.visible_messages(), &chat.session.state);
                 #[cfg(test)]
                 {

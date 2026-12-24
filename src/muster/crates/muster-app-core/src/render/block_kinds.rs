@@ -211,7 +211,7 @@ fn every_emitted_block_kind_is_listed_for_the_shells() {
                                 .collect(),
                             ..Default::default()
                         };
-                        collect(&super::session_timeline(&chat, &sends));
+                        collect(&super::session_timeline(&chat, &sends, Default::default()));
                     }
                 }
             }

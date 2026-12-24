@@ -3,6 +3,27 @@
 use super::*;
 use muster_core::{HwSigner, SoftSigner};
 
+#[tokio::test]
+async fn work_display_edits_are_durable_independent_and_validated() {
+    use app::work_display::Style::*;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+    assert_eq!(state.work_display.working(), CollapseCommands);
+    assert_eq!(state.work_display.worked(), CollapseCommands);
+    for (completed, style) in [
+        (true, FinalOnly as i32),
+        (false, ShowAll as i32),
+        (true, 99),
+    ] {
+        set_work_display(&mut state, &ctx, app::SetWorkDisplay { completed, style });
+    }
+    assert_eq!(state.work_display.working(), ShowAll);
+    assert_eq!(state.work_display.worked(), FinalOnly);
+    drop(ctx);
+    let reopened = crate::cache::Cache::new(dir.path().join("cache"));
+    assert_eq!(reopened.get(WORK_DISPLAY), Some(state.work_display));
+}
+
 fn running_chat() -> State {
     let mut state = State::new(false, Some("local".into()));
     state.screen = app::Screen::Chat;
