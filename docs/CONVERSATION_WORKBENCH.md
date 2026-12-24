@@ -136,7 +136,8 @@ by an input method is never sent, and Command+Return still sends.
 
 ### Working and Worked
 
-Apple Settings → General → Appearance has two local choices. Working
+Apple Settings → General → Appearance, Android Display settings and HarmonyOS
+General settings offer two local choices. Working
 applies to work in progress. Worked applies once a turn finishes, even
 when another turn in the same conversation is running. The choices apply
 to both desktop and CLI conversations and survive a restart.

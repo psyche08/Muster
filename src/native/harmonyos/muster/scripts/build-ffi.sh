@@ -13,10 +13,9 @@ export CC_aarch64_unknown_linux_ohos="$OHOS_NDK/llvm/bin/aarch64-unknown-linux-o
 export CXX_aarch64_unknown_linux_ohos="$OHOS_NDK/llvm/bin/aarch64-unknown-linux-ohos-clang++"
 export AR_aarch64_unknown_linux_ohos="$OHOS_NDK/llvm/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER="$OHOS_NDK/llvm/bin/aarch64-unknown-linux-ohos-clang"
-# Keep the output path in sync with CMake, even with a host Cargo override.
-export CARGO_TARGET_DIR="$PWD/target"
+out="${CARGO_TARGET_DIR:-target}"
 # Cargo may otherwise find Homebrew's rustc before the rustup proxies.
 export RUSTC="$(rustup which rustc)"
 export RUSTDOC="$(rustup which rustdoc)"
 "$(rustup which cargo)" build --locked --release -p muster-ffi --target aarch64-unknown-linux-ohos
-ls -la target/aarch64-unknown-linux-ohos/release/libmuster_ffi.a
+ls -la "$out/aarch64-unknown-linux-ohos/release/libmuster_ffi.a"

@@ -71,11 +71,14 @@ def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_
 </section>'''
         if harmonyos:
             harmony_url = html.escape(urljoin(base + "/", "../harmonyos/"), quote=True)
+            manifest = f"https://www.linsheng.dev/muster/harmonyos/Muster-{version}-harmonyos.json5"
+            harmony_install = "store://enterprise/manifest?url=" + quote(manifest, safe="")
             extra += f'''<section class="card" aria-labelledby="harmonyos-title">
 <div class="card-top"><h2 id="harmonyos-title">鸿蒙 HarmonyOS</h2><span class="tag">ARM64</span></div>
 <p class="subtitle">版本 {version} · 内部测试</p>
-<a class="install" href="{harmony_url}Muster-{version}-harmonyos.hap">下载鸿蒙 HAP</a>
-<p class="instructions">仅限签名描述文件已登记的设备。请使用 hdc install 安装。</p>
+<a class="install" href="{harmony_install}">安装鸿蒙版</a>
+<p class="instructions">仅限已登记的设备。请开启开发者模式，用华为浏览器打开本页，点击安装并按系统提示确认。</p>
+<p><a href="{harmony_url}Muster-{version}-harmonyos.hap">下载 HAP 供电脑使用 hdc install 安装</a></p>
 <div class="details"><p><a href="{harmony_url}SHA256SUMS">查看 SHA-256 校验值</a></p></div>
 </section>'''
     return f'''<!doctype html>

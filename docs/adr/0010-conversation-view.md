@@ -439,6 +439,10 @@ to keep live updates responsive.
 
 ## Amendments
 
+- 2026-12-24. Expose the same controls and expandable previews on Android
+  and HarmonyOS. Compact groups need their step titles even while folded.
+  Check both SDK builds and both catalogs against the shared projection.
+
 - 2026-12-24. Add compact live and historical views to reduce the cost of
   scanning long runs. Check all 36 pairs on desktop and CLI, cold outlines,
   later detail loading and preservation of interactive rows.

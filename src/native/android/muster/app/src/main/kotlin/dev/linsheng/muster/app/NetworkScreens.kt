@@ -76,6 +76,7 @@ import kotlinx.coroutines.delay
 import muster.app.AccessItem
 import muster.app.AccessView
 import muster.app.ViewModel
+import muster.app.WorkDisplay.Style as WorkStyle
 import muster.v1.MemberView
 import muster.v1.PendingJoin
 
@@ -522,6 +523,35 @@ private fun setAppLanguage(context: Context, language: AppLanguage) {
         if (language == AppLanguage.SYSTEM) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(language.tag)
 }
 
+@Composable
+private fun WorkStyleChoice(core: MusterCore, completed: Boolean, current: WorkStyle) {
+    val styles = if (completed) listOf(
+        WorkStyle.ONE_LINE to R.string.work_one,
+        WorkStyle.ISSUES to R.string.work_history,
+        WorkStyle.CHANGES_AND_CHECKS to R.string.work_checks,
+    ) else listOf(
+        WorkStyle.LATEST_STEP to R.string.work_latest,
+        WorkStyle.ISSUES to R.string.work_issues,
+        WorkStyle.STEP_LIST to R.string.work_steps,
+    )
+    val common = listOf(
+        WorkStyle.SHOW_ALL to R.string.work_all,
+        WorkStyle.COLLAPSE_COMMANDS to R.string.work_collapse,
+        WorkStyle.FINAL_ONLY to R.string.work_final,
+    )
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        (styles + common).forEach { (style, label) ->
+            Row(
+                Modifier.fillMaxWidth().clickable { core.setWorkDisplay(completed, style) }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = style == current, onClick = null)
+                Text(stringResource(label), Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+}
+
 /** System, English or 简体中文; the two languages are named in their own language. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
@@ -606,6 +636,12 @@ internal fun SettingsScreen(core: MusterCore, vm: ViewModel, model: MusterModel,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     item { SectionHeader(stringResource(R.string.settings_language)) }
                     item { LanguageChoice() }
+                }
+                if (vm.hasWorkDisplay()) {
+                    item { SectionHeader(stringResource(R.string.work_working)) }
+                    item { WorkStyleChoice(core, false, vm.workDisplay.working) }
+                    item { SectionHeader(stringResource(R.string.work_worked)) }
+                    item { WorkStyleChoice(core, true, vm.workDisplay.worked) }
                 }
                 item { SectionHeader(stringResource(R.string.settings_half_fold)) }
                 item {

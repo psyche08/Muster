@@ -397,4 +397,15 @@
     <string name="keyboard_key_up">Up arrow</string>
     <string name="keyboard_key_down">Down arrow</string>
     <string name="keyboard_key_right">Right arrow</string>
+    <string name="work_working">Working</string>
+    <string name="work_worked">Worked</string>
+    <string name="work_latest">Latest step only</string>
+    <string name="work_one">One-line summary</string>
+    <string name="work_issues">Issues only</string>
+    <string name="work_history">Issue history</string>
+    <string name="work_steps">Step list</string>
+    <string name="work_checks">Changes and checks</string>
+    <string name="work_all">Show all steps</string>
+    <string name="work_collapse">Collapse commands</string>
+    <string name="work_final">Final output only</string>
 </resources>

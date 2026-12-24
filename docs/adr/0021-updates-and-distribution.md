@@ -423,6 +423,10 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
 
 ## Amendments
 
+- 2026-12-24. Offer the signed designated-device manifest from the download
+  page too. Direct HAP downloads require a computer. Check the encoded
+  installer link independently of the other platform cards.
+
 - 2026-12-23 — Preserve multi-digit components in explicit milestones.
   Verify the transition from 1.9.7 to 26.12.13 and the generated MSI
   package version. Reserve 344 for the installed validation build and

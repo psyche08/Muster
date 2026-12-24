@@ -43,6 +43,10 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(root + 'desktop/SHA256SUMS' in html, linux)
                 self.assertEqual(root + 'harmonyos/Muster-1.0.36-harmonyos.hap' in html, harmonyos)
                 self.assertEqual(root + 'harmonyos/SHA256SUMS' in html, harmonyos)
+                install = ('store://enterprise/manifest?url=https%3A%2F%2Fwww.linsheng.dev'
+                           '%2Fmuster%2Fharmonyos%2FMuster-1.0.36-harmonyos.json5')
+                self.assertEqual(f'href="{install}"' in html, harmonyos)
+                self.assertEqual('store://enterprise/' in html, harmonyos)
         self.assertEqual(page(windows=True, android=True, linux=True, harmonyos=True).count('<section class="card"'), 6)
 
     def test_both_cards_show_their_versions(self):
