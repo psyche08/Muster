@@ -565,3 +565,16 @@ entry here: what changed, why, and how it was verified.
   reported, the lead continued its desktop session after the cap refused the
   SDK, and no further session was opened. The checks took 21 of its 26
   minutes, because a round waits for its slowest checker.
+- 2026-12-24: the review agent does housekeeping at set times (`[schedule]`,
+  the add-on's `maintenance.py`). No event ever said that a pull request was
+  closed, so 37 reviews were still open, 26 of them of merged or declined
+  pull requests, with their checkouts and desktop sessions. The app now asks
+  the code host, closes them and removes the checkouts, but keeps unsaved
+  work. It does not archive desktop sessions itself: Muster's archive action
+  failed three times in a row on the owner's Mac, because the app's menu did
+  not appear in time, so a scheduled task of the Claude app archives the
+  sessions the agent lists. The lead reviewer can also tidy the memory. It
+  only proposes; the code merges pending entries into pending ones, and
+  archives an active entry only when another active one covers it, so the
+  owner's approval stays the only way in. Verified by the add-on's tests and
+  by one closing run on the owner's Mac.

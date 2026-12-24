@@ -30,7 +30,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import groups, knowledge, knowledge_repo, mcode, meter, rules, verify
+from . import groups, knowledge, knowledge_repo, maintenance, mcode, meter, rules, verify
 from .activity import Activity
 from . import budget as budget_mod
 from .config import REQUIREMENT_ID, Config
@@ -61,7 +61,7 @@ log = logging.getLogger(__name__)
 
 PR_EVENTS = ("pr.opened", "pr.synchronize", "pr.reopened")
 EVENT_TYPES = (*PR_EVENTS, "pr.comment", "pr.thread", "pr.fix", "pr.closed", "review.run", "review.feedback",
-               "requirement.link", "requirement.review", "session.message")
+               "requirement.link", "requirement.review", "session.message", *maintenance.EVENTS)
 FEEDBACK_VERDICTS = ("false_positive", "wont_fix", "acknowledged", "resolved", "open")
 MESSAGE_MODES = ("ask", "review")
 LEASE_TTL = timedelta(hours=3)
@@ -301,6 +301,10 @@ class Orchestrator:
             return self._link(event_id, p)
         if type_ == "pr.closed":
             return self._closed(event_id, p)
+        if type_ == maintenance.CLOSE:
+            return maintenance.close_prs(self, event_id)
+        if type_ == maintenance.MEMORY:
+            return await maintenance.tidy_memory(self, event_id)
         raise EventError(f"no handler for {type_}")
 
     def _language(self, project: str) -> str:
