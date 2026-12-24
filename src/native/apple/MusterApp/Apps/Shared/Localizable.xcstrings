@@ -1,6 +1,406 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "An ASR gateway selected in General overrides this service for recordings. Test connection checks this service only." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An ASR gateway selected in General overrides this service for recordings. Test connection checks this service only."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在通用设置里选择 ASR 网关后，录音将交由该网关识别。此处的连接测试只检查下方所述的独立服务。"
+          }
+        }
+      }
+    },
+    "An AX gateway selected in General overrides this endpoint for new sessions. Test connection checks this endpoint only." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An AX gateway selected in General overrides this endpoint for new sessions. Test connection checks this endpoint only."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在通用设置里选择 AX 网关后，新会话将使用该网关。此处的连接测试只检查本页配置的地址。"
+          }
+        }
+      }
+    },
+    "Translating before sending…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translating before sending…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在翻译，完成后发送…"
+          }
+        }
+      }
+    },
+    "Chinese → English" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chinese → English"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中文 → 英文"
+          }
+        }
+      }
+    },
+    "Adjust term" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust term"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "划词调整"
+          }
+        }
+      }
+    },
+    "LLM API gateway" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LLM API gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大模型 API 网关"
+          }
+        }
+      }
+    },
+    "Gateway name" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gateway name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网关名称"
+          }
+        }
+      }
+    },
+    "Leave blank to keep the current key" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave blank to keep the current key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空保留原密钥"
+          }
+        }
+      }
+    },
+    "Remove gateway" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除网关"
+          }
+        }
+      }
+    },
+    "Add gateway" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加网关"
+          }
+        }
+      }
+    },
+    "Use x-api-key for AX" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use x-api-key for AX"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX 使用 x-api-key 请求头"
+          }
+        }
+      }
+    },
+    "Translation agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translation agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译 Agent"
+          }
+        }
+      }
+    },
+    "Speech recognition (ASR)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition (ASR)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音识别（ASR）"
+          }
+        }
+      }
+    },
+    "Read aloud (TTS)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read aloud (TTS)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音合成（TTS）"
+          }
+        }
+      }
+    },
+    "Voice ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音色 ID"
+          }
+        }
+      }
+    },
+    "Glossary · source = English" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glossary · source = English"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "专业术语表 · 每行填写原词 = 英文"
+          }
+        }
+      }
+    },
+    "Clear all" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear all"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部清除"
+          }
+        }
+      }
+    },
+    "Remove all gateways, keys and glossary terms?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove all gateways, keys and glossary terms?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除所有网关、密钥及术语？"
+          }
+        }
+      }
+    },
+    "Translate to English" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate to English"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译为英文"
+          }
+        }
+      }
+    },
+    "Read aloud" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read aloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "朗读"
+          }
+        }
+      }
+    },
+    "Select a phrase to add to the gateway glossary" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a phrase to add to the gateway glossary"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在原文中划选词组，加入网关术语表"
+          }
+        }
+      }
+    },
+    "Source phrase" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source phrase"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原词"
+          }
+        }
+      }
+    },
+    "Preferred English" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preferred English"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定英文译法"
+          }
+        }
+      }
+    },
+    "Save term" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save term"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存术语"
+          }
+        }
+      }
+    },
+    "Select a gateway and model for each service. Choose Default before removing a gateway in use. Each gateway receives the data for its services. Translation sends submitted Chinese drafts, recent translation context, glossary terms and the latest Codex and Claude replies for translation into English. AX sends app content, ASR sends recordings and TTS sends the chosen text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a gateway and model for each service. Choose Default before removing a gateway in use. Each gateway receives the data for its services. Translation sends submitted Chinese drafts, recent translation context, glossary terms and the latest Codex and Claude replies for translation into English. AX sends app content, ASR sends recordings and TTS sends the chosen text."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为每项服务选择网关和模型。移除网关前，请先将使用它的服务切回默认设置。翻译会将提交的中文草稿、近期翻译 context、术语和 Codex 或 Claude 的最新回复发送给所选网关，译为英文。AX 会发送应用内容，ASR 会发送录音，TTS 会发送选定文本。"
+          }
+        }
+      }
+    },
     " " : {
       "shouldTranslate" : false
     },

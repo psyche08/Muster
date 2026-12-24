@@ -2340,3 +2340,23 @@ note = "Sent as unavailable: End process (ADR 0008) for a session kind it does n
 en = "End process needs an operation ID"
 zh-Hans = "结束进程需要操作 ID"
 note = "Sent as invalid: End process (ADR 0008) is ledgered, so a retry never signals twice."
+
+[gateway_settings]
+en = "Check the gateway URL, models and glossary. Use one source = English pair per line."
+zh-Hans = "请检查网关地址、模型和术语表。每行填写一组原词 = 英文。"
+
+[gateway_key]
+en = "Enter a valid key for this gateway. Changing the URL requires a new key."
+zh-Hans = "请为此网关输入有效密钥。修改地址后需要重新输入密钥。"
+
+[gateway_changed]
+en = "Gateway settings have changed. Reload and try again."
+zh-Hans = "网关设置已更改，请重新加载后重试。"
+
+[gateway_failed]
+en = "The gateway request failed or returned an invalid reply."
+zh-Hans = "网关请求失败或返回了无效结果。"
+
+[gateway_status]
+en = "The gateway returned HTTP {status}."
+zh-Hans = "网关返回了 HTTP {status}。"

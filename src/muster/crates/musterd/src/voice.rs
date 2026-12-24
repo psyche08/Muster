@@ -228,9 +228,17 @@ pub async fn transcribe(
     let key = stored_key(&config)
         .await
         .map_err(|e| Error::Unavailable(e.into()))?;
+    recognize(&config, &key, r).await
+}
+
+pub(super) async fn recognize(
+    config: &Config,
+    key: &str,
+    r: v1::TranscribeRequest,
+) -> Result<v1::Transcript, Error> {
     let upload = rules::request(
-        &config,
-        &key,
+        config,
+        key,
         &rules::Audio {
             bytes: &r.audio,
             media_type: &r.media_type,
@@ -247,7 +255,7 @@ pub async fn transcribe(
         })?
         .map_err(|e| Error::Unavailable(e.into()))?;
     let text = rules::reply(
-        &key,
+        key,
         &rules::Reply {
             status,
             body: &body,
@@ -280,7 +288,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| Error::Unavailable(e.into()))
 }
 
-fn client() -> Result<&'static reqwest::Client, String> {
+pub(super) fn client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {

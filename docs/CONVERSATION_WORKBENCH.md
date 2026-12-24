@@ -132,6 +132,44 @@ by an input method is never sent, and Command+Return still sends.
   submitted revision in memory; only a matching Applied or Duplicate receipt
   clears it, and failed or unknown outcomes and newer revisions survive.
 
+### LLM API gateways
+
+In Apple Settings → General → LLM API gateway, add named API roots and
+keys. Choose a gateway and enter a model ID separately for each service.
+Several services can select the same profile. Default keeps the existing
+AX or voice settings and leaves translation or TTS off. Select Default
+before removing a profile in use. A blank key retains the saved credential
+only for the same profile and root. A final `/v1` is optional.
+
+| Service | Request | When it runs |
+| --- | --- | --- |
+| AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
+| Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in the foreground Codex or Claude conversation |
+| ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
+| TTS | Bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current English translation when complete, otherwise the original. Voice ID defaults to `alloy` |
+
+The API key is write-only. Roots must use HTTPS or loopback HTTP. Each
+device stores its own settings. A gateway sees the data needed by its
+selected services. AX app permissions remain in Integrations. The standalone
+voice and AX tests exercise those standalone settings.
+
+The translation agent keeps up to six small source/English pairs per
+conversation, across up to 32 recent conversations in memory. A settings
+change or restart clears this context. The device glossary uses one
+`source = English` entry per line. Use Adjust term from a draft or reply
+to select text and save a preferred translation. Both directions target
+English. Attachments, tools, reasoning, side chats and approvals stay out
+of translation. The composer sends the translation only after success.
+The original draft waits for the normal delivery receipt.
+
+On opening or following the latest turn, the viewer translates non-ASCII
+assistant prose, considering the last 16 prose records. One snapshot is
+translated at a time per session. While a response grows, intermediate
+updates coalesce and a translated prefix stays visible. Original text
+remains available on failure. Translate to English requests a fresh
+translation of an individual reply, including older pages. Translations
+are plain display text. They cannot supply executable message parts.
+
 ### Voice input
 
 The microphone records one 16 kHz mono WAV clip of at most 120 s. On macOS

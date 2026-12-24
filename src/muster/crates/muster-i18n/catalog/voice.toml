@@ -110,3 +110,19 @@ note = "Under the preset picker. The path and model names are literals."
 en = "Any OpenAI-compatible service with /audio/transcriptions, such as a local Whisper server."
 zh-Hans = "任何提供 /audio/transcriptions 的 OpenAI 兼容服务，例如本地的 Whisper 服务。"
 note = "Under the preset picker. The path is a literal."
+
+[translation_stopped]
+en = "Translation stopped. Nothing was sent. Check the gateway and try again."
+zh-Hans = "翻译已停止，消息未发送。请检查网关后重试。"
+
+[term_invalid]
+en = "Choose a source phrase and enter its English translation, one line each."
+zh-Hans = "请划选原词并填写英文译法，各限一行。"
+
+[term_added]
+en = "Glossary updated"
+zh-Hans = "术语表已更新"
+
+[play_failed]
+en = "Could not play the gateway audio"
+zh-Hans = "无法播放网关返回的音频"

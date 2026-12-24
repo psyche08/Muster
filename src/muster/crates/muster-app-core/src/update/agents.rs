@@ -618,6 +618,9 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     // The composer's microphone needs the voice settings; ask again if the
     // runtime did not answer before (ADR 0010).
     super::voice::ensure_loaded(state, ctx);
+    if state.translation.view.config.is_none() {
+        super::translation::configure(state, ctx, None, None);
+    }
     state.chat = Some(Chat {
         load_trace: None,
         content_revision: crate::state::next_content_revision(),
@@ -1260,7 +1263,16 @@ pub(super) fn intent_open_agent(state: &mut State, ctx: &Ctx, o: app::OpenAgent)
     open_agent(state, ctx, o.session);
 }
 
-pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentSend) {
+pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, s: app::AgentSend) {
+    send_prepared(state, ctx, s, None);
+}
+
+pub(super) fn send_prepared(
+    state: &mut State,
+    ctx: &Ctx,
+    mut s: app::AgentSend,
+    english: Option<String>,
+) {
     // Only an ended side chat or an archive refuses; an ordinary session
     // whose process exited is resumed by the host (ADR 0007), unless that
     // host is older and still refuses it.
@@ -1321,6 +1333,15 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
         diagnostic.rejection("already_sending");
         return;
     }
+    if english.is_none()
+        && state.chat.as_ref().is_some_and(|c| {
+            !c.session.read_only && (c.session.mode != "chat" || s.attachments.is_empty())
+        })
+        && muster_proto::attachments::validate(&s.text, &s.attachments).is_ok()
+        && super::translation::intercept(state, ctx, &s)
+    {
+        return;
+    }
     match super::send_recovery::release_for_send(state, ctx, &s.release_unconfirmed) {
         Ok(token) => s.release_unconfirmed = token,
         Err(error) => {
@@ -1334,7 +1355,8 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
         diagnostic.rejection("read_only");
         return;
     }
-    if let Err(error) = muster_proto::attachments::validate(&s.text, &s.attachments) {
+    let outgoing = english.unwrap_or_else(|| s.text.clone());
+    if let Err(error) = muster_proto::attachments::validate(&outgoing, &s.attachments) {
         state.toast(error, true);
         diagnostic.rejection("invalid_input");
         return;
@@ -1358,17 +1380,18 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
         attachments: s.attachments,
         op_id,
         session,
-        text: s.text,
+        text: outgoing,
         release_unconfirmed: s.release_unconfirmed,
     };
-    if let Err(error) = super::send_recovery::prepare(state, ctx, &device, &request, &tag) {
+    if let Err(error) = super::send_recovery::prepare(state, ctx, &device, &request, &tag, &s.text)
+    {
         state.toast(error.shown(), true);
         return;
     }
     let chat = state.chat.as_mut().expect("checked");
     chat.sending = true;
     chat.pending_draft_id = tag.clone();
-    if chat.draft.text == request.text {
+    if chat.draft.text == s.text {
         state.pending_drafts.insert(tag, chat.draft.clone());
     }
     // Retry/ignore releases only the explicitly dismissed host latch.

@@ -39,6 +39,7 @@ extension View {
             .environment(\.conversationStyle, environment.conversationStyle)
             .environment(\.conversationRendering, environment.conversationRendering)
             .environment(\.openTranscriptImage, environment.openTranscriptImage)
+            .environment(\.translationAction, environment.translationAction)
             .environment(\.colorScheme, environment.colorScheme)
             .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
     }

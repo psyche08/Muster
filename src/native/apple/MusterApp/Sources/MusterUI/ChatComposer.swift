@@ -33,6 +33,7 @@ struct ChatComposer: View {
     /// before a service is configured (ADR 0020).
     var voiceInput = Muster_V1_VoiceInputStatus()
     @State private var voiceSetup = false
+    @State private var adjusting = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
     @Environment(\.workspaceLayout) private var layout
@@ -86,6 +87,26 @@ struct ChatComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if chat.hasUnconfirmed { unconfirmed(chat.unconfirmed) }
+            if chat.translationEnabled {
+                HStack {
+                    if chat.translating {
+                        Label("Translating before sending…", systemImage: "character.bubble")
+                    } else {
+                        Label("Chinese → English", systemImage: "character.bubble")
+                    }
+                    Spacer()
+                    Button("Adjust term") { adjusting = true }.disabled(busy)
+                }
+                .chatFont(.caption).foregroundStyle(.secondary)
+                .sheet(isPresented: $adjusting) {
+                    GlossarySheet(text: text) { source, english in
+                        core.send(.translationAction(.with {
+                            $0.action = .addTerm; $0.device = chat.deviceID; $0.session = chat.session.id
+                            $0.source = source; $0.english = english
+                        }))
+                    }
+                }
+            }
             if text.isEmpty && chat.canComplete {
                 HStack {
                     Button { core.composerComplete() } label: {

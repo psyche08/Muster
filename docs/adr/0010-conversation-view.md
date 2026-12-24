@@ -207,6 +207,31 @@ message is [ADR 0015](0015-terminals.md).
   it to Rust with the next action (`ComposerAction`). Only a matching
   Applied or Duplicate receipt clears a sent draft. (fact document)
 
+### 5a. Gateway routes and English translation
+
+The owner can save several named gateways on an Apple device. AX on the
+Mac, translation, ASR and TTS each select a gateway and model independently.
+The unassigned choice retains that service's default. No gateway receives
+data by default. The local daemon (embedded on iOS) owns one Keychain
+record containing the routes, keys and glossary so no interrupted write
+can mix revisions. Only nonsecret fields reach the shell. A change of root
+requires a fresh key. Gateway RPC is LocalOnly, accepts a fixed operation
+and checks the settings revision before sending. HTTPS or loopback only,
+no redirects. AX retains its separate admission and proxy rules
+([ADR 0024](0024-add-ons.md)).
+
+Shared Rust gives each open Codex or Claude conversation an independent
+in-memory translation history scoped to its history key, device, provider
+and session. Translation is opt-in because user and assistant prose, recent
+translation pairs and terminology go to the selected service. On Send,
+translate a draft containing Han characters into English before admitting
+the ordinary send. Preserve the original draft and receipt semantics and
+never fall back to sending the source on translation failure. Discard
+stale results after navigation, draft or configuration changes. Show live
+English alongside the source, separate from provider history, actions and
+attachments. Only an explicit read-aloud action calls TTS. Selected
+source phrases can update the device glossary.
+
 ### 6. Voice input
 
 - **On the device by default.** On macOS and iOS the default provider is
@@ -374,5 +399,9 @@ message is [ADR 0015](0015-terminals.md).
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-24. Added independent gateway and model choices, session-local
+  English translation, selected terminology and read-aloud (§5a). A single
+  endpoint cannot assume all four API capabilities. Verify with the
+  `musterd` `llm::` loopback and route tests, app-core `translation::`
+  tests and Apple composer, rendering and voice tests. Paired devices
+  and owner-configured services require separate acceptance.

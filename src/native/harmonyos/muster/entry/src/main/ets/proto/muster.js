@@ -1432,6 +1432,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IAgentHandoffRequest|null} [agentHandoff] Request agentHandoff
              * @property {muster.v1.IAxRequest|null} [ax] Request ax
              * @property {muster.v1.IAxAgentRequest|null} [axAgent] Request axAgent
+             * @property {muster.v1.ILlmRequest|null} [llm] Request llm
              * @property {muster.v1.IAgentEndProcessRequest|null} [agentEndProcess] Request agentEndProcess
              */
 
@@ -2147,6 +2148,14 @@ export const muster = $root.muster = (() => {
             Request.prototype.axAgent = null;
 
             /**
+             * Request llm.
+             * @member {muster.v1.ILlmRequest|null|undefined} llm
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.llm = null;
+
+            /**
              * Request agentEndProcess.
              * @member {muster.v1.IAgentEndProcessRequest|null|undefined} agentEndProcess
              * @memberof muster.v1.Request
@@ -2159,12 +2168,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * Request req.
-             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"agentEndProcess"|undefined} req
+             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"llm"|"agentEndProcess"|undefined} req
              * @memberof muster.v1.Request
              * @instance
              */
             Object.defineProperty(Request.prototype, "req", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring", "agentHandoff", "ax", "axAgent", "agentEndProcess"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring", "agentHandoff", "ax", "axAgent", "llm", "agentEndProcess"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -2372,6 +2381,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.AxAgentRequest.encode(message.axAgent, writer.uint32(/* id 351, wireType 2 =*/2810).fork(), q + 1).ldelim();
                 if (message.agentEndProcess != null && Object.hasOwnProperty.call(message, "agentEndProcess"))
                     $root.muster.v1.AgentEndProcessRequest.encode(message.agentEndProcess, writer.uint32(/* id 352, wireType 2 =*/2818).fork(), q + 1).ldelim();
+                if (message.llm != null && Object.hasOwnProperty.call(message, "llm"))
+                    $root.muster.v1.LlmRequest.encode(message.llm, writer.uint32(/* id 353, wireType 2 =*/2826).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -2755,6 +2766,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 351: {
                             message.axAgent = $root.muster.v1.AxAgentRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 353: {
+                            message.llm = $root.muster.v1.LlmRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 352: {
@@ -4802,6 +4817,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IAgentHandoff|null} [agentHandoff] Response agentHandoff
              * @property {muster.v1.IAxReply|null} [ax] Response ax
              * @property {muster.v1.IAxAgentStatus|null} [axAgent] Response axAgent
+             * @property {muster.v1.ILlmReply|null} [llm] Response llm
              */
 
             /**
@@ -5155,17 +5171,25 @@ export const muster = $root.muster = (() => {
              */
             Response.prototype.axAgent = null;
 
+            /**
+             * Response llm.
+             * @member {muster.v1.ILlmReply|null|undefined} llm
+             * @memberof muster.v1.Response
+             * @instance
+             */
+            Response.prototype.llm = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Response resp.
-             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent"|undefined} resp
+             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent"|"llm"|undefined} resp
              * @memberof muster.v1.Response
              * @instance
              */
             Object.defineProperty(Response.prototype, "resp", {
-                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk", "monitors", "agentHandoff", "ax", "axAgent"]),
+                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk", "monitors", "agentHandoff", "ax", "axAgent", "llm"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -5281,6 +5305,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.AxReply.encode(message.ax, writer.uint32(/* id 350, wireType 2 =*/2802).fork(), q + 1).ldelim();
                 if (message.axAgent != null && Object.hasOwnProperty.call(message, "axAgent"))
                     $root.muster.v1.AxAgentStatus.encode(message.axAgent, writer.uint32(/* id 351, wireType 2 =*/2810).fork(), q + 1).ldelim();
+                if (message.llm != null && Object.hasOwnProperty.call(message, "llm"))
+                    $root.muster.v1.LlmReply.encode(message.llm, writer.uint32(/* id 353, wireType 2 =*/2826).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -5484,6 +5510,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 351: {
                             message.axAgent = $root.muster.v1.AxAgentStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 353: {
+                            message.llm = $root.muster.v1.LlmReply.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -50494,6 +50524,1080 @@ export const muster = $root.muster = (() => {
             return AgentHandoff;
         })();
 
+        v1.LlmGateway = (function() {
+
+            /**
+             * Properties of a LlmGateway.
+             * @memberof muster.v1
+             * @interface ILlmGateway
+             * @property {string|null} [id] LlmGateway id
+             * @property {string|null} [name] LlmGateway name
+             * @property {string|null} [baseUrl] LlmGateway baseUrl
+             */
+
+            /**
+             * Constructs a new LlmGateway.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmGateway.
+             * @implements ILlmGateway
+             * @constructor
+             * @param {muster.v1.ILlmGateway=} [properties] Properties to set
+             */
+            function LlmGateway(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmGateway id.
+             * @member {string} id
+             * @memberof muster.v1.LlmGateway
+             * @instance
+             */
+            LlmGateway.prototype.id = "";
+
+            /**
+             * LlmGateway name.
+             * @member {string} name
+             * @memberof muster.v1.LlmGateway
+             * @instance
+             */
+            LlmGateway.prototype.name = "";
+
+            /**
+             * LlmGateway baseUrl.
+             * @member {string} baseUrl
+             * @memberof muster.v1.LlmGateway
+             * @instance
+             */
+            LlmGateway.prototype.baseUrl = "";
+
+            /**
+             * Creates a new LlmGateway instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmGateway
+             * @static
+             * @param {muster.v1.ILlmGateway=} [properties] Properties to set
+             * @returns {muster.v1.LlmGateway} LlmGateway instance
+             */
+            LlmGateway.create = function create(properties) {
+                return new LlmGateway(properties);
+            };
+
+            /**
+             * Encodes the specified LlmGateway message. Does not implicitly {@link muster.v1.LlmGateway.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmGateway
+             * @static
+             * @param {muster.v1.ILlmGateway} message LlmGateway message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmGateway.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.id != null && Object.hasOwnProperty.call(message, "id"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.id);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.name);
+                if (message.baseUrl != null && Object.hasOwnProperty.call(message, "baseUrl"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.baseUrl);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmGateway message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmGateway
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmGateway} LlmGateway
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmGateway.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmGateway();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.id = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.baseUrl = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmGateway
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmGateway
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmGateway.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmGateway";
+            };
+
+            return LlmGateway;
+        })();
+
+        v1.LlmConfig = (function() {
+
+            /**
+             * Properties of a LlmConfig.
+             * @memberof muster.v1
+             * @interface ILlmConfig
+             * @property {Array.<muster.v1.ILlmGateway>|null} [gateways] LlmConfig gateways
+             * @property {string|null} [axModel] LlmConfig axModel
+             * @property {boolean|null} [axApiKeyHeader] LlmConfig axApiKeyHeader
+             * @property {string|null} [translationModel] LlmConfig translationModel
+             * @property {string|null} [asrModel] LlmConfig asrModel
+             * @property {string|null} [ttsModel] LlmConfig ttsModel
+             * @property {string|null} [voice] LlmConfig voice
+             * @property {string|null} [glossary] LlmConfig glossary
+             * @property {string|null} [revision] LlmConfig revision
+             * @property {string|null} [axGateway] LlmConfig axGateway
+             * @property {string|null} [translationGateway] LlmConfig translationGateway
+             * @property {string|null} [asrGateway] LlmConfig asrGateway
+             * @property {string|null} [ttsGateway] LlmConfig ttsGateway
+             */
+
+            /**
+             * Constructs a new LlmConfig.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmConfig.
+             * @implements ILlmConfig
+             * @constructor
+             * @param {muster.v1.ILlmConfig=} [properties] Properties to set
+             */
+            function LlmConfig(properties) {
+                this.gateways = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmConfig gateways.
+             * @member {Array.<muster.v1.ILlmGateway>} gateways
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.gateways = $util.emptyArray;
+
+            /**
+             * LlmConfig axModel.
+             * @member {string} axModel
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.axModel = "";
+
+            /**
+             * LlmConfig axApiKeyHeader.
+             * @member {boolean} axApiKeyHeader
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.axApiKeyHeader = false;
+
+            /**
+             * LlmConfig translationModel.
+             * @member {string} translationModel
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.translationModel = "";
+
+            /**
+             * LlmConfig asrModel.
+             * @member {string} asrModel
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.asrModel = "";
+
+            /**
+             * LlmConfig ttsModel.
+             * @member {string} ttsModel
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.ttsModel = "";
+
+            /**
+             * LlmConfig voice.
+             * @member {string} voice
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.voice = "";
+
+            /**
+             * LlmConfig glossary.
+             * @member {string} glossary
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.glossary = "";
+
+            /**
+             * LlmConfig revision.
+             * @member {string} revision
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.revision = "";
+
+            /**
+             * LlmConfig axGateway.
+             * @member {string} axGateway
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.axGateway = "";
+
+            /**
+             * LlmConfig translationGateway.
+             * @member {string} translationGateway
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.translationGateway = "";
+
+            /**
+             * LlmConfig asrGateway.
+             * @member {string} asrGateway
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.asrGateway = "";
+
+            /**
+             * LlmConfig ttsGateway.
+             * @member {string} ttsGateway
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.ttsGateway = "";
+
+            /**
+             * Creates a new LlmConfig instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmConfig
+             * @static
+             * @param {muster.v1.ILlmConfig=} [properties] Properties to set
+             * @returns {muster.v1.LlmConfig} LlmConfig instance
+             */
+            LlmConfig.create = function create(properties) {
+                return new LlmConfig(properties);
+            };
+
+            /**
+             * Encodes the specified LlmConfig message. Does not implicitly {@link muster.v1.LlmConfig.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmConfig
+             * @static
+             * @param {muster.v1.ILlmConfig} message LlmConfig message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmConfig.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.gateways != null && message.gateways.length)
+                    for (let i = 0; i < message.gateways.length; ++i)
+                        $root.muster.v1.LlmGateway.encode(message.gateways[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.axModel != null && Object.hasOwnProperty.call(message, "axModel"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.axModel);
+                if (message.axApiKeyHeader != null && Object.hasOwnProperty.call(message, "axApiKeyHeader"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.axApiKeyHeader);
+                if (message.translationModel != null && Object.hasOwnProperty.call(message, "translationModel"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.translationModel);
+                if (message.asrModel != null && Object.hasOwnProperty.call(message, "asrModel"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.asrModel);
+                if (message.ttsModel != null && Object.hasOwnProperty.call(message, "ttsModel"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.ttsModel);
+                if (message.voice != null && Object.hasOwnProperty.call(message, "voice"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.voice);
+                if (message.glossary != null && Object.hasOwnProperty.call(message, "glossary"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.glossary);
+                if (message.revision != null && Object.hasOwnProperty.call(message, "revision"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.revision);
+                if (message.axGateway != null && Object.hasOwnProperty.call(message, "axGateway"))
+                    writer.uint32(/* id 10, wireType 2 =*/82).string(message.axGateway);
+                if (message.translationGateway != null && Object.hasOwnProperty.call(message, "translationGateway"))
+                    writer.uint32(/* id 11, wireType 2 =*/90).string(message.translationGateway);
+                if (message.asrGateway != null && Object.hasOwnProperty.call(message, "asrGateway"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.asrGateway);
+                if (message.ttsGateway != null && Object.hasOwnProperty.call(message, "ttsGateway"))
+                    writer.uint32(/* id 13, wireType 2 =*/106).string(message.ttsGateway);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmConfig message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmConfig
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmConfig} LlmConfig
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmConfig.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmConfig();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.gateways && message.gateways.length))
+                                message.gateways = [];
+                            message.gateways.push($root.muster.v1.LlmGateway.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            message.axModel = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.axApiKeyHeader = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.translationModel = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.asrModel = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.ttsModel = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.voice = reader.string();
+                            break;
+                        }
+                    case 8: {
+                            message.glossary = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.revision = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.axGateway = reader.string();
+                            break;
+                        }
+                    case 11: {
+                            message.translationGateway = reader.string();
+                            break;
+                        }
+                    case 12: {
+                            message.asrGateway = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            message.ttsGateway = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmConfig
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmConfig
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmConfig.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmConfig";
+            };
+
+            return LlmConfig;
+        })();
+
+        v1.TranslationPair = (function() {
+
+            /**
+             * Properties of a TranslationPair.
+             * @memberof muster.v1
+             * @interface ITranslationPair
+             * @property {string|null} [source] TranslationPair source
+             * @property {string|null} [english] TranslationPair english
+             */
+
+            /**
+             * Constructs a new TranslationPair.
+             * @memberof muster.v1
+             * @classdesc Represents a TranslationPair.
+             * @implements ITranslationPair
+             * @constructor
+             * @param {muster.v1.ITranslationPair=} [properties] Properties to set
+             */
+            function TranslationPair(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * TranslationPair source.
+             * @member {string} source
+             * @memberof muster.v1.TranslationPair
+             * @instance
+             */
+            TranslationPair.prototype.source = "";
+
+            /**
+             * TranslationPair english.
+             * @member {string} english
+             * @memberof muster.v1.TranslationPair
+             * @instance
+             */
+            TranslationPair.prototype.english = "";
+
+            /**
+             * Creates a new TranslationPair instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.TranslationPair
+             * @static
+             * @param {muster.v1.ITranslationPair=} [properties] Properties to set
+             * @returns {muster.v1.TranslationPair} TranslationPair instance
+             */
+            TranslationPair.create = function create(properties) {
+                return new TranslationPair(properties);
+            };
+
+            /**
+             * Encodes the specified TranslationPair message. Does not implicitly {@link muster.v1.TranslationPair.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.TranslationPair
+             * @static
+             * @param {muster.v1.ITranslationPair} message TranslationPair message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            TranslationPair.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.source != null && Object.hasOwnProperty.call(message, "source"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.source);
+                if (message.english != null && Object.hasOwnProperty.call(message, "english"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.english);
+                return writer;
+            };
+
+            /**
+             * Decodes a TranslationPair message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.TranslationPair
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.TranslationPair} TranslationPair
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            TranslationPair.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.TranslationPair();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.source = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.english = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for TranslationPair
+             * @function getTypeUrl
+             * @memberof muster.v1.TranslationPair
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            TranslationPair.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.TranslationPair";
+            };
+
+            return TranslationPair;
+        })();
+
+        v1.LlmRequest = (function() {
+
+            /**
+             * Properties of a LlmRequest.
+             * @memberof muster.v1
+             * @interface ILlmRequest
+             * @property {muster.v1.LlmRequest.Action|null} [action] LlmRequest action
+             * @property {muster.v1.ILlmConfig|null} [config] LlmRequest config
+             * @property {Object.<string,string>|null} [keys] LlmRequest keys
+             * @property {string|null} [revision] LlmRequest revision
+             * @property {string|null} [text] LlmRequest text
+             * @property {Array.<muster.v1.ITranslationPair>|null} [context] LlmRequest context
+             * @property {muster.v1.ITranscribeRequest|null} [recording] LlmRequest recording
+             */
+
+            /**
+             * Constructs a new LlmRequest.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmRequest.
+             * @implements ILlmRequest
+             * @constructor
+             * @param {muster.v1.ILlmRequest=} [properties] Properties to set
+             */
+            function LlmRequest(properties) {
+                this.keys = {};
+                this.context = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmRequest action.
+             * @member {muster.v1.LlmRequest.Action} action
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.action = 0;
+
+            /**
+             * LlmRequest config.
+             * @member {muster.v1.ILlmConfig|null|undefined} config
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.config = null;
+
+            /**
+             * LlmRequest keys.
+             * @member {Object.<string,string>} keys
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.keys = $util.emptyObject;
+
+            /**
+             * LlmRequest revision.
+             * @member {string} revision
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.revision = "";
+
+            /**
+             * LlmRequest text.
+             * @member {string} text
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.text = "";
+
+            /**
+             * LlmRequest context.
+             * @member {Array.<muster.v1.ITranslationPair>} context
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.context = $util.emptyArray;
+
+            /**
+             * LlmRequest recording.
+             * @member {muster.v1.ITranscribeRequest|null|undefined} recording
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.recording = null;
+
+            /**
+             * Creates a new LlmRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmRequest
+             * @static
+             * @param {muster.v1.ILlmRequest=} [properties] Properties to set
+             * @returns {muster.v1.LlmRequest} LlmRequest instance
+             */
+            LlmRequest.create = function create(properties) {
+                return new LlmRequest(properties);
+            };
+
+            /**
+             * Encodes the specified LlmRequest message. Does not implicitly {@link muster.v1.LlmRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmRequest
+             * @static
+             * @param {muster.v1.ILlmRequest} message LlmRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.action != null && Object.hasOwnProperty.call(message, "action"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.action);
+                if (message.config != null && Object.hasOwnProperty.call(message, "config"))
+                    $root.muster.v1.LlmConfig.encode(message.config, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.keys != null && Object.hasOwnProperty.call(message, "keys"))
+                    for (let keys = Object.keys(message.keys), i = 0; i < keys.length; ++i)
+                        writer.uint32(/* id 3, wireType 2 =*/26).fork().uint32(/* id 1, wireType 2 =*/10).string(keys[i]).uint32(/* id 2, wireType 2 =*/18).string(message.keys[keys[i]]).ldelim();
+                if (message.revision != null && Object.hasOwnProperty.call(message, "revision"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.revision);
+                if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.text);
+                if (message.context != null && message.context.length)
+                    for (let i = 0; i < message.context.length; ++i)
+                        $root.muster.v1.TranslationPair.encode(message.context[i], writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
+                if (message.recording != null && Object.hasOwnProperty.call(message, "recording"))
+                    $root.muster.v1.TranscribeRequest.encode(message.recording, writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmRequest} LlmRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message, key, value;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.action = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.config = $root.muster.v1.LlmConfig.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 3: {
+                            if (message.keys === $util.emptyObject)
+                                message.keys = {};
+                            let end2 = reader.uint32() + reader.pos;
+                            if (end2 > reader.len)
+                                throw RangeError("index out of range");
+                            reader.len = end2;
+                            key = "";
+                            value = "";
+                            while (reader.pos < end2) {
+                                let tag2 = reader.uint32();
+                                switch (tag2 >>> 3) {
+                                case 1:
+                                    key = reader.string();
+                                    break;
+                                case 2:
+                                    value = reader.string();
+                                    break;
+                                default:
+                                    reader.skipType(tag2 & 7, long);
+                                    break;
+                                }
+                            }
+                            if (reader.pos !== end2)
+                                throw RangeError("index out of range");
+                            reader.len = end;
+                            if (key === "__proto__")
+                                $util.makeProp(message.keys, key);
+                            message.keys[key] = value;
+                            break;
+                        }
+                    case 4: {
+                            message.revision = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.text = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            if (!(message.context && message.context.length))
+                                message.context = [];
+                            message.context.push($root.muster.v1.TranslationPair.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 7: {
+                            message.recording = $root.muster.v1.TranscribeRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmRequest";
+            };
+
+            /**
+             * Action enum.
+             * @name muster.v1.LlmRequest.Action
+             * @enum {number}
+             * @property {number} GET=0 GET value
+             * @property {number} SAVE=1 SAVE value
+             * @property {number} CLEAR=2 CLEAR value
+             * @property {number} TRANSLATE=3 TRANSLATE value
+             * @property {number} SPEAK=4 SPEAK value
+             * @property {number} TRANSCRIBE=5 TRANSCRIBE value
+             */
+            LlmRequest.Action = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "GET"] = 0;
+                values[valuesById[1] = "SAVE"] = 1;
+                values[valuesById[2] = "CLEAR"] = 2;
+                values[valuesById[3] = "TRANSLATE"] = 3;
+                values[valuesById[4] = "SPEAK"] = 4;
+                values[valuesById[5] = "TRANSCRIBE"] = 5;
+                return values;
+            })();
+
+            return LlmRequest;
+        })();
+
+        v1.LlmReply = (function() {
+
+            /**
+             * Properties of a LlmReply.
+             * @memberof muster.v1
+             * @interface ILlmReply
+             * @property {muster.v1.ILlmConfig|null} [config] LlmReply config
+             * @property {string|null} [text] LlmReply text
+             * @property {Uint8Array|null} [audio] LlmReply audio
+             */
+
+            /**
+             * Constructs a new LlmReply.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmReply.
+             * @implements ILlmReply
+             * @constructor
+             * @param {muster.v1.ILlmReply=} [properties] Properties to set
+             */
+            function LlmReply(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmReply config.
+             * @member {muster.v1.ILlmConfig|null|undefined} config
+             * @memberof muster.v1.LlmReply
+             * @instance
+             */
+            LlmReply.prototype.config = null;
+
+            /**
+             * LlmReply text.
+             * @member {string} text
+             * @memberof muster.v1.LlmReply
+             * @instance
+             */
+            LlmReply.prototype.text = "";
+
+            /**
+             * LlmReply audio.
+             * @member {Uint8Array} audio
+             * @memberof muster.v1.LlmReply
+             * @instance
+             */
+            LlmReply.prototype.audio = $util.newBuffer([]);
+
+            /**
+             * Creates a new LlmReply instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmReply
+             * @static
+             * @param {muster.v1.ILlmReply=} [properties] Properties to set
+             * @returns {muster.v1.LlmReply} LlmReply instance
+             */
+            LlmReply.create = function create(properties) {
+                return new LlmReply(properties);
+            };
+
+            /**
+             * Encodes the specified LlmReply message. Does not implicitly {@link muster.v1.LlmReply.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmReply
+             * @static
+             * @param {muster.v1.ILlmReply} message LlmReply message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmReply.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.config != null && Object.hasOwnProperty.call(message, "config"))
+                    $root.muster.v1.LlmConfig.encode(message.config, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.text);
+                if (message.audio != null && Object.hasOwnProperty.call(message, "audio"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).bytes(message.audio);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmReply message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmReply
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmReply} LlmReply
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmReply.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmReply();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.config = $root.muster.v1.LlmConfig.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 2: {
+                            message.text = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.audio = reader.bytes();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmReply
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmReply
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmReply.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmReply";
+            };
+
+            return LlmReply;
+        })();
+
         return v1;
     })();
 
@@ -50555,6 +51659,8 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IAxAgentRequest|null} [axAgent] Intent axAgent
              * @property {muster.app.IAgentEndProcess|null} [agentEndProcess] Intent agentEndProcess
              * @property {muster.v1.IVoiceInputRequest|null} [voiceInput] Intent voiceInput
+             * @property {muster.app.IGatewaySettings|null} [gatewaySettings] Intent gatewaySettings
+             * @property {muster.app.ITranslationAction|null} [translationAction] Intent translationAction
              * @property {muster.app.IVoiceTranscribe|null} [voiceTranscribe] Intent voiceTranscribe
              * @property {muster.app.INewSessionSelect|null} [newSessionSelect] Intent newSessionSelect
              * @property {muster.app.INewSessionBrowse|null} [newSessionBrowse] Intent newSessionBrowse
@@ -50968,6 +52074,22 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             Intent.prototype.voiceInput = null;
+
+            /**
+             * Intent gatewaySettings.
+             * @member {muster.app.IGatewaySettings|null|undefined} gatewaySettings
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.gatewaySettings = null;
+
+            /**
+             * Intent translationAction.
+             * @member {muster.app.ITranslationAction|null|undefined} translationAction
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.translationAction = null;
 
             /**
              * Intent voiceTranscribe.
@@ -51398,12 +52520,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * Intent it.
-             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
+             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
              * @memberof muster.app.Intent
              * @instance
              */
             Object.defineProperty(Intent.prototype, "it", {
-                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "setOrcaSeparateHistory", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "axAgent", "agentEndProcess", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "agentHandoff", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
+                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "setOrcaSeparateHistory", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "axAgent", "agentEndProcess", "voiceInput", "gatewaySettings", "translationAction", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "agentHandoff", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -51627,6 +52749,10 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.AxAgentRequest.encode(message.axAgent, writer.uint32(/* id 418, wireType 2 =*/3346).fork(), q + 1).ldelim();
                 if (message.agentEndProcess != null && Object.hasOwnProperty.call(message, "agentEndProcess"))
                     $root.muster.app.AgentEndProcess.encode(message.agentEndProcess, writer.uint32(/* id 419, wireType 2 =*/3354).fork(), q + 1).ldelim();
+                if (message.gatewaySettings != null && Object.hasOwnProperty.call(message, "gatewaySettings"))
+                    $root.muster.app.GatewaySettings.encode(message.gatewaySettings, writer.uint32(/* id 420, wireType 2 =*/3362).fork(), q + 1).ldelim();
+                if (message.translationAction != null && Object.hasOwnProperty.call(message, "translationAction"))
+                    $root.muster.app.TranslationAction.encode(message.translationAction, writer.uint32(/* id 421, wireType 2 =*/3370).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -51834,6 +52960,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 340: {
                             message.voiceInput = $root.muster.v1.VoiceInputRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 420: {
+                            message.gatewaySettings = $root.muster.app.GatewaySettings.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 421: {
+                            message.translationAction = $root.muster.app.TranslationAction.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 341: {
@@ -68152,6 +69286,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.ISendDiagnostic|null} [sendDiagnostic] Effect sendDiagnostic
              * @property {muster.app.ICopyText|null} [copyText] Effect copyText
              * @property {muster.app.IFileGuardEffect|null} [fileGuard] Effect fileGuard
+             * @property {Uint8Array|null} [playSpeech] Effect playSpeech
              * @property {muster.app.ITranscribeSpeech|null} [transcribeSpeech] Effect transcribeSpeech
              */
 
@@ -68283,6 +69418,14 @@ export const muster = $root.muster = (() => {
             Effect.prototype.fileGuard = null;
 
             /**
+             * Effect playSpeech.
+             * @member {Uint8Array|null|undefined} playSpeech
+             * @memberof muster.app.Effect
+             * @instance
+             */
+            Effect.prototype.playSpeech = null;
+
+            /**
              * Effect transcribeSpeech.
              * @member {muster.app.ITranscribeSpeech|null|undefined} transcribeSpeech
              * @memberof muster.app.Effect
@@ -68295,12 +69438,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * Effect ef.
-             * @member {"scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"transcribeSpeech"|undefined} ef
+             * @member {"scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"playSpeech"|"transcribeSpeech"|undefined} ef
              * @memberof muster.app.Effect
              * @instance
              */
             Object.defineProperty(Effect.prototype, "ef", {
-                get: $util.oneOfGetter($oneOfFields = ["scanQr", "authenticate", "notify", "openUrl", "cover", "localAuth", "authorizeDesktopHelper", "restartDesktop", "prepareDesktopUpdate", "finishDesktopUpdate", "activateNetwork", "sendDiagnostic", "copyText", "fileGuard", "transcribeSpeech"]),
+                get: $util.oneOfGetter($oneOfFields = ["scanQr", "authenticate", "notify", "openUrl", "cover", "localAuth", "authorizeDesktopHelper", "restartDesktop", "prepareDesktopUpdate", "finishDesktopUpdate", "activateNetwork", "sendDiagnostic", "copyText", "fileGuard", "playSpeech", "transcribeSpeech"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -68362,6 +69505,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.FileGuardEffect.encode(message.fileGuard, writer.uint32(/* id 320, wireType 2 =*/2562).fork(), q + 1).ldelim();
                 if (message.transcribeSpeech != null && Object.hasOwnProperty.call(message, "transcribeSpeech"))
                     $root.muster.app.TranscribeSpeech.encode(message.transcribeSpeech, writer.uint32(/* id 341, wireType 2 =*/2730).fork(), q + 1).ldelim();
+                if (message.playSpeech != null && Object.hasOwnProperty.call(message, "playSpeech"))
+                    writer.uint32(/* id 342, wireType 2 =*/2738).bytes(message.playSpeech);
                 return writer;
             };
 
@@ -68453,6 +69598,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 320: {
                             message.fileGuard = $root.muster.app.FileGuardEffect.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 342: {
+                            message.playSpeech = reader.bytes();
                             break;
                         }
                     case 341: {
@@ -72994,6 +74143,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IMulticaStatus|null} [multica] ViewModel multica
              * @property {muster.v1.IMulticaPage|null} [multicaPage] ViewModel multicaPage
              * @property {muster.v1.IAxAgentStatus|null} [axAgent] ViewModel axAgent
+             * @property {muster.app.IGatewayView|null} [gateway] ViewModel gateway
              * @property {muster.v1.IVoiceInputStatus|null} [voiceInput] ViewModel voiceInput
              * @property {Array.<muster.app.Screen>|null} [navigationPath] ViewModel navigationPath
              * @property {muster.app.IMulticaWorkspaceView|null} [multicaWorkspace] ViewModel multicaWorkspace
@@ -73343,6 +74493,14 @@ export const muster = $root.muster = (() => {
             ViewModel.prototype.axAgent = null;
 
             /**
+             * ViewModel gateway.
+             * @member {muster.app.IGatewayView|null|undefined} gateway
+             * @memberof muster.app.ViewModel
+             * @instance
+             */
+            ViewModel.prototype.gateway = null;
+
+            /**
              * ViewModel voiceInput.
              * @member {muster.v1.IVoiceInputStatus|null|undefined} voiceInput
              * @memberof muster.app.ViewModel
@@ -73587,6 +74745,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 418, wireType 0 =*/3344).bool(message.canRenameDevices);
                 if (message.axAgent != null && Object.hasOwnProperty.call(message, "axAgent"))
                     $root.muster.v1.AxAgentStatus.encode(message.axAgent, writer.uint32(/* id 419, wireType 2 =*/3354).fork(), q + 1).ldelim();
+                if (message.gateway != null && Object.hasOwnProperty.call(message, "gateway"))
+                    $root.muster.app.GatewayView.encode(message.gateway, writer.uint32(/* id 420, wireType 2 =*/3362).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -73786,6 +74946,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 419: {
                             message.axAgent = $root.muster.v1.AxAgentStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 420: {
+                            message.gateway = $root.muster.app.GatewayView.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 340: {
@@ -76470,6 +77634,9 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [handoffPreviousRevision] ChatView handoffPreviousRevision
              * @property {Array.<muster.app.ISubagentGroup>|null} [subagentGroups] ChatView subagentGroups
              * @property {string|null} [endProcessKey] ChatView endProcessKey
+             * @property {boolean|null} [translationEnabled] ChatView translationEnabled
+             * @property {boolean|null} [translating] ChatView translating
+             * @property {number|Long|null} [translationRevision] ChatView translationRevision
              */
 
             /**
@@ -76926,6 +78093,30 @@ export const muster = $root.muster = (() => {
             ChatView.prototype.endProcessKey = "";
 
             /**
+             * ChatView translationEnabled.
+             * @member {boolean} translationEnabled
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.translationEnabled = false;
+
+            /**
+             * ChatView translating.
+             * @member {boolean} translating
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.translating = false;
+
+            /**
+             * ChatView translationRevision.
+             * @member {number|Long} translationRevision
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.translationRevision = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
              * Creates a new ChatView instance using the specified properties.
              * @function create
              * @memberof muster.app.ChatView
@@ -77067,6 +78258,12 @@ export const muster = $root.muster = (() => {
                         $root.muster.app.SubagentGroup.encode(message.subagentGroups[i], writer.uint32(/* id 54, wireType 2 =*/434).fork(), q + 1).ldelim();
                 if (message.endProcessKey != null && Object.hasOwnProperty.call(message, "endProcessKey"))
                     writer.uint32(/* id 55, wireType 2 =*/442).string(message.endProcessKey);
+                if (message.translationEnabled != null && Object.hasOwnProperty.call(message, "translationEnabled"))
+                    writer.uint32(/* id 56, wireType 0 =*/448).bool(message.translationEnabled);
+                if (message.translating != null && Object.hasOwnProperty.call(message, "translating"))
+                    writer.uint32(/* id 57, wireType 0 =*/456).bool(message.translating);
+                if (message.translationRevision != null && Object.hasOwnProperty.call(message, "translationRevision"))
+                    writer.uint32(/* id 58, wireType 0 =*/464).uint64(message.translationRevision);
                 return writer;
             };
 
@@ -77330,6 +78527,18 @@ export const muster = $root.muster = (() => {
                         }
                     case 55: {
                             message.endProcessKey = reader.string();
+                            break;
+                        }
+                    case 56: {
+                            message.translationEnabled = reader.bool();
+                            break;
+                        }
+                    case 57: {
+                            message.translating = reader.bool();
+                            break;
+                        }
+                    case 58: {
+                            message.translationRevision = reader.uint64();
                             break;
                         }
                     default:
@@ -78108,6 +79317,10 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [detailsError] ChatBlock detailsError
              * @property {muster.app.IChatTurnProgress|null} [progress] ChatBlock progress
              * @property {string|null} [tone] ChatBlock tone
+             * @property {string|null} [english] ChatBlock english
+             * @property {boolean|null} [canSpeak] ChatBlock canSpeak
+             * @property {boolean|null} [canAdjust] ChatBlock canAdjust
+             * @property {string|null} [translationError] ChatBlock translationError
              */
 
             /**
@@ -78251,6 +79464,38 @@ export const muster = $root.muster = (() => {
             ChatBlock.prototype.tone = "";
 
             /**
+             * ChatBlock english.
+             * @member {string} english
+             * @memberof muster.app.ChatBlock
+             * @instance
+             */
+            ChatBlock.prototype.english = "";
+
+            /**
+             * ChatBlock canSpeak.
+             * @member {boolean} canSpeak
+             * @memberof muster.app.ChatBlock
+             * @instance
+             */
+            ChatBlock.prototype.canSpeak = false;
+
+            /**
+             * ChatBlock canAdjust.
+             * @member {boolean} canAdjust
+             * @memberof muster.app.ChatBlock
+             * @instance
+             */
+            ChatBlock.prototype.canAdjust = false;
+
+            /**
+             * ChatBlock translationError.
+             * @member {string} translationError
+             * @memberof muster.app.ChatBlock
+             * @instance
+             */
+            ChatBlock.prototype.translationError = "";
+
+            /**
              * Creates a new ChatBlock instance using the specified properties.
              * @function create
              * @memberof muster.app.ChatBlock
@@ -78313,6 +79558,14 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.ChatTurnProgress.encode(message.progress, writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
                 if (message.tone != null && Object.hasOwnProperty.call(message, "tone"))
                     writer.uint32(/* id 40, wireType 2 =*/322).string(message.tone);
+                if (message.english != null && Object.hasOwnProperty.call(message, "english"))
+                    writer.uint32(/* id 41, wireType 2 =*/330).string(message.english);
+                if (message.canSpeak != null && Object.hasOwnProperty.call(message, "canSpeak"))
+                    writer.uint32(/* id 42, wireType 0 =*/336).bool(message.canSpeak);
+                if (message.canAdjust != null && Object.hasOwnProperty.call(message, "canAdjust"))
+                    writer.uint32(/* id 43, wireType 0 =*/344).bool(message.canAdjust);
+                if (message.translationError != null && Object.hasOwnProperty.call(message, "translationError"))
+                    writer.uint32(/* id 44, wireType 2 =*/354).string(message.translationError);
                 return writer;
             };
 
@@ -78418,6 +79671,22 @@ export const muster = $root.muster = (() => {
                         }
                     case 40: {
                             message.tone = reader.string();
+                            break;
+                        }
+                    case 41: {
+                            message.english = reader.string();
+                            break;
+                        }
+                    case 42: {
+                            message.canSpeak = reader.bool();
+                            break;
+                        }
+                    case 43: {
+                            message.canAdjust = reader.bool();
+                            break;
+                        }
+                    case 44: {
+                            message.translationError = reader.string();
                             break;
                         }
                     default:
@@ -92129,6 +93398,603 @@ export const muster = $root.muster = (() => {
             };
 
             return CopyText;
+        })();
+
+        app.GatewaySettings = (function() {
+
+            /**
+             * Properties of a GatewaySettings.
+             * @memberof muster.app
+             * @interface IGatewaySettings
+             * @property {muster.v1.ILlmConfig|null} [config] GatewaySettings config
+             * @property {Object.<string,string>|null} [keys] GatewaySettings keys
+             * @property {boolean|null} [clear] GatewaySettings clear
+             */
+
+            /**
+             * Constructs a new GatewaySettings.
+             * @memberof muster.app
+             * @classdesc Represents a GatewaySettings.
+             * @implements IGatewaySettings
+             * @constructor
+             * @param {muster.app.IGatewaySettings=} [properties] Properties to set
+             */
+            function GatewaySettings(properties) {
+                this.keys = {};
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * GatewaySettings config.
+             * @member {muster.v1.ILlmConfig|null|undefined} config
+             * @memberof muster.app.GatewaySettings
+             * @instance
+             */
+            GatewaySettings.prototype.config = null;
+
+            /**
+             * GatewaySettings keys.
+             * @member {Object.<string,string>} keys
+             * @memberof muster.app.GatewaySettings
+             * @instance
+             */
+            GatewaySettings.prototype.keys = $util.emptyObject;
+
+            /**
+             * GatewaySettings clear.
+             * @member {boolean} clear
+             * @memberof muster.app.GatewaySettings
+             * @instance
+             */
+            GatewaySettings.prototype.clear = false;
+
+            /**
+             * Creates a new GatewaySettings instance using the specified properties.
+             * @function create
+             * @memberof muster.app.GatewaySettings
+             * @static
+             * @param {muster.app.IGatewaySettings=} [properties] Properties to set
+             * @returns {muster.app.GatewaySettings} GatewaySettings instance
+             */
+            GatewaySettings.create = function create(properties) {
+                return new GatewaySettings(properties);
+            };
+
+            /**
+             * Encodes the specified GatewaySettings message. Does not implicitly {@link muster.app.GatewaySettings.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.GatewaySettings
+             * @static
+             * @param {muster.app.IGatewaySettings} message GatewaySettings message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            GatewaySettings.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.config != null && Object.hasOwnProperty.call(message, "config"))
+                    $root.muster.v1.LlmConfig.encode(message.config, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.keys != null && Object.hasOwnProperty.call(message, "keys"))
+                    for (let keys = Object.keys(message.keys), i = 0; i < keys.length; ++i)
+                        writer.uint32(/* id 2, wireType 2 =*/18).fork().uint32(/* id 1, wireType 2 =*/10).string(keys[i]).uint32(/* id 2, wireType 2 =*/18).string(message.keys[keys[i]]).ldelim();
+                if (message.clear != null && Object.hasOwnProperty.call(message, "clear"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.clear);
+                return writer;
+            };
+
+            /**
+             * Decodes a GatewaySettings message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.GatewaySettings
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.GatewaySettings} GatewaySettings
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            GatewaySettings.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message, key, value;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.GatewaySettings();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.config = $root.muster.v1.LlmConfig.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 2: {
+                            if (message.keys === $util.emptyObject)
+                                message.keys = {};
+                            let end2 = reader.uint32() + reader.pos;
+                            if (end2 > reader.len)
+                                throw RangeError("index out of range");
+                            reader.len = end2;
+                            key = "";
+                            value = "";
+                            while (reader.pos < end2) {
+                                let tag2 = reader.uint32();
+                                switch (tag2 >>> 3) {
+                                case 1:
+                                    key = reader.string();
+                                    break;
+                                case 2:
+                                    value = reader.string();
+                                    break;
+                                default:
+                                    reader.skipType(tag2 & 7, long);
+                                    break;
+                                }
+                            }
+                            if (reader.pos !== end2)
+                                throw RangeError("index out of range");
+                            reader.len = end;
+                            if (key === "__proto__")
+                                $util.makeProp(message.keys, key);
+                            message.keys[key] = value;
+                            break;
+                        }
+                    case 3: {
+                            message.clear = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for GatewaySettings
+             * @function getTypeUrl
+             * @memberof muster.app.GatewaySettings
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            GatewaySettings.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.GatewaySettings";
+            };
+
+            return GatewaySettings;
+        })();
+
+        app.GatewayView = (function() {
+
+            /**
+             * Properties of a GatewayView.
+             * @memberof muster.app
+             * @interface IGatewayView
+             * @property {muster.v1.ILlmConfig|null} [config] GatewayView config
+             * @property {boolean|null} [busy] GatewayView busy
+             * @property {string|null} [error] GatewayView error
+             * @property {boolean|null} [supported] GatewayView supported
+             */
+
+            /**
+             * Constructs a new GatewayView.
+             * @memberof muster.app
+             * @classdesc Represents a GatewayView.
+             * @implements IGatewayView
+             * @constructor
+             * @param {muster.app.IGatewayView=} [properties] Properties to set
+             */
+            function GatewayView(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * GatewayView config.
+             * @member {muster.v1.ILlmConfig|null|undefined} config
+             * @memberof muster.app.GatewayView
+             * @instance
+             */
+            GatewayView.prototype.config = null;
+
+            /**
+             * GatewayView busy.
+             * @member {boolean} busy
+             * @memberof muster.app.GatewayView
+             * @instance
+             */
+            GatewayView.prototype.busy = false;
+
+            /**
+             * GatewayView error.
+             * @member {string} error
+             * @memberof muster.app.GatewayView
+             * @instance
+             */
+            GatewayView.prototype.error = "";
+
+            /**
+             * GatewayView supported.
+             * @member {boolean} supported
+             * @memberof muster.app.GatewayView
+             * @instance
+             */
+            GatewayView.prototype.supported = false;
+
+            /**
+             * Creates a new GatewayView instance using the specified properties.
+             * @function create
+             * @memberof muster.app.GatewayView
+             * @static
+             * @param {muster.app.IGatewayView=} [properties] Properties to set
+             * @returns {muster.app.GatewayView} GatewayView instance
+             */
+            GatewayView.create = function create(properties) {
+                return new GatewayView(properties);
+            };
+
+            /**
+             * Encodes the specified GatewayView message. Does not implicitly {@link muster.app.GatewayView.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.GatewayView
+             * @static
+             * @param {muster.app.IGatewayView} message GatewayView message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            GatewayView.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.config != null && Object.hasOwnProperty.call(message, "config"))
+                    $root.muster.v1.LlmConfig.encode(message.config, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.busy != null && Object.hasOwnProperty.call(message, "busy"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.busy);
+                if (message.error != null && Object.hasOwnProperty.call(message, "error"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.error);
+                if (message.supported != null && Object.hasOwnProperty.call(message, "supported"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.supported);
+                return writer;
+            };
+
+            /**
+             * Decodes a GatewayView message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.GatewayView
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.GatewayView} GatewayView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            GatewayView.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.GatewayView();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.config = $root.muster.v1.LlmConfig.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 2: {
+                            message.busy = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.error = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.supported = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for GatewayView
+             * @function getTypeUrl
+             * @memberof muster.app.GatewayView
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            GatewayView.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.GatewayView";
+            };
+
+            return GatewayView;
+        })();
+
+        app.TranslationAction = (function() {
+
+            /**
+             * Properties of a TranslationAction.
+             * @memberof muster.app
+             * @interface ITranslationAction
+             * @property {muster.app.TranslationAction.Action|null} [action] TranslationAction action
+             * @property {string|null} [device] TranslationAction device
+             * @property {string|null} [session] TranslationAction session
+             * @property {string|null} [messageId] TranslationAction messageId
+             * @property {string|null} [source] TranslationAction source
+             * @property {string|null} [english] TranslationAction english
+             */
+
+            /**
+             * Constructs a new TranslationAction.
+             * @memberof muster.app
+             * @classdesc Represents a TranslationAction.
+             * @implements ITranslationAction
+             * @constructor
+             * @param {muster.app.ITranslationAction=} [properties] Properties to set
+             */
+            function TranslationAction(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * TranslationAction action.
+             * @member {muster.app.TranslationAction.Action} action
+             * @memberof muster.app.TranslationAction
+             * @instance
+             */
+            TranslationAction.prototype.action = 0;
+
+            /**
+             * TranslationAction device.
+             * @member {string} device
+             * @memberof muster.app.TranslationAction
+             * @instance
+             */
+            TranslationAction.prototype.device = "";
+
+            /**
+             * TranslationAction session.
+             * @member {string} session
+             * @memberof muster.app.TranslationAction
+             * @instance
+             */
+            TranslationAction.prototype.session = "";
+
+            /**
+             * TranslationAction messageId.
+             * @member {string} messageId
+             * @memberof muster.app.TranslationAction
+             * @instance
+             */
+            TranslationAction.prototype.messageId = "";
+
+            /**
+             * TranslationAction source.
+             * @member {string} source
+             * @memberof muster.app.TranslationAction
+             * @instance
+             */
+            TranslationAction.prototype.source = "";
+
+            /**
+             * TranslationAction english.
+             * @member {string} english
+             * @memberof muster.app.TranslationAction
+             * @instance
+             */
+            TranslationAction.prototype.english = "";
+
+            /**
+             * Creates a new TranslationAction instance using the specified properties.
+             * @function create
+             * @memberof muster.app.TranslationAction
+             * @static
+             * @param {muster.app.ITranslationAction=} [properties] Properties to set
+             * @returns {muster.app.TranslationAction} TranslationAction instance
+             */
+            TranslationAction.create = function create(properties) {
+                return new TranslationAction(properties);
+            };
+
+            /**
+             * Encodes the specified TranslationAction message. Does not implicitly {@link muster.app.TranslationAction.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.TranslationAction
+             * @static
+             * @param {muster.app.ITranslationAction} message TranslationAction message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            TranslationAction.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.action != null && Object.hasOwnProperty.call(message, "action"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.action);
+                if (message.device != null && Object.hasOwnProperty.call(message, "device"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.device);
+                if (message.session != null && Object.hasOwnProperty.call(message, "session"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.session);
+                if (message.messageId != null && Object.hasOwnProperty.call(message, "messageId"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.messageId);
+                if (message.source != null && Object.hasOwnProperty.call(message, "source"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.source);
+                if (message.english != null && Object.hasOwnProperty.call(message, "english"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.english);
+                return writer;
+            };
+
+            /**
+             * Decodes a TranslationAction message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.TranslationAction
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.TranslationAction} TranslationAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            TranslationAction.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.TranslationAction();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.action = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.device = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.session = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.messageId = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.source = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.english = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for TranslationAction
+             * @function getTypeUrl
+             * @memberof muster.app.TranslationAction
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            TranslationAction.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.TranslationAction";
+            };
+
+            /**
+             * Action enum.
+             * @name muster.app.TranslationAction.Action
+             * @enum {number}
+             * @property {number} ADD_TERM=0 ADD_TERM value
+             * @property {number} SPEAK=1 SPEAK value
+             * @property {number} RETRY=2 RETRY value
+             */
+            TranslationAction.Action = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "ADD_TERM"] = 0;
+                values[valuesById[1] = "SPEAK"] = 1;
+                values[valuesById[2] = "RETRY"] = 2;
+                return values;
+            })();
+
+            return TranslationAction;
         })();
 
         return app;

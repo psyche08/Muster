@@ -198,6 +198,7 @@ struct AxAgentSettings: View {
         } header: {
             Text("AX agent")
         } footer: {
+            Text("An AX gateway selected in General overrides this endpoint for new sessions. Test connection checks this endpoint only.")
             Text("The ax-agent addon drives the apps listed below in the background, through musterd's Accessibility commands. Text it reads from them, such as titles, labels and field values, is sent to the endpoint above. The API Key is write-only: it is kept in musterd's own keychain item and never leaves musterd; the addon gets a short-lived local token instead. Test connection uses the saved settings.")
         }
         .onAppear { draft.load(status) }

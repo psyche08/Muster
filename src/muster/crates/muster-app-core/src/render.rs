@@ -246,6 +246,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         monitors: crate::update::monitors::view(state),
         settings_section: state.settings_section,
         report: crate::update::report::view(state),
+        gateway: Some(state.translation.view.clone()),
         voice_input: Some(state.voice_input.clone()),
         selected_device_has_services: service_devices
             .iter()
@@ -457,6 +458,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             content_revision: chat.content_revision,
             timeline: if content {
                 let mut timeline = session_timeline(chat, crate::update::admitted::open(state));
+                crate::update::translation::annotate(state, chat, &mut timeline);
                 crate::timeline::turn_progress(&mut timeline, &chat.session, &chat.messages);
                 timeline
             } else {
@@ -493,7 +495,11 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             }),
             has_earlier: chat.has_earlier || chat.history_start_index() > 0,
             has_newer: chat.history_end_index() < chat.messages.len(),
+            translation_enabled: crate::update::translation::enabled(state, chat),
+            translating: crate::update::translation::translating(state, chat),
+            translation_revision: state.translation.revision,
             sending: chat.sending
+                || crate::update::translation::translating(state, chat)
                 || chat.loading
                 || chat.side_request.is_some()
                 || (chat.session.mode == "sidechat" && chat.session.state == "running"),
@@ -855,6 +861,7 @@ impl Renderer {
             // Progress changes far more often than the content; it is set on
             // the cached timeline, never rebuilt into it (ADR 0010).
             if let Some(source) = &state.chat {
+                crate::update::translation::annotate(state, source, &mut chat.timeline);
                 crate::timeline::turn_progress(
                     &mut chat.timeline,
                     &source.session,

@@ -1,0 +1,232 @@
+#if canImport(SwiftUI)
+import MusterCore
+import SwiftUI
+
+/// A local form. Only the config returned by the core is ever used for calls.
+struct GatewaySettings: View {
+    let core: MusterCore
+    let view: Muster_App_GatewayView
+    @State private var draft = Muster_V1_LlmConfig()
+    @State private var keys: [String: String] = [:]
+    @State private var expanded = false
+    @State private var clearing = false
+
+    var body: some View {
+        if view.supported {
+            Section {
+                DisclosureGroup("LLM API gateway", isExpanded: $expanded) {
+                    Group {
+                        ForEach($draft.gateways, id: \.id) { $gateway in
+                            VStack(alignment: .leading, spacing: 8) {
+                                TextField("Gateway name", text: $gateway.name)
+                                TextField("API URL", text: $gateway.baseURL)
+                                SecureField("API Key", text: Binding(get: { keys[gateway.id] ?? "" }, set: { keys[gateway.id] = $0 }),
+                                            prompt: Text("Leave blank to keep the current key"))
+                                Button("Remove gateway", role: .destructive) {
+                                    let id = gateway.id
+                                    keys[id] = nil
+                                    draft.gateways.removeAll { $0.id == id }
+                                }.buttonStyle(.borderless)
+                            }.padding(.vertical, 6)
+                        }
+                        Button("Add gateway") {
+                            draft.gateways.append(.with { $0.id = UUID().uuidString })
+                        }.buttonStyle(.borderless)
+                        #if os(macOS)
+                        route("AX agent", gateway: $draft.axGateway, model: $draft.axModel)
+                        Toggle("Use x-api-key for AX", isOn: $draft.axApiKeyHeader)
+                        #endif
+                        route("Translation agent", gateway: $draft.translationGateway, model: $draft.translationModel)
+                        route("Speech recognition (ASR)", gateway: $draft.asrGateway, model: $draft.asrModel)
+                        route("Read aloud (TTS)", gateway: $draft.ttsGateway, model: $draft.ttsModel)
+                        TextField("Voice ID", text: $draft.voice)
+                        TextField("Glossary · source = English", text: $draft.glossary, axis: .vertical)
+                            .lineLimit(3...10)
+                    }
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    HStack {
+                        Button("Save") {
+                            core.send(.gatewaySettings(.with { $0.config = draft; $0.keys = keys }))
+                            keys = [:]
+                        }.disabled(!view.hasConfig)
+                        Button("Clear all", role: .destructive) { clearing = true }
+                            .confirmationDialog("Remove all gateways, keys and glossary terms?", isPresented: $clearing) {
+                                Button("Clear all", role: .destructive) {
+                                    keys = [:]
+                                    core.send(.gatewaySettings(.with { $0.clear = true }))
+                                }
+                            }
+                        if view.busy { ProgressView().controlSize(.small) }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(view.busy)
+                    if !view.error.isEmpty {
+                        Text(view.error).foregroundStyle(.red).textSelection(.enabled)
+                    }
+                }
+            } footer: {
+                if expanded {
+                    Text("Select a gateway and model for each service. Choose Default before removing a gateway in use. Each gateway receives the data for its services. Translation sends submitted Chinese drafts, recent translation context, glossary terms and the latest Codex and Claude replies for translation into English. AX sends app content, ASR sends recordings and TTS sends the chosen text.")
+                }
+            }
+            .onChange(of: view.config, initial: true) { _, config in draft = config; keys = [:] }
+        }
+    }
+
+    @ViewBuilder
+    private func route(_ label: LocalizedStringKey, gateway: Binding<String>, model: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker(label, selection: gateway) {
+                Text("Default").tag("")
+                ForEach(draft.gateways, id: \.id) { entry in
+                    Text(verbatim: entry.name).tag(entry.id)
+                }
+            }
+            TextField("Model", text: model)
+        }.padding(.vertical, 4)
+    }
+}
+
+private struct TranslationKey: EnvironmentKey {
+    static let defaultValue: (Muster_App_TranslationAction) -> Void = { _ in }
+}
+extension EnvironmentValues {
+    var translationAction: (Muster_App_TranslationAction) -> Void {
+        get { self[TranslationKey.self] }
+        set { self[TranslationKey.self] = newValue }
+    }
+}
+
+struct TranslatedMessage: View {
+    let block: Muster_App_ChatBlock
+    @Environment(\.translationAction) private var dispatch
+    @State private var adjusting = false
+
+    var body: some View {
+        MessageBubble(message: block.message, parts: block.parts)
+        if block.canSpeak || block.canAdjust {
+            VStack(alignment: .leading, spacing: 6) {
+                if !block.english.isEmpty {
+                    Text(verbatim: block.english).chatFont(.body).textSelection(.enabled)
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) { Capsule().fill(.tint).frame(width: 2) }
+                }
+                if !block.translationError.isEmpty {
+                    Text(block.translationError).foregroundStyle(.red).chatFont(.caption)
+                }
+                HStack(spacing: 16) {
+                    if block.canAdjust {
+                        Button("Adjust term") { adjusting = true }
+                        Button("Translate to English") {
+                            dispatch(.with { $0.action = .retry; $0.messageID = block.message.id })
+                        }
+                    }
+                    if block.canSpeak {
+                        Button { dispatch(.with { $0.action = .speak; $0.messageID = block.message.id }) } label: {
+                            Image(systemName: "speaker.wave.2")
+                        }.accessibilityLabel("Read aloud")
+                    }
+                }
+                .buttonStyle(.borderless).chatFont(.caption)
+            }
+            .sheet(isPresented: $adjusting) {
+                GlossarySheet(text: block.message.text) { source, english in
+                    dispatch(.with {
+                        $0.action = .addTerm; $0.messageID = block.message.id
+                        $0.source = source; $0.english = english
+                    })
+                }
+            }
+        }
+    }
+}
+
+struct GlossarySheet: View {
+    let text: String
+    let apply: (String, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var source = ""
+    @State private var english = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Select a phrase to add to the gateway glossary").chatFont(.body)
+            PhraseSelection(text: text, selection: $source)
+                .frame(minHeight: 120)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.3)))
+            TextField("Source phrase", text: $source)
+            TextField("Preferred English", text: $english)
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Save term") { apply(source, english); dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(source.isEmpty || english.isEmpty)
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .padding(20)
+        #if os(macOS)
+        .frame(width: 480, height: 380)
+        #endif
+    }
+}
+
+// The native text view supplies an exact UTF-16 selection, including in
+// mixed script text. No pasteboard access or screenshots.
+#if os(macOS)
+private struct PhraseSelection: NSViewRepresentable {
+    let text: String
+    @Binding var selection: String
+    func makeCoordinator() -> Coordinator { Coordinator($selection) }
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        if let view = scroll.documentView as? NSTextView {
+            view.isEditable = false
+            view.isSelectable = true
+            view.string = text
+            view.font = .preferredFont(forTextStyle: .body)
+            view.delegate = context.coordinator
+        }
+        return scroll
+    }
+    func updateNSView(_ view: NSScrollView, context: Context) {}
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        let selection: Binding<String>
+        init(_ selection: Binding<String>) { self.selection = selection }
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView, view.selectedRange().length > 0 else { return }
+            selection.wrappedValue = (view.string as NSString).substring(with: view.selectedRange())
+        }
+    }
+}
+#elseif os(iOS)
+private struct PhraseSelection: UIViewRepresentable {
+    let text: String
+    @Binding var selection: String
+    func makeCoordinator() -> Coordinator { Coordinator($selection) }
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.text = text
+        view.font = .preferredFont(forTextStyle: .body)
+        view.delegate = context.coordinator
+        return view
+    }
+    func updateUIView(_ view: UITextView, context: Context) {}
+    final class Coordinator: NSObject, UITextViewDelegate {
+        let selection: Binding<String>
+        init(_ selection: Binding<String>) { self.selection = selection }
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            if let range = textView.selectedTextRange, !range.isEmpty {
+                selection.wrappedValue = textView.text(in: range) ?? ""
+            }
+        }
+    }
+}
+#endif
+#endif

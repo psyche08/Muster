@@ -98,11 +98,16 @@ fn format(state: &State) -> Option<Format> {
 
 /// Whether the recording is recognized by this device's shell (ADR 0010).
 pub(crate) fn on_device(state: &State) -> bool {
-    rules::ON_DEVICE && format(state).is_some_and(Format::on_device)
+    super::translation::asr(state).is_none()
+        && rules::ON_DEVICE
+        && format(state).is_some_and(Format::on_device)
 }
 
 /// Whether the open chat's composer offers the microphone.
 pub(crate) fn available(state: &State) -> bool {
+    if super::translation::asr(state).is_some() {
+        return state.voice_input.enabled;
+    }
     let status = &state.voice_input;
     let ready = match format(state) {
         Some(format) if format.on_device() => rules::ON_DEVICE,
@@ -121,6 +126,7 @@ pub(crate) fn needs_setup(state: &State) -> bool {
 /// One recording from the open chat's composer. The answer is kept only
 /// for the chat (and draft) it was recorded in.
 pub(super) fn transcribe(state: &mut State, ctx: &Ctx, t: app::VoiceTranscribe) {
+    let gateway = super::translation::asr(state);
     let on = available(state);
     let local = on_device(state);
     let locale = rules::recognition_locale(&state.voice_input.language, muster_i18n::locale());
@@ -197,14 +203,28 @@ pub(super) fn transcribe(state: &mut State, ctx: &Ctx, t: app::VoiceTranscribe) 
     let client = ctx.backend.local().clone();
     let id = t.id;
     spawn(ctx, async move {
-        let request = Req::Transcribe(v1::TranscribeRequest {
+        let recording = v1::TranscribeRequest {
             audio: t.audio,
             media_type: t.media_type,
-        });
-        let result = match unary(&client, request).await {
-            Ok(Resp::Transcript(transcript)) => Ok(transcript.text),
-            Ok(_) => Err(unexpected()),
-            Err(error) => Err(error),
+        };
+        let result = if let Some(revision) = gateway {
+            super::translation::call(
+                &client,
+                v1::LlmRequest {
+                    action: v1::llm_request::Action::Transcribe as i32,
+                    revision,
+                    recording: Some(recording),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map(|r| r.text)
+        } else {
+            match unary(&client, Req::Transcribe(recording)).await {
+                Ok(Resp::Transcript(transcript)) => Ok(transcript.text),
+                Ok(_) => Err(unexpected()),
+                Err(error) => Err(error),
+            }
         };
         Msg::Transcript {
             device,

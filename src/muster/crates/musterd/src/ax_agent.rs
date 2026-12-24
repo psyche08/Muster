@@ -81,7 +81,7 @@ pub(crate) struct State {
     /// with a key or endpoint a concurrent change just replaced.
     #[cfg(target_os = "macos")]
     pub(crate) recovery: crate::ax_recovery::Cooldown,
-    settings: tokio::sync::Mutex<()>,
+    pub(super) settings: tokio::sync::Mutex<()>,
     pub(crate) gateway: crate::ax_gateway::Gateway,
 }
 
@@ -989,11 +989,16 @@ pub(super) async fn recovery_session(daemon: &Daemon) -> Result<v1::AxAgentSessi
 }
 
 async fn open_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {
-    let config = stored(daemon)?;
+    let (config, key) = match crate::llm::ax().await? {
+        Some(pair) => pair,
+        None => (
+            stored(daemon)?,
+            key_call(|| key::get(false))
+                .await?
+                .ok_or_else(|| Error::Unavailable(display!(ax::NO_KEY)))?,
+        ),
+    };
     let endpoint = config.endpoint()?;
-    let key = key_call(|| key::get(false))
-        .await?
-        .ok_or_else(|| Error::Unavailable(display!(ax::NO_KEY)))?;
     let (base_url, token, expires_unix) = daemon
         .ax_agent
         .gateway
