@@ -493,8 +493,8 @@ def build_catch_up_prompt(files: list[str], *, project: str, language: str,
         untrusted("file-names", listed),
         "Open the diff of each one (get_diff with its path; "
         + ("start one project-reviewer subagent per block of files" if len(left) > 1
-           else "use project-reviewer subagents when there are many") + ") and review it by the same rules. Docs, tests, scripts and configuration count: check that they "
-        "match the code.",
+           else "use project-reviewer subagents when there are many") + ") and review it by the same rules. "
+        "Docs, tests, scripts and configuration count: check that they match the code.",
         "Report only problems you did not report before; an empty list is a fine answer. Then give the "
         "summary and the verdict of your whole review again, with these files included.",
         f"Write in {language}. Finish with the structured output.",
