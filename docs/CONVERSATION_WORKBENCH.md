@@ -108,7 +108,9 @@ by an input method is never sent, and Command+Return still sends.
 - **Suggestions.** The placeholder shows the predicted next prompt when
   there is one, else the app's own placeholder. Tab in an empty composer, or
   **Use**, copies it into the draft. A suggestion belongs to one turn and is
-  hidden while the session runs. `composer_suggestion_state` explains an
+  hidden while the session runs. Read suggestion reuses the current
+  answer before asking the desktop to accept another Tab. A prediction
+  arriving during a blank read remains available. `composer_suggestion_state` explains an
   empty one, and `muster agent-watch` prints it. Sources:
 
   | Session | Source |

@@ -150,6 +150,12 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   under these sibling sections qualify. Use Recents as the locator and
   require the normal destination ID proof before writing. Other ambiguity
   still stops the operation.
+- **Late sidebar rows.** A renderer query can return before the refreshed
+  list arrives. In Regions recovery, allow two more reads of a complete
+  single list with more than three rows and no candidate or pagination
+  control. Recheck the surface, guard and input generation within the
+  original deadline. A partial list or ambiguity stops this wait. Never
+  replay a press.
 - **Collapsed Claude sidebar.** A bound Code window may expose only
   Show sidebar, Back and Forward. On an explicit operation with an owned
   original page, record the borrowed sidebar before one press. Read the
@@ -160,7 +166,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 - **Sidebar grammar.** Claude row names may carry status words: bare
   `Open`, `Merged`, `Merge conflicts`, `SSH`, `Forked from <title>`. A row
   matches when its status-free name or its full visual-order name equals
-  the session title. Unknown labels fail closed. The other sidebar reading
+  the session title. A URL-free row can also end in the exact working
+  folder basename registered for the unique Claude session, after the
+  title and an optional known status. Require the complete name in visual
+  order and the separate passive labels. Unknown labels fail closed.
+  The other sidebar reading
   rules (exact row names, metadata, sweeps) are
   [ADR 0009](0009-session-catalog.md) §8 (was 0213, 0224).
 - **Claude identity.** `muster_agent::claude_identity` maps a Claude
@@ -476,6 +486,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-24 — A working-folder label hid a Claude session from both
+  completion and delivery. Bind it to the desktop record and allow the
+  refreshed list to settle. Tested the captured row shape, wrong folders,
+  duplicate titles, delayed rows and local input during recovery.
 
 - 2026-12-24. Apply the native input requirement to all Claude prompts.
   Verify the bound recovery scope and no replay after a possible press.

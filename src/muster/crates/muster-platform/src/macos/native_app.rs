@@ -366,6 +366,7 @@ fn scan_sidebar(
     session: &str,
     title: &str,
     title_is_unique: bool,
+    workspace: Option<&str>,
     resolver: &Resolver,
     trace: &Trace,
     one_window: bool,
@@ -377,6 +378,7 @@ fn scan_sidebar(
         session,
         title,
         title_is_unique,
+        workspace,
         exact_navigation: profile.requires_exact_navigation(),
     };
     let listing = sidebar::list(
@@ -662,17 +664,17 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
                 muster_agent::claude::desktop_navigation_title(&root, self.session)
             })
             .flatten();
-        let (title, unique) = registry_title
-            .as_ref()
-            .map_or((self.title, self.title_is_unique), |(title, unique)| {
-                (title.as_str(), *unique)
-            });
+        let (title, unique, workspace) = registry_title.as_ref().map_or(
+            (self.title, self.title_is_unique, None),
+            |(title, unique, workspace)| (title.as_str(), *unique, workspace.as_deref()),
+        );
         let scan = scan_sidebar(
             self.profile,
             &self.root,
             self.session,
             title,
             unique,
+            workspace,
             self.resolver,
             self.trace,
             one_window,
@@ -1060,7 +1062,8 @@ pub(super) fn nested_controls(
 pub(super) fn claude_return_row(window: &Element, session: &str) -> Option<Element> {
     let registry = muster_agent::claude::desktop_registry()?;
     muster_agent::claude::desktop_navigation_id(&registry, session)?;
-    let (title, unique) = muster_agent::claude::desktop_navigation_title(&registry, session)?;
+    let (title, unique, workspace) =
+        muster_agent::claude::desktop_navigation_title(&registry, session)?;
     let mut trace = Trace::new("return_sidebar", "claude", session);
     let scan = scan_sidebar(
         &CLAUDE_APP,
@@ -1068,6 +1071,7 @@ pub(super) fn claude_return_row(window: &Element, session: &str) -> Option<Eleme
         session,
         &title,
         unique,
+        workspace.as_deref(),
         &claude_resolver(),
         &trace,
         true,
@@ -3608,6 +3612,7 @@ mod inspection_tests {
             &session,
             &title,
             true,
+            None,
             &resolver,
             &trace,
             provider == "claude",
@@ -3880,10 +3885,26 @@ mod inspection_tests {
         let unique = !title.is_empty();
         let short = &session[..8.min(session.len())];
 
+        let workspace = (provider == "claude")
+            .then(|| {
+                let root = muster_agent::claude::desktop_registry()?;
+                let (registered, unique, workspace) =
+                    muster_agent::claude::desktop_navigation_title(&root, &session)?;
+                workspace.filter(|_| unique && registered == title)
+            })
+            .flatten();
         let trace = Trace::new("sidebar_test", &provider, &session);
         let started = std::time::Instant::now();
         let scan = scan_sidebar(
-            profile, &root, &session, &title, unique, &resolver, &trace, one_window,
+            profile,
+            &root,
+            &session,
+            &title,
+            unique,
+            workspace.as_deref(),
+            &resolver,
+            &trace,
+            one_window,
         );
         eprintln!(
             "provider={provider} session={short} list=(passes={} areas={} rows={} candidates={} more={} complete={} asked={}, {} ms)",
@@ -3927,6 +3948,7 @@ mod inspection_tests {
             session: &session,
             title: &title,
             title_is_unique: unique,
+            workspace: workspace.as_deref(),
             exact_navigation: profile.requires_exact_navigation(),
         };
         let mut host = super::super::ax_capture::LiveHost::new(root.clone());

@@ -952,19 +952,28 @@ pub fn desktop_navigation_id(root: &Path, session: &str) -> Option<String> {
 /// A conversation no CLI session drives still shows its title in the
 /// sidebar, so it counts against uniqueness without being a candidate; an
 /// untitled one can collide with no title.
-pub fn desktop_navigation_title(root: &Path, session: &str) -> Option<(String, bool)> {
+pub fn desktop_navigation_title(
+    root: &Path,
+    session: &str,
+) -> Option<(String, bool, Option<String>)> {
     let entries = navigation_entries(root, false)?;
     let mut matching = entries
         .iter()
         .filter(|e| !e.archived && !e.title.trim().is_empty() && e.cli.as_deref() == Some(session));
     let first = matching.next()?;
+    let single = matching.clone().next().is_none();
     if matching.any(|e| e.title != first.title) {
         return None;
     }
     let unique = entries
         .iter()
         .all(|e| e.archived || e.title != first.title || e.cli.as_deref() == Some(session));
-    Some((first.title.clone(), unique))
+    let workspace = if unique && single {
+        first.workspace.clone()
+    } else {
+        None
+    };
+    Some((first.title.clone(), unique, workspace))
 }
 
 struct NavigationEntry {
@@ -972,6 +981,7 @@ struct NavigationEntry {
     desktop: String,
     cli: Option<String>,
     title: String,
+    workspace: Option<String>,
     archived: bool,
     parent: Option<String>,
     fork: bool,
@@ -1067,6 +1077,15 @@ fn navigation_entries(root: &Path, require_identity: bool) -> Option<Vec<Navigat
                 entries.push(NavigationEntry {
                     account: user.path(),
                     desktop: stem.to_owned(),
+                    workspace: v["cwd"]
+                        .as_str()
+                        .filter(|_| v["sessionId"].as_str() == Some(stem))
+                        .map(Path::new)
+                        .filter(|path| path.is_absolute())
+                        .and_then(Path::file_name)
+                        .and_then(|name| name.to_str())
+                        .filter(|name| !name.chars().any(char::is_control))
+                        .map(str::to_owned),
                     cli: v["cliSessionId"]
                         .as_str()
                         .filter(|id| is_uuid(id))
@@ -1834,7 +1853,7 @@ mod navigation_identity_tests {
         std::fs::write(
             user.join(format!("{DESKTOP}.json")),
             serde_json::json!({"sessionId":DESKTOP,"cliSessionId":CLI,"isArchived":false,
-                "title":"DeepSeek harness 支持"})
+                "title":"DeepSeek harness 支持","cwd":"/projects/sample"})
             .to_string(),
         )
         .unwrap();
@@ -1849,7 +1868,7 @@ mod navigation_identity_tests {
         );
         assert_eq!(
             desktop_navigation_title(dir.path(), CLI),
-            Some(("DeepSeek harness 支持".into(), true))
+            Some(("DeepSeek harness 支持".into(), true, Some("sample".into())))
         );
         // Its title is a sidebar row like any other.
         write_other(
@@ -1857,13 +1876,13 @@ mod navigation_identity_tests {
         );
         assert_eq!(
             desktop_navigation_title(dir.path(), CLI),
-            Some(("DeepSeek harness 支持".into(), false))
+            Some(("DeepSeek harness 支持".into(), false, None))
         );
         // An untitled conversation collides with no title.
         write_other(serde_json::json!({"sessionId":other,"isArchived":false}));
         assert_eq!(
             desktop_navigation_title(dir.path(), CLI),
-            Some(("DeepSeek harness 支持".into(), true))
+            Some(("DeepSeek harness 支持".into(), true, Some("sample".into())))
         );
         // A malformed entry still withholds the title: its own title is not
         // known, so no other title is proven unique.
