@@ -39,3 +39,21 @@ Test exact and near-miss announcements and dialog actions. Verify the
 gateway turn, dismissal, independent session identities, provider replies
 and cross-session isolation separately on paired devices. A validation
 build does not imply release.
+
+## Amendments
+
+- 2026-12-24: a stack of notices is dismissed in one creation. Claude showed
+  57 notices at once, 56 model upgrades and one "Archived 72 sessions", and
+  every creation for more than an hour was refused as an ambiguous native
+  control. The rule above accepted one notice only. Inside a stack a notice
+  also has a different layout: only the front one wraps Undo in a group. Now
+  every open dialog must be a recognized notice of a finished change, or none
+  is pressed. Each notice is read again right before its own Dismiss, and the
+  window must be free of dialogs afterwards, within 20 seconds. "Archived N
+  sessions" counts as finished too: only the Undo shortcut is lost, and the
+  sessions stay in the app's archive. A read-only check of the running app
+  recognized all 57 in 105 ms. On a Mac the first creation then cleared all
+  57, but reported a failure, because one press was refused; the caller's next
+  attempt a minute later created the session. A refused press is therefore
+  passed over and the stack read again. That last change was not run against
+  a real stack.

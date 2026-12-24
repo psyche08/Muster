@@ -699,9 +699,32 @@ impl CodexPicker {
     }
 }
 
-/// The update has already happened. Match the informational banner alone,
-/// never an offer to switch models or a question with a dismissal action.
-pub fn claude_upgrade_notice(title: &str, buttons: &[&str]) -> bool {
+/// A notice of something Claude has already done: a model upgrade, or
+/// archived sessions. Never an offer or a question with a dismissal action.
+pub fn claude_finished_notice(title: &str, buttons: &[&str]) -> bool {
+    buttons == ["Undo", "Dismiss"] && (upgraded_model(title) || archived_sessions(title))
+}
+
+/// A notice's elements and groups, itself included. Only the front notice of
+/// a stack puts its Undo button in a group of its own.
+pub fn claude_notice_layout(elements: usize, groups: usize) -> bool {
+    matches!((elements, groups), (6, 2) | (5, 1))
+}
+
+fn archived_sessions(title: &str) -> bool {
+    match title
+        .strip_prefix("Archived ")
+        .and_then(|t| t.split_once(' '))
+    {
+        Some(("1", "session")) => true,
+        Some((count, "sessions")) => {
+            count.bytes().all(|b| b.is_ascii_digit()) && count.parse::<u32>().is_ok_and(|n| n > 1)
+        }
+        _ => title == "Archived session",
+    }
+}
+
+fn upgraded_model(title: &str) -> bool {
     fn version(model: &str) -> Option<(&str, u32, u32)> {
         let (family, number) = model.split_once(' ')?;
         let (major, minor) = number.split_once('.')?;
@@ -710,9 +733,6 @@ pub fn claude_upgrade_notice(title: &str, buttons: &[&str]) -> bool {
             major.parse().ok()?,
             minor.parse().ok()?,
         ))
-    }
-    if buttons != ["Undo", "Dismiss"] {
-        return false;
     }
     let Some((session, change)) = title
         .strip_prefix("Switched “")
@@ -1082,10 +1102,10 @@ mod tests {
     }
 
     #[test]
-    fn only_an_automatic_model_upgrade_with_a_dismiss_action_matches() {
+    fn only_a_finished_change_with_a_dismiss_action_matches() {
         let title = "Switched “Example” to Opus 5.6, the newer version of Opus 5.5.";
         let buttons = ["Undo", "Dismiss"];
-        assert!(claude_upgrade_notice(title, &buttons));
+        assert!(claude_finished_notice(title, &buttons));
         for other in [
             "Switch model?",
             "Dismiss",
@@ -1095,10 +1115,39 @@ mod tests {
             &title.replace("Example", ""),
             &title.replace("5.5.", "5.5?"),
         ] {
-            assert!(!claude_upgrade_notice(other, &buttons));
+            assert!(!claude_finished_notice(other, &buttons));
         }
-        assert!(!claude_upgrade_notice(title, &["Confirm", "Dismiss"]));
-        assert!(!claude_upgrade_notice(title, &["Undo", "Dismiss", "Allow"]));
+        for archived in [
+            "Archived session",
+            "Archived 1 session",
+            "Archived 72 sessions",
+        ] {
+            assert!(claude_finished_notice(archived, &buttons));
+        }
+        for other in [
+            "Archived 0 sessions",
+            "Archived +2 sessions",
+            "Archived 2 session",
+            "Archived 72 sessions?",
+            "Archived project",
+            "Archive 72 sessions",
+            "Deleted 2 sessions",
+        ] {
+            assert!(!claude_finished_notice(other, &buttons), "{other}");
+        }
+        assert!(!claude_finished_notice(title, &["Confirm", "Dismiss"]));
+        assert!(!claude_finished_notice(
+            title,
+            &["Undo", "Dismiss", "Allow"]
+        ));
+    }
+
+    #[test]
+    fn a_notice_is_recognized_in_front_of_a_stack_and_inside_it() {
+        assert!(claude_notice_layout(6, 2) && claude_notice_layout(5, 1));
+        for other in [(6, 1), (5, 2), (7, 2), (4, 1)] {
+            assert!(!claude_notice_layout(other.0, other.1));
+        }
     }
 
     #[test]
