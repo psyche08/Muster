@@ -371,3 +371,15 @@ def test_claude_login_uses_the_review_home(tmp_path, repos, capfd, monkeypatch):
     assert capfd.readouterr().out.splitlines() == [f"home={home} key=none args=auth login",
                                                    f"home={home} key=none args=auth status"]
     assert home.stat().st_mode & 0o777 == 0o700
+
+
+async def test_a_review_where_verdicts_were_asked_for_is_not_taken_as_an_empty_answer(tmp_path, repos, codex):
+    # catpaw-cli/deepseek-v4.1-flash on 2026-12-24.
+    from review_agent.prompts import CHALLENGE_SCHEMA
+    verdicts = {"verdicts": [{"id": "C1", "evidence": "a.py:3", "verdict": "refuted"}]}
+    sdk = codex([message(review([])), completed()], more=[[message(json.dumps(verdicts)), completed()]])
+    result = await CodexRunner(make_config(tmp_path, repos)).run(
+        request(tmp_path, stage="check", output_schema=CHALLENGE_SCHEMA))
+    assert result.ok and result.structured == verdicts
+    repair = [c for c in sdk.calls if c[0] == "turn"][1][1][0].text
+    assert "$.verdicts is missing" in repair and json.dumps(CHALLENGE_SCHEMA) in repair
