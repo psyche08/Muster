@@ -312,6 +312,25 @@ class McodePublisher:
             self._approve(repo, pr, head, me, findings, verdict, result)
         return result
 
+    def limit_notice(self, repo: str, pr: int, *, head: str, limit: int, findings: list[Any]) -> tuple[bool, str]:
+        """Say on the PR that it gets no more reviews: (it is there now, why not)."""
+        first = f"【AI 审查】本 PR 已完成 {limit} 轮自动审查，达到上限。"
+        try:
+            listing = self.client.comments(repo, pr)
+        except McodeError as exc:
+            return False, str(exc)
+        if listing.get("state") not in (None, "OPEN"):
+            return False, f"PR is {listing['state']}"
+        if any(c.get("author") == listing.get("me") and str(c.get("text") or "").startswith(first)
+               for c in listing.get("comments") or []):
+            return True, ""     # posted before, though the reply got lost
+        text = first + f"之后的提交不再自动审查，请安排人工评审。最后审查的提交是 {head[:12]}。"
+        if findings:
+            text += "\n\n截至该提交仍未解决的问题：\n" + "\n".join(
+                f"- 【{tag(f)}】{f['title'].strip()}" + (f"（`{f['file']}`）" if f["file"] else "") for f in findings)
+        reply = self.client.comment(repo, pr, text)
+        return reply.ok, "" if reply.ok else f"comment failed ({reply.code}): {reply.error}"
+
     def _post(self, repo: str, pr: int, head: str, round_no: int, findings: list[Any], result: McodeResult) -> None:
         floor = SEVERITY_RANK[self.cfg.mcode.min_severity]
         new = [f for f in findings if f["status"] == "open" and f["first_round"] == round_no

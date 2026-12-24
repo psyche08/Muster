@@ -173,6 +173,16 @@ def _fence(text: str) -> str:
     return f"{ticks}text\n{text.strip()}\n{ticks}"
 
 
+def limit_text(*, head: str, limit: int, findings: list[Any]) -> str:
+    """The comment that says a PR gets no more automatic reviews."""
+    text = (f"This PR has had {limit} automatic review rounds, which is the limit. Later commits are not reviewed "
+            f"automatically; please ask a person to review them. The last reviewed commit is {head[:12]}.")
+    if findings:
+        text += "\n\nStill open after that review:\n" + "\n".join(
+            f"- [{f['severity']}] {f['title'].strip()}" + (f" (`{f['file']}`)" if f["file"] else "") for f in findings)
+    return redact(text)
+
+
 class Publisher:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg

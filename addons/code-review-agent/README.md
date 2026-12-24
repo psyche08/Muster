@@ -16,7 +16,8 @@ contains it.
 - **One session per PR**: every round on a PR, and every question you ask
   about it, continues the same agent session. Later rounds review the commits
   added since the last round, re-check every open finding, read new comments
-  and your messages, and never repeat a finding a person dismissed.
+  and your messages, and never repeat a finding a person dismissed. What the
+  reviewers refuted is remembered too, so it is not found and refuted again.
 - **Two reviewers**: with `engines = ["claude", "codex"]`, Claude and Codex
   review the same change in parallel, each challenges the other's findings
   against the code, refuted findings are dropped, and Claude merges the rest.
@@ -362,7 +363,8 @@ sandbox steps without the model.
    working directory stable and incremental build outputs warm.
 3. The prompt is rebuilt from the database: scope (first round, incremental
    since the last reviewed head, or a full re-review after a force push), open
-   findings to re-check, dismissed findings, comments and operator messages
+   findings to re-check, dismissed findings, the newest 20 findings that
+   earlier rounds refuted with the evidence, comments and operator messages
    since the last round, relevant memories, the latest review of the
    requirement's other PRs, and earlier PRs that changed the same files. PR
    text, comments and agent-written memories are wrapped as untrusted data.
@@ -387,6 +389,11 @@ sandbox steps without the model.
    with `publish = ["file", "github"]` it is also posted to the PR with `gh`,
    and with `"mcode"` the findings go to an MCode PR (see
    [PRs on MCode](#prs-on-mcode)).
+
+A PR gets at most `max_rounds` completed rounds (10 by default). The first
+push after that is answered with one comment on the PR, if the publisher of
+its host is on: no more automatic reviews, the last reviewed commit and what
+is still open. Raising the limit resumes the reviews.
 
 Every round keeps its prompt, tool-call transcripts (`verify-<n>.jsonl` for
 each check), activity log, CLI stderr and sandbox logs in

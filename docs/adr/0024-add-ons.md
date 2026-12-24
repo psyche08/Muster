@@ -578,3 +578,11 @@ entry here: what changed, why, and how it was verified.
   archives an active entry only when another active one covers it, so the
   owner's approval stays the only way in. Verified by the add-on's tests and
   by one closing run on the owner's Mac.
+- 2026-12-24: the review agent remembers what it refuted. Each round's
+  prompt now lists the findings that earlier rounds of the pull request
+  refuted, with the evidence and the commit. On one real pull request the
+  same wrong finding was reported and refuted in three rounds in a row. The
+  list asks for new evidence and does not filter in code, because a later
+  commit can make a refuted finding true. A pull request that has used up
+  `max_rounds` is now told so in one comment, since pushes after the limit
+  were skipped without a word. Verified by the add-on's tests.

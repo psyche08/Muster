@@ -22,9 +22,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .context import PrContext
+from .context import PrContext, RefutedFinding
 from .memory import KINDS, MemoryStore
-from .store import Store
+from .store import Store, fingerprint
 from .workspace import slug
 
 
@@ -58,6 +58,29 @@ def earlier_prs(store: Store, *, project: str, pr: int, files: list[str], limit:
             scored.append((overlap, row["updated_at"], row))
     scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
     return [_context(row) for _, _, row in scored[:limit]]
+
+
+def refuted_findings(store: Store, key: str, *, limit: int = 20) -> list[RefutedFinding]:
+    """What earlier rounds of this PR refuted, the newest first, so that no
+    round has to find and refute it again."""
+    project, _, number = key.removeprefix("pr:").rpartition("#")
+    # One with this fingerprint in the review was reported in some round after all.
+    seen = {f["fingerprint"] for f in store.findings(key)}
+    out: list[RefutedFinding] = []
+    for row in reversed(store.rounds(key)):
+        if row["status"] != "completed":
+            continue
+        head = json.loads(row["heads"] or "{}").get(f"{project}#{number}", "")
+        for d in (json.loads(row["output"] or "{}").get("_panel") or {}).get("dropped", []):
+            fp = fingerprint(d.get("project") or project, d.get("file") or "", d.get("category") or "",
+                             str(d.get("title", "")).strip())
+            if fp in seen:
+                continue
+            seen.add(fp)
+            out.append(RefutedFinding(d.get("project") or project, d.get("file") or "", d.get("line"),
+                                      str(d.get("title", "")).strip(), str(d.get("evidence", "")), row["number"],
+                                      head))
+    return out[:limit]
 
 
 def sibling_prs(store: Store, *, requirement: str, project: str, pr: int) -> list[PrContext]:

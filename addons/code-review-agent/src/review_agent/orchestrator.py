@@ -49,7 +49,7 @@ from .prompts import (
     build_thread_prompt,
     system_prompt,
 )
-from .report import Publisher, render_markdown
+from .report import Publisher, limit_text, render_markdown
 from .desktop_runner import DesktopAgentRunner, FallbackRunner
 from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
@@ -64,6 +64,7 @@ EVENT_TYPES = (*PR_EVENTS, "pr.comment", "pr.thread", "pr.fix", "pr.closed", "re
                "requirement.link", "requirement.review", "session.message", *maintenance.EVENTS)
 FEEDBACK_VERDICTS = ("false_positive", "wont_fix", "acknowledged", "resolved", "open")
 MESSAGE_MODES = ("ask", "review")
+LIMIT_PREFIX = "round-limit."      # round-limit.<review key> = the max_rounds the PR was told about
 LEASE_TTL = timedelta(hours=3)
 
 
@@ -484,8 +485,7 @@ class Orchestrator:
 
         completed = [r for r in self.store.rounds(key) if r["status"] == "completed"]
         if len(completed) >= self.cfg.review.max_rounds:
-            return Outcome(event_id, "skipped", f"{key} reached max_rounds={self.cfg.review.max_rounds}",
-                           review_key=key)
+            return self._at_limit(event_id, key, pr, completed[-1])
 
         allowance = self._allowance()
         if allowance is None:
@@ -503,6 +503,35 @@ class Orchestrator:
                                      require_new_commits=require_new_commits, trigger_comment=trigger_comment)
         finally:
             self.store.release_lease(key, self.worker_id)
+
+    def _at_limit(self, event_id: int, key: str, pr: Any, last: Any) -> Outcome:
+        """No more rounds for this PR: say so on it, once per limit, or its
+        author would wait for a review that never comes."""
+        limit = self.cfg.review.max_rounds
+        out = Outcome(event_id, "skipped", f"{key} reached max_rounds={limit}", review_key=key)
+        project, number = pr["project"], pr["number"]
+        head = json.loads(last["heads"] or "{}").get(f"{project}#{number}", "")
+        told = LIMIT_PREFIX + key
+        if pr["head_sha"] == head or self.store.get_meta(told) == str(limit):
+            return out
+        cfg, targets = self.cfg.projects[project], self.cfg.review.publish
+        left = self.store.findings(key, ("open", "acknowledged"))
+        problems: list[str] = []
+        sent = False
+        if cfg.mcode and "mcode" in targets:
+            sent, why = mcode.McodePublisher(self.cfg, self.store).limit_notice(cfg.mcode, number, head=head,
+                                                                                 limit=limit, findings=left)
+            problems += [why] if why else []
+        if cfg.github and "github" in targets:
+            reply = self.publisher.post_github(cfg.github, number, limit_text(head=head, limit=limit, findings=left))
+            sent = sent or reply["ok"]
+            problems += [] if reply["ok"] else [reply["error"]]
+        if sent:
+            self.store.set_meta(told, str(limit))
+            out.message += "; said so on the PR"
+        for why in problems:
+            out.message += f"; the notice was not posted: {why}"
+        return out
 
     def _workspace(self, key: str, pr: Any, previous_heads: dict[str, str]) -> tuple[dict[str, ProjectScope],
                                                                                       dict[str, str], list[str]]:
@@ -618,6 +647,7 @@ class Orchestrator:
             scopes=scopes,
             open_findings=[_view(r) for r in open_rows],
             dismissed_findings=[_view(r) for r in dismissed_rows],
+            refuted_findings=knowledge.refuted_findings(self.store, key),
             comments=comments, memories=memories, integrations=integrations, budget_usd=panel_budget,
             environments=tools.env_profiles,
             language=language, previous_summary=last["summary"] if last else None, notes=notes,
