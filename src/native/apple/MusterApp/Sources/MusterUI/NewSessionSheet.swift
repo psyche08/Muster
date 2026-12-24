@@ -17,6 +17,7 @@ struct NewSessionSheet: View {
     @State private var effort = ""
     @State private var prompt = ""
     @State private var catboss = false
+    @State private var autoTranslation: Bool?
     @State private var browsing = false
     @State private var restored = false
     @State private var restoringTarget = false
@@ -26,7 +27,7 @@ struct NewSessionSheet: View {
     private var provider: Muster_App_NewSessionProvider? { device?.providers.first { $0.id == form.provider } }
     private var isCLI: Bool { provider?.kind == "cli" }
     private var ready: Bool {
-        guard let provider, !form.creating else { return false }
+        guard let provider, !form.creating, !form.autoTranslation.busy else { return false }
         let folder = directory.trimmingCharacters(in: .whitespaces)
         let typed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         return !folder.isEmpty && (!provider.needsPrompt || !typed.isEmpty) && (!catboss || !model.isEmpty)
@@ -200,6 +201,18 @@ struct NewSessionSheet: View {
                              : "Leave empty for the provider's own default. The list shows models this provider offered before.")
                     }
                 }
+                if form.hasAutoTranslation {
+                    Section {
+                        AutoTranslationToggle(status: form.autoTranslation, enabled: Binding(
+                            get: { form.autoTranslation.available && (autoTranslation ?? form.autoTranslation.enabled) },
+                            set: { autoTranslation = $0 }
+                        ))
+                    } footer: {
+                        if form.autoTranslation.available {
+                            Text("Translate Chinese messages to English before sending and show English translations of replies in this session.")
+                        }
+                    }
+                }
                 if provider?.needsPrompt == true {
                     Section {
                         TextEditor(text: $prompt).frame(minHeight: 100)
@@ -232,7 +245,8 @@ struct NewSessionSheet: View {
                         core.createSession(device: form.deviceID, provider: form.provider,
                                            directory: directory.trimmingCharacters(in: .whitespaces),
                                            model: model.trimmingCharacters(in: .whitespaces),
-                                           effort: effort, prompt: prompt, catboss: isCLI && catboss)
+                                           effort: effort, prompt: prompt, catboss: isCLI && catboss,
+                                           autoTranslation: form.autoTranslation.available ? (autoTranslation ?? form.autoTranslation.enabled) : nil)
                         dismiss()
                     }.disabled(!ready)
                 }
@@ -244,6 +258,7 @@ struct NewSessionSheet: View {
                     d.deviceID == draft.deviceID && d.providers.contains { $0.id == draft.provider }
                 }) {
                     restoringTarget = draft.deviceID != form.deviceID || draft.provider != form.provider
+                    autoTranslation = draft.hasAutoTranslation ? draft.autoTranslation : nil
                     directory = draft.directory; prompt = draft.prompt; model = draft.model; effort = draft.effort
                     core.newSessionSelect(device: draft.deviceID, provider: draft.provider)
                 } else {
@@ -256,6 +271,7 @@ struct NewSessionSheet: View {
                 browsing = false
                 defer { restoringTarget = false }
                 if restoringTarget, draft?.deviceID == form.deviceID, draft?.provider == form.provider { return }
+                autoTranslation = nil
                 directory = ""
                 model = ""
                 effort = ""

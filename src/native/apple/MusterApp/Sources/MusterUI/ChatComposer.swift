@@ -87,17 +87,21 @@ struct ChatComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if chat.hasUnconfirmed { unconfirmed(chat.unconfirmed) }
-            if chat.translationEnabled {
-                HStack {
+            if chat.hasAutoTranslation {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        ChatTranslationToggle(core: core, chat: chat)
+                        if chat.translationEnabled {
+                            Spacer()
+                            Button("Adjust term") { adjusting = true }.disabled(busy)
+                        }
+                    }
                     if chat.translating {
                         Label("Translating before sending…", systemImage: "character.bubble")
-                    } else {
-                        Label("Chinese → English", systemImage: "character.bubble")
+                            .foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    Button("Adjust term") { adjusting = true }.disabled(busy)
                 }
-                .chatFont(.caption).foregroundStyle(.secondary)
+                .chatFont(.caption)
                 .sheet(isPresented: $adjusting) {
                     GlossarySheet(text: text) { source, english in
                         core.send(.translationAction(.with {

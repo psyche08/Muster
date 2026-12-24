@@ -137,6 +137,7 @@ pub enum Msg {
         result: Result<v1::DirectoryList, Error>,
     },
     OrcaCreated {
+        auto_translation: Option<bool>,
         network: Option<String>,
         device: String,
         result: Result<v1::AgentSession, Error>,
@@ -642,7 +643,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
                 cancel_locked(state, ctx, CancelReason::User);
             }
         }
-        It::OrcaCreate(o) => cli::create(state, ctx, o),
+        It::OrcaCreate(o) => cli::create(state, ctx, o, None),
         It::NativeCreate(c) => native_create::create(state, ctx, c),
         It::NewSessionSelect(s) => new_session::select(state, ctx, s),
         It::NewSessionBrowse(b) => new_session::browse(state, ctx, b),
@@ -1275,6 +1276,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             result,
         } => new_session::listed(state, seq, device, result),
         Msg::OrcaCreated {
+            auto_translation,
             network,
             device,
             result,
@@ -1284,7 +1286,18 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             }
             state.agents.creating = false;
             match result {
-                Ok(session) => agents::show_chat(state, ctx, device, session),
+                Ok(session) => {
+                    translation::created(
+                        state,
+                        ctx,
+                        &device,
+                        &session.provider,
+                        &session.id,
+                        auto_translation,
+                        None,
+                    );
+                    agents::show_chat(state, ctx, device, session)
+                }
                 Err(error) => state.toast(error.shown(), true),
             }
         }

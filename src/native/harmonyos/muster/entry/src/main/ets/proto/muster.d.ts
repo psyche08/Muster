@@ -22753,6 +22753,9 @@ export namespace muster {
         /** Properties of a NativeCreate. */
         interface INativeCreate {
 
+            /** NativeCreate autoTranslation */
+            autoTranslation?: (boolean|null);
+
             /** NativeCreate deviceId */
             deviceId?: (string|null);
 
@@ -22780,6 +22783,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.app.INativeCreate);
+
+            /** NativeCreate autoTranslation. */
+            public autoTranslation?: (boolean|null);
 
             /** NativeCreate deviceId. */
             public deviceId: string;
@@ -23136,8 +23142,75 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of an AutoTranslation. */
+        interface IAutoTranslation {
+
+            /** AutoTranslation available */
+            available?: (boolean|null);
+
+            /** AutoTranslation enabled */
+            enabled?: (boolean|null);
+
+            /** AutoTranslation busy */
+            busy?: (boolean|null);
+        }
+
+        /** Represents an AutoTranslation. */
+        class AutoTranslation implements IAutoTranslation {
+
+            /**
+             * Constructs a new AutoTranslation.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IAutoTranslation);
+
+            /** AutoTranslation available. */
+            public available: boolean;
+
+            /** AutoTranslation enabled. */
+            public enabled: boolean;
+
+            /** AutoTranslation busy. */
+            public busy: boolean;
+
+            /**
+             * Creates a new AutoTranslation instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns AutoTranslation instance
+             */
+            public static create(properties?: muster.app.IAutoTranslation): muster.app.AutoTranslation;
+
+            /**
+             * Encodes the specified AutoTranslation message. Does not implicitly {@link muster.app.AutoTranslation.verify|verify} messages.
+             * @param message AutoTranslation message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IAutoTranslation, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an AutoTranslation message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns AutoTranslation
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.AutoTranslation;
+
+            /**
+             * Gets the default type url for AutoTranslation
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of a NewSessionView. */
         interface INewSessionView {
+
+            /** NewSessionView autoTranslation */
+            autoTranslation?: (muster.app.IAutoTranslation|null);
 
             /** NewSessionView devices */
             devices?: (muster.app.INewSessionDevice[]|null);
@@ -23196,6 +23269,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.app.INewSessionView);
+
+            /** NewSessionView autoTranslation. */
+            public autoTranslation?: (muster.app.IAutoTranslation|null);
 
             /** NewSessionView devices. */
             public devices: muster.app.INewSessionDevice[];
@@ -23397,6 +23473,9 @@ export namespace muster {
         /** Properties of a NewSessionCreate. */
         interface INewSessionCreate {
 
+            /** NewSessionCreate autoTranslation */
+            autoTranslation?: (boolean|null);
+
             /** NewSessionCreate deviceId */
             deviceId?: (string|null);
 
@@ -23427,6 +23506,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.app.INewSessionCreate);
+
+            /** NewSessionCreate autoTranslation. */
+            public autoTranslation?: (boolean|null);
 
             /** NewSessionCreate deviceId. */
             public deviceId: string;
@@ -30411,6 +30493,9 @@ export namespace muster {
 
             /** ChatView translationRevision */
             translationRevision?: (number|Long|null);
+
+            /** ChatView autoTranslation */
+            autoTranslation?: (muster.app.IAutoTranslation|null);
         }
 
         /** Represents a ChatView. */
@@ -30592,6 +30677,9 @@ export namespace muster {
 
             /** ChatView translationRevision. */
             public translationRevision: (number|Long);
+
+            /** ChatView autoTranslation. */
+            public autoTranslation?: (muster.app.IAutoTranslation|null);
 
             /**
              * Creates a new ChatView instance using the specified properties.
@@ -36544,6 +36632,9 @@ export namespace muster {
         /** Properties of a TranslationAction. */
         interface ITranslationAction {
 
+            /** TranslationAction enabled */
+            enabled?: (boolean|null);
+
             /** TranslationAction action */
             action?: (muster.app.TranslationAction.Action|null);
 
@@ -36571,6 +36662,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.app.ITranslationAction);
+
+            /** TranslationAction enabled. */
+            public enabled: boolean;
 
             /** TranslationAction action. */
             public action: muster.app.TranslationAction.Action;
@@ -36629,7 +36723,8 @@ export namespace muster {
             enum Action {
                 ADD_TERM = 0,
                 SPEAK = 1,
-                RETRY = 2
+                RETRY = 2,
+                SET_ENABLED = 3
             }
         }
     }

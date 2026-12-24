@@ -302,10 +302,11 @@ public final class MusterCore: MusterShell {
     public func newSessionBrowse(device: String, path: String) {
         send(.newSessionBrowse(Muster_App_NewSessionBrowse.with { $0.deviceID = device; $0.path = path }))
     }
-    public func createSession(device: String, provider: String, directory: String, model: String, effort: String = "", prompt: String, catboss: Bool) {
+    public func createSession(device: String, provider: String, directory: String, model: String, effort: String = "", prompt: String, catboss: Bool, autoTranslation: Bool? = nil) {
         send(.newSessionCreate(Muster_App_NewSessionCreate.with {
             $0.deviceID = device; $0.provider = provider; $0.directory = directory
             $0.model = model; $0.effort = effort; $0.prompt = prompt; $0.catboss = catboss
+            if let autoTranslation { $0.autoTranslation = autoTranslation }
         }))
     }
     public func openAgent(_ session: String, device: String = "") {

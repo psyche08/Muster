@@ -79,6 +79,13 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         directory: directory.clone(),
         ..input.clone()
     });
+    if !translation::intercept_first(state, ctx, &input) {
+        dispatch(state, ctx, input);
+    }
+}
+
+pub(super) fn dispatch(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
+    let directory = input.directory.trim().to_owned();
     let (model, orca_agent) = if input.provider == "orca-ide" {
         (String::new(), input.model)
     } else {
@@ -135,7 +142,13 @@ pub(super) fn done(
                 Status::Applied | Status::Duplicate | Status::UserConfirmed
             ) && !r.result_id.is_empty() =>
         {
-            state.agents.native_create_draft = None;
+            let choice = state
+                .agents
+                .native_create_draft
+                .take()
+                .and_then(|d| d.auto_translation);
+            let pair = state.translation.first_pair.take();
+            translation::created(state, ctx, &device, &provider, &r.result_id, choice, pair);
             open(state, ctx, device, provider, r.result_id);
         }
         Ok(r) if status(&r) == Status::Rejected => {

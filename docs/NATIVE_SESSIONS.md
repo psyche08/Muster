@@ -58,6 +58,12 @@ is created by its first message. The form offers the apps
 `route::creatable()` returns, Claude first, then Codex. Orca follows on a
 Mac where Orca is installed; see [ORCA_ADAPTER.md](ORCA_ADAPTER.md).
 
+The Auto-translate switch also applies to this first message. If enabled,
+a Chinese prompt goes through translation and review before creation.
+An unsuccessful translation leaves the original in the form for retry.
+The host receives only the reviewed prompt and checks it against the
+native transcript. The viewer remembers the choice for the new session.
+
 The app must already list the directory:
 
 - Codex: a local project whose single root is the directory.

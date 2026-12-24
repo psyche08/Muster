@@ -58559,6 +58559,7 @@ export const muster = $root.muster = (() => {
              * Properties of a NativeCreate.
              * @memberof muster.app
              * @interface INativeCreate
+             * @property {boolean|null} [autoTranslation] NativeCreate autoTranslation
              * @property {string|null} [deviceId] NativeCreate deviceId
              * @property {string|null} [provider] NativeCreate provider
              * @property {string|null} [directory] NativeCreate directory
@@ -58581,6 +58582,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * NativeCreate autoTranslation.
+             * @member {boolean|null|undefined} autoTranslation
+             * @memberof muster.app.NativeCreate
+             * @instance
+             */
+            NativeCreate.prototype.autoTranslation = null;
 
             /**
              * NativeCreate deviceId.
@@ -58630,6 +58639,15 @@ export const muster = $root.muster = (() => {
              */
             NativeCreate.prototype.model = "";
 
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(NativeCreate.prototype, "_autoTranslation", {
+                get: $util.oneOfGetter($oneOfFields = ["autoTranslation"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
             /**
              * Creates a new NativeCreate instance using the specified properties.
              * @function create
@@ -58670,6 +58688,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
                 if (message.effort != null && Object.hasOwnProperty.call(message, "effort"))
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.effort);
+                if (message.autoTranslation != null && Object.hasOwnProperty.call(message, "autoTranslation"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.autoTranslation);
                 return writer;
             };
 
@@ -58707,6 +58727,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 7: {
+                            message.autoTranslation = reader.bool();
+                            break;
+                        }
                     case 1: {
                             message.deviceId = reader.string();
                             break;
@@ -59546,12 +59570,177 @@ export const muster = $root.muster = (() => {
             return NewSessionBrowser;
         })();
 
+        app.AutoTranslation = (function() {
+
+            /**
+             * Properties of an AutoTranslation.
+             * @memberof muster.app
+             * @interface IAutoTranslation
+             * @property {boolean|null} [available] AutoTranslation available
+             * @property {boolean|null} [enabled] AutoTranslation enabled
+             * @property {boolean|null} [busy] AutoTranslation busy
+             */
+
+            /**
+             * Constructs a new AutoTranslation.
+             * @memberof muster.app
+             * @classdesc Represents an AutoTranslation.
+             * @implements IAutoTranslation
+             * @constructor
+             * @param {muster.app.IAutoTranslation=} [properties] Properties to set
+             */
+            function AutoTranslation(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AutoTranslation available.
+             * @member {boolean} available
+             * @memberof muster.app.AutoTranslation
+             * @instance
+             */
+            AutoTranslation.prototype.available = false;
+
+            /**
+             * AutoTranslation enabled.
+             * @member {boolean} enabled
+             * @memberof muster.app.AutoTranslation
+             * @instance
+             */
+            AutoTranslation.prototype.enabled = false;
+
+            /**
+             * AutoTranslation busy.
+             * @member {boolean} busy
+             * @memberof muster.app.AutoTranslation
+             * @instance
+             */
+            AutoTranslation.prototype.busy = false;
+
+            /**
+             * Creates a new AutoTranslation instance using the specified properties.
+             * @function create
+             * @memberof muster.app.AutoTranslation
+             * @static
+             * @param {muster.app.IAutoTranslation=} [properties] Properties to set
+             * @returns {muster.app.AutoTranslation} AutoTranslation instance
+             */
+            AutoTranslation.create = function create(properties) {
+                return new AutoTranslation(properties);
+            };
+
+            /**
+             * Encodes the specified AutoTranslation message. Does not implicitly {@link muster.app.AutoTranslation.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.AutoTranslation
+             * @static
+             * @param {muster.app.IAutoTranslation} message AutoTranslation message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AutoTranslation.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.available != null && Object.hasOwnProperty.call(message, "available"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.available);
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.enabled);
+                if (message.busy != null && Object.hasOwnProperty.call(message, "busy"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.busy);
+                return writer;
+            };
+
+            /**
+             * Decodes an AutoTranslation message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.AutoTranslation
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.AutoTranslation} AutoTranslation
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AutoTranslation.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.AutoTranslation();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.available = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.busy = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AutoTranslation
+             * @function getTypeUrl
+             * @memberof muster.app.AutoTranslation
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AutoTranslation.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.AutoTranslation";
+            };
+
+            return AutoTranslation;
+        })();
+
         app.NewSessionView = (function() {
 
             /**
              * Properties of a NewSessionView.
              * @memberof muster.app
              * @interface INewSessionView
+             * @property {muster.app.IAutoTranslation|null} [autoTranslation] NewSessionView autoTranslation
              * @property {Array.<muster.app.INewSessionDevice>|null} [devices] NewSessionView devices
              * @property {string|null} [deviceId] NewSessionView deviceId
              * @property {string|null} [provider] NewSessionView provider
@@ -59589,6 +59778,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * NewSessionView autoTranslation.
+             * @member {muster.app.IAutoTranslation|null|undefined} autoTranslation
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.autoTranslation = null;
 
             /**
              * NewSessionView devices.
@@ -59783,6 +59980,8 @@ export const muster = $root.muster = (() => {
                 if (message.efforts != null && message.efforts.length)
                     for (let i = 0; i < message.efforts.length; ++i)
                         writer.uint32(/* id 16, wireType 2 =*/130).string(message.efforts[i]);
+                if (message.autoTranslation != null && Object.hasOwnProperty.call(message, "autoTranslation"))
+                    $root.muster.app.AutoTranslation.encode(message.autoTranslation, writer.uint32(/* id 17, wireType 2 =*/138).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -59820,6 +60019,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 17: {
+                            message.autoTranslation = $root.muster.app.AutoTranslation.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     case 1: {
                             if (!(message.devices && message.devices.length))
                                 message.devices = [];
@@ -60229,6 +60432,7 @@ export const muster = $root.muster = (() => {
              * Properties of a NewSessionCreate.
              * @memberof muster.app
              * @interface INewSessionCreate
+             * @property {boolean|null} [autoTranslation] NewSessionCreate autoTranslation
              * @property {string|null} [deviceId] NewSessionCreate deviceId
              * @property {string|null} [provider] NewSessionCreate provider
              * @property {string|null} [directory] NewSessionCreate directory
@@ -60252,6 +60456,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * NewSessionCreate autoTranslation.
+             * @member {boolean|null|undefined} autoTranslation
+             * @memberof muster.app.NewSessionCreate
+             * @instance
+             */
+            NewSessionCreate.prototype.autoTranslation = null;
 
             /**
              * NewSessionCreate deviceId.
@@ -60309,6 +60521,15 @@ export const muster = $root.muster = (() => {
              */
             NewSessionCreate.prototype.catboss = false;
 
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(NewSessionCreate.prototype, "_autoTranslation", {
+                get: $util.oneOfGetter($oneOfFields = ["autoTranslation"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
             /**
              * Creates a new NewSessionCreate instance using the specified properties.
              * @function create
@@ -60351,6 +60572,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 6, wireType 0 =*/48).bool(message.catboss);
                 if (message.effort != null && Object.hasOwnProperty.call(message, "effort"))
                     writer.uint32(/* id 7, wireType 2 =*/58).string(message.effort);
+                if (message.autoTranslation != null && Object.hasOwnProperty.call(message, "autoTranslation"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).bool(message.autoTranslation);
                 return writer;
             };
 
@@ -60388,6 +60611,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 8: {
+                            message.autoTranslation = reader.bool();
+                            break;
+                        }
                     case 1: {
                             message.deviceId = reader.string();
                             break;
@@ -77884,6 +78111,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [translationEnabled] ChatView translationEnabled
              * @property {boolean|null} [translating] ChatView translating
              * @property {number|Long|null} [translationRevision] ChatView translationRevision
+             * @property {muster.app.IAutoTranslation|null} [autoTranslation] ChatView autoTranslation
              */
 
             /**
@@ -78364,6 +78592,14 @@ export const muster = $root.muster = (() => {
             ChatView.prototype.translationRevision = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
 
             /**
+             * ChatView autoTranslation.
+             * @member {muster.app.IAutoTranslation|null|undefined} autoTranslation
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.autoTranslation = null;
+
+            /**
              * Creates a new ChatView instance using the specified properties.
              * @function create
              * @memberof muster.app.ChatView
@@ -78511,6 +78747,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 57, wireType 0 =*/456).bool(message.translating);
                 if (message.translationRevision != null && Object.hasOwnProperty.call(message, "translationRevision"))
                     writer.uint32(/* id 58, wireType 0 =*/464).uint64(message.translationRevision);
+                if (message.autoTranslation != null && Object.hasOwnProperty.call(message, "autoTranslation"))
+                    $root.muster.app.AutoTranslation.encode(message.autoTranslation, writer.uint32(/* id 59, wireType 2 =*/474).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -78786,6 +79024,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 58: {
                             message.translationRevision = reader.uint64();
+                            break;
+                        }
+                    case 59: {
+                            message.autoTranslation = $root.muster.app.AutoTranslation.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -94025,6 +94267,7 @@ export const muster = $root.muster = (() => {
              * Properties of a TranslationAction.
              * @memberof muster.app
              * @interface ITranslationAction
+             * @property {boolean|null} [enabled] TranslationAction enabled
              * @property {muster.app.TranslationAction.Action|null} [action] TranslationAction action
              * @property {string|null} [device] TranslationAction device
              * @property {string|null} [session] TranslationAction session
@@ -94047,6 +94290,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * TranslationAction enabled.
+             * @member {boolean} enabled
+             * @memberof muster.app.TranslationAction
+             * @instance
+             */
+            TranslationAction.prototype.enabled = false;
 
             /**
              * TranslationAction action.
@@ -94136,6 +94387,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.source);
                 if (message.english != null && Object.hasOwnProperty.call(message, "english"))
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.english);
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.enabled);
                 return writer;
             };
 
@@ -94173,6 +94426,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 7: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
                     case 1: {
                             message.action = reader.int32();
                             break;
@@ -94232,12 +94489,14 @@ export const muster = $root.muster = (() => {
              * @property {number} ADD_TERM=0 ADD_TERM value
              * @property {number} SPEAK=1 SPEAK value
              * @property {number} RETRY=2 RETRY value
+             * @property {number} SET_ENABLED=3 SET_ENABLED value
              */
             TranslationAction.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
                 values[valuesById[0] = "ADD_TERM"] = 0;
                 values[valuesById[1] = "SPEAK"] = 1;
                 values[valuesById[2] = "RETRY"] = 2;
+                values[valuesById[3] = "SET_ENABLED"] = 3;
                 return values;
             })();
 

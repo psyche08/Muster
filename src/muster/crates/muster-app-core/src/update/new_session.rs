@@ -390,6 +390,7 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
         app::NewSessionBrowser::default()
     };
     app::NewSessionView {
+        auto_translation: translation::switch(state, &provider, None),
         place_kind: place_kind(&provider).into(),
         places: if current {
             state.new_session.places.clone()
@@ -615,6 +616,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
                 provider: target.into(),
                 directory,
                 prompt: c.prompt,
+                auto_translation: c.auto_translation,
                 model: choice.into(),
                 effort: effort.to_owned(),
             },
@@ -635,6 +637,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
                 catboss_model,
                 model,
             },
+            c.auto_translation,
         );
     }
 }

@@ -1,6 +1,54 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Auto-translate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-translate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动翻译"
+          }
+        }
+      }
+    },
+    "Choose a translation gateway and model in Settings → General." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a translation gateway and model in Settings → General."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在“设置 → 通用”中选择翻译网关和模型。"
+          }
+        }
+      }
+    },
+    "Translate Chinese messages to English before sending and show English translations of replies in this session." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate Chinese messages to English before sending and show English translations of replies in this session."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送前将中文消息译为英文，在本会话中显示回复的英文译文。"
+          }
+        }
+      }
+    },
     "AX Agent can read and control background apps. It sends window titles, labels and field values to the selected gateway. The daemon keeps the API key in Keychain." : {
       "localizations" : {
         "en" : {

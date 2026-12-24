@@ -232,6 +232,16 @@ English alongside the source, separate from provider history, actions and
 attachments. Only an explicit read-aloud action calls TTS. Selected
 source phrases can update the device glossary.
 
+The Apple new-session form and the conversation expose Auto-translate.
+Shared Rust stores a local preference per network, device, provider and
+session. A configured translator defaults on for Codex and Claude desktop
+sessions. Their native CLI sessions require explicit opt-in because their
+transcripts were previously excluded. A disabled switch drops pending
+translation results, local translated rows and context. The switch remains
+visible but unavailable without a translation gateway. A first prompt has
+no session yet. Use an empty translation history and attach the first pair
+only to the confirmed session ID ([ADR 0007](0007-native-desktop-sessions.md)).
+
 Both translation paths use ordered source segments. The model receives
 source, terminology and history as JSON data. The daemon rejects malformed,
 truncated or tool responses, missing segments and dropped numeric tokens.
@@ -409,6 +419,10 @@ to keep live updates responsive.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-24. Add per-conversation control so the user can opt in or
+  out before the first send. Test preference isolation, pending prompt
+  cancellation and first-message failure in the shared reducer.
 
 - 2026-12-24. Guard against partial translations and following the prompt
   instead of translating it. Verify with strict segment tests, a loopback

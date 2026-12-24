@@ -2,6 +2,46 @@
 import MusterCore
 import SwiftUI
 
+struct AutoTranslationToggle: View {
+    let status: Muster_App_AutoTranslation
+    @Binding var enabled: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Auto-translate", isOn: $enabled)
+                .toggleStyle(.switch)
+                .disabled(!status.available || status.busy)
+                .accessibilityIdentifier("auto-translation")
+            if !status.available && !status.busy {
+                Text("Choose a translation gateway and model in Settings → General.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct ChatTranslationToggle: View {
+    let core: MusterCore
+    let chat: Muster_App_ChatView
+
+    var body: some View {
+        if chat.hasAutoTranslation {
+            AutoTranslationToggle(status: chat.autoTranslation, enabled: Binding(
+                get: { chat.autoTranslation.enabled },
+                set: { enabled in
+                    core.send(.translationAction(.with {
+                        $0.action = .setEnabled
+                        $0.device = chat.deviceID
+                        $0.session = chat.session.id
+                        $0.enabled = enabled
+                    }))
+                }
+            ))
+            .controlSize(.small)
+        }
+    }
+}
+
 /// A local form. Only the config returned by the core is ever used for calls.
 struct GatewaySettings: View {
     let core: MusterCore

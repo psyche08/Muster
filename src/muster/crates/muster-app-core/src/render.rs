@@ -510,6 +510,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             }),
             has_earlier: chat.has_earlier || chat.history_start_index() > 0,
             has_newer: chat.history_end_index() < chat.messages.len(),
+            auto_translation: crate::update::translation::chat_switch(state, chat),
             translation_enabled: crate::update::translation::enabled(state, chat),
             translating: crate::update::translation::translating(state, chat),
             translation_revision: state.translation.revision,

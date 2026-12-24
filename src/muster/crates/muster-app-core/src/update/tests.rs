@@ -4238,6 +4238,7 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         provider: "codex".into(),
         directory: " /srv/example ".into(),
         prompt: "Synthetic first message".into(),
+        auto_translation: None,
         model: String::new(),
         effort: String::new(),
     };
