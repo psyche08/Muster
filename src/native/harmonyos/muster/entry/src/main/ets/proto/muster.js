@@ -51424,6 +51424,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [text] LlmRequest text
              * @property {Array.<muster.v1.ITranslationPair>|null} [context] LlmRequest context
              * @property {muster.v1.ITranscribeRequest|null} [recording] LlmRequest recording
+             * @property {string|null} [provider] LlmRequest provider
              */
 
             /**
@@ -51500,6 +51501,14 @@ export const muster = $root.muster = (() => {
             LlmRequest.prototype.recording = null;
 
             /**
+             * LlmRequest provider.
+             * @member {string} provider
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.provider = "";
+
+            /**
              * Creates a new LlmRequest instance using the specified properties.
              * @function create
              * @memberof muster.v1.LlmRequest
@@ -51543,6 +51552,8 @@ export const muster = $root.muster = (() => {
                         $root.muster.v1.TranslationPair.encode(message.context[i], writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
                 if (message.recording != null && Object.hasOwnProperty.call(message, "recording"))
                     $root.muster.v1.TranscribeRequest.encode(message.recording, writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                if (message.provider != null && Object.hasOwnProperty.call(message, "provider"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.provider);
                 return writer;
             };
 
@@ -51637,6 +51648,10 @@ export const muster = $root.muster = (() => {
                             message.recording = $root.muster.v1.TranscribeRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 8: {
+                            message.provider = reader.string();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -51677,6 +51692,7 @@ export const muster = $root.muster = (() => {
              * @property {number} TRANSCRIBE=5 TRANSCRIBE value
              * @property {number} TRANSLATE_DRAFT=6 TRANSLATE_DRAFT value
              * @property {number} TRANSLATE_TO_CHINESE=7 TRANSLATE_TO_CHINESE value
+             * @property {number} SERVICES=8 SERVICES value
              */
             LlmRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -51688,10 +51704,190 @@ export const muster = $root.muster = (() => {
                 values[valuesById[5] = "TRANSCRIBE"] = 5;
                 values[valuesById[6] = "TRANSLATE_DRAFT"] = 6;
                 values[valuesById[7] = "TRANSLATE_TO_CHINESE"] = 7;
+                values[valuesById[8] = "SERVICES"] = 8;
                 return values;
             })();
 
             return LlmRequest;
+        })();
+
+        v1.LlmServices = (function() {
+
+            /**
+             * Properties of a LlmServices.
+             * @memberof muster.v1
+             * @interface ILlmServices
+             * @property {string|null} [revision] LlmServices revision
+             * @property {boolean|null} [translation] LlmServices translation
+             * @property {boolean|null} [asr] LlmServices asr
+             * @property {boolean|null} [tts] LlmServices tts
+             */
+
+            /**
+             * Constructs a new LlmServices.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmServices.
+             * @implements ILlmServices
+             * @constructor
+             * @param {muster.v1.ILlmServices=} [properties] Properties to set
+             */
+            function LlmServices(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmServices revision.
+             * @member {string} revision
+             * @memberof muster.v1.LlmServices
+             * @instance
+             */
+            LlmServices.prototype.revision = "";
+
+            /**
+             * LlmServices translation.
+             * @member {boolean} translation
+             * @memberof muster.v1.LlmServices
+             * @instance
+             */
+            LlmServices.prototype.translation = false;
+
+            /**
+             * LlmServices asr.
+             * @member {boolean} asr
+             * @memberof muster.v1.LlmServices
+             * @instance
+             */
+            LlmServices.prototype.asr = false;
+
+            /**
+             * LlmServices tts.
+             * @member {boolean} tts
+             * @memberof muster.v1.LlmServices
+             * @instance
+             */
+            LlmServices.prototype.tts = false;
+
+            /**
+             * Creates a new LlmServices instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmServices
+             * @static
+             * @param {muster.v1.ILlmServices=} [properties] Properties to set
+             * @returns {muster.v1.LlmServices} LlmServices instance
+             */
+            LlmServices.create = function create(properties) {
+                return new LlmServices(properties);
+            };
+
+            /**
+             * Encodes the specified LlmServices message. Does not implicitly {@link muster.v1.LlmServices.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmServices
+             * @static
+             * @param {muster.v1.ILlmServices} message LlmServices message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmServices.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.revision != null && Object.hasOwnProperty.call(message, "revision"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.revision);
+                if (message.translation != null && Object.hasOwnProperty.call(message, "translation"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.translation);
+                if (message.asr != null && Object.hasOwnProperty.call(message, "asr"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.asr);
+                if (message.tts != null && Object.hasOwnProperty.call(message, "tts"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.tts);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmServices message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmServices
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmServices} LlmServices
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmServices.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmServices();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.revision = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.translation = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.asr = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.tts = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmServices
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmServices
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmServices.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmServices";
+            };
+
+            return LlmServices;
         })();
 
         v1.LlmReply = (function() {
@@ -51700,6 +51896,7 @@ export const muster = $root.muster = (() => {
              * Properties of a LlmReply.
              * @memberof muster.v1
              * @interface ILlmReply
+             * @property {muster.v1.ILlmServices|null} [services] LlmReply services
              * @property {muster.v1.ILlmConfig|null} [config] LlmReply config
              * @property {string|null} [text] LlmReply text
              * @property {Uint8Array|null} [audio] LlmReply audio
@@ -51719,6 +51916,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * LlmReply services.
+             * @member {muster.v1.ILlmServices|null|undefined} services
+             * @memberof muster.v1.LlmReply
+             * @instance
+             */
+            LlmReply.prototype.services = null;
 
             /**
              * LlmReply config.
@@ -51778,6 +51983,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.text);
                 if (message.audio != null && Object.hasOwnProperty.call(message, "audio"))
                     writer.uint32(/* id 3, wireType 2 =*/26).bytes(message.audio);
+                if (message.services != null && Object.hasOwnProperty.call(message, "services"))
+                    $root.muster.v1.LlmServices.encode(message.services, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -51815,6 +52022,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 4: {
+                            message.services = $root.muster.v1.LlmServices.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     case 1: {
                             message.config = $root.muster.v1.LlmConfig.decode(reader, reader.uint32(), undefined, long + 1);
                             break;

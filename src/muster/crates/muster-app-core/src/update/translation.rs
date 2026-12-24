@@ -1,4 +1,4 @@
-//! A translator belongs to one host/provider/conversation. Only the local
+//! A translator belongs to one host/provider/conversation. Only the host
 //! gateway sees translation pairs. No history, credentials or translated
 //! replies are written into provider records by the viewer.
 mod prose;
@@ -8,7 +8,9 @@ use v1::{LlmReply, LlmRequest, TranslationPair, llm_request::Action};
 
 #[derive(Default)]
 pub(crate) struct Runtime {
+    // Only the desktop settings editor ever receives a full configuration.
     pub view: app::GatewayView,
+    hosts: std::collections::HashMap<Host, Lookup>,
     sessions: VecDeque<Session>,
     pending: Option<Pending>,
     first_token: Option<String>,
@@ -19,6 +21,7 @@ pub(crate) struct Runtime {
 
 #[derive(Default)]
 struct Session {
+    host: Host,
     id: String,
     history: VecDeque<TranslationPair>,
     rows: VecDeque<Row>,
@@ -45,7 +48,71 @@ struct Pending {
     send: app::AgentSend,
 }
 
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Host {
+    device: String,
+    provider: String,
+    network: Option<String>,
+}
+
+#[derive(Default)]
+struct Lookup {
+    token: Option<String>,
+    services: Option<v1::LlmServices>,
+}
+
+impl Host {
+    pub(super) fn new(state: &State, device: &str, provider: &str) -> Self {
+        Self {
+            device: device.to_owned(),
+            provider: provider.to_owned(),
+            network: state.network.as_ref().map(|n| n.network_id.clone()),
+        }
+    }
+
+    fn local(&self, state: &State) -> bool {
+        !state.embedded && (self.device.is_empty() || self.device == state.self_id)
+    }
+
+    fn services(&self, state: &State) -> Option<v1::LlmServices> {
+        if self.local(state) {
+            state.translation.view.config.as_deref().map(Into::into)
+        } else {
+            state.translation.hosts.get(self)?.services.clone()
+        }
+    }
+
+    fn busy(&self, state: &State) -> bool {
+        if self.local(state) {
+            state.translation.view.busy
+        } else {
+            state
+                .translation
+                .hosts
+                .get(self)
+                .is_some_and(|h| h.token.is_some())
+        }
+    }
+
+    fn supported(&self, state: &State) -> bool {
+        if self.local(state) {
+            state.translation.view.supported
+        } else {
+            state.translation.hosts.contains_key(self)
+        }
+    }
+}
+
+fn chat_host(state: &State) -> Option<Host> {
+    let chat = state.chat.as_ref()?;
+    Some(Host::new(state, &chat.device, &chat.session.provider))
+}
+
 pub(crate) enum Job {
+    Services {
+        host: Host,
+        token: String,
+    },
     Settings {
         term: Option<(String, String)>,
     },
@@ -76,17 +143,58 @@ pub(super) async fn call(client: &Client, request: LlmRequest) -> ResultReply {
     }
 }
 
-fn start(ctx: &Ctx, job: Job, request: LlmRequest) {
-    let client = ctx.backend.local().clone();
+fn start(state: &State, ctx: &Ctx, host: Host, job: Job, mut request: LlmRequest) {
+    let backend = ctx.backend.clone();
+    let local = state.self_id.clone();
+    request.provider = host.provider;
     spawn(ctx, async move {
-        let result = match request.action() {
-            Action::TranslateDraft | Action::TranslateToChinese => {
-                translate(&client, request).await
+        let result = async {
+            let client = backend.client_for(&host.device, &local).await?;
+            match request.action() {
+                Action::TranslateDraft | Action::TranslateToChinese => {
+                    translate(&client, request).await
+                }
+                _ => call(&client, request).await,
             }
-            _ => call(&client, request).await,
-        };
+        }
+        .await;
         Msg::Gateway(job, result)
     });
+}
+
+/// Recheck when opening a conversation or changing the new session target.
+/// A stale reply can update neither another host nor a later lookup.
+pub(super) fn refresh(state: &mut State, ctx: &Ctx, device: &str, provider: &str) {
+    if !cfg!(any(target_os = "macos", target_os = "ios"))
+        || !supported(provider)
+        || device.is_empty()
+    {
+        return;
+    }
+    let host = Host::new(state, device, provider);
+    if host.local(state) {
+        if state.translation.view.config.is_none() {
+            configure(state, ctx, None, None);
+        }
+        return;
+    }
+    if host.device == state.self_id {
+        return;
+    }
+    let token = state.op_id();
+    let hosts = &mut state.translation.hosts;
+    hosts.retain(|h, _| h.network == host.network);
+    hosts.entry(host.clone()).or_default().token = Some(token.clone());
+    start(
+        state,
+        ctx,
+        host.clone(),
+        Job::Services { host, token },
+        LlmRequest {
+            action: Action::Services as i32,
+            ..Default::default()
+        },
+    );
 }
 
 async fn translate(client: &Client, mut request: LlmRequest) -> ResultReply {
@@ -112,7 +220,7 @@ pub(super) fn configure(
     edit: Option<app::GatewaySettings>,
     term: Option<(String, String)>,
 ) {
-    if !cfg!(any(target_os = "macos", target_os = "ios")) {
+    if state.embedded || !cfg!(target_os = "macos") {
         return;
     }
     let view = &mut state.translation.view;
@@ -134,17 +242,25 @@ pub(super) fn configure(
             ..Default::default()
         },
     };
-    start(ctx, Job::Settings { term }, request);
+    let client = ctx.backend.local().clone();
+    spawn(ctx, async move {
+        Msg::Gateway(Job::Settings { term }, call(&client, request).await)
+    });
 }
 
-pub(crate) fn config(state: &State) -> Option<&v1::LlmConfig> {
-    state.translation.view.config.as_deref()
+/// Once a conversation uses host routing, an absent ASR route or
+/// failed probe must not send audio to a standalone viewer endpoint.
+pub(super) fn host_routed(state: &State) -> bool {
+    chat_host(state).is_some_and(|host| state.translation.hosts.contains_key(&host))
 }
 
 pub(super) fn asr(state: &State) -> Option<String> {
-    config(state)
-        .filter(|c| !c.asr_gateway.is_empty())
-        .map(|c| c.revision.clone())
+    let host = chat_host(state)?;
+    host.services(state).filter(|c| c.asr).map(|c| c.revision)
+}
+
+fn requested(provider: &str, choice: Option<bool>) -> bool {
+    choice.unwrap_or(matches!(provider, "codex" | "claude"))
 }
 
 fn supported(provider: &str) -> bool {
@@ -159,18 +275,20 @@ fn eligible(chat: &Chat) -> bool {
 
 pub(crate) fn switch(
     state: &State,
+    device: &str,
     provider: &str,
     choice: Option<bool>,
 ) -> Option<app::AutoTranslation> {
-    if !supported(provider) || !state.translation.view.supported {
+    let host = Host::new(state, device, provider);
+    if !supported(provider) || !host.supported(state) {
         return None;
     }
-    let available = config(state).is_some_and(|c| !c.translation_gateway.is_empty());
+    let available = host.services(state).is_some_and(|c| c.translation);
     Some(app::AutoTranslation {
         available,
         // CLI transcripts were previously excluded. Only opt them in explicitly.
-        enabled: available && choice.unwrap_or(matches!(provider, "codex" | "claude")),
-        busy: state.translation.view.busy,
+        enabled: available && requested(provider, choice),
+        busy: host.busy(state),
     })
 }
 
@@ -178,7 +296,12 @@ pub(crate) fn chat_switch(state: &State, chat: &Chat) -> Option<app::AutoTransla
     if !eligible(chat) {
         return None;
     }
-    switch(state, &chat.session.provider, chat.auto_translation)
+    switch(
+        state,
+        &chat.device,
+        &chat.session.provider,
+        chat.auto_translation,
+    )
 }
 
 pub(crate) fn enabled(state: &State, chat: &Chat) -> bool {
@@ -230,7 +353,8 @@ pub(super) fn created(
         save_choice(state, ctx, &id, choice);
     }
     if let Some(pair) = pair {
-        state.translation.session(&id).draft(None, pair);
+        let host = Host::new(state, device, provider);
+        state.translation.session(&id, &host).draft(None, pair);
     }
 }
 
@@ -240,29 +364,39 @@ pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeC
     state.translation.first_pair = None;
     if !supported(&input.provider)
         || !prose::needed(&input.prompt, true)
-        || input.auto_translation == Some(false)
+        || !requested(&input.provider, input.auto_translation)
     {
         return false;
     }
-    let view = &state.translation.view;
-    let translate =
-        switch(state, &input.provider, input.auto_translation).is_some_and(|v| v.enabled);
+    let host = Host::new(state, &input.device_id, &input.provider);
+    let translate = switch(
+        state,
+        &input.device_id,
+        &input.provider,
+        input.auto_translation,
+    )
+    .is_some_and(|v| v.enabled);
     if input.auto_translation == Some(true) && !translate
-        || view.supported && (view.busy || view.config.is_none())
+        || host.supported(state) && (host.busy(state) || host.services(state).is_none())
     {
         state.agents.native_creating = false;
+        if !host.busy(state) && host.services(state).is_none() {
+            refresh(state, ctx, &host.device, &host.provider);
+        }
         state.toast(t!(voice::TRANSLATION_STOPPED), true);
         return true;
     }
     if !translate {
         return false;
     }
-    let revision = config(state).unwrap().revision.clone();
+    let revision = host.services(state).unwrap().revision;
     let token = state.op_id();
     let network = state.network.as_ref().map(|n| n.network_id.clone());
     state.translation.first_token = Some(token.clone());
     start(
+        state,
         ctx,
+        host,
         Job::First {
             token,
             revision: revision.clone(),
@@ -299,8 +433,8 @@ fn is_han(c: char) -> bool {
     matches!(c,'\u{3400}'..='\u{4dbf}'|'\u{4e00}'..='\u{9fff}'|'\u{f900}'..='\u{faff}'|'\u{20000}'..='\u{323af}')
 }
 
-fn can_speak(c: &v1::LlmConfig) -> bool {
-    cfg!(target_os = "ios") || !c.tts_gateway.is_empty()
+fn can_speak(c: &v1::LlmServices) -> bool {
+    cfg!(target_os = "ios") || c.tts
 }
 
 // Keep digits, separators and whitespace with their surrounding speech.
@@ -342,13 +476,14 @@ fn device_speech(text: &str) -> Option<app::DeviceSpeech> {
 }
 
 impl Runtime {
-    fn session(&mut self, id: &str) -> &mut Session {
+    fn session(&mut self, id: &str, host: &Host) -> &mut Session {
         let entry = self
             .sessions
             .iter()
-            .position(|s| s.id == id)
+            .position(|s| s.id == id && s.host == *host)
             .and_then(|i| self.sessions.remove(i))
             .unwrap_or_else(|| Session {
+                host: host.clone(),
                 id: id.into(),
                 ..Default::default()
             });
@@ -396,7 +531,8 @@ pub(super) fn admitted(state: &mut State, source: &str, english: &str) {
         .rev()
         .find(|m| m.role == "user")
         .map(|m| m.id.clone());
-    state.translation.session(&identity(chat)).draft(
+    let host = Host::new(state, &chat.device, &chat.session.provider);
+    state.translation.session(&identity(chat), &host).draft(
         after,
         TranslationPair {
             source: source.to_owned(),
@@ -424,11 +560,19 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
     if translating(state, chat) {
         return true;
     }
-    if !eligible(chat) || chat.auto_translation == Some(false) || !prose::needed(&send.text, true) {
+    if !eligible(chat)
+        || !requested(&chat.session.provider, chat.auto_translation)
+        || !prose::needed(&send.text, true)
+    {
         return false;
     }
-    let view = &state.translation.view;
-    if view.supported && (view.busy || view.config.is_none()) {
+    let host = Host::new(state, &chat.device, &chat.session.provider);
+    if chat.auto_translation == Some(true) && !enabled(state, chat)
+        || host.supported(state) && (host.busy(state) || host.services(state).is_none())
+    {
+        if !host.busy(state) && host.services(state).is_none() {
+            refresh(state, ctx, &host.device, &host.provider);
+        }
         state.toast(t!(voice::TRANSLATION_STOPPED), true);
         return true;
     }
@@ -437,9 +581,9 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
     }
     let session = identity(chat);
     let draft = chat.draft.clone();
-    let revision = config(state).unwrap().revision.clone();
+    let revision = host.services(state).unwrap().revision;
     let token = state.op_id();
-    let request = state.translation.session(&session).request(
+    let request = state.translation.session(&session, &host).request(
         Action::TranslateDraft,
         revision,
         send.text.clone(),
@@ -451,7 +595,7 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
         draft,
         send: send.clone(),
     });
-    start(ctx, Job::Prompt(token), request);
+    start(state, ctx, host, Job::Prompt(token), request);
     true
 }
 
@@ -474,7 +618,10 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
     {
         state.translation.pending = None;
     }
-    if state.screen != Screen::Chat || !state.foreground || state.translation.view.busy {
+    if state.screen != Screen::Chat
+        || !state.foreground
+        || chat_host(state).is_some_and(|h| h.busy(state))
+    {
         return;
     }
     let Some(chat) = state
@@ -516,15 +663,21 @@ fn dispatch_output(state: &mut State, ctx: &Ctx, id: String, message: String, so
         return;
     }
     let token = state.op_id();
-    let revision = config(state).unwrap().revision.clone();
-    let session = state.translation.session(&id);
+    let Some(host) = chat_host(state) else { return };
+    let Some(route) = host.services(state) else {
+        return;
+    };
+    let revision = route.revision;
+    let session = state.translation.session(&id, &host);
     if session.active.is_some() {
         return;
     }
     session.active = Some(token.clone());
     let request = session.request(Action::TranslateToChinese, revision, source.clone());
     start(
+        state,
         ctx,
+        host,
         Job::Output {
             session: id,
             token,
@@ -550,6 +703,28 @@ impl Pending {
 
 pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply) {
     match job {
+        Job::Services { host, token } => {
+            let current = chat_host(state).as_ref() == Some(&host);
+            let Some(entry) = state.translation.hosts.get_mut(&host) else {
+                return;
+            };
+            if entry.token.as_ref() != Some(&token) {
+                return;
+            }
+            entry.token = None;
+            let next = result.ok().and_then(|r| r.services);
+            if entry.services != next {
+                if entry.services.is_some() {
+                    state.translation.sessions.retain(|s| s.host != host);
+                    if current {
+                        state.translation.pending = None;
+                        state.translation.playing = None;
+                    }
+                }
+                entry.services = next;
+                state.translation.revision += 1;
+            }
+        }
         Job::Settings { term } => {
             let runtime = &mut state.translation;
             runtime.view.busy = false;
@@ -602,10 +777,11 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
             let Some(mut input) = state.agents.native_create_draft.clone() else {
                 return;
             };
+            let host = Host::new(state, &input.device_id, &input.provider);
             if !state.foreground
-                || state.translation.view.busy
+                || host.busy(state)
                 || state.network.as_ref().map(|n| n.network_id.clone()) != network
-                || config(state).is_none_or(|c| c.revision != revision)
+                || host.services(state).is_none_or(|c| c.revision != revision)
             {
                 state.toast(t!(voice::TRANSLATION_STOPPED), true);
                 return;
@@ -634,7 +810,10 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             }
             let p = state.translation.pending.take().unwrap();
-            if !p.current(state) || !state.foreground || state.translation.view.busy {
+            if !p.current(state)
+                || !state.foreground
+                || chat_host(state).is_some_and(|h| h.busy(state))
+            {
                 return;
             }
             let reply = match result {
@@ -721,9 +900,11 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
 }
 
 pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]) {
-    let Some(c) = config(state) else { return };
+    let Some(c) = Host::new(state, &chat.device, &chat.session.provider).services(state) else {
+        return;
+    };
     let translate = enabled(state, chat);
-    let speak = can_speak(c);
+    let speak = can_speak(&c);
     if !translate && !speak {
         return;
     }
@@ -840,7 +1021,8 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
     else {
         return;
     };
-    let Some(mut c) = config(state).cloned() else {
+    let host = Host::new(state, &chat.device, &chat.session.provider);
+    let Some(c) = host.services(state) else {
         return;
     };
     let id = identity(chat);
@@ -872,6 +1054,30 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
         Ok(Intent::AddTerm) if enabled(state, chat) => {
             let reply = !a.message_id.is_empty();
             let target = if reply { &a.chinese } else { &a.english };
+            // A remote correction is an example in this conversation only.
+            // It must never save the viewer's settings or mutate the host.
+            if !host.local(state) {
+                if upsert("", &a.source, target, reply).is_none() {
+                    state.toast(t!(voice::TERM_INVALID), true);
+                    return;
+                }
+                let retry = message.map(|m| (m.id.clone(), m.text.clone()));
+                let session = state.translation.session(&id, &host);
+                session.remember(&TranslationPair {
+                    source: a.source,
+                    english: a.english,
+                    chinese: a.chinese,
+                });
+                session.active = None;
+                state.toast(t!(voice::TERM_ADDED), false);
+                if let Some((message, text)) = retry {
+                    dispatch_output(state, ctx, id, message, text);
+                }
+                return;
+            }
+            let Some(mut c) = state.translation.view.config.as_deref().cloned() else {
+                return;
+            };
             let Some(glossary) = upsert(&c.glossary, &a.source, target, reply) else {
                 state.toast(t!(voice::TERM_INVALID), true);
                 return;
@@ -905,7 +1111,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
                     })
                 })
                 .map_or_else(|| m.text.clone(), |r| r.pair.chinese.clone());
-            if c.tts_gateway.is_empty() {
+            if !c.tts {
                 state.translation.playing = None;
                 if let Some(request) = device_speech(&text) {
                     effect(
@@ -922,7 +1128,9 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
             let token = state.op_id();
             state.translation.playing = Some(token.clone());
             start(
+                state,
                 ctx,
+                host,
                 Job::Speak { session: id, token },
                 LlmRequest {
                     action: Action::Speak as i32,
@@ -967,6 +1175,8 @@ mod tests {
 
     fn configure_test(state: &mut State) {
         state.foreground = true;
+        state.embedded = false;
+        state.self_id = "mac".into();
         state.translation.view.supported = true;
         state.screen = Screen::Chat;
         let c = state.chat.as_mut().unwrap();
@@ -1002,6 +1212,87 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn embedded_viewer_has_no_settings_and_uses_only_the_selected_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure(
+            &mut state,
+            &ctx,
+            Some(app::GatewaySettings {
+                clear: true,
+                ..Default::default()
+            }),
+            None,
+        );
+        assert!(!state.translation.view.supported && !state.translation.view.busy);
+        state.chat.as_mut().unwrap().session.provider = "codex".into();
+        let a = Host::new(&state, "mac", "codex");
+        let b = Host::new(&state, "other", "codex");
+        state.translation.hosts.insert(
+            a.clone(),
+            Lookup {
+                token: Some("new".into()),
+                services: None,
+            },
+        );
+        let status = |token: &str| Job::Services {
+            host: a.clone(),
+            token: token.into(),
+        };
+        let reply = || {
+            Ok(LlmReply {
+                services: Some(v1::LlmServices {
+                    revision: "host-a".into(),
+                    translation: true,
+                    asr: true,
+                    tts: true,
+                }),
+                ..Default::default()
+            })
+        };
+        finish(&mut state, &ctx, status("old"), reply());
+        state.voice_input = v1::VoiceInputStatus {
+            enabled: true,
+            supported: true,
+            key_stored: true,
+            api_format: "openai".into(),
+            ..Default::default()
+        };
+        assert!(a.busy(&state) && asr(&state).is_none());
+        assert!(!super::super::voice::available(&state));
+        let send = app::AgentSend {
+            text: "检查模块".into(),
+            ..Default::default()
+        };
+        assert!(intercept(&mut state, &ctx, &send));
+        state.chat.as_mut().unwrap().session.provider = "codex-cli".into();
+        assert!(!intercept(&mut state, &ctx, &send));
+        state.chat.as_mut().unwrap().session.provider = "codex".into();
+        finish(&mut state, &ctx, status("new"), reply());
+        assert_eq!(asr(&state).as_deref(), Some("host-a"));
+        assert!(super::super::voice::available(&state));
+        assert!(enabled(&state, state.chat.as_ref().unwrap()));
+        assert!(a.services(&state).unwrap().tts && state.translation.view.config.is_none());
+        assert!(switch(&state, "other", "codex", None).is_none());
+        assert!(switch(&state, "mac", "claude", None).is_none());
+        state.translation.session("one", &a);
+        state.translation.session("two", &b);
+        state.chat.as_mut().unwrap().device = "other".into();
+        state.embedded = false;
+        state.translation.view.config = Some(Box::new(v1::LlmConfig {
+            revision: "viewer".into(),
+            asr_gateway: "viewer".into(),
+            ..Default::default()
+        }));
+        assert!(asr(&state).is_none());
+        state.translation.hosts.get_mut(&a).unwrap().token = Some("changed".into());
+        finish(&mut state, &ctx, status("changed"), Err(unexpected()));
+        assert!(a.services(&state).is_none());
+        assert_eq!(state.translation.sessions.len(), 1);
+        assert_eq!(state.translation.sessions[0].id, "two");
+    }
+
+    #[tokio::test]
     async fn switch_is_local_to_the_session_and_disabling_discards_inflight_results() {
         let dir = tempfile::tempdir().unwrap();
         let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
@@ -1010,10 +1301,14 @@ mod tests {
         let device = chat.device.clone();
         let session = chat.session.clone();
         state.chat.as_mut().unwrap().cache_key = agents::history_key(&state, &device, &session.id);
-        assert!(switch(&state, "codex", None).unwrap().enabled);
-        assert!(!switch(&state, "claude-cli", None).unwrap().enabled);
-        assert!(switch(&state, "claude-cli", Some(true)).unwrap().enabled);
-        assert!(switch(&state, "orca-ide", None).is_none());
+        assert!(switch(&state, "mac", "codex", None).unwrap().enabled);
+        assert!(!switch(&state, "mac", "claude-cli", None).unwrap().enabled);
+        assert!(
+            switch(&state, "mac", "claude-cli", Some(true))
+                .unwrap()
+                .enabled
+        );
+        assert!(switch(&state, "mac", "orca-ide", None).is_none());
         let token = send(&mut state, &ctx);
         let toggle = |enabled| app::TranslationAction {
             action: app::translation_action::Action::SetEnabled as i32,
@@ -1033,7 +1328,11 @@ mod tests {
         assert!(enabled(&state, state.chat.as_ref().unwrap()));
         assert_eq!(preference(&state, &ctx, &device, &session), Some(true));
         state.translation.view.config = None;
-        assert!(!switch(&state, "codex", Some(true)).unwrap().available);
+        assert!(
+            !switch(&state, "mac", "codex", Some(true))
+                .unwrap()
+                .available
+        );
     }
 
     #[tokio::test]
@@ -1043,7 +1342,7 @@ mod tests {
         configure_test(&mut state);
         let mut input = app::NativeCreate {
             provider: "codex".into(),
-            device_id: "host".into(),
+            device_id: "mac".into(),
             prompt: "检查模块".into(),
             auto_translation: Some(false),
             ..Default::default()
@@ -1286,14 +1585,14 @@ mod tests {
             "Check the module · 检查模块"
         );
         assert_eq!(
-            state.translation.session(&session).history[0].chinese,
+            state.translation.sessions.front().unwrap().history[0].chinese,
             "检查模块"
         );
-        assert_eq!(state.translation.session(&session).history.len(), 1);
+        assert_eq!(state.translation.sessions.front().unwrap().history.len(), 1);
         state.chat.as_mut().unwrap().device = "another".into();
         let other = identity(state.chat.as_ref().unwrap());
         assert_ne!(session, other);
-        assert!(state.translation.session(&other).history.is_empty());
+        assert!(state.translation.sessions.iter().all(|s| s.id != other));
         state.chat.as_mut().unwrap().session.provider = "orca".into();
         assert!(!enabled(&state, state.chat.as_ref().unwrap()));
     }

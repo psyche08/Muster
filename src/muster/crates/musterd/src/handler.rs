@@ -45,9 +45,9 @@ enum Access {
 impl Access {
     /// Requests that act on the console and so wait out a Locked Use window.
     fn writes_console(&self, request: &Req) -> bool {
-        // The folder picker requires Agent control, but reads only filesystem
-        // metadata and provider registrations. It never drives the console.
-        if matches!(request, Req::DirectoryList(_)) {
+        // Folder listing and fixed host gateway calls need Agent control
+        // but neither drives the console. Sending still has its own check.
+        if matches!(request, Req::DirectoryList(_) | Req::Llm(_)) {
             return false;
         }
         matches!(
@@ -67,6 +67,10 @@ fn access_for(req: &Req) -> Access {
         })
     };
     match req {
+        Req::Llm(r) if crate::llm::remote_use(r) => Access::Need(Permission::Agent {
+            provider: Some(r.provider.clone()),
+            control: true,
+        }),
         Req::Multica(_)
         | Req::MulticaMutation(_)
         | Req::Ax(_)
@@ -5167,6 +5171,54 @@ mod setup_permission_tests {
             Err(Error::Unavailable(detail)) if detail.contains("Accessibility is not granted")
         ));
         daemon.shutdown().await;
+    }
+
+    #[test]
+    fn llm_use_needs_provider_control_but_settings_never_leave_the_host() {
+        use v1::llm_request::Action;
+        let request = |action: Action| v1::LlmRequest {
+            provider: "codex".into(),
+            action: action as i32,
+            ..Default::default()
+        };
+        for action in [
+            Action::Services,
+            Action::TranslateDraft,
+            Action::TranslateToChinese,
+            Action::Speak,
+            Action::Transcribe,
+        ] {
+            let req = Req::Llm(request(action));
+            let access = access_for(&req);
+            assert!(!access.writes_console(&req));
+            assert!(
+                matches!(access, Access::Need(Permission::Agent {provider:Some(p),control:true}) if p=="codex")
+            );
+        }
+        for r in [
+            request(Action::Get),
+            request(Action::Clear),
+            request(Action::Save),
+            request(Action::Translate),
+            v1::LlmRequest {
+                action: 999,
+                ..request(Action::Speak)
+            },
+            v1::LlmRequest {
+                provider: String::new(),
+                ..request(Action::Speak)
+            },
+            v1::LlmRequest {
+                config: Some(Default::default()),
+                ..request(Action::Speak)
+            },
+            v1::LlmRequest {
+                keys: [("client".into(), "ignored".into())].into(),
+                ..request(Action::Speak)
+            },
+        ] {
+            assert!(matches!(access_for(&Req::Llm(r)), Access::LocalOnly));
+        }
     }
 
     #[test]

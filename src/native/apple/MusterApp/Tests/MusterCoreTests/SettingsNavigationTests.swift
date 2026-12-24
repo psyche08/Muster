@@ -18,7 +18,7 @@ final class SettingsNavigationTests: XCTestCase {
         ])
     }
 
-    func testGatewayPageIsSeparateFromGeneralOnMacAndPhone() {
+    func testGatewayPageIsSeparateFromGeneralOnlyWithDesktopSupport() {
         var vm = ViewModel()
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.llmApi))
         vm.gateway.supported = true

@@ -13,7 +13,7 @@ struct AutoTranslationToggle: View {
                 .disabled(!status.available || status.busy)
                 .accessibilityIdentifier("auto-translation")
             if !status.available && !status.busy {
-                Text("Choose a translation gateway and model in Settings → LLM API.")
+                Text("Choose the translation gateway and model on the host computer in Settings → LLM API.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

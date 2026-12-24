@@ -163,7 +163,7 @@ independently.
 
 ### LLM API gateways
 
-In Settings → LLM API on Mac or iPhone, add named API roots and keys
+In Settings → LLM API on the Mac hosting the session, add named API roots and keys
 under API gateways. In Service models choose a gateway and enter a model
 ID separately for each service. Edit the translation glossary on the same
 page, then select Save.
@@ -186,8 +186,16 @@ system needs the corresponding voices. For Mandarin dictation, select the
 device recognizer in Voice input and set Language to `zh`. Leave the ASR
 gateway on Default to use that setting.
 
-The API key is write-only. Roots must use HTTPS or loopback HTTP. Each
-device stores its own settings. A gateway sees the data needed by its
+iPhone and iPad have no LLM API editor. Voice input keeps the system
+recognizer and language choice. A previous phone gateway is ignored.
+When controlling a different Mac, the viewer uses that Mac's configured
+translation and speech routes for Codex and Claude. The host checks Agent
+control for the selected provider before returning service availability
+or running a request. It never shares gateway names, keys, models or the
+glossary. Configure the host directly to make persistent changes.
+Remote term corrections stay in the session's recent translation examples.
+
+The API key is write-only. Roots must use HTTPS or loopback HTTP. A gateway sees the data needed by its
 selected services. AX app permissions remain in Integrations. The standalone
 voice and AX tests exercise those standalone settings.
 

@@ -193,6 +193,18 @@ impl v1::Envelope {
     }
 }
 
+/// Remote viewers need only route availability and the opaque settings revision.
+impl From<&v1::LlmConfig> for v1::LlmServices {
+    fn from(config: &v1::LlmConfig) -> Self {
+        Self {
+            revision: config.revision.clone(),
+            translation: !config.translation_gateway.is_empty(),
+            asr: !config.asr_gateway.is_empty(),
+            tts: !config.tts_gateway.is_empty(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

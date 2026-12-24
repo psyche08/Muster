@@ -223,7 +223,7 @@ message Request {
     AgentHandoffRequest agent_handoff = 349;
     AxRequest ax = 350;
     AxAgentRequest ax_agent = 351;
-    LlmRequest llm = 353; // local owner only
+    LlmRequest llm = 353; // local settings, provider-authorized use
     // Ends the OS process serving one session now; the conversation is
     // kept and the next message starts it again (ADR 0008). Answers
     // OpResult: result_id stopped | not_running.
@@ -2778,6 +2778,7 @@ message LlmRequest {
     TRANSLATE_DRAFT = 6;
     // Display only. TRANSLATE remains English for older viewers.
     TRANSLATE_TO_CHINESE = 7;
+    SERVICES = 8; // host capabilities only, never a configuration read
   }
   Action action = 1;
   LlmConfig config = 2;
@@ -2786,8 +2787,16 @@ message LlmRequest {
   string text = 5;
   repeated TranslationPair context = 6;
   TranscribeRequest recording = 7;
+  string provider = 8; // required for remote use under that provider's control grant
+}
+message LlmServices {
+  string revision = 1;
+  bool translation = 2;
+  bool asr = 3;
+  bool tts = 4;
 }
 message LlmReply {
+  LlmServices services = 4;
   LlmConfig config = 1;
   string text = 2;
   bytes audio = 3;

@@ -1,4 +1,4 @@
-//! Local-only LLM gateway (ADR 0010, ADR 0024). The caller cannot choose
+//! Host-owned LLM gateway (ADR 0010, ADR 0024). The caller cannot choose
 //! an upstream path, headers or model for an individual operation.
 use crate::{Daemon, Error, voice};
 use muster_agent::{
@@ -173,9 +173,6 @@ fn secret() -> muster_platform::macos::keychain::Secret {
     )
 }
 
-#[cfg(target_os = "ios")]
-const SERVICE: &str = "dev.linsheng.muster.llm";
-
 async fn read() -> Result<Settings, Error> {
     tokio::task::spawn_blocking(|| {
         let Some(value) = load()? else {
@@ -194,16 +191,7 @@ fn load() -> Result<Option<String>, Error> {
     secret().get(false).map_err(|_| credential())
 }
 
-#[cfg(all(target_os = "ios", not(test)))]
-fn load() -> Result<Option<String>, Error> {
-    match security_framework::passwords::get_generic_password(SERVICE, "api-key") {
-        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| credential()),
-        Err(e) if e.code() == -25300 => Ok(None),
-        Err(_) => Err(credential()),
-    }
-}
-
-#[cfg(any(test, not(any(target_os = "macos", target_os = "ios"))))]
+#[cfg(any(test, not(target_os = "macos")))]
 fn load() -> Result<Option<String>, Error> {
     Ok(None)
 }
@@ -216,19 +204,7 @@ fn write(value: Option<&str>) -> Result<(), Error> {
         None => secret().delete(),
     }
     .map_err(|_| credential());
-    #[cfg(target_os = "ios")]
-    {
-        use security_framework::passwords;
-        match value {
-            Some(s) => passwords::set_generic_password(SERVICE, "api-key", s.as_bytes()),
-            None => match passwords::delete_generic_password(SERVICE, "api-key") {
-                Err(e) if e.code() == -25300 => Ok(()),
-                other => other,
-            },
-        }
-        .map_err(|_| credential())
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = value;
         Err(credential())
@@ -265,6 +241,32 @@ async fn change(daemon: Arc<Daemon>, r: LlmRequest, clear: bool) -> Result<LlmCo
     Ok(config)
 }
 
+/// The receiver chooses all routes. A remote call cannot inspect or
+/// replace settings, submit credentials, or request legacy translation.
+pub(super) fn remote_use(r: &LlmRequest) -> bool {
+    r.config.is_none()
+        && r.keys.is_empty()
+        && matches!(
+            r.provider.as_str(),
+            "codex" | "claude" | "codex-cli" | "claude-cli"
+        )
+        && matches!(
+            Action::try_from(r.action),
+            Ok(Action::Services
+                | Action::TranslateDraft
+                | Action::TranslateToChinese
+                | Action::Transcribe
+                | Action::Speak)
+        )
+}
+
+fn services(config: &LlmConfig) -> LlmReply {
+    LlmReply {
+        services: Some(config.into()),
+        ..Default::default()
+    }
+}
+
 pub(super) async fn request(daemon: &Arc<Daemon>, r: LlmRequest) -> Result<LlmReply, Error> {
     let action = Action::try_from(r.action).map_err(|_| invalid())?;
     if matches!(action, Action::Save | Action::Clear) {
@@ -280,6 +282,9 @@ pub(super) async fn request(daemon: &Arc<Daemon>, r: LlmRequest) -> Result<LlmRe
         let _guard = daemon.ax_agent.settings.lock().await;
         read().await?
     };
+    if action == Action::Services {
+        return Ok(services(&settings.config));
+    }
     if action == Action::Get {
         return Ok(LlmReply {
             config: Some(Box::new(settings.config)),
@@ -380,6 +385,23 @@ mod tests {
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
+
+    #[test]
+    fn services_disclose_only_availability_and_revision() {
+        let config = fixture("https://example.com").config;
+        assert_eq!(
+            services(&config),
+            LlmReply {
+                services: Some(muster_proto::v1::LlmServices {
+                    revision: config.revision,
+                    translation: true,
+                    asr: true,
+                    tts: true,
+                }),
+                ..Default::default()
+            }
+        );
+    }
 
     fn fixture(base: &str) -> Settings {
         let names = ["ax", "translator", "mic", "speaker"];

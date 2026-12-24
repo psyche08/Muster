@@ -187,14 +187,14 @@ replaces".
 ### 7. Settings
 
 - Each native settings surface is grouped into categories: General,
-  LLM API on supported viewers, members, access to this device, network,
+  LLM API on supported desktops, members, access to this device, network,
   this device, shared Macs, displays, integrations and file protection. Signed member permissions sit
   under the named device; the receiving policy sits under this device. The
   editors use the existing Shared Rust intents and daemon authorization,
   keep unedited policy fields, and offer explicit removal of retained
   port grants. (was 0315)
 - LLM API is a dedicated Settings section immediately after General.
-  Only show it when Shared Rust reports gateway support. Keep profiles,
+  Shared Rust exposes it only on the Mac, never on a phone or tablet. Keep profiles,
   service routes and the glossary together so one Save applies the full
   configuration ([ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation)).
 - General starts with the app card: version and short commit from the
@@ -306,6 +306,9 @@ replaces".
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-25. Limit LLM API settings to the host desktop. The shared
+  settings target and navigation tests cover unsupported mobile viewers.
 
 - 2026-12-24. Give LLM API a direct destination on Mac and iPhone so
   gateway and model choices are discoverable without opening General.
