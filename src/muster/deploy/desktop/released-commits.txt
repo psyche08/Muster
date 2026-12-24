@@ -111,3 +111,4 @@
 1.9.7 054b4381fb14bbaf2baeb440923990a65a38f0ca Notarized Apple silicon portables, matching host sources, signed site update and registered-device iOS OTA build 335 (docs/RELEASES.md).
 26.12.13 5bdd073f77e6ed0c4c6c76e362bf26959c3c0dd0 Notarized Apple silicon portables, matching host sources, signed site update and registered-device iOS OTA build 345 (docs/RELEASES.md).
 26.12.24 0b86f87d89021fa098a34a5cd659a9fa49386f20 Withdrawn after distribution. Notarized Apple silicon portables, matching host sources, signed site update, registered-device iOS OTA build 355, signed Android APK and HarmonyOS HAP (docs/RELEASES.md).
+26.12.25 8bf661451e9b5308755cf13bf4ffa17867ed8234 Notarized Apple silicon portables, matching host sources, signed site update and registered-device iOS OTA build 360 (docs/RELEASES.md).
