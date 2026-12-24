@@ -171,9 +171,11 @@ A pre-existing form or URL alone cannot supply the compact-form proof.
 
 A window may take up to 90 s (`WINDOW_STARTUP`) to show its renderer. A
 window qualifies only with no sheet or in-app dialog and exactly one empty
-composer. Before navigation, AX recovery may dismiss the exact, unchanged
-Claude automatic model upgrade notice through its Dismiss button and must
-then verify the window again (ADR 0032). The only open dialog allowed
+composer. Before navigation, AX recovery may dismiss Claude's notices of
+finished changes (an automatic model upgrade, archived sessions) through
+their Dismiss buttons, a whole stack in one creation, and must then verify
+the window again. It presses none of them while any other dialog is open
+(ADR 0032). The only open dialog allowed
 is the verified Codex home project dialog (ADR 0031). On a failed route the AX Agent can request a fresh form read.
 An existing empty search permits only an already visible exact project
 selection, without typing, clearing or dismissing the dialog. Codex keeps

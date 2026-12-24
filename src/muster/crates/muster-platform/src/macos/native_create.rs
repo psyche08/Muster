@@ -920,8 +920,12 @@ fn claude_code_window(tree: &[Element]) -> bool {
         .any(|n| new_page("claude", n) && empty_session_marker(n).unwrap_or(false))
 }
 
+/// How long clearing a stack of notices may take. It can be dozens deep, and
+/// a press can draw the ones behind it anew, so it is read again and again.
+const NOTICES_CLEARED: Duration = Duration::from_secs(20);
+
 #[derive(PartialEq)]
-struct UpgradeNotice {
+struct FinishedNotice {
     dialog: Element,
     title: String,
     dismiss: Element,
@@ -938,18 +942,8 @@ fn notice_buttons<T>(buttons: &[T], title: impl Fn(&T) -> Option<String>) -> Opt
     }
 }
 
-fn upgrade_notice(
-    guard: &Guard,
-    window: &Element,
-    tree: &[Element],
-) -> Result<Option<UpgradeNotice>, Error> {
+fn finished_notice(dialog: &Element) -> Result<Option<FinishedNotice>, Error> {
     use muster_agent::desktop_chat::ChatApp;
-    if !draft_free_window(guard.profile, window, tree) || !claude_code_window(tree) {
-        return Ok(None);
-    }
-    let Some(dialog) = single(tree.iter().filter(|n| is_dialog(n)))? else {
-        return Ok(None);
-    };
     if dialog.role() != "AXGroup"
         || dialog.string("AXSubrole").as_deref() != Some("AXApplicationDialog")
     {
@@ -961,15 +955,15 @@ fn upgrade_notice(
     let Some((undo, dismiss)) = notice_buttons(&buttons, |n| n.string("AXTitle")) else {
         return Ok(None);
     };
-    if items.len() != 6
+    let groups = items.iter().filter(|n| n.role() == "AXGroup").count();
+    if !muster_agent::native_runtime::claude_notice_layout(items.len(), groups)
         || !items
             .iter()
             .any(|n| n.role() == "AXHeading" && n.string("AXTitle").as_ref() == Some(&title))
         || !items
             .iter()
             .any(|n| n.role() == "AXStaticText" && n.string("AXValue").as_ref() == Some(&title))
-        || items.iter().filter(|n| n.role() == "AXGroup").count() != 2
-        || !muster_agent::native_runtime::claude_upgrade_notice(
+        || !muster_agent::native_runtime::claude_finished_notice(
             &title,
             &[
                 &undo.string("AXTitle").unwrap_or_default(),
@@ -981,50 +975,80 @@ fn upgrade_notice(
     {
         return Ok(None);
     }
-    Ok(Some(UpgradeNotice {
+    Ok(Some(FinishedNotice {
         dialog: dialog.clone(),
         title,
         dismiss: (*dismiss).clone(),
     }))
 }
 
-async fn recover_claude_notice(
+/// Every dialog of an idle, draft-free Code window, when each one is a notice
+/// of a finished change. One other dialog among them and there are none.
+fn finished_notices(
+    profile: &App,
+    window: &Element,
+    tree: &[Element],
+) -> Result<Option<Vec<FinishedNotice>>, Error> {
+    if !draft_free_window(profile, window, tree) || !claude_code_window(tree) {
+        return Ok(None);
+    }
+    let notices = tree
+        .iter()
+        .filter(|n| is_dialog(n))
+        .map(finished_notice)
+        .collect::<Result<Option<Vec<_>>, _>>()?;
+    Ok(notices.filter(|n| !n.is_empty()))
+}
+
+async fn recover_claude_notices(
     guard: &Guard,
     root: &Element,
     window: &Element,
     tree: &[Element],
 ) -> Result<bool, Error> {
-    let Some(notice) = upgrade_notice(guard, window, tree)? else {
+    if finished_notices(guard.profile, window, tree)?.is_none() {
         return Ok(false);
-    };
+    }
     let Some(tool) =
         muster_agent::ax_recovery::creation(guard.profile.provider(), tree.len()).await
     else {
         return Ok(false);
     };
-    guard.check()?;
-    if windows(root).as_slice() != std::slice::from_ref(window)
-        || upgrade_notice(guard, window, &nodes(window)?)?.as_ref() != Some(&notice)
-    {
-        return Err(conflict("Claude model notice changed during recovery"));
-    }
-    guard.press(&notice.dismiss)?;
-    log::info!("Native creation recovery tool={tool:?} claude_notice_pressed=true");
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
+    let deadline = Instant::now() + NOTICES_CLEARED;
+    let mut pressed = 0;
+    while Instant::now() < deadline {
         guard.check()?;
         if windows(root).as_slice() != std::slice::from_ref(window) {
             return Err(conflict("Claude window changed during recovery"));
         }
         let fresh = nodes(window)?;
         if !has_dialog(&fresh) {
+            log::info!("Native creation recovery tool={tool:?} claude_notices_pressed={pressed}");
             return Ok(true);
         }
-        if Instant::now() >= deadline || !fresh.contains(&notice.dialog) {
-            return Err(conflict("Claude window still has a dialog"));
+        let notices = finished_notices(guard.profile, window, &fresh)?
+            .ok_or_else(|| conflict("Claude notices changed during recovery"))?;
+        for notice in &notices {
+            if Instant::now() >= deadline {
+                break;
+            }
+            // An earlier press can take a notice away or draw it anew; the
+            // next round reads what is left.
+            if window.contains(&notice.dialog)
+                && finished_notice(&notice.dialog).ok().flatten().as_ref() == Some(notice)
+            {
+                guard.press(&notice.dismiss)?;
+                pressed += 1;
+            }
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Notices leave with an animation.
+        let settled = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < settled && has_dialog(&nodes(window)?) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            guard.check()?;
+        }
     }
+    Err(conflict("Claude window still has a dialog"))
 }
 
 /// A window whose empty form already shows the directory, or else the
@@ -1327,7 +1351,7 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                 let tree = nodes(window)?;
                 if profile.controls().pages.code == Some(CodePage::DesktopId)
                     && has_dialog(&tree)
-                    && recover_claude_notice(&guard, &root, window, &tree).await?
+                    && recover_claude_notices(&guard, &root, window, &tree).await?
                 {
                     let target = ready_background_window(&root, &guard, provider, cwd, true)?
                         .filter(|t| &t.window == window)
@@ -1943,6 +1967,32 @@ mod route_tests {
         assert_eq!(resolve(&["Dismiss", "Dismiss"]), None);
         assert_eq!(resolve(&["Continue", "Dismiss"]), None);
         assert_eq!(resolve(&["Undo", "Dismiss", "Other"]), None);
+    }
+
+    #[test]
+    #[ignore = "reads the running Claude app"]
+    fn live_claude_notices_are_all_recognized() {
+        let profile = muster_agent::profile::app("claude").unwrap();
+        let pid = native_app::app_pids(profile)[0];
+        for window in windows(&Element::application(pid)) {
+            let tree = nodes(&window).unwrap();
+            let dialogs: Vec<_> = tree.iter().filter(|n| is_dialog(n)).collect();
+            let known = dialogs
+                .iter()
+                .filter(|d| finished_notice(d).unwrap().is_some())
+                .count();
+            let started = Instant::now();
+            let clearable = finished_notices(profile, &window, &tree).unwrap();
+            println!(
+                "elements={} dialogs={} known={known} clearable={:?} draft_free={} read_ms={}",
+                tree.len(),
+                dialogs.len(),
+                clearable.map(|n| n.len()),
+                draft_free_window(profile, &window, &tree),
+                started.elapsed().as_millis()
+            );
+            assert_eq!(known, dialogs.len());
+        }
     }
 
     #[test]
