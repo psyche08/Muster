@@ -38,7 +38,7 @@ message Hello {
   RunStamp run = 6;
   uint64 features = 7;            // LOCK = 1 (S10), CLIP = 2 (S11), MOTION_DATAGRAM = 4 (S21); §4.1
 }
-// generation: the admission the source is sending under, 0 when Home or Entering (§4.6)
+// generation: the admission the source is sending under, 0 when Home, paused during Entering (§4.6)
 // echo: the peer's last seq; echo_held_us: microseconds from receiving that seq to
 // queueing this heartbeat, present whenever echo != 0 (ADR 0017). The receiver's
 // RTT is now - sent(echo) - echo_held_us; it takes no sample when the field is absent

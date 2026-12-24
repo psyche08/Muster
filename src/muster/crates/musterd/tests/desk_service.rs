@@ -1326,6 +1326,15 @@ async fn old_peer_slow_admit_is_admitted() {
         StreamRole::Control,
     )
     .await;
+    // The first control heartbeat after Enter must carry the new
+    // generation, even when Admit takes longer than a busy interval.
+    let generation = raw
+        .expect("first heartbeat after Enter", |frame| match frame {
+            F::Heartbeat(beat) => Some(beat.generation),
+            _ => None,
+        })
+        .await;
+    assert_eq!(generation, 1);
     assert_eq!(enter.await.unwrap(), Ok(1));
     a.shutdown().await;
     b.shutdown().await;

@@ -308,7 +308,11 @@ in force.
   `MOTION_DATAGRAM` 4 and datagram tag 0x02 are reserved for a motion
   datagram that is not built (plan slice S21). Motion travels on the input
   stream, coalesced to one event per 4 ms. (was 0421, 0428)
-- Heartbeats every 250 ms while entering or admitted, every 1 s otherwise.
+- Heartbeats every 250 ms while admitted, every 1 s when idle. The source
+  pauses heartbeats on the outgoing link while awaiting an `Enter` reply,
+  for at most the entry timeout. A generation-zero heartbeat queued after
+  `Enter` could be overtaken by admitted input on the separate input stream,
+  ending the new admission. The target's silence and revocation rules stand.
   Each echoes the peer's last `seq` with `echo_held_us`, so the round trip
   is clean; a peer that omits it reads "not measured". An `Enter` times out
   at twice the round trip, between 300 ms and 1 s. While sending, 1 s of
@@ -556,5 +560,8 @@ focus fix of [archived 0501](archive/0501-desk-fixes-and-file-access-policy-prof
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add
-a dated entry here: what changed, why, and how it was verified.
+- 2026-12-24. Bound the source heartbeat pause to the pending entry (§6)
+  to keep a pre-admission heartbeat from releasing a newly admitted seat.
+  The slow-admit test inspects the first heartbeat after `Enter`. The paired
+  fake desktops check that buffered keys arrive in order and subsequent
+  input uses the same generation. Physical input was not exercised.
