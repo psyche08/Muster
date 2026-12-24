@@ -248,6 +248,12 @@ pub(super) fn configure(
     });
 }
 
+/// Once a conversation uses host routing, an absent ASR route or
+/// failed probe must not send audio to a standalone viewer endpoint.
+pub(super) fn host_routed(state: &State) -> bool {
+    chat_host(state).is_some_and(|host| state.translation.hosts.contains_key(&host))
+}
+
 pub(super) fn asr(state: &State) -> Option<String> {
     let host = chat_host(state)?;
     host.services(state).filter(|c| c.asr).map(|c| c.revision)
@@ -1245,7 +1251,15 @@ mod tests {
             })
         };
         finish(&mut state, &ctx, status("old"), reply());
+        state.voice_input = v1::VoiceInputStatus {
+            enabled: true,
+            supported: true,
+            key_stored: true,
+            api_format: "openai".into(),
+            ..Default::default()
+        };
         assert!(a.busy(&state) && asr(&state).is_none());
+        assert!(!super::super::voice::available(&state));
         let send = app::AgentSend {
             text: "检查模块".into(),
             ..Default::default()
@@ -1256,6 +1270,7 @@ mod tests {
         state.chat.as_mut().unwrap().session.provider = "codex".into();
         finish(&mut state, &ctx, status("new"), reply());
         assert_eq!(asr(&state).as_deref(), Some("host-a"));
+        assert!(super::super::voice::available(&state));
         assert!(enabled(&state, state.chat.as_ref().unwrap()));
         assert!(a.services(&state).unwrap().tts && state.translation.view.config.is_none());
         assert!(switch(&state, "other", "codex", None).is_none());

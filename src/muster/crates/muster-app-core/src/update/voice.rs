@@ -111,15 +111,7 @@ pub(crate) fn available(state: &State) -> bool {
     let status = &state.voice_input;
     let ready = match format(state) {
         Some(format) if format.on_device() => rules::ON_DEVICE,
-        // A remote conversation must never submit audio to a viewer's
-        // standalone cloud recognizer when its host route is absent.
-        _ => {
-            status.key_stored
-                && state
-                    .chat
-                    .as_ref()
-                    .is_none_or(|chat| chat.device.is_empty() || chat.device == state.self_id)
-        }
+        _ => status.key_stored && !super::translation::host_routed(state),
     };
     status.supported && status.enabled && ready
 }
