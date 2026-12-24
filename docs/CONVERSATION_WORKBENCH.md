@@ -49,7 +49,9 @@ render the blocks and own only disclosure choices and the viewport.
   window holds at most 1,000 records; the end the reader moved away from is
   dropped. The latest button and an authoritative reset return to the tail.
 - **Work rows.** Recorded reasoning and tool rows show in a turn's work.
-  Reasoning and changed-file summaries start collapsed. A tool row's title is
+  Reasoning, changed-file summaries and activity groups containing shell
+  commands start collapsed. Tap the command count to see the rows.
+  A tool row's title is
   the provider's description, else a short excerpt of its command, path or
   query.
 - **Cards.** Codex questions show where they were asked; their controls
@@ -132,12 +134,30 @@ by an input method is never sent, and Command+Return still sends.
   submitted revision in memory; only a matching Applied or Duplicate receipt
   clears it, and failed or unknown outcomes and newer revisions survive.
 
+### Working and Worked
+
+Apple Settings → General → Appearance has two local choices. Working
+applies to work in progress. Worked applies once a turn finishes, even
+when another turn in the same conversation is running. The choices apply
+to both desktop and CLI conversations and survive a restart.
+
+| Choice | What appears |
+| --- | --- |
+| Show all steps | Work, reasoning and tool groups start open. Individual arguments and output remain available on demand. |
+| Collapse commands (default) | A command count replaces its rows until expanded. Read and search groups without commands remain open. |
+| Final output only | Prompts and final replies remain, along with active status, notices and required actions. Intermediate work, changes and token footers are hidden. |
+
+Changing the display does not remove records. A reader can still toggle
+individual disclosures. Conversation style controls typography and spacing
+independently.
+
 ### LLM API gateways
 
 In Apple Settings → General → LLM API gateway, add named API roots and
 keys. Choose a gateway and enter a model ID separately for each service.
 Several services can select the same profile. Default keeps the existing
-AX or voice settings and leaves translation or TTS off. Select Default
+AX or voice settings and leaves translation off. Default TTS uses system
+voices on iOS and is off on macOS. Select Default
 before removing a profile in use. A blank key retains the saved credential
 only for the same profile and root. A final `/v1` is optional.
 
@@ -146,7 +166,13 @@ only for the same profile and root. A final `/v1` is optional.
 | AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
 | Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in the foreground Codex or Claude conversation |
 | ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
-| TTS | Bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current English translation when complete, otherwise the original. Voice ID defaults to `alloy` |
+| TTS | iOS system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current English translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
+
+On iPhone and iPad, Default reads Chinese in Mandarin and switches to
+an English voice for English words, including within a single reply. The
+system needs the corresponding voices. For Mandarin dictation, select the
+device recognizer in Voice input and set Language to `zh`. Leave the ASR
+gateway on Default to use that setting.
 
 The API key is write-only. Roots must use HTTPS or loopback HTTP. Each
 device stores its own settings. A gateway sees the data needed by its

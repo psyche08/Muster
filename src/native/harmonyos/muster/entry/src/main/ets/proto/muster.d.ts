@@ -20192,6 +20192,9 @@ export namespace muster {
             /** Intent translationAction */
             translationAction?: (muster.app.ITranslationAction|null);
 
+            /** Intent setWorkDisplay */
+            setWorkDisplay?: (muster.app.ISetWorkDisplay|null);
+
             /** Intent voiceTranscribe */
             voiceTranscribe?: (muster.app.IVoiceTranscribe|null);
 
@@ -20496,6 +20499,9 @@ export namespace muster {
             /** Intent translationAction. */
             public translationAction?: (muster.app.ITranslationAction|null);
 
+            /** Intent setWorkDisplay. */
+            public setWorkDisplay?: (muster.app.ISetWorkDisplay|null);
+
             /** Intent voiceTranscribe. */
             public voiceTranscribe?: (muster.app.IVoiceTranscribe|null);
 
@@ -20656,7 +20662,7 @@ export namespace muster {
             public openSettings?: (muster.app.IOpenSettings|null);
 
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"setWorkDisplay"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -27152,6 +27158,9 @@ export namespace muster {
 
             /** Effect transcribeSpeech */
             transcribeSpeech?: (muster.app.ITranscribeSpeech|null);
+
+            /** Effect speakOnDevice */
+            speakOnDevice?: (muster.app.IDeviceSpeech|null);
         }
 
         /** Represents an Effect. */
@@ -27211,8 +27220,11 @@ export namespace muster {
             /** Effect transcribeSpeech. */
             public transcribeSpeech?: (muster.app.ITranscribeSpeech|null);
 
+            /** Effect speakOnDevice. */
+            public speakOnDevice?: (muster.app.IDeviceSpeech|null);
+
             /** Effect ef. */
-            public ef?: ("scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"playSpeech"|"transcribeSpeech");
+            public ef?: ("scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"playSpeech"|"transcribeSpeech"|"speakOnDevice");
 
             /**
              * Creates a new Effect instance using the specified properties.
@@ -27245,6 +27257,119 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DeviceSpeech. */
+        interface IDeviceSpeech {
+
+            /** DeviceSpeech runs */
+            runs?: (muster.app.DeviceSpeech.IRun[]|null);
+        }
+
+        /** Represents a DeviceSpeech. */
+        class DeviceSpeech implements IDeviceSpeech {
+
+            /**
+             * Constructs a new DeviceSpeech.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IDeviceSpeech);
+
+            /** DeviceSpeech runs. */
+            public runs: muster.app.DeviceSpeech.IRun[];
+
+            /**
+             * Creates a new DeviceSpeech instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeviceSpeech instance
+             */
+            public static create(properties?: muster.app.IDeviceSpeech): muster.app.DeviceSpeech;
+
+            /**
+             * Encodes the specified DeviceSpeech message. Does not implicitly {@link muster.app.DeviceSpeech.verify|verify} messages.
+             * @param message DeviceSpeech message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IDeviceSpeech, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeviceSpeech message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeviceSpeech
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.DeviceSpeech;
+
+            /**
+             * Gets the default type url for DeviceSpeech
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace DeviceSpeech {
+
+            /** Properties of a Run. */
+            interface IRun {
+
+                /** Run locale */
+                locale?: (string|null);
+
+                /** Run text */
+                text?: (string|null);
+            }
+
+            /** Represents a Run. */
+            class Run implements IRun {
+
+                /**
+                 * Constructs a new Run.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.app.DeviceSpeech.IRun);
+
+                /** Run locale. */
+                public locale: string;
+
+                /** Run text. */
+                public text: string;
+
+                /**
+                 * Creates a new Run instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns Run instance
+                 */
+                public static create(properties?: muster.app.DeviceSpeech.IRun): muster.app.DeviceSpeech.Run;
+
+                /**
+                 * Encodes the specified Run message. Does not implicitly {@link muster.app.DeviceSpeech.Run.verify|verify} messages.
+                 * @param message Run message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.app.DeviceSpeech.IRun, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes a Run message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns Run
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.DeviceSpeech.Run;
+
+                /**
+                 * Gets the default type url for Run
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
+            }
         }
 
         /** Properties of a TranscribeSpeech. */
@@ -29123,6 +29248,9 @@ export namespace muster {
             /** ViewModel gateway */
             gateway?: (muster.app.IGatewayView|null);
 
+            /** ViewModel workDisplay */
+            workDisplay?: (muster.app.IWorkDisplay|null);
+
             /** ViewModel voiceInput */
             voiceInput?: (muster.v1.IVoiceInputStatus|null);
 
@@ -29291,6 +29419,9 @@ export namespace muster {
 
             /** ViewModel gateway. */
             public gateway?: (muster.app.IGatewayView|null);
+
+            /** ViewModel workDisplay. */
+            public workDisplay?: (muster.app.IWorkDisplay|null);
 
             /** ViewModel voiceInput. */
             public voiceInput?: (muster.v1.IVoiceInputStatus|null);
@@ -36489,6 +36620,132 @@ export namespace muster {
 
             /**
              * Gets the default type url for CopyText
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a WorkDisplay. */
+        interface IWorkDisplay {
+
+            /** WorkDisplay working */
+            working?: (muster.app.WorkDisplay.Style|null);
+
+            /** WorkDisplay worked */
+            worked?: (muster.app.WorkDisplay.Style|null);
+        }
+
+        /** Represents a WorkDisplay. */
+        class WorkDisplay implements IWorkDisplay {
+
+            /**
+             * Constructs a new WorkDisplay.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IWorkDisplay);
+
+            /** WorkDisplay working. */
+            public working: muster.app.WorkDisplay.Style;
+
+            /** WorkDisplay worked. */
+            public worked: muster.app.WorkDisplay.Style;
+
+            /**
+             * Creates a new WorkDisplay instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns WorkDisplay instance
+             */
+            public static create(properties?: muster.app.IWorkDisplay): muster.app.WorkDisplay;
+
+            /**
+             * Encodes the specified WorkDisplay message. Does not implicitly {@link muster.app.WorkDisplay.verify|verify} messages.
+             * @param message WorkDisplay message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IWorkDisplay, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a WorkDisplay message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns WorkDisplay
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.WorkDisplay;
+
+            /**
+             * Gets the default type url for WorkDisplay
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace WorkDisplay {
+
+            /** Style enum. */
+            enum Style {
+                COLLAPSE_COMMANDS = 0,
+                SHOW_ALL = 1,
+                FINAL_ONLY = 2
+            }
+        }
+
+        /** Properties of a SetWorkDisplay. */
+        interface ISetWorkDisplay {
+
+            /** SetWorkDisplay completed */
+            completed?: (boolean|null);
+
+            /** SetWorkDisplay style */
+            style?: (muster.app.WorkDisplay.Style|null);
+        }
+
+        /** Represents a SetWorkDisplay. */
+        class SetWorkDisplay implements ISetWorkDisplay {
+
+            /**
+             * Constructs a new SetWorkDisplay.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.ISetWorkDisplay);
+
+            /** SetWorkDisplay completed. */
+            public completed: boolean;
+
+            /** SetWorkDisplay style. */
+            public style: muster.app.WorkDisplay.Style;
+
+            /**
+             * Creates a new SetWorkDisplay instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns SetWorkDisplay instance
+             */
+            public static create(properties?: muster.app.ISetWorkDisplay): muster.app.SetWorkDisplay;
+
+            /**
+             * Encodes the specified SetWorkDisplay message. Does not implicitly {@link muster.app.SetWorkDisplay.verify|verify} messages.
+             * @param message SetWorkDisplay message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.ISetWorkDisplay, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a SetWorkDisplay message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns SetWorkDisplay
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.SetWorkDisplay;
+
+            /**
+             * Gets the default type url for SetWorkDisplay
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */

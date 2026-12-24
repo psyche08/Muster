@@ -523,7 +523,26 @@ fn effect(state: &mut State, ctx: &Ctx, kind: EffectKind, ef: app::effect::Ef) -
     id
 }
 
+const WORK_DISPLAY: &str = "conversation-work-display";
+
+fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
+    let Ok(style) = app::work_display::Style::try_from(edit.style) else {
+        return;
+    };
+    let mut next = state.work_display;
+    if edit.completed {
+        next.set_worked(style);
+    } else {
+        next.set_working(style);
+    }
+    if ctx.cache.put_durable(WORK_DISPLAY.into(), &next).is_err() {
+        state.toast(t!(timeline::DISPLAY_NOT_SAVED), true);
+    }
+    state.work_display = next;
+}
+
 pub fn init(state: &mut State, ctx: &Ctx) {
+    state.work_display = ctx.cache.get(WORK_DISPLAY).unwrap_or_default();
     activate_network(state, ctx);
     load_basics(state, ctx);
     multica::request(state, ctx, v1::MulticaRequest::default());
@@ -600,6 +619,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
         It::GatewaySettings(edit) => translation::configure(state, ctx, Some(edit), None),
         It::TranslationAction(action) => translation::action(state, ctx, action),
+        It::SetWorkDisplay(edit) => set_work_display(state, ctx, edit),
         It::VoiceInput(request) => voice::request(state, ctx, request),
         It::VoiceTranscribe(t) => voice::transcribe(state, ctx, t),
         It::Refresh(_) => intent_refresh(state, ctx),

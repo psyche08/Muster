@@ -112,9 +112,14 @@ fn window_range(
     let mut out = Vec::new();
     let mut activity = Vec::new();
     let mut activity_first = None;
-    let last_boundary = messages.iter().rposition(|m| m.kind == "turn_status");
+    let last_boundary = messages
+        .iter()
+        .rposition(|m| m.kind == "turn_status" || outline::ends_turn(m));
+    let last_prompt = messages.iter().rposition(outline::starts_turn);
     for (index, message) in messages.iter().enumerate() {
-        let completed = !running || last_boundary.is_some_and(|end| index <= end);
+        let completed = !running
+            || last_boundary.is_some_and(|end| index <= end)
+            || last_prompt.is_some_and(|start| index < start);
         if matches!(message.kind.as_str(), "tool_call" | "tool_result")
             && message.tool_name != "diff"
         {
@@ -124,7 +129,12 @@ fn window_range(
             }
             continue;
         }
-        flush(&mut activity, activity_first.take(), completed, &mut out);
+        flush(
+            &mut activity,
+            activity_first.take(),
+            completed || outline::starts_turn(message),
+            &mut out,
+        );
         if message.kind == "turn_summary" {
             // The usage footer of a CLI turn has no text (ADR 0010).
             if (start..end).contains(&index) {
@@ -231,6 +241,49 @@ fn window_blocks(
         );
     }
     out
+}
+
+/// Only the projected timeline changes. Apply this before the separate live
+/// marker so a hidden Working group never takes its clock or approval with it.
+pub(crate) fn apply_display(blocks: &mut Vec<ChatBlock>, display: muster_proto::app::WorkDisplay) {
+    use muster_proto::app::work_display::Style;
+    fn expand(block: &mut ChatBlock) {
+        if matches!(
+            block.kind.as_str(),
+            "working" | "reasoning" | "activity" | "diff"
+        ) {
+            block.default_expanded = true;
+        }
+        for child in &mut block.children {
+            expand(child);
+        }
+    }
+    blocks.retain_mut(|block| {
+        let style = if block.completed {
+            display.worked()
+        } else {
+            display.working()
+        };
+        match style {
+            Style::CollapseCommands => true,
+            Style::ShowAll => {
+                expand(block);
+                true
+            }
+            Style::FinalOnly => match block.kind.as_str() {
+                "working" | "activity" | "reasoning" | "diff" | "summary" => false,
+                // Desktop intermediate prose is inside Working. CLI also
+                // emits standalone commentary and unlabelled streaming text.
+                "message" => block.message.as_ref().is_none_or(|m| {
+                    m.role != "assistant"
+                        || m.kind == "interaction"
+                        || m.phase == "final_answer"
+                        || (block.completed && m.phase.is_empty())
+                }),
+                _ => true,
+            },
+        }
+    });
 }
 
 /// Historical Worked groups describe completed transcript segments. Keep a
@@ -553,12 +606,13 @@ fn flush(
     out: &mut Vec<ChatBlock>,
 ) {
     if let Some(id) = first.filter(|_| !activity.is_empty()) {
+        let (title, has_commands) = activity_summary(activity);
         out.push(ChatBlock {
             id: format!("activity:{id}"),
             kind: "activity".into(),
             activity_rows: activity_rows(activity, completed),
-            title: activity_title(activity),
-            default_expanded: true,
+            title,
+            default_expanded: !has_commands,
             activity: std::mem::take(activity),
             completed,
             ..Default::default()
@@ -581,10 +635,10 @@ fn tool_category(name: &str) -> &'static str {
     }
 }
 
-fn activity_title(messages: &[AgentMessage]) -> String {
+fn activity_summary(messages: &[AgentMessage]) -> (String, bool) {
     let calls: Vec<_> = messages.iter().filter(|m| m.kind == "tool_call").collect();
     if calls.is_empty() {
-        return t!(timeline::TOOL_OUTPUTS, count = messages.len());
+        return (t!(timeline::TOOL_OUTPUTS, count = messages.len()), false);
     }
     let reads = calls
         .iter()
@@ -613,7 +667,7 @@ fn activity_title(messages: &[AgentMessage]) -> String {
             ));
         }
     }
-    parts.join(" · ")
+    (parts.join(" · "), commands > 0)
 }
 
 fn activity_rows(messages: &[AgentMessage], completed: bool) -> Vec<ChatActivityRow> {
@@ -1366,6 +1420,64 @@ mod tests {
         }
     }
     #[test]
+    fn work_display_applies_independently_and_keeps_answers_and_attention() {
+        use muster_proto::app::{WorkDisplay, work_display::Style::*};
+        let mut cmd = m("cmd", "assistant", "tool_call");
+        cmd.tool_name = "exec_command".into();
+        let mut current = cmd.clone();
+        current.id = "current".into();
+        let mut thought = m("think", "assistant", "text");
+        thought.phase = "reasoning".into();
+        let mut commentary = m("step", "assistant", "text");
+        commentary.phase = "commentary".into();
+        let mut answer = m("answer", "assistant", "text");
+        answer.phase = "final_answer".into();
+        let records = [
+            m("first", "user", "text"),
+            thought,
+            cmd,
+            answer,
+            m("footer", "system", "turn_summary"),
+            m("second", "user", "text"),
+            commentary,
+            current,
+        ];
+        for cli in [false, true] {
+            let raw = for_session(&records, true, cli);
+            for worked in [ShowAll, CollapseCommands, FinalOnly] {
+                for working in [ShowAll, CollapseCommands, FinalOnly] {
+                    let mut view = raw.clone();
+                    apply_display(
+                        &mut view,
+                        WorkDisplay {
+                            worked: worked as i32,
+                            working: working as i32,
+                        },
+                    );
+                    activity_indicator(&mut view, "waiting_approval", "");
+                    assert_eq!(view.last().unwrap().id, SESSION_ACTIVITY);
+                    for id in ["first", "answer", "second"] {
+                        assert!(view.iter().any(|b| b.id == id));
+                    }
+                    let rows: Vec<_> = view
+                        .iter()
+                        .flat_map(|b| std::iter::once(b).chain(&b.children))
+                        .collect();
+                    for (id, style) in [("activity:cmd", worked), ("activity:current", working)] {
+                        let row = rows.iter().find(|b| b.id == id);
+                        assert_eq!(row.is_some(), style != FinalOnly);
+                        if let Some(row) = row {
+                            assert_eq!(row.default_expanded, style == ShowAll);
+                        }
+                    }
+                    assert_eq!(rows.iter().any(|b| b.id == "step"), working != FinalOnly);
+                    assert_eq!(rows.iter().any(|b| b.id == "think"), worked != FinalOnly);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn consecutive_calls_pair_by_provider_id_with_reversed_outputs() {
         let mut a = m("a", "assistant", "tool_call");
         a.tool_call_id = "call-a".into();
@@ -1385,10 +1497,34 @@ mod tests {
         let groups = &view[0].children;
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].title, t!(timeline::COMMANDS, count = 2));
+        assert!(!groups[0].default_expanded);
         assert_eq!(groups[0].activity_rows.len(), 2);
         assert_eq!(groups[0].activity_rows[0].title, "exec_command · pwd");
         assert_eq!(groups[0].activity_rows[0].output, "output a");
         assert_eq!(groups[0].activity_rows[1].output, "output b");
+    }
+
+    #[test]
+    fn commands_start_collapsed_in_live_and_completed_desktop_and_cli_groups() {
+        let mut read = m("read", "assistant", "tool_call");
+        read.tool_name = "read_file".into();
+        let mut command = m("cmd", "assistant", "tool_call");
+        command.tool_name = "functions.Bash".into();
+        for cli in [false, true] {
+            for live in [false, true] {
+                for (messages, expanded) in [
+                    (vec![read.clone()], true),
+                    (vec![command.clone()], false),
+                    (vec![read.clone(), command.clone()], false),
+                ] {
+                    let view = for_session(&messages, live, cli);
+                    let group = if cli { &view[0] } else { &view[0].children[0] };
+                    assert_eq!(group.kind, "activity");
+                    assert_eq!(group.default_expanded, expanded);
+                    assert_eq!(group.activity_rows.len(), messages.len());
+                }
+            }
+        }
     }
 
     #[test]

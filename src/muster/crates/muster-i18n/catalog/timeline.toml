@@ -82,6 +82,10 @@ en = "{count} command"
 zh-Hans = "{count} 条命令"
 note = "{count} is 1."
 
+[display_not_saved]
+en = "Couldn’t save the conversation display setting."
+zh-Hans = "无法保存会话显示设置。"
+
 [commands]
 en = "{count} commands"
 zh-Hans = "{count} 条命令"

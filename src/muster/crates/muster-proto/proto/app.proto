@@ -76,6 +76,7 @@ message Intent {
     muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0010)
     GatewaySettings gateway_settings = 420;
     TranslationAction translation_action = 421;
+    SetWorkDisplay set_work_display = 422;
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
     // The one new-session form (ADR 0020); 342 is the Remote keyboard's.
     NewSessionSelect new_session_select = 343;
@@ -829,11 +830,19 @@ message Effect {
     CopyText copy_text = 16; // macOS: the menu bar and Settings (ADR 0017)
 
     FileGuardEffect file_guard = 320; // macOS only; answered with FileGuardFacts
-    // The composer's recording, recognized by the OS (ADR 0010); macOS and
-    // iOS only, answered with SpeechFacts.
     bytes play_speech = 342;
+    // The composer's recording, recognized by the OS (ADR 0010).
     TranscribeSpeech transcribe_speech = 341;
+    DeviceSpeech speak_on_device = 343; // iOS system voices, no network request
   }
+}
+
+message DeviceSpeech {
+  message Run {
+    string locale = 1;
+    string text = 2;
+  }
+  repeated Run runs = 1;
 }
 
 // Effect.transcribe_speech (ADR 0010): turn one recording into text with the
@@ -1094,6 +1103,7 @@ message ViewModel {
   // from a macOS desktop's musterd. Never carries a session token.
   muster.v1.AxAgentStatus ax_agent = 419;
   GatewayView gateway = 420;
+  WorkDisplay work_display = 422;
   muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0010)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;
@@ -2209,6 +2219,21 @@ message SetDdc {
 // Effect.copy_text: put the text on this Mac's clipboard.
 message CopyText {
   string text = 1;
+}
+
+// Local transcript visibility. Defaults apply until a reader changes them.
+message WorkDisplay {
+  enum Style {
+    COLLAPSE_COMMANDS = 0;
+    SHOW_ALL = 1;
+    FINAL_ONLY = 2;
+  }
+  Style working = 1;
+  Style worked = 2;
+}
+message SetWorkDisplay {
+  bool completed = 1;
+  WorkDisplay.Style style = 2;
 }
 
 message GatewaySettings {

@@ -539,6 +539,7 @@ pub struct State {
     pub ax_agent_gateway_asked: bool,
     pub file_guard: crate::update::file_guard::FileGuard,
     pub translation: crate::update::translation::Runtime,
+    pub work_display: app::WorkDisplay,
     pub voice_input: v1::VoiceInputStatus,
     /// Whether `voice_input` was loaded, and the recordings the shell's
     /// own recognizer is working on (ADR 0010).
@@ -707,6 +708,7 @@ impl State {
             ax_agent_gateway_asked: false,
             file_guard: Default::default(),
             translation: Default::default(),
+            work_display: Default::default(),
             voice_input: v1::VoiceInputStatus::default(),
             voice_runtime: Default::default(),
             agents_errors: BTreeMap::new(),
