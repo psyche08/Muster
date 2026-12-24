@@ -1222,47 +1222,6 @@ pub(super) async fn stop_unlock(job: &mut Option<UnlockJob>) {
     }
 }
 
-#[cfg(test)]
-mod covered_navigation_tests {
-    use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn only_the_admitted_worker_can_navigate_as_covered_while_live() {
-        let live = Arc::new(AtomicBool::new(true));
-        let checked = live.clone();
-        let (entered, worker_ready) = oneshot::channel();
-        let (resume, revoked) = oneshot::channel();
-        let worker = covered_worker(
-            Arc::new(move || checked.load(Ordering::SeqCst)),
-            async move {
-                assert!(navigation_is_covered().unwrap());
-                // A separate request cannot borrow the active worker's lease.
-                assert!(
-                    !tokio::spawn(async { navigation_is_covered().unwrap() })
-                        .await
-                        .unwrap()
-                );
-                entered.send(()).unwrap();
-                revoked.await.unwrap();
-                assert!(navigation_is_covered().is_err());
-                // Nested OS actions still inherit the revocable action check.
-                assert!(
-                    muster_agent::control_guard::spawn_blocking(muster_agent::control_guard::check)
-                        .await
-                        .unwrap()
-                        .is_err()
-                );
-            },
-        );
-        worker_ready.await.unwrap();
-        assert!(!navigation_is_covered().unwrap());
-        live.store(false, Ordering::SeqCst);
-        resume.send(()).unwrap();
-        worker.await.unwrap();
-    }
-}
-
 /// Keeps a cover the gate released on until the OS lock screen shows (ADR
 /// 0004). The probe reads loginwindow through Accessibility, so it runs off
 /// the owner's task, which keeps pulsing the watchdog meanwhile.
@@ -1315,5 +1274,46 @@ impl LockScreenWait {
             );
         }
         holds
+    }
+}
+
+#[cfg(test)]
+mod covered_navigation_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn only_the_admitted_worker_can_navigate_as_covered_while_live() {
+        let live = Arc::new(AtomicBool::new(true));
+        let checked = live.clone();
+        let (entered, worker_ready) = oneshot::channel();
+        let (resume, revoked) = oneshot::channel();
+        let worker = covered_worker(
+            Arc::new(move || checked.load(Ordering::SeqCst)),
+            async move {
+                assert!(navigation_is_covered().unwrap());
+                // A separate request cannot borrow the active worker's lease.
+                assert!(
+                    !tokio::spawn(async { navigation_is_covered().unwrap() })
+                        .await
+                        .unwrap()
+                );
+                entered.send(()).unwrap();
+                revoked.await.unwrap();
+                assert!(navigation_is_covered().is_err());
+                // Nested OS actions still inherit the revocable action check.
+                assert!(
+                    muster_agent::control_guard::spawn_blocking(muster_agent::control_guard::check)
+                        .await
+                        .unwrap()
+                        .is_err()
+                );
+            },
+        );
+        worker_ready.await.unwrap();
+        assert!(!navigation_is_covered().unwrap());
+        live.store(false, Ordering::SeqCst);
+        resume.send(()).unwrap();
+        worker.await.unwrap();
     }
 }
