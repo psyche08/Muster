@@ -209,7 +209,7 @@ struct NewSessionSheet: View {
                         ))
                     } footer: {
                         if form.autoTranslation.available {
-                            Text("Translate Chinese messages to English before sending and show English translations of replies in this session.")
+                            Text("Send Chinese drafts in English. Show each reply paragraph with Chinese underneath. Code and commands stay unchanged.")
                         }
                     }
                 }

@@ -13,6 +13,7 @@ extension EnvironmentValues {
 struct ConversationText: View {
     let text: String
     let parts: [Muster_App_MessagePart]
+    var isUser = false
     @Environment(\.conversationRendering) private var rendering
     var body: some View {
         // Raw text is the whole source; ChatMarkdown draws it verbatim.
@@ -21,7 +22,18 @@ struct ConversationText: View {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                     switch MessagePartDisplay(part, rendering: rendering) {
-                    case .markdown: ChatMarkdown(text: part.text)
+                    case .markdown:
+                        VStack(alignment: .leading, spacing: 5) {
+                            if isUser && !part.chinese.isEmpty {
+                                Text(verbatim: part.chinese).chatFont(.body).textSelection(.enabled)
+                            }
+                            ChatMarkdown(text: part.text)
+                            if !isUser && !part.chinese.isEmpty {
+                                Text(verbatim: part.chinese).chatFont(.body).textSelection(.enabled)
+                                    .padding(.leading, 10)
+                                    .overlay(alignment: .leading) { Capsule().fill(.tint).frame(width: 2) }
+                            }
+                        }
                     case .code: ExecutableCodeCard(part: part)
                     case .diagram: MermaidDiagram(part: part)
                     }

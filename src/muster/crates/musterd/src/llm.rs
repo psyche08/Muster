@@ -298,7 +298,9 @@ async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
     }
     let action = r.action();
     let (root, key) = settings.route(match action {
-        Action::Translate | Action::TranslateDraft => &c.translation_gateway,
+        Action::Translate | Action::TranslateDraft | Action::TranslateToChinese => {
+            &c.translation_gateway
+        }
         Action::Speak => &c.tts_gateway,
         Action::Transcribe => &c.asr_gateway,
         _ => return Err(invalid()),
@@ -324,9 +326,11 @@ async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
         let body = json!({"model":c.tts_model,"voice":if c.voice.is_empty() {"alloy"} else {&c.voice},
                 "input":r.text,"response_format":"mp3"});
         reply.audio = post(root, key, "audio/speech", body, MAX_AUDIO).await?;
-    } else if matches!(action, Action::Translate | Action::TranslateDraft) {
-        reply.text =
-            translation::translate(c, &r, root, key, action == Action::TranslateDraft).await?;
+    } else if matches!(
+        action,
+        Action::Translate | Action::TranslateDraft | Action::TranslateToChinese
+    ) {
+        reply.text = translation::translate(c, &r, root, key).await?;
     } else {
         return Err(invalid());
     }
@@ -483,6 +487,7 @@ mod tests {
             context: vec![TranslationPair {
                 source: "之前".into(),
                 english: "previous".into(),
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -540,6 +545,12 @@ mod tests {
                     r#"{"choices":[{"message":{"content":"{\"segments\":[{\"id\":1,\"text\":\"module\"}]}"},"finish_reason":"stop"}]}"#,
                 ),
                 (
+                    "translator",
+                    "chat/completions",
+                    "language-model",
+                    r#"{"choices":[{"message":{"content":"{\"segments\":[{\"id\":1,\"text\":\"模块已通过检查。\"}]}"},"finish_reason":"stop"}]}"#,
+                ),
+                (
                     "mic",
                     "audio/transcriptions",
                     "recognizer",
@@ -566,6 +577,10 @@ mod tests {
                 if id == "translator" {
                     assert!(request.contains("模块 = module"));
                     assert!(request.contains("previous"));
+                    assert_eq!(
+                        request.contains("Simplified Chinese"),
+                        request.contains("The module passed verification.")
+                    );
                 }
                 if id == "speaker" {
                     assert!(request.contains("sample"));
@@ -599,6 +614,7 @@ mod tests {
             context: vec![TranslationPair {
                 source: "之前".into(),
                 english: "previous".into(),
+                ..Default::default()
             }],
             recording: Some(TranscribeRequest {
                 media_type: "audio/wav".into(),
@@ -613,6 +629,9 @@ mod tests {
             run(&s, request(Action::Translate)).await.unwrap().text,
             "module"
         );
+        let mut output = request(Action::TranslateToChinese);
+        output.text = "The module passed verification.".into();
+        assert_eq!(run(&s, output).await.unwrap().text, "模块已通过检查。");
         assert_eq!(
             run(&s, request(Action::Transcribe)).await.unwrap().text,
             "words"

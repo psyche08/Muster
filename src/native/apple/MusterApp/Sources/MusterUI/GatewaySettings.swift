@@ -89,7 +89,7 @@ struct GatewaySettings: View {
                         #else
                         TextField("Voice ID", text: $draft.voice)
                         #endif
-                        TextField("Glossary · source = English", text: $draft.glossary, axis: .vertical)
+                        TextField("Glossary · Chinese = English", text: $draft.glossary, axis: .vertical)
                             .lineLimit(3...10)
                     }
                     .autocorrectionDisabled()
@@ -118,7 +118,7 @@ struct GatewaySettings: View {
                 }
             } footer: {
                 if expanded {
-                    Text("Select a gateway and model for each service. Choose Default before removing a gateway in use. Each gateway receives the data for its services. Translation sends submitted Chinese drafts, recent translation context, glossary terms and the latest Codex and Claude replies for translation into English. AX sends app content, ASR sends recordings and TTS sends the chosen text.")
+                    Text("Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text.")
                 }
             }
             .onChange(of: view.config, initial: true) { _, config in draft = config; keys = [:] }
@@ -158,18 +158,13 @@ struct TranslatedMessage: View {
         MessageBubble(message: block.message, parts: block.parts)
         if block.canSpeak || block.canAdjust {
             VStack(alignment: .leading, spacing: 6) {
-                if !block.english.isEmpty {
-                    Text(verbatim: block.english).chatFont(.body).textSelection(.enabled)
-                        .padding(.leading, 10)
-                        .overlay(alignment: .leading) { Capsule().fill(.tint).frame(width: 2) }
-                }
                 if !block.translationError.isEmpty {
                     Text(block.translationError).foregroundStyle(.red).chatFont(.caption)
                 }
                 HStack(spacing: 16) {
                     if block.canAdjust {
                         Button("Adjust term") { adjusting = true }
-                        Button("Translate to English") {
+                        Button("Translate to Chinese") {
                             dispatch(.with { $0.action = .retry; $0.messageID = block.message.id })
                         }
                     }
@@ -182,10 +177,10 @@ struct TranslatedMessage: View {
                 .buttonStyle(.borderless).chatFont(.caption)
             }
             .sheet(isPresented: $adjusting) {
-                GlossarySheet(text: block.message.text) { source, english in
+                GlossarySheet(text: block.message.text, reply: true) { source, chinese in
                     dispatch(.with {
                         $0.action = .addTerm; $0.messageID = block.message.id
-                        $0.source = source; $0.english = english
+                        $0.source = source; $0.chinese = chinese
                     })
                 }
             }
@@ -195,10 +190,11 @@ struct TranslatedMessage: View {
 
 struct GlossarySheet: View {
     let text: String
+    var reply = false
     let apply: (String, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var source = ""
-    @State private var english = ""
+    @State private var target = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -207,13 +203,17 @@ struct GlossarySheet: View {
                 .frame(minHeight: 120)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.3)))
             TextField("Source phrase", text: $source)
-            TextField("Preferred English", text: $english)
+            if reply {
+                TextField("Preferred Chinese", text: $target)
+            } else {
+                TextField("Preferred English", text: $target)
+            }
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Save term") { apply(source, english); dismiss() }
+                Button("Save term") { apply(source, target); dismiss() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(source.isEmpty || english.isEmpty)
+                    .disabled(source.isEmpty || target.isEmpty)
             }
         }
         .textFieldStyle(.roundedBorder)

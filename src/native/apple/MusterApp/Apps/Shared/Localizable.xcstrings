@@ -33,18 +33,18 @@
         }
       }
     },
-    "Translate Chinese messages to English before sending and show English translations of replies in this session." : {
+    "Send Chinese drafts in English. Show each reply paragraph with Chinese underneath. Code and commands stay unchanged." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Translate Chinese messages to English before sending and show English translations of replies in this session."
+            "value" : "Send Chinese drafts in English. Show each reply paragraph with Chinese underneath. Code and commands stay unchanged."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "发送前将中文消息译为英文，在本会话中显示回复的英文译文。"
+            "value" : "中文输入译成英文后发送。回复逐段显示原文和中文译文，代码与命令保持原样。"
           }
         }
       }
@@ -609,18 +609,18 @@
         }
       }
     },
-    "Glossary · source = English" : {
+    "Glossary · Chinese = English" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Glossary · source = English"
+            "value" : "Glossary · Chinese = English"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "专业术语表 · 每行填写原词 = 英文"
+            "value" : "专业术语表 · 每行填写中文 = 英文"
           }
         }
       }
@@ -657,18 +657,18 @@
         }
       }
     },
-    "Translate to English" : {
+    "Translate to Chinese" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Translate to English"
+            "value" : "Translate to Chinese"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "翻译为英文"
+            "value" : "翻译为中文"
           }
         }
       }
@@ -721,6 +721,22 @@
         }
       }
     },
+    "Preferred Chinese" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preferred Chinese"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定中文译法"
+          }
+        }
+      }
+    },
     "Preferred English" : {
       "localizations" : {
         "en" : {
@@ -753,18 +769,18 @@
         }
       }
     },
-    "Select a gateway and model for each service. Choose Default before removing a gateway in use. Each gateway receives the data for its services. Translation sends submitted Chinese drafts, recent translation context, glossary terms and the latest Codex and Claude replies for translation into English. AX sends app content, ASR sends recordings and TTS sends the chosen text." : {
+    "Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select a gateway and model for each service. Choose Default before removing a gateway in use. Each gateway receives the data for its services. Translation sends submitted Chinese drafts, recent translation context, glossary terms and the latest Codex and Claude replies for translation into English. AX sends app content, ASR sends recordings and TTS sends the chosen text."
+            "value" : "Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "为每项服务选择网关和模型。移除网关前，请先将使用它的服务切回默认设置。翻译会将提交的中文草稿、近期翻译 context、术语和 Codex 或 Claude 的最新回复发送给所选网关，译为英文。AX 会发送应用内容，ASR 会发送录音，TTS 会发送选定文本。"
+            "value" : "为每项服务选择网关和模型。移除网关前，请先将使用它的服务切回默认设置。翻译网关会收到中文草稿、Codex 和 Claude 的近期回复、近期翻译记录和术语表。中文草稿译为英文，回复译为中文。AX 会发送应用内容，ASR 会发送录音，TTS 会发送选定文本。"
           }
         }
       }

@@ -7408,6 +7408,10 @@ public nonisolated struct Muster_App_MessagePart: Sendable {
   /// nonempty only for complete, executable shell fences
   public var commandID: String = String()
 
+  /// Plain Chinese paragraph. Above the sent English for a local user draft,
+  /// below the original for a reply. Never parsed as commands or links.
+  public var chinese: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9528,6 +9532,9 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
   public var source: String = String()
 
   public var english: String = String()
+
+  /// Preferred translation for a selected reply term.
+  public var chinese: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -20293,7 +20300,7 @@ nonisolated extension Muster_App_SessionTerminalView: SwiftProtobuf.Message, Swi
 
 nonisolated extension Muster_App_MessagePart: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MessagePart"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}text\0\u{1}language\0\u{3}command_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}text\0\u{1}language\0\u{3}command_id\0\u{1}chinese\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20305,6 +20312,7 @@ nonisolated extension Muster_App_MessagePart: SwiftProtobuf.Message, SwiftProtob
       case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.language) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.commandID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.chinese) }()
       default: break
       }
     }
@@ -20323,6 +20331,9 @@ nonisolated extension Muster_App_MessagePart: SwiftProtobuf.Message, SwiftProtob
     if !self.commandID.isEmpty {
       try visitor.visitSingularStringField(value: self.commandID, fieldNumber: 4)
     }
+    if !self.chinese.isEmpty {
+      try visitor.visitSingularStringField(value: self.chinese, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -20331,6 +20342,7 @@ nonisolated extension Muster_App_MessagePart: SwiftProtobuf.Message, SwiftProtob
     if lhs.text != rhs.text {return false}
     if lhs.language != rhs.language {return false}
     if lhs.commandID != rhs.commandID {return false}
+    if lhs.chinese != rhs.chinese {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23777,7 +23789,7 @@ nonisolated extension Muster_App_GatewayView: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TranslationAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{1}device\0\u{1}session\0\u{3}message_id\0\u{1}source\0\u{1}english\0\u{1}enabled\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{1}device\0\u{1}session\0\u{3}message_id\0\u{1}source\0\u{1}english\0\u{1}enabled\0\u{1}chinese\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23792,6 +23804,7 @@ nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, Swift
       case 5: try { try decoder.decodeSingularStringField(value: &self.source) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.english) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.chinese) }()
       default: break
       }
     }
@@ -23819,6 +23832,9 @@ nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, Swift
     if self.enabled != false {
       try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 7)
     }
+    if !self.chinese.isEmpty {
+      try visitor.visitSingularStringField(value: self.chinese, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -23830,6 +23846,7 @@ nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, Swift
     if lhs.messageID != rhs.messageID {return false}
     if lhs.source != rhs.source {return false}
     if lhs.english != rhs.english {return false}
+    if lhs.chinese != rhs.chinese {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -113,6 +113,7 @@ pub fn parts(message: &AgentMessage, allowed: bool) -> Vec<MessagePart> {
             text,
             language,
             command_id,
+            ..Default::default()
         });
         i = end + 1;
     }

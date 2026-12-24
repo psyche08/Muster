@@ -2768,6 +2768,7 @@ message LlmConfig {
 message TranslationPair {
   string source = 1;
   string english = 2;
+  string chinese = 3; // Reply target. Only one target is populated.
 }
 message LlmRequest {
   enum Action {
@@ -2775,6 +2776,8 @@ message LlmRequest {
     // Requires a separate fidelity check before automatic delivery. An old
     // daemon must refuse this operation instead of returning unchecked text.
     TRANSLATE_DRAFT = 6;
+    // Display only. TRANSLATE remains English for older viewers.
+    TRANSLATE_TO_CHINESE = 7;
   }
   Action action = 1;
   LlmConfig config = 2;

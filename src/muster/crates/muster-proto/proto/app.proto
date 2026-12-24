@@ -1569,6 +1569,9 @@ message MessagePart {
   string text = 2;
   string language = 3;
   string command_id = 4; // nonempty only for complete, executable shell fences
+  // Plain Chinese paragraph. Above the sent English for a local user draft,
+  // below the original for a reply. Never parsed as commands or links.
+  string chinese = 5;
 }
 message CodeAction {
   enum Action { PREVIEW = 0; RUN = 1; DISMISS = 2; RETURN = 3; REFRESH = 4; }
@@ -2264,4 +2267,5 @@ message TranslationAction {
   string message_id = 4;
   string source = 5;
   string english = 6;
+  string chinese = 8; // Preferred translation for a selected reply term.
 }

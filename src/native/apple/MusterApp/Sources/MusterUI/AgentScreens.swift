@@ -1315,7 +1315,7 @@ struct MessageBubble: View, Equatable {
                     }
                 }
                 if MessagePartDisplay.usesParts(parts, rendering: rendering) {
-                    ConversationText(text: message.text, parts: parts)
+                    ConversationText(text: message.text, parts: parts, isUser: isUser)
                 } else if isUser {
                     Text(message.text).chatFont(style.body)
                         .foregroundStyle(palette.userText)

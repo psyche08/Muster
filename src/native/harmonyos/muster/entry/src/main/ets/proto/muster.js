@@ -51255,6 +51255,7 @@ export const muster = $root.muster = (() => {
              * @interface ITranslationPair
              * @property {string|null} [source] TranslationPair source
              * @property {string|null} [english] TranslationPair english
+             * @property {string|null} [chinese] TranslationPair chinese
              */
 
             /**
@@ -51289,6 +51290,14 @@ export const muster = $root.muster = (() => {
             TranslationPair.prototype.english = "";
 
             /**
+             * TranslationPair chinese.
+             * @member {string} chinese
+             * @memberof muster.v1.TranslationPair
+             * @instance
+             */
+            TranslationPair.prototype.chinese = "";
+
+            /**
              * Creates a new TranslationPair instance using the specified properties.
              * @function create
              * @memberof muster.v1.TranslationPair
@@ -51320,6 +51329,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.source);
                 if (message.english != null && Object.hasOwnProperty.call(message, "english"))
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.english);
+                if (message.chinese != null && Object.hasOwnProperty.call(message, "chinese"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.chinese);
                 return writer;
             };
 
@@ -51363,6 +51374,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.english = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.chinese = reader.string();
                             break;
                         }
                     default:
@@ -51661,6 +51676,7 @@ export const muster = $root.muster = (() => {
              * @property {number} SPEAK=4 SPEAK value
              * @property {number} TRANSCRIBE=5 TRANSCRIBE value
              * @property {number} TRANSLATE_DRAFT=6 TRANSLATE_DRAFT value
+             * @property {number} TRANSLATE_TO_CHINESE=7 TRANSLATE_TO_CHINESE value
              */
             LlmRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -51671,6 +51687,7 @@ export const muster = $root.muster = (() => {
                 values[valuesById[4] = "SPEAK"] = 4;
                 values[valuesById[5] = "TRANSCRIBE"] = 5;
                 values[valuesById[6] = "TRANSLATE_DRAFT"] = 6;
+                values[valuesById[7] = "TRANSLATE_TO_CHINESE"] = 7;
                 return values;
             })();
 
@@ -84337,6 +84354,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [text] MessagePart text
              * @property {string|null} [language] MessagePart language
              * @property {string|null} [commandId] MessagePart commandId
+             * @property {string|null} [chinese] MessagePart chinese
              */
 
             /**
@@ -84387,6 +84405,14 @@ export const muster = $root.muster = (() => {
             MessagePart.prototype.commandId = "";
 
             /**
+             * MessagePart chinese.
+             * @member {string} chinese
+             * @memberof muster.app.MessagePart
+             * @instance
+             */
+            MessagePart.prototype.chinese = "";
+
+            /**
              * Creates a new MessagePart instance using the specified properties.
              * @function create
              * @memberof muster.app.MessagePart
@@ -84422,6 +84448,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.language);
                 if (message.commandId != null && Object.hasOwnProperty.call(message, "commandId"))
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.commandId);
+                if (message.chinese != null && Object.hasOwnProperty.call(message, "chinese"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.chinese);
                 return writer;
             };
 
@@ -84473,6 +84501,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 4: {
                             message.commandId = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.chinese = reader.string();
                             break;
                         }
                     default:
@@ -95158,6 +95190,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [messageId] TranslationAction messageId
              * @property {string|null} [source] TranslationAction source
              * @property {string|null} [english] TranslationAction english
+             * @property {string|null} [chinese] TranslationAction chinese
              */
 
             /**
@@ -95232,6 +95265,14 @@ export const muster = $root.muster = (() => {
             TranslationAction.prototype.english = "";
 
             /**
+             * TranslationAction chinese.
+             * @member {string} chinese
+             * @memberof muster.app.TranslationAction
+             * @instance
+             */
+            TranslationAction.prototype.chinese = "";
+
+            /**
              * Creates a new TranslationAction instance using the specified properties.
              * @function create
              * @memberof muster.app.TranslationAction
@@ -95273,6 +95314,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.english);
                 if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
                     writer.uint32(/* id 7, wireType 0 =*/56).bool(message.enabled);
+                if (message.chinese != null && Object.hasOwnProperty.call(message, "chinese"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.chinese);
                 return writer;
             };
 
@@ -95336,6 +95379,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 6: {
                             message.english = reader.string();
+                            break;
+                        }
+                    case 8: {
+                            message.chinese = reader.string();
                             break;
                         }
                     default:

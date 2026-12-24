@@ -174,7 +174,7 @@ only for the same profile and root. A final `/v1` is optional.
 | AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
 | Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in the foreground Codex or Claude conversation |
 | ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
-| TTS | iOS system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current English translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
+| TTS | iOS system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
 
 On iPhone and iPad, Default reads Chinese in Mandarin and switches to
 an English voice for English words, including within a single reply. The
@@ -194,14 +194,21 @@ saved on the viewer for that session. Turning it off cancels pending draft
 translation, clears the in-memory translations and leaves original messages
 visible. Requests already received by the gateway cannot be withdrawn.
 
-The translation agent keeps up to six small source/English pairs per
+The translation agent keeps up to six small source/translation pairs per
 conversation, across up to 32 recent conversations in memory. A settings
 change or restart clears this context. The device glossary uses one
-`source = English` entry per line. Use Adjust term from a draft or reply
-to select text and save a preferred translation. Both directions target
-English. Attachments, tools, reasoning, side chats and approvals stay out
-of translation. The composer sends the translation only after success.
-The original draft waits for the normal delivery receipt.
+`Chinese = English` entry per line. Select a Chinese term in a draft to
+set its preferred English or select a term in a reply to set its Chinese.
+Only drafts containing Chinese prose are translated into English before
+sending. Other input goes directly to the provider. The original draft
+waits for the normal delivery receipt. The local viewer shows each
+original Chinese paragraph above the corresponding sent English when it
+can match the user turn. These pairs are in memory only.
+
+Fenced and indented code, recognizable command lines, tools, reasoning,
+attachments, side chats and approvals stay out of translation. Inline
+code is replaced by placeholders and restored locally. Use fences or
+backticks for unusual commands and code fragments.
 
 The gateway translates numbered segments. For a draft, the same model
 checks the candidate against the original and glossary in a separate call.
@@ -210,11 +217,14 @@ calls and may delay sending. If verification fails, the draft remains
 editable and nothing is sent. Review can still miss semantic errors.
 Live display updates use segment checks without the extra review call.
 
-On opening or following the latest turn, the viewer translates non-ASCII
-assistant prose, considering the last 16 prose records. One snapshot is
+On opening or following the latest turn, the viewer detects the language
+of assistant prose and translates it into Simplified Chinese, including
+ASCII English. Each original paragraph appears above its translation.
+Chinese-only paragraphs and unchanged text appear once. Raw mode keeps
+the provider source. The viewer considers the last 16 prose records. One snapshot is
 translated at a time per session. While a response grows, intermediate
 updates coalesce and a translated prefix stays visible. Original text
-remains available on failure. Translate to English requests a fresh
+remains available on failure. Translate to Chinese requests a fresh
 translation of an individual reply, including older pages. Translations
 are plain display text. They cannot supply executable message parts.
 

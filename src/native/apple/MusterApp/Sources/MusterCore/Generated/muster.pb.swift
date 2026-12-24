@@ -11216,6 +11216,9 @@ public nonisolated struct Muster_V1_TranslationPair: Sendable {
 
   public var english: String = String()
 
+  /// Reply target. Only one target is populated.
+  public var chinese: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -11284,6 +11287,9 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
     /// Requires a separate fidelity check before automatic delivery. An old
     /// daemon must refuse this operation instead of returning unchecked text.
     case translateDraft // = 6
+
+    /// Display only. TRANSLATE remains English for older viewers.
+    case translateToChinese // = 7
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -11299,6 +11305,7 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       case 4: self = .speak
       case 5: self = .transcribe
       case 6: self = .translateDraft
+      case 7: self = .translateToChinese
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -11312,6 +11319,7 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       case .speak: return 4
       case .transcribe: return 5
       case .translateDraft: return 6
+      case .translateToChinese: return 7
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -11325,6 +11333,7 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       .speak,
       .transcribe,
       .translateDraft,
+      .translateToChinese,
     ]
 
   }
@@ -28316,7 +28325,7 @@ nonisolated extension Muster_V1_LlmConfig: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Muster_V1_TranslationPair: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TranslationPair"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}source\0\u{1}english\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}source\0\u{1}english\0\u{1}chinese\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -28326,6 +28335,7 @@ nonisolated extension Muster_V1_TranslationPair: SwiftProtobuf.Message, SwiftPro
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.source) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.english) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.chinese) }()
       default: break
       }
     }
@@ -28338,12 +28348,16 @@ nonisolated extension Muster_V1_TranslationPair: SwiftProtobuf.Message, SwiftPro
     if !self.english.isEmpty {
       try visitor.visitSingularStringField(value: self.english, fieldNumber: 2)
     }
+    if !self.chinese.isEmpty {
+      try visitor.visitSingularStringField(value: self.chinese, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_TranslationPair, rhs: Muster_V1_TranslationPair) -> Bool {
     if lhs.source != rhs.source {return false}
     if lhs.english != rhs.english {return false}
+    if lhs.chinese != rhs.chinese {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -28462,7 +28476,7 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
 }
 
 nonisolated extension Muster_V1_LlmRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}CLEAR\0\u{1}TRANSLATE\0\u{1}SPEAK\0\u{1}TRANSCRIBE\0\u{1}TRANSLATE_DRAFT\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}CLEAR\0\u{1}TRANSLATE\0\u{1}SPEAK\0\u{1}TRANSCRIBE\0\u{1}TRANSLATE_DRAFT\0\u{1}TRANSLATE_TO_CHINESE\0")
 }
 
 nonisolated extension Muster_V1_LlmReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

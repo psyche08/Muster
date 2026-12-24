@@ -218,7 +218,7 @@ message is [ADR 0015](0015-terminals.md).
   it to Rust with the next action (`ComposerAction`). Only a matching
   Applied or Duplicate receipt clears a sent draft. (fact document)
 
-### 5a. Gateway routes and English translation
+### 5a. Gateway routes and bilingual translation
 
 The owner can save several named gateways on an Apple device. AX on the
 Mac, translation, ASR and TTS each select a gateway and model independently.
@@ -246,10 +246,23 @@ translation pairs and terminology go to the selected service. On Send,
 translate a draft containing Han characters into English before admitting
 the ordinary send. Preserve the original draft and receipt semantics and
 never fall back to sending the source on translation failure. Discard
-stale results after navigation, draft or configuration changes. Show live
-English alongside the source, separate from provider history, actions and
-attachments. Only an explicit read-aloud action calls TTS. Selected
-source phrases can update the device glossary.
+stale results after navigation, draft or configuration changes. Send
+non-Chinese drafts unchanged. The reply direction has a separate
+`TRANSLATE_TO_CHINESE` operation so the English request of an older
+viewer cannot be mistaken for a Chinese translation. Detect the source
+language and translate assistant prose into Simplified Chinese. Leave
+Chinese-only paragraphs alone.
+
+Pair each paragraph with its translation underneath. Keep the original
+local Chinese draft above the actual English user message when it can
+be matched to that turn. Keep the provider's original reply above the
+Chinese translation. A translation is plain text and cannot create a
+command, link or attachment. Raw mode shows the provider source.
+Shared Rust excludes fenced and indented code and recognizable command
+lines from the translation request and history, and restores inline code
+from ordered placeholders. This preserves command bytes and execution
+handles across language changes. Only an explicit read-aloud action
+calls TTS. Selected phrases update one Chinese = English glossary.
 
 The Apple new-session form and the conversation expose Auto-translate.
 Shared Rust stores a local preference per network, device, provider and
@@ -438,6 +451,12 @@ to keep live updates responsive.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-24. Separate the two translation directions (§5a). English
+  replies were skipped by a non-ASCII filter and other replies were
+  translated into English. Verify actual send text, Chinese paragraph
+  pairing, literal restoration, isolated context and unchanged command
+  handles with gateway, conversation and Apple rendering tests.
 
 - 2026-12-24. Expose the same controls and expandable previews on Android
   and HarmonyOS. Compact groups need their step titles even while folded.
