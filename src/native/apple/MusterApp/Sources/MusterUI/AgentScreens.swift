@@ -544,6 +544,12 @@ struct ChatView: View {
         .environment(\.keyboardDock, layout.flex ? keyboardDock : nil)
         #endif
         .environment(\.executeCode, { core.codeAction(.preview, id: $0) })
+        .environment(\.translationAction, { action in
+            var intent = action
+            intent.device = chat.deviceID
+            intent.session = chat.session.id
+            core.send(.translationAction(intent))
+        })
         .environment(\.loadWork, { core.agentLoadWork($0) })
         .environment(\.openTranscriptImage, { core.openTranscriptImage($0, preview: $1) })
         .sheet(isPresented: Binding(get: { chat.hasCodePreview }, set: { if !$0 { core.codeAction(.dismiss) } })) {
@@ -868,7 +874,7 @@ struct ConversationBlock: View {
             case "summary":
                 TurnChanges(message: block.message) { path in openChange(block.message.id, path) }
                 TurnFooter(message: block.message)
-            default: MessageBubble(message: block.message, parts: block.parts)
+            default: TranslatedMessage(block: block)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1008,7 +1014,7 @@ struct WorkingGroup: View {
             if child.kind == "activity" { ActivityGroup(block: child) }
             else if child.kind == "reasoning" { ReasoningRow(block: child) }
             else if child.kind == "notice" { Text(child.title).chatFont(.caption).foregroundStyle(.secondary) }
-            else { MessageBubble(message: child.message, parts: child.parts) }
+            else { TranslatedMessage(block: child) }
         }
         WorkDetails(block: block)
     }

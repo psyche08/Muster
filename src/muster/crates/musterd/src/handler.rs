@@ -71,6 +71,7 @@ fn access_for(req: &Req) -> Access {
         | Req::MulticaMutation(_)
         | Req::Ax(_)
         | Req::AxAgent(_)
+        | Req::Llm(_)
         | Req::VoiceInput(_)
         | Req::Transcribe(_)
         | Req::AgentScheduler(_)
@@ -1689,6 +1690,7 @@ async fn dispatch(
         }
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
         Req::Ax(r) => Resp::Ax(Box::pin(crate::ax_agent::ax(daemon, r)).await?),
+        Req::Llm(r) => Resp::Llm(Box::pin(crate::llm::request(daemon, r)).await?),
         Req::AxAgent(r) => Resp::AxAgent(Box::pin(crate::ax_agent::request(daemon, r)).await?),
         Req::DirectoryList(r) => Resp::DirectoryList(crate::directories::list(r).await?),
         Req::ReportPrepare(r) => {
@@ -5284,6 +5286,10 @@ mod setup_permission_tests {
     /// serve only the local owner; no member reads, sets or spends them.
     #[test]
     fn voice_input_is_local_only() {
+        assert!(matches!(
+            access_for(&Req::Llm(Default::default())),
+            Access::LocalOnly
+        ));
         assert!(matches!(
             access_for(&Req::VoiceInput(v1::VoiceInputRequest::default())),
             Access::LocalOnly

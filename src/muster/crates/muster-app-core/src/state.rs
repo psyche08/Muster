@@ -397,6 +397,7 @@ pub enum EffectKind {
     /// A recording for the OS's own speech recognizer (ADR 0010); its
     /// chat is in `State::voice_runtime`.
     Speech,
+    Playback,
     /// The HarmonyOS installer link for a newer release (ADR 0021); its
     /// fallback page is in `State::app_update`.
     InstallUpdate,
@@ -536,6 +537,7 @@ pub struct State {
     /// from a local gateway (ADR 0024 §5): it asks at most once.
     pub ax_agent_gateway_asked: bool,
     pub file_guard: crate::update::file_guard::FileGuard,
+    pub translation: crate::update::translation::Runtime,
     pub voice_input: v1::VoiceInputStatus,
     /// Whether `voice_input` was loaded, and the recordings the shell's
     /// own recognizer is working on (ADR 0010).
@@ -703,6 +705,7 @@ impl State {
             ax_agent: v1::AxAgentStatus::default(),
             ax_agent_gateway_asked: false,
             file_guard: Default::default(),
+            translation: Default::default(),
             voice_input: v1::VoiceInputStatus::default(),
             voice_runtime: Default::default(),
             agents_errors: BTreeMap::new(),

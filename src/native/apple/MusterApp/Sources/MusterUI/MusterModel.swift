@@ -3,6 +3,7 @@
 // performs effects and forwards intents; it holds no state of its own
 // beyond what an effect needs to finish.
 #if canImport(SwiftUI)
+import AVFoundation
 import Foundation
 import MusterCore
 import SwiftUI
@@ -47,6 +48,7 @@ public enum DesktopGate: Equatable {
 
 @MainActor
 public final class MusterModel: ObservableObject {
+    private var speechPlayer: AVAudioPlayer?
     private var appliedDiagnosticMarker = ""
     @Published public private(set) var vm = ViewModel()
     @Published public private(set) var started = false
@@ -402,6 +404,10 @@ public final class MusterModel: ObservableObject {
             // (ADR 0017).
             copyToPasteboard(copy.text)
             core.answer(effect: id, ok: true)
+        case .playSpeech(let data):
+            speechPlayer?.stop()
+            speechPlayer = try? AVAudioPlayer(data: data)
+            core.answer(effect: id, ok: speechPlayer?.play() == true)
         case .transcribeSpeech(let request):
             // The composer's recording, recognized on this device (ADR 0010);
             // Rust words whatever the facts say.

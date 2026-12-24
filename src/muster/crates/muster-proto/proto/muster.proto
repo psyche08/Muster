@@ -223,6 +223,7 @@ message Request {
     AgentHandoffRequest agent_handoff = 349;
     AxRequest ax = 350;
     AxAgentRequest ax_agent = 351;
+    LlmRequest llm = 353; // local owner only
     // Ends the OS process serving one session now; the conversation is
     // kept and the next message starts it again (ADR 0008). Answers
     // OpResult: result_id stopped | not_running.
@@ -380,6 +381,7 @@ message Response {
     AgentHandoff agent_handoff = 349;
     AxReply ax = 350;
     AxAgentStatus ax_agent = 351;
+    LlmReply llm = 353;
   }
 }
 
@@ -2728,4 +2730,45 @@ message AgentHandoffRequest {
 message AgentHandoff {
   string text = 1;
   string anchor = 2; // last visible message of the reading page
+}
+
+// Local gateway (ADR 0010). Empty route ids keep the original service.
+message LlmGateway {
+  string id = 1;
+  string name = 2;
+  string base_url = 3;
+}
+message LlmConfig {
+  repeated LlmGateway gateways = 1;
+  string ax_model = 2;
+  bool ax_api_key_header = 3;
+  string translation_model = 4;
+  string asr_model = 5;
+  string tts_model = 6;
+  string voice = 7;
+  string glossary = 8; // one source = English term per line
+  string revision = 9; // daemon-issued, binds requests to these settings
+  string ax_gateway = 10;
+  string translation_gateway = 11;
+  string asr_gateway = 12;
+  string tts_gateway = 13;
+}
+message TranslationPair {
+  string source = 1;
+  string english = 2;
+}
+message LlmRequest {
+  enum Action { GET = 0; SAVE = 1; CLEAR = 2; TRANSLATE = 3; SPEAK = 4; TRANSCRIBE = 5; }
+  Action action = 1;
+  LlmConfig config = 2;
+  map<string, string> keys = 3; // SAVE only, by gateway id; never returned
+  string revision = 4;
+  string text = 5;
+  repeated TranslationPair context = 6;
+  TranscribeRequest recording = 7;
+}
+message LlmReply {
+  LlmConfig config = 1;
+  string text = 2;
+  bytes audio = 3;
 }

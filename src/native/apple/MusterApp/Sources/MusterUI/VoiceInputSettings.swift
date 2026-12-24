@@ -77,6 +77,7 @@ struct VoiceInputSettings: View {
                 Text("Voice input")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
+                    Text("An ASR gateway selected in General overrides this service for recordings. Test connection checks this service only.")
                     if let hint = current?.hint, !hint.isEmpty { Text(hint) }
                     if onDevice {
                         Text("Tap the microphone in the input field to record, up to 120 seconds; the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or what you said to logs.")

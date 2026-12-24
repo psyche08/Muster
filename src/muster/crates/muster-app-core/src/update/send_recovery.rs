@@ -104,6 +104,7 @@ pub(super) fn prepare(
     device: &str,
     request: &v1::AgentSendRequest,
     draft_id: &str,
+    source: &str,
 ) -> Result<(), Error> {
     let key = key(state, device, &request.session);
     if let Some(previous) = load(ctx, &key) {
@@ -118,7 +119,7 @@ pub(super) fn prepare(
         draft: state
             .chat
             .as_ref()
-            .filter(|c| c.draft.text == request.text)
+            .filter(|c| c.draft.text == source)
             .map(|c| c.draft.clone()),
         draft_id: draft_id.to_owned(),
         dismissed_token: String::new(),
@@ -461,12 +462,12 @@ pub(super) fn recovered(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::tests::SignedTestShell as Shell;
     use super::*;
     use muster_core::SoftSigner;
 
-    async fn fixture(path: &std::path::Path) -> (State, Ctx) {
+    pub(in crate::update) async fn fixture(path: &std::path::Path) -> (State, Ctx) {
         let shell = Arc::new(Shell(SoftSigner::generate()));
         let config = crate::AppConfig {
             dir: path.join("backend"),
@@ -508,6 +509,16 @@ mod tests {
         });
         (state, ctx)
     }
+    fn prepare(
+        state: &mut State,
+        ctx: &Ctx,
+        device: &str,
+        request: &v1::AgentSendRequest,
+        draft_id: &str,
+    ) -> Result<(), Error> {
+        super::prepare(state, ctx, device, request, draft_id, &request.text)
+    }
+
     fn request(op: &str) -> v1::AgentSendRequest {
         v1::AgentSendRequest {
             op_id: op.into(),

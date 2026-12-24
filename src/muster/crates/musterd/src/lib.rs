@@ -23,6 +23,7 @@ pub mod ghostty;
 pub mod handler;
 mod handoff;
 pub mod l4forwarder;
+mod llm;
 pub mod locked_use;
 pub mod log_upload;
 pub mod multica;

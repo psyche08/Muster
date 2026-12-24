@@ -758,6 +758,9 @@ export namespace muster {
             /** Request axAgent */
             axAgent?: (muster.v1.IAxAgentRequest|null);
 
+            /** Request llm */
+            llm?: (muster.v1.ILlmRequest|null);
+
             /** Request agentEndProcess */
             agentEndProcess?: (muster.v1.IAgentEndProcessRequest|null);
         }
@@ -1032,11 +1035,14 @@ export namespace muster {
             /** Request axAgent. */
             public axAgent?: (muster.v1.IAxAgentRequest|null);
 
+            /** Request llm. */
+            public llm?: (muster.v1.ILlmRequest|null);
+
             /** Request agentEndProcess. */
             public agentEndProcess?: (muster.v1.IAgentEndProcessRequest|null);
 
             /** Request req. */
-            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"agentEndProcess");
+            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"llm"|"agentEndProcess");
 
             /**
              * Creates a new Request instance using the specified properties.
@@ -1945,6 +1951,9 @@ export namespace muster {
 
             /** Response axAgent */
             axAgent?: (muster.v1.IAxAgentStatus|null);
+
+            /** Response llm */
+            llm?: (muster.v1.ILlmReply|null);
         }
 
         /** Represents a Response. */
@@ -2082,8 +2091,11 @@ export namespace muster {
             /** Response axAgent. */
             public axAgent?: (muster.v1.IAxAgentStatus|null);
 
+            /** Response llm. */
+            public llm?: (muster.v1.ILlmReply|null);
+
             /** Response resp. */
-            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent");
+            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent"|"llm");
 
             /**
              * Creates a new Response instance using the specified properties.
@@ -19612,6 +19624,417 @@ export namespace muster {
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
+
+        /** Properties of a LlmGateway. */
+        interface ILlmGateway {
+
+            /** LlmGateway id */
+            id?: (string|null);
+
+            /** LlmGateway name */
+            name?: (string|null);
+
+            /** LlmGateway baseUrl */
+            baseUrl?: (string|null);
+        }
+
+        /** Represents a LlmGateway. */
+        class LlmGateway implements ILlmGateway {
+
+            /**
+             * Constructs a new LlmGateway.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmGateway);
+
+            /** LlmGateway id. */
+            public id: string;
+
+            /** LlmGateway name. */
+            public name: string;
+
+            /** LlmGateway baseUrl. */
+            public baseUrl: string;
+
+            /**
+             * Creates a new LlmGateway instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmGateway instance
+             */
+            public static create(properties?: muster.v1.ILlmGateway): muster.v1.LlmGateway;
+
+            /**
+             * Encodes the specified LlmGateway message. Does not implicitly {@link muster.v1.LlmGateway.verify|verify} messages.
+             * @param message LlmGateway message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmGateway, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmGateway message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmGateway
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmGateway;
+
+            /**
+             * Gets the default type url for LlmGateway
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmConfig. */
+        interface ILlmConfig {
+
+            /** LlmConfig gateways */
+            gateways?: (muster.v1.ILlmGateway[]|null);
+
+            /** LlmConfig axModel */
+            axModel?: (string|null);
+
+            /** LlmConfig axApiKeyHeader */
+            axApiKeyHeader?: (boolean|null);
+
+            /** LlmConfig translationModel */
+            translationModel?: (string|null);
+
+            /** LlmConfig asrModel */
+            asrModel?: (string|null);
+
+            /** LlmConfig ttsModel */
+            ttsModel?: (string|null);
+
+            /** LlmConfig voice */
+            voice?: (string|null);
+
+            /** LlmConfig glossary */
+            glossary?: (string|null);
+
+            /** LlmConfig revision */
+            revision?: (string|null);
+
+            /** LlmConfig axGateway */
+            axGateway?: (string|null);
+
+            /** LlmConfig translationGateway */
+            translationGateway?: (string|null);
+
+            /** LlmConfig asrGateway */
+            asrGateway?: (string|null);
+
+            /** LlmConfig ttsGateway */
+            ttsGateway?: (string|null);
+        }
+
+        /** Represents a LlmConfig. */
+        class LlmConfig implements ILlmConfig {
+
+            /**
+             * Constructs a new LlmConfig.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmConfig);
+
+            /** LlmConfig gateways. */
+            public gateways: muster.v1.ILlmGateway[];
+
+            /** LlmConfig axModel. */
+            public axModel: string;
+
+            /** LlmConfig axApiKeyHeader. */
+            public axApiKeyHeader: boolean;
+
+            /** LlmConfig translationModel. */
+            public translationModel: string;
+
+            /** LlmConfig asrModel. */
+            public asrModel: string;
+
+            /** LlmConfig ttsModel. */
+            public ttsModel: string;
+
+            /** LlmConfig voice. */
+            public voice: string;
+
+            /** LlmConfig glossary. */
+            public glossary: string;
+
+            /** LlmConfig revision. */
+            public revision: string;
+
+            /** LlmConfig axGateway. */
+            public axGateway: string;
+
+            /** LlmConfig translationGateway. */
+            public translationGateway: string;
+
+            /** LlmConfig asrGateway. */
+            public asrGateway: string;
+
+            /** LlmConfig ttsGateway. */
+            public ttsGateway: string;
+
+            /**
+             * Creates a new LlmConfig instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmConfig instance
+             */
+            public static create(properties?: muster.v1.ILlmConfig): muster.v1.LlmConfig;
+
+            /**
+             * Encodes the specified LlmConfig message. Does not implicitly {@link muster.v1.LlmConfig.verify|verify} messages.
+             * @param message LlmConfig message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmConfig, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmConfig message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmConfig
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmConfig;
+
+            /**
+             * Gets the default type url for LlmConfig
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a TranslationPair. */
+        interface ITranslationPair {
+
+            /** TranslationPair source */
+            source?: (string|null);
+
+            /** TranslationPair english */
+            english?: (string|null);
+        }
+
+        /** Represents a TranslationPair. */
+        class TranslationPair implements ITranslationPair {
+
+            /**
+             * Constructs a new TranslationPair.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ITranslationPair);
+
+            /** TranslationPair source. */
+            public source: string;
+
+            /** TranslationPair english. */
+            public english: string;
+
+            /**
+             * Creates a new TranslationPair instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns TranslationPair instance
+             */
+            public static create(properties?: muster.v1.ITranslationPair): muster.v1.TranslationPair;
+
+            /**
+             * Encodes the specified TranslationPair message. Does not implicitly {@link muster.v1.TranslationPair.verify|verify} messages.
+             * @param message TranslationPair message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ITranslationPair, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a TranslationPair message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns TranslationPair
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.TranslationPair;
+
+            /**
+             * Gets the default type url for TranslationPair
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmRequest. */
+        interface ILlmRequest {
+
+            /** LlmRequest action */
+            action?: (muster.v1.LlmRequest.Action|null);
+
+            /** LlmRequest config */
+            config?: (muster.v1.ILlmConfig|null);
+
+            /** LlmRequest keys */
+            keys?: ({ [k: string]: string }|null);
+
+            /** LlmRequest revision */
+            revision?: (string|null);
+
+            /** LlmRequest text */
+            text?: (string|null);
+
+            /** LlmRequest context */
+            context?: (muster.v1.ITranslationPair[]|null);
+
+            /** LlmRequest recording */
+            recording?: (muster.v1.ITranscribeRequest|null);
+        }
+
+        /** Represents a LlmRequest. */
+        class LlmRequest implements ILlmRequest {
+
+            /**
+             * Constructs a new LlmRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmRequest);
+
+            /** LlmRequest action. */
+            public action: muster.v1.LlmRequest.Action;
+
+            /** LlmRequest config. */
+            public config?: (muster.v1.ILlmConfig|null);
+
+            /** LlmRequest keys. */
+            public keys: { [k: string]: string };
+
+            /** LlmRequest revision. */
+            public revision: string;
+
+            /** LlmRequest text. */
+            public text: string;
+
+            /** LlmRequest context. */
+            public context: muster.v1.ITranslationPair[];
+
+            /** LlmRequest recording. */
+            public recording?: (muster.v1.ITranscribeRequest|null);
+
+            /**
+             * Creates a new LlmRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmRequest instance
+             */
+            public static create(properties?: muster.v1.ILlmRequest): muster.v1.LlmRequest;
+
+            /**
+             * Encodes the specified LlmRequest message. Does not implicitly {@link muster.v1.LlmRequest.verify|verify} messages.
+             * @param message LlmRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmRequest;
+
+            /**
+             * Gets the default type url for LlmRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace LlmRequest {
+
+            /** Action enum. */
+            enum Action {
+                GET = 0,
+                SAVE = 1,
+                CLEAR = 2,
+                TRANSLATE = 3,
+                SPEAK = 4,
+                TRANSCRIBE = 5
+            }
+        }
+
+        /** Properties of a LlmReply. */
+        interface ILlmReply {
+
+            /** LlmReply config */
+            config?: (muster.v1.ILlmConfig|null);
+
+            /** LlmReply text */
+            text?: (string|null);
+
+            /** LlmReply audio */
+            audio?: (Uint8Array|null);
+        }
+
+        /** Represents a LlmReply. */
+        class LlmReply implements ILlmReply {
+
+            /**
+             * Constructs a new LlmReply.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmReply);
+
+            /** LlmReply config. */
+            public config?: (muster.v1.ILlmConfig|null);
+
+            /** LlmReply text. */
+            public text: string;
+
+            /** LlmReply audio. */
+            public audio: Uint8Array;
+
+            /**
+             * Creates a new LlmReply instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmReply instance
+             */
+            public static create(properties?: muster.v1.ILlmReply): muster.v1.LlmReply;
+
+            /**
+             * Encodes the specified LlmReply message. Does not implicitly {@link muster.v1.LlmReply.verify|verify} messages.
+             * @param message LlmReply message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmReply, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmReply message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmReply
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmReply;
+
+            /**
+             * Gets the default type url for LlmReply
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
     }
 
     /** Namespace app. */
@@ -19748,6 +20171,12 @@ export namespace muster {
 
             /** Intent voiceInput */
             voiceInput?: (muster.v1.IVoiceInputRequest|null);
+
+            /** Intent gatewaySettings */
+            gatewaySettings?: (muster.app.IGatewaySettings|null);
+
+            /** Intent translationAction */
+            translationAction?: (muster.app.ITranslationAction|null);
 
             /** Intent voiceTranscribe */
             voiceTranscribe?: (muster.app.IVoiceTranscribe|null);
@@ -20047,6 +20476,12 @@ export namespace muster {
             /** Intent voiceInput. */
             public voiceInput?: (muster.v1.IVoiceInputRequest|null);
 
+            /** Intent gatewaySettings. */
+            public gatewaySettings?: (muster.app.IGatewaySettings|null);
+
+            /** Intent translationAction. */
+            public translationAction?: (muster.app.ITranslationAction|null);
+
             /** Intent voiceTranscribe. */
             public voiceTranscribe?: (muster.app.IVoiceTranscribe|null);
 
@@ -20207,7 +20642,7 @@ export namespace muster {
             public openSettings?: (muster.app.IOpenSettings|null);
 
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -26540,6 +26975,9 @@ export namespace muster {
             /** Effect fileGuard */
             fileGuard?: (muster.app.IFileGuardEffect|null);
 
+            /** Effect playSpeech */
+            playSpeech?: (Uint8Array|null);
+
             /** Effect transcribeSpeech */
             transcribeSpeech?: (muster.app.ITranscribeSpeech|null);
         }
@@ -26595,11 +27033,14 @@ export namespace muster {
             /** Effect fileGuard. */
             public fileGuard?: (muster.app.IFileGuardEffect|null);
 
+            /** Effect playSpeech. */
+            public playSpeech?: (Uint8Array|null);
+
             /** Effect transcribeSpeech. */
             public transcribeSpeech?: (muster.app.ITranscribeSpeech|null);
 
             /** Effect ef. */
-            public ef?: ("scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"transcribeSpeech");
+            public ef?: ("scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"playSpeech"|"transcribeSpeech");
 
             /**
              * Creates a new Effect instance using the specified properties.
@@ -28507,6 +28948,9 @@ export namespace muster {
             /** ViewModel axAgent */
             axAgent?: (muster.v1.IAxAgentStatus|null);
 
+            /** ViewModel gateway */
+            gateway?: (muster.app.IGatewayView|null);
+
             /** ViewModel voiceInput */
             voiceInput?: (muster.v1.IVoiceInputStatus|null);
 
@@ -28672,6 +29116,9 @@ export namespace muster {
 
             /** ViewModel axAgent. */
             public axAgent?: (muster.v1.IAxAgentStatus|null);
+
+            /** ViewModel gateway. */
+            public gateway?: (muster.app.IGatewayView|null);
 
             /** ViewModel voiceInput. */
             public voiceInput?: (muster.v1.IVoiceInputStatus|null);
@@ -29865,6 +30312,15 @@ export namespace muster {
 
             /** ChatView endProcessKey */
             endProcessKey?: (string|null);
+
+            /** ChatView translationEnabled */
+            translationEnabled?: (boolean|null);
+
+            /** ChatView translating */
+            translating?: (boolean|null);
+
+            /** ChatView translationRevision */
+            translationRevision?: (number|Long|null);
         }
 
         /** Represents a ChatView. */
@@ -30037,6 +30493,15 @@ export namespace muster {
 
             /** ChatView endProcessKey. */
             public endProcessKey: string;
+
+            /** ChatView translationEnabled. */
+            public translationEnabled: boolean;
+
+            /** ChatView translating. */
+            public translating: boolean;
+
+            /** ChatView translationRevision. */
+            public translationRevision: (number|Long);
 
             /**
              * Creates a new ChatView instance using the specified properties.
@@ -30398,6 +30863,18 @@ export namespace muster {
 
             /** ChatBlock tone */
             tone?: (string|null);
+
+            /** ChatBlock english */
+            english?: (string|null);
+
+            /** ChatBlock canSpeak */
+            canSpeak?: (boolean|null);
+
+            /** ChatBlock canAdjust */
+            canAdjust?: (boolean|null);
+
+            /** ChatBlock translationError */
+            translationError?: (string|null);
         }
 
         /** Represents a ChatBlock. */
@@ -30453,6 +30930,18 @@ export namespace muster {
 
             /** ChatBlock tone. */
             public tone: string;
+
+            /** ChatBlock english. */
+            public english: string;
+
+            /** ChatBlock canSpeak. */
+            public canSpeak: boolean;
+
+            /** ChatBlock canAdjust. */
+            public canAdjust: boolean;
+
+            /** ChatBlock translationError. */
+            public translationError: string;
 
             /**
              * Creates a new ChatBlock instance using the specified properties.
@@ -35826,6 +36315,232 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a GatewaySettings. */
+        interface IGatewaySettings {
+
+            /** GatewaySettings config */
+            config?: (muster.v1.ILlmConfig|null);
+
+            /** GatewaySettings keys */
+            keys?: ({ [k: string]: string }|null);
+
+            /** GatewaySettings clear */
+            clear?: (boolean|null);
+        }
+
+        /** Represents a GatewaySettings. */
+        class GatewaySettings implements IGatewaySettings {
+
+            /**
+             * Constructs a new GatewaySettings.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IGatewaySettings);
+
+            /** GatewaySettings config. */
+            public config?: (muster.v1.ILlmConfig|null);
+
+            /** GatewaySettings keys. */
+            public keys: { [k: string]: string };
+
+            /** GatewaySettings clear. */
+            public clear: boolean;
+
+            /**
+             * Creates a new GatewaySettings instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns GatewaySettings instance
+             */
+            public static create(properties?: muster.app.IGatewaySettings): muster.app.GatewaySettings;
+
+            /**
+             * Encodes the specified GatewaySettings message. Does not implicitly {@link muster.app.GatewaySettings.verify|verify} messages.
+             * @param message GatewaySettings message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IGatewaySettings, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a GatewaySettings message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns GatewaySettings
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.GatewaySettings;
+
+            /**
+             * Gets the default type url for GatewaySettings
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a GatewayView. */
+        interface IGatewayView {
+
+            /** GatewayView config */
+            config?: (muster.v1.ILlmConfig|null);
+
+            /** GatewayView busy */
+            busy?: (boolean|null);
+
+            /** GatewayView error */
+            error?: (string|null);
+
+            /** GatewayView supported */
+            supported?: (boolean|null);
+        }
+
+        /** Represents a GatewayView. */
+        class GatewayView implements IGatewayView {
+
+            /**
+             * Constructs a new GatewayView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IGatewayView);
+
+            /** GatewayView config. */
+            public config?: (muster.v1.ILlmConfig|null);
+
+            /** GatewayView busy. */
+            public busy: boolean;
+
+            /** GatewayView error. */
+            public error: string;
+
+            /** GatewayView supported. */
+            public supported: boolean;
+
+            /**
+             * Creates a new GatewayView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns GatewayView instance
+             */
+            public static create(properties?: muster.app.IGatewayView): muster.app.GatewayView;
+
+            /**
+             * Encodes the specified GatewayView message. Does not implicitly {@link muster.app.GatewayView.verify|verify} messages.
+             * @param message GatewayView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IGatewayView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a GatewayView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns GatewayView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.GatewayView;
+
+            /**
+             * Gets the default type url for GatewayView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a TranslationAction. */
+        interface ITranslationAction {
+
+            /** TranslationAction action */
+            action?: (muster.app.TranslationAction.Action|null);
+
+            /** TranslationAction device */
+            device?: (string|null);
+
+            /** TranslationAction session */
+            session?: (string|null);
+
+            /** TranslationAction messageId */
+            messageId?: (string|null);
+
+            /** TranslationAction source */
+            source?: (string|null);
+
+            /** TranslationAction english */
+            english?: (string|null);
+        }
+
+        /** Represents a TranslationAction. */
+        class TranslationAction implements ITranslationAction {
+
+            /**
+             * Constructs a new TranslationAction.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.ITranslationAction);
+
+            /** TranslationAction action. */
+            public action: muster.app.TranslationAction.Action;
+
+            /** TranslationAction device. */
+            public device: string;
+
+            /** TranslationAction session. */
+            public session: string;
+
+            /** TranslationAction messageId. */
+            public messageId: string;
+
+            /** TranslationAction source. */
+            public source: string;
+
+            /** TranslationAction english. */
+            public english: string;
+
+            /**
+             * Creates a new TranslationAction instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns TranslationAction instance
+             */
+            public static create(properties?: muster.app.ITranslationAction): muster.app.TranslationAction;
+
+            /**
+             * Encodes the specified TranslationAction message. Does not implicitly {@link muster.app.TranslationAction.verify|verify} messages.
+             * @param message TranslationAction message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.ITranslationAction, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a TranslationAction message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns TranslationAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.TranslationAction;
+
+            /**
+             * Gets the default type url for TranslationAction
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace TranslationAction {
+
+            /** Action enum. */
+            enum Action {
+                ADD_TERM = 0,
+                SPEAK = 1,
+                RETRY = 2
+            }
         }
     }
 }

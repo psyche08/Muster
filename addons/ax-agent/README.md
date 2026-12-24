@@ -42,6 +42,13 @@ else `/Applications/Muster.app/Contents/Helpers/muster`.
 
 ## Setup
 
+To use a named gateway, open Settings → General → LLM API gateway,
+add a root and key, then choose the gateway and model for AX agent.
+Choose the x-api-key option for an Anthropic key, or leave it off for
+bearer authentication. This choice takes precedence for new sessions.
+Keep managing allowed apps in Integrations. Selecting Default restores
+the standalone endpoint below.
+
 In Muster on the Mac, open the Integrations page and its **AX agent**
 section:
 

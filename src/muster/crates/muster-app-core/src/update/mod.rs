@@ -61,6 +61,7 @@ mod side_chat;
 mod terminals;
 #[cfg(test)]
 mod tests;
+pub(crate) mod translation;
 pub(crate) mod voice;
 
 pub(crate) use agents::flush_chat_cache;
@@ -208,6 +209,7 @@ pub enum Msg {
     AxAgent(Result<v1::AxAgentStatus, Error>, Option<v1::AxAgentStatus>),
     /// Time to ask the file protection extension again (ADR 0023).
     FileGuardPoll,
+    Gateway(translation::Job, Result<v1::LlmReply, Error>),
     VoiceInput(Result<v1::VoiceInputStatus, Error>),
     Transcript {
         device: String,
@@ -526,6 +528,7 @@ pub fn init(state: &mut State, ctx: &Ctx) {
     multica::request(state, ctx, v1::MulticaRequest::default());
     multica::start_discovery(state, ctx);
     ax_agent::request(state, ctx, v1::AxAgentRequest::default());
+    translation::configure(state, ctx, None, None);
     voice::request(state, ctx, v1::VoiceInputRequest::default());
     app_update::launch(state, ctx);
 }
@@ -594,6 +597,8 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::FileGuard(action) => file_guard::intent(state, ctx, action),
         // Display only: every later render uses it (ADR 0018).
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
+        It::GatewaySettings(edit) => translation::configure(state, ctx, Some(edit), None),
+        It::TranslationAction(action) => translation::action(state, ctx, action),
         It::VoiceInput(request) => voice::request(state, ctx, request),
         It::VoiceTranscribe(t) => voice::transcribe(state, ctx, t),
         It::Refresh(_) => intent_refresh(state, ctx),
@@ -817,6 +822,7 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
         }
         if screen == Screen::Settings {
             ax_agent::request(state, ctx, v1::AxAgentRequest::default());
+            translation::configure(state, ctx, None, None);
             voice::request(state, ctx, v1::VoiceInputRequest::default());
         }
         if screen == Screen::DesktopChats {
@@ -1046,6 +1052,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             ax_agent::fill_from_gateway(state, ctx);
         }
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
+        Msg::Gateway(job, result) => translation::finish(state, ctx, job, result),
         Msg::VoiceInput(result) => voice::apply_result(state, result),
         Msg::Transcript {
             device,

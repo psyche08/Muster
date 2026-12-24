@@ -74,6 +74,8 @@ message Intent {
     // after the shell's confirmation with the key captured when it opened.
     AgentEndProcess agent_end_process = 419;
     muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0010)
+    GatewaySettings gateway_settings = 420;
+    TranslationAction translation_action = 421;
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
     // The one new-session form (ADR 0020); 342 is the Remote keyboard's.
     NewSessionSelect new_session_select = 343;
@@ -814,6 +816,7 @@ message Effect {
     FileGuardEffect file_guard = 320; // macOS only; answered with FileGuardFacts
     // The composer's recording, recognized by the OS (ADR 0010); macOS and
     // iOS only, answered with SpeechFacts.
+    bytes play_speech = 342;
     TranscribeSpeech transcribe_speech = 341;
   }
 }
@@ -1075,6 +1078,7 @@ message ViewModel {
   // The AX agent's endpoint and app list (archived ADR 0534 D5); `supported` only
   // from a macOS desktop's musterd. Never carries a session token.
   muster.v1.AxAgentStatus ax_agent = 419;
+  GatewayView gateway = 420;
   muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0010)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;
@@ -1295,6 +1299,9 @@ message ChatView {
   // The open chat's row key when End process is offered (ADR 0008), empty
   // otherwise. The shell captures it when its confirmation opens.
   string end_process_key = 55;
+  bool translation_enabled = 56;
+  bool translating = 57;
+  uint64 translation_revision = 58;
 }
 
 // One group of ChatView.subagent_groups.
@@ -1359,6 +1366,10 @@ message ChatBlock {
   // conversation) or "failed". Shells style by this, never by the title,
   // which is display text in the person's language (ADR 0018).
   string tone = 40;
+  string english = 41;
+  bool can_speak = 42;
+  bool can_adjust = 43;
+  string translation_error = 44;
 }
 
 // A running turn's clock and tokens, decided by Shared Rust (ADR 0010). The
@@ -2182,4 +2193,25 @@ message SetDdc {
 // Effect.copy_text: put the text on this Mac's clipboard.
 message CopyText {
   string text = 1;
+}
+
+message GatewaySettings {
+  muster.v1.LlmConfig config = 1;
+  map<string, string> keys = 2;
+  bool clear = 3;
+}
+message GatewayView {
+  muster.v1.LlmConfig config = 1;
+  bool busy = 2;
+  string error = 3;
+  bool supported = 4;
+}
+message TranslationAction {
+  enum Action { ADD_TERM = 0; SPEAK = 1; RETRY = 2; }
+  Action action = 1;
+  string device = 2;
+  string session = 3;
+  string message_id = 4;
+  string source = 5;
+  string english = 6;
 }

@@ -158,6 +158,13 @@ replaces". Each add-on's README is its fact document.
 
 ### 5. The AX agent's endpoint, key and gateway
 
+- A Mac owner can select a named gateway and AX model in General
+  ([ADR 0010 §5a](0010-conversation-view.md)). The daemon resolves this
+  pair when opening a session, including for recovery. A change of the
+  effective AX route or credential ends proxy sessions. The standalone
+  AX endpoint remains the default when no profile is selected. Neither
+  route changes the app list or exposes its key to the add-on.
+
 - `AxAgentRequest` (LocalOnly: `GET`, `SAVE`, `TEST`, `CLEAR_KEY`, `SESSION`,
   `END_SESSION`, `ALLOW`, `REMOVE`, `USE_GATEWAY`) holds the base URL (HTTPS, or HTTP to
   loopback; default `https://api.anthropic.com`), the model, the auth style
@@ -437,6 +444,10 @@ setting. The decisions:
 | [0534](archive/0534-an-ax-agent-addon-with-background-ax-commands.md) | An AX agent addon, driving owner-chosen apps through background `muster ax` commands | In force: §4–§6; its amendment of the Accessibility control rule is carried in ADR 0006 |
 
 ## Amendments
+
+- 2026-12-24. Allow choosing a named AX gateway and model independently
+  of the speech and translation routes. Reuse the existing proxy to keep
+  credentials inside musterd. Verify with `llm::` and `ax_gateway::` tests.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.

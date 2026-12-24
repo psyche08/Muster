@@ -310,6 +310,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
                 _ => break,
             }
         }
+        update::translation::observe(&mut state, &ctx);
         update::flush_chat_cache(&mut state, &ctx);
         renderer.push(&state, &ctx);
     }
