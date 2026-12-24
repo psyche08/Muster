@@ -620,9 +620,17 @@ mod tests {
                 "value_settable"
             ]
         );
+        for mode in [None, Some(false), Some(true)] {
+            let settings = status(&v1::AxAgentStatus {
+                allowlist_enabled: mode,
+                ..Default::default()
+            });
+            assert_eq!(settings["allowlist_enabled"], json!(mode));
+        }
         assert_eq!(
             keys(&status(&v1::AxAgentStatus::default())),
             [
+                "allowlist_enabled",
                 "apps",
                 "auth",
                 "base_url",
