@@ -574,6 +574,7 @@ fun ChatComposer(
     var error by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<PickedAttachment?>(null) }
     var voiceSetup by remember { mutableStateOf(false) }
+    var chatOptions by remember(chat.session.id) { mutableStateOf(false) }
     var submittedDraft by remember { mutableStateOf("") }
     var submittedRevision by remember { mutableStateOf("") }
     val busy = chat.sending || importing
@@ -723,6 +724,13 @@ fun ChatComposer(
                             }
                         }
                     }
+                    if (chat.canChooseModel) {
+                        val label = stringResource(R.string.chat_model_and_effort)
+                        TextButton(
+                            onClick = { chatOptions = true }, enabled = !busy,
+                            modifier = Modifier.semantics { contentDescription = label },
+                        ) { Text(stringResource(R.string.chat_options_model)) }
+                    }
                     Spacer(Modifier.weight(1f))
                     // Not set up yet: the mic opens the voice settings (recording itself is Apple-only so far).
                     if (chat.voice.setup) {
@@ -745,6 +753,7 @@ fun ChatComposer(
             Text(error, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
+    if (chatOptions && chat.canChooseModel) ChatOptionsSheet(core, chat) { chatOptions = false }
     if (voiceSetup) VoiceSetupSheet(core, voiceInput, ready = chat.voice.available) { voiceSetup = false }
     preview?.let { item ->
         Dialog(onDismissRequest = { preview = null }) {

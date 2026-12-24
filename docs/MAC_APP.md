@@ -124,10 +124,12 @@ it on quit. The daemon knows nothing about it.
 
 ## Settings
 
-`MusterUI/Settings/SettingsCategory.swift` lists the categories: General,
+`MusterUI/Settings/SettingsCategory.swift` lists the categories: General, LLM API,
 members, access to this device, network, this device, shared Macs,
 displays, integrations and file protection. Each maps to a Rust settings
-section. General (`SettingsGeneral.swift`) shows the build from
+section. On devices with gateway support, [LLM API](CONVERSATION_WORKBENCH.md#llm-api-gateways)
+groups gateway profiles, per-service models and the glossary on one page.
+General (`SettingsGeneral.swift`) shows the build from
 `DeviceInfo`, the update section when `DesktopUpdateView` is supported, and
 the acknowledgements. Regenerate them after a dependency change:
 

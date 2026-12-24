@@ -71,6 +71,21 @@ fn settings_section_absent_until_open_settings() {
     assert!(crate::render::view_model(&state).settings_section.is_none());
 }
 
+#[tokio::test]
+async fn llm_api_is_a_separate_page_only_when_gateways_are_supported() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = fixtures::desktop();
+    state.translation.view.supported = false;
+    open_section(&mut state, &ctx, SettingsSection::LlmApi);
+    assert_eq!(target(&state), (SettingsSection::Unspecified, 1));
+    state.translation.view.supported = true;
+    open_section(&mut state, &ctx, SettingsSection::LlmApi);
+    assert_eq!(target(&state), (SettingsSection::LlmApi, 2));
+    open_section(&mut state, &ctx, SettingsSection::General);
+    assert_eq!(target(&state), (SettingsSection::General, 3));
+}
+
 /// Each OpenSettings is one request: the id grows even for the same page,
 /// and a choice made while Settings shows keeps the screen and its history.
 #[tokio::test]

@@ -15,6 +15,7 @@ import { muster as pb } from '../proto/muster';
 import { ErrorLine, bytesText, capitalized } from './Workspace';
 import { TerminalView } from './TerminalViews';
 import { ChatMarkdown } from './Markdown';
+import { ChatOptionsSheet } from './DesktopChatViews';
 import { VoiceSetupSheet } from './VoiceSettings';
 import { workingTitle } from './WorkingTitle';
 import { BlockPresentation, blockPresentation, workingChildPresentation } from './BlockPresentation';
@@ -451,6 +452,7 @@ export struct ChatComposer {
   /** The device's voice settings, for the sheet the mic opens before voice input is set up (ADR 0020). */
   @Param voiceInput: pb.v1.IVoiceInputStatus = NO_VOICE_STATUS;
   @Local voiceSetup: boolean = false;
+  @Local chatOptions: boolean = false;
   @Local text: string = '';
   /** Changes with every keystroke; the core clears a draft by its exact revision. */
   @Local draftRevision: string = '';
@@ -635,6 +637,14 @@ export struct ChatComposer {
             .accessibilityText($r('app.string.chat_add_attachment'))
             .bindMenu(this.attachMenu())
           }
+          if (this.chat.canChooseModel === true) {
+            Button($r('app.string.chat_options_model'), { type: ButtonType.Capsule })
+              .height(36).fontSize(14).buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.busy())
+              .accessibilityText($r('app.string.chat_model_and_effort'))
+              .onClick((): void => { this.chatOptions = true; })
+              .bindSheet($$this.chatOptions, this.chatOptionsSheet(),
+                { height: '70%', title: { title: $r('app.string.chat_model_and_effort') } })
+          }
           Blank().layoutWeight(1)
           if (this.busy()) { LoadingProgress().width(20).height(20) }
           // Not set up yet: the mic opens the voice settings instead of recording.
@@ -673,6 +683,11 @@ export struct ChatComposer {
     }
     .width('100%')
     .bindSheet($$this.previewing, this.previewSheet(), { height: '80%' })
+  }
+
+  @Builder
+  chatOptionsSheet() {
+    ChatOptionsSheet({ core: this.core, chat: this.chat })
   }
 
   @Builder

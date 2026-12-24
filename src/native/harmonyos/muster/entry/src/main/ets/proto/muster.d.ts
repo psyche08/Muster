@@ -19910,6 +19910,9 @@ export namespace muster {
 
             /** TranslationPair english */
             english?: (string|null);
+
+            /** TranslationPair chinese */
+            chinese?: (string|null);
         }
 
         /** Represents a TranslationPair. */
@@ -19926,6 +19929,9 @@ export namespace muster {
 
             /** TranslationPair english. */
             public english: string;
+
+            /** TranslationPair chinese. */
+            public chinese: string;
 
             /**
              * Creates a new TranslationPair instance using the specified properties.
@@ -20058,7 +20064,8 @@ export namespace muster {
                 TRANSLATE = 3,
                 SPEAK = 4,
                 TRANSCRIBE = 5,
-                TRANSLATE_DRAFT = 6
+                TRANSLATE_DRAFT = 6,
+                TRANSLATE_TO_CHINESE = 7
             }
         }
 
@@ -32774,6 +32781,9 @@ export namespace muster {
 
             /** MessagePart commandId */
             commandId?: (string|null);
+
+            /** MessagePart chinese */
+            chinese?: (string|null);
         }
 
         /** Represents a MessagePart. */
@@ -32796,6 +32806,9 @@ export namespace muster {
 
             /** MessagePart commandId. */
             public commandId: string;
+
+            /** MessagePart chinese. */
+            public chinese: string;
 
             /**
              * Creates a new MessagePart instance using the specified properties.
@@ -36053,7 +36066,8 @@ export namespace muster {
             SETTINGS_SECTION_SHARED_MACS = 6,
             SETTINGS_SECTION_DISPLAYS = 7,
             SETTINGS_SECTION_INTEGRATIONS = 8,
-            SETTINGS_SECTION_FILE_PROTECTION = 9
+            SETTINGS_SECTION_FILE_PROTECTION = 9,
+            SETTINGS_SECTION_LLM_API = 10
         }
 
         /** Properties of a SettingsTarget. */
@@ -37002,6 +37016,9 @@ export namespace muster {
 
             /** TranslationAction english */
             english?: (string|null);
+
+            /** TranslationAction chinese */
+            chinese?: (string|null);
         }
 
         /** Represents a TranslationAction. */
@@ -37033,6 +37050,9 @@ export namespace muster {
 
             /** TranslationAction english. */
             public english: string;
+
+            /** TranslationAction chinese. */
+            public chinese: string;
 
             /**
              * Creates a new TranslationAction instance using the specified properties.

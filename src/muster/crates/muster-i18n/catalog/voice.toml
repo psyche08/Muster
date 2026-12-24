@@ -120,8 +120,8 @@ en = "Translation stopped. Nothing was sent. Check the gateway and try again."
 zh-Hans = "翻译已停止，消息未发送。请检查网关后重试。"
 
 [term_invalid]
-en = "Choose a source phrase and enter its English translation, one line each."
-zh-Hans = "请划选原词并填写英文译法，各限一行。"
+en = "Choose a source phrase and enter its preferred translation, one line each."
+zh-Hans = "请划选原词并填写指定译法，各限一行。"
 
 [term_added]
 en = "Glossary updated"

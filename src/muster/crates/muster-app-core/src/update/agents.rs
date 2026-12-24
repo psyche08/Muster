@@ -1356,6 +1356,7 @@ pub(super) fn send_prepared(
         diagnostic.rejection("read_only");
         return;
     }
+    let translated = english.is_some();
     let outgoing = english.unwrap_or_else(|| s.text.clone());
     if let Err(error) = muster_proto::attachments::validate(&outgoing, &s.attachments) {
         state.toast(error, true);
@@ -1402,6 +1403,9 @@ pub(super) fn send_prepared(
     }
     let caption = muster_agent::attachments::caption(&request.text, &request.attachments);
     super::admitted::admit(state, &request.op_id, &caption);
+    if translated {
+        super::translation::admitted(state, &s.text, &request.text);
+    }
     diagnostic.event("validated");
     op_request(state, ctx, "send", device, Req::AgentSend(request));
 }

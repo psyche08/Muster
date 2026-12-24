@@ -84,45 +84,43 @@ struct ChatComposer: View {
         #endif
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if chat.hasUnconfirmed { unconfirmed(chat.unconfirmed) }
-            if chat.hasAutoTranslation {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        ChatTranslationToggle(core: core, chat: chat)
-                        if chat.translationEnabled {
-                            Spacer()
-                            Button("Adjust term") { adjusting = true }.disabled(busy)
-                        }
-                    }
-                    if chat.translating {
-                        Label("Translating before sending…", systemImage: "character.bubble")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .chatFont(.caption)
-                .sheet(isPresented: $adjusting) {
-                    GlossarySheet(text: text) { source, english in
-                        core.send(.translationAction(.with {
-                            $0.action = .addTerm; $0.device = chat.deviceID; $0.session = chat.session.id
-                            $0.source = source; $0.english = english
-                        }))
-                    }
-                }
-            }
-            if text.isEmpty && chat.canComplete {
-                HStack {
+    private var showsSuggestion: Bool { text.isEmpty && chat.canComplete }
+    private var showsTermAdjustment: Bool { chat.translationEnabled && !text.isEmpty }
+
+    @ViewBuilder
+    private var composerActions: some View {
+        if showsSuggestion || showsTermAdjustment || (!compact && chat.hasAutoTranslation) {
+            HStack(spacing: 12) {
+                if showsSuggestion {
                     Button { core.composerComplete() } label: {
                         Label("Read suggestion", systemImage: "text.cursor")
                     }
-                    .disabled(busy || chat.completing)
+                    .disabled(busy)
                     if chat.completing { ProgressView().controlSize(.small) }
                 }
-                if !chat.completionError.isEmpty {
-                    Text(chat.completionError).chatFont(.caption).foregroundStyle(.secondary)
+                #if os(macOS)
+                ChatTranslationToggle(core: core, chat: chat)
+                    .chatFont(.caption)
+                #endif
+                if showsTermAdjustment {
+                    Button("Adjust term") { adjusting = true }.disabled(busy)
+                        .chatFont(.caption)
                 }
             }
+        }
+        if showsSuggestion && !chat.completionError.isEmpty {
+            Text(chat.completionError).chatFont(.caption).foregroundStyle(.secondary)
+        }
+        if chat.translating {
+            Label("Translating before sending…", systemImage: "character.bubble")
+                .chatFont(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if chat.hasUnconfirmed { unconfirmed(chat.unconfirmed) }
+            composerActions
             VStack(alignment: .leading, spacing: 12) {
                 if !attachments.isEmpty {
                     ScrollView(.horizontal) {
@@ -173,6 +171,14 @@ struct ChatComposer: View {
             if !chat.voice.error.isEmpty && !voice.recording && !chat.voice.transcribing {
                 Label(chat.voice.error, systemImage: "mic.slash").chatFont(.caption)
                     .foregroundStyle(.red).textSelection(.enabled)
+            }
+        }
+        .sheet(isPresented: $adjusting) {
+            GlossarySheet(text: text) { source, english in
+                core.send(.translationAction(.with {
+                    $0.action = .addTerm; $0.device = chat.deviceID; $0.session = chat.session.id
+                    $0.source = source; $0.english = english
+                }))
             }
         }
         .fileImporter(isPresented: $importer, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in

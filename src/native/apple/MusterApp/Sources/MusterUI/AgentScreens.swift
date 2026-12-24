@@ -589,9 +589,7 @@ struct ChatView: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Text([chat.providerLabel, chat.session.deviceName].filter { !$0.isEmpty }.joined(separator: " · "))
-                    if chat.canChooseModel {
-                        Button { showChatOptions = true } label: { Label("Model and effort", systemImage: "cpu") }
-                    }
+                    ChatTranslationToggle(core: core, chat: chat)
                     subagentMenu
                     if chat.canBrowseFiles {
                         Button { core.openFiles() } label: { Label("Files", systemImage: "folder") }
@@ -827,8 +825,10 @@ struct ChatView: View {
         // A desktop chat keeps its draft when the core moves it to
         // another Mac (every Mac shows the same conversation).
         if !chat.composerDisabledReason.isEmpty {
+            #if os(macOS)
             ChatTranslationToggle(core: core, chat: chat)
                 .padding(.horizontal, composerInset)
+            #endif
             Label(chat.composerDisabledReason, systemImage: "eye").chatFont(.caption).foregroundStyle(.secondary).padding(12)
         } else {
             ChatComposer(core: core, chat: chat, voiceInput: voiceInput)
@@ -1315,7 +1315,7 @@ struct MessageBubble: View, Equatable {
                     }
                 }
                 if MessagePartDisplay.usesParts(parts, rendering: rendering) {
-                    ConversationText(text: message.text, parts: parts)
+                    ConversationText(text: message.text, parts: parts, isUser: isUser)
                 } else if isUser {
                     Text(message.text).chatFont(style.body)
                         .foregroundStyle(palette.userText)

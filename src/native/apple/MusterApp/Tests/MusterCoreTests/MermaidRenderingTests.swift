@@ -21,9 +21,13 @@ final class MermaidRenderingTests: XCTestCase {
         XCTAssertEqual(MessagePartDisplay(part("plantuml"), rendering: .rendered), .code)
     }
 
-    func testOnlyRenderedMessagesWithNonMarkdownPartsDrawPartByPart() {
+    func testRenderedMessagesPreserveBilingualParagraphsAndCodeParts() {
         let prose = [part("markdown")]
         let diagram = [part("markdown"), part("mermaid")]
+        var paired = part("markdown", "Ready.")
+        paired.chinese = "已就绪。"
+        XCTAssertTrue(MessagePartDisplay.usesParts([paired], rendering: .rendered))
+        XCTAssertFalse(MessagePartDisplay.usesParts([paired], rendering: .raw))
         XCTAssertFalse(MessagePartDisplay.usesParts([], rendering: .rendered))
         XCTAssertFalse(MessagePartDisplay.usesParts(prose, rendering: .rendered))
         XCTAssertTrue(MessagePartDisplay.usesParts(diagram, rendering: .rendered))

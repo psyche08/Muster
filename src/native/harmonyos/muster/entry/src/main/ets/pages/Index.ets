@@ -10,7 +10,7 @@ import { OnboardingView, HomeView, InviteView, JoinView, DeviceView, SettingsGro
   settingsGroupTitle } from '../view/NetworkViews';
 import { confirmEndProcess } from '../view/AgentViews';
 import { ChatView, chatSubtitle } from '../view/ChatViews';
-import { ChatOptionsSheet, DesktopChatsView } from '../view/DesktopChatViews';
+import { DesktopChatsView } from '../view/DesktopChatViews';
 import { RemoteView } from '../view/RemoteView';
 import { WorkspaceSwitcher } from '../view/Workspace';
 import { TerminalsView, TerminalView } from '../view/TerminalViews';
@@ -24,7 +24,6 @@ struct Index {
 
   @Local workspace: WorkspaceArea = new WorkspaceArea();
   @Local settingsGroup: SettingsGroup = SettingsGroup.Index;
-  @Local chatOptions: boolean = false;
   @Local subagents: boolean = false;
   /** The update reminder already on screen, so a new frame does not open it twice. */
   private appUpdateShown: boolean = false;
@@ -152,9 +151,6 @@ struct Index {
   private chatMenu(): MenuElement[] {
     const chat = this.model.vm.chat;
     const items: MenuElement[] = [];
-    if (chat?.canChooseModel) {
-      items.push({ value: $r('app.string.chat_model_and_effort'), action: (): void => { this.chatOptions = true; } });
-    }
     items.push({ value: $r('app.string.chat_subagents_count', chat?.session?.subagents?.length ?? 0),
       action: (): void => { this.subagents = true; } });
     if (chat?.canBrowseFiles) {
@@ -214,8 +210,6 @@ struct Index {
           }
           .width(40).height(40).backgroundColor(Color.Transparent).accessibilityText($r('app.string.chat_actions'))
           .bindMenu(this.chatMenu())
-          .bindSheet($$this.chatOptions, this.chatOptionsSheet(),
-            { height: '70%', title: { title: $r('app.string.chat_model_and_effort') } })
         }
         if (this.atRoot()) {
           // Settings holds invites and join approvals; the dot says one waits.
@@ -292,13 +286,6 @@ struct Index {
         }
       }, (child: pb.v1.IAgentSession): string => child.id ?? '')
     }.width('100%').height('100%').padding(16)
-  }
-
-  @Builder
-  chatOptionsSheet() {
-    if (this.model.core !== null) {
-      ChatOptionsSheet({ core: this.model.core, chat: this.model.vm.chat ?? pb.app.ChatView.create() })
-    }
   }
 
   @Builder

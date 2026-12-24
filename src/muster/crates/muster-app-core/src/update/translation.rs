@@ -1,6 +1,7 @@
 //! A translator belongs to one host/provider/conversation. Only the local
-//! gateway sees translation pairs. No history, credentials or generated
-//! English are written into provider records by the viewer.
+//! gateway sees translation pairs. No history, credentials or translated
+//! replies are written into provider records by the viewer.
+mod prose;
 use super::*;
 use std::collections::VecDeque;
 use v1::{LlmReply, LlmRequest, TranslationPair, llm_request::Action};
@@ -21,7 +22,13 @@ struct Session {
     id: String,
     history: VecDeque<TranslationPair>,
     rows: VecDeque<Row>,
+    drafts: VecDeque<DraftPair>,
     active: Option<String>,
+}
+
+struct DraftPair {
+    after: Option<String>,
+    pair: TranslationPair,
 }
 
 struct Row {
@@ -72,9 +79,31 @@ pub(super) async fn call(client: &Client, request: LlmRequest) -> ResultReply {
 fn start(ctx: &Ctx, job: Job, request: LlmRequest) {
     let client = ctx.backend.local().clone();
     spawn(ctx, async move {
-        let result = call(&client, request).await;
+        let result = match request.action() {
+            Action::TranslateDraft | Action::TranslateToChinese => {
+                translate(&client, request).await
+            }
+            _ => call(&client, request).await,
+        };
         Msg::Gateway(job, result)
     });
+}
+
+async fn translate(client: &Client, mut request: LlmRequest) -> ResultReply {
+    let draft = request.action() == Action::TranslateDraft;
+    let original = std::mem::take(&mut request.text);
+    request.text = prose::masked(&original, draft);
+    if request.text.is_empty() {
+        return Err(unexpected());
+    }
+    for pair in &mut request.context {
+        pair.source = prose::masked(&pair.source, !pair.english.is_empty());
+        pair.english = prose::masked(&pair.english, false);
+        pair.chinese = prose::masked(&pair.chinese, true);
+    }
+    let mut reply = call(client, request).await?;
+    reply.text = prose::restore(&original, &reply.text, draft).ok_or_else(unexpected)?;
+    Ok(reply)
 }
 
 pub(super) fn configure(
@@ -201,7 +230,7 @@ pub(super) fn created(
         save_choice(state, ctx, &id, choice);
     }
     if let Some(pair) = pair {
-        state.translation.session(&id).remember(&pair);
+        state.translation.session(&id).draft(None, pair);
     }
 }
 
@@ -209,7 +238,10 @@ pub(super) fn created(
 /// until the creation receipt identifies the session that owns this pair.
 pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeCreate) -> bool {
     state.translation.first_pair = None;
-    if !supported(&input.provider) || !han(&input.prompt) || input.auto_translation == Some(false) {
+    if !supported(&input.provider)
+        || !prose::needed(&input.prompt, true)
+        || input.auto_translation == Some(false)
+    {
         return false;
     }
     let view = &state.translation.view;
@@ -257,6 +289,10 @@ fn identity(chat: &Chat) -> String {
 
 fn han(text: &str) -> bool {
     text.chars().any(is_han)
+}
+
+fn needs_chinese(text: &str) -> bool {
+    prose::needed(text, false)
 }
 
 fn is_han(c: char) -> bool {
@@ -332,14 +368,43 @@ impl Session {
             ..Default::default()
         }
     }
+    fn draft(&mut self, after: Option<String>, pair: TranslationPair) {
+        self.remember(&pair);
+        self.drafts.push_front(DraftPair { after, pair });
+        self.drafts.truncate(32);
+    }
+
     fn remember(&mut self, pair: &TranslationPair) {
-        if pair.source.len() + pair.english.len() <= 8192 {
+        if pair.source.len() + pair.english.len() + pair.chinese.len() <= 8192 {
             if self.history.len() == 6 {
                 self.history.pop_front();
             }
             self.history.push_back(pair.clone());
         }
     }
+}
+
+// Pair only an admitted local draft with the next matching user turn.
+// An earlier identical prompt must never acquire a later draft.
+pub(super) fn admitted(state: &mut State, source: &str, english: &str) {
+    let Some(chat) = state.chat.as_ref() else {
+        return;
+    };
+    let after = chat
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "user")
+        .map(|m| m.id.clone());
+    state.translation.session(&identity(chat)).draft(
+        after,
+        TranslationPair {
+            source: source.to_owned(),
+            english: english.to_owned(),
+            ..Default::default()
+        },
+    );
+    state.translation.revision += 1;
 }
 
 pub(crate) fn translating(state: &State, chat: &Chat) -> bool {
@@ -359,7 +424,7 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
     if translating(state, chat) {
         return true;
     }
-    if !eligible(chat) || chat.auto_translation == Some(false) || !han(&send.text) {
+    if !eligible(chat) || chat.auto_translation == Some(false) || !prose::needed(&send.text, true) {
         return false;
     }
     let view = &state.translation.view;
@@ -432,12 +497,11 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
         .filter(|m| prose(m))
         .take(16)
         .find(|m| {
-            !m.text.is_ascii()
-                && !session.is_some_and(|s| {
-                    s.rows
-                        .iter()
-                        .any(|row| row.id == m.id && row.pair.source == m.text)
-                })
+            !session.is_some_and(|s| {
+                s.rows
+                    .iter()
+                    .any(|row| row.id == m.id && row.pair.source == m.text)
+            }) && needs_chinese(&m.text)
         })
     else {
         return;
@@ -448,6 +512,9 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
 }
 
 fn dispatch_output(state: &mut State, ctx: &Ctx, id: String, message: String, source: String) {
+    if !needs_chinese(&source) {
+        return;
+    }
     let token = state.op_id();
     let revision = config(state).unwrap().revision.clone();
     let session = state.translation.session(&id);
@@ -455,7 +522,7 @@ fn dispatch_output(state: &mut State, ctx: &Ctx, id: String, message: String, so
         return;
     }
     session.active = Some(token.clone());
-    let request = session.request(Action::Translate, revision, source.clone());
+    let request = session.request(Action::TranslateToChinese, revision, source.clone());
     start(
         ctx,
         Job::Output {
@@ -548,6 +615,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                     state.translation.first_pair = Some(TranslationPair {
                         source: std::mem::replace(&mut input.prompt, r.text.clone()),
                         english: r.text,
+                        ..Default::default()
                     });
                     state.agents.native_creating = true;
                     native_create::dispatch(state, ctx, input);
@@ -580,13 +648,6 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                     return;
                 }
             };
-            state
-                .translation
-                .session(&p.session)
-                .remember(&TranslationPair {
-                    source: p.send.text.clone(),
-                    english: reply.text.clone(),
-                });
             agents::send_prepared(state, ctx, p.send, Some(reply.text));
         }
         Job::Output {
@@ -604,11 +665,16 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             };
             s.active = None;
-            let (english, error) = match result {
-                Ok(r) => (r.text, String::new()),
+            let (chinese, error) = match result {
+                Ok(r) if !r.text.trim().is_empty() => (r.text, String::new()),
+                Ok(_) => (String::new(), unexpected().shown()),
                 Err(e) => (String::new(), e.shown()),
             };
-            let pair = TranslationPair { source, english };
+            let pair = TranslationPair {
+                source,
+                chinese,
+                ..Default::default()
+            };
             if error.is_empty()
                 && state.chat.as_ref().is_some_and(|c| {
                     identity(c) == session
@@ -667,34 +733,86 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
         .sessions
         .iter()
         .find(|s| translate && s.id == id);
+    let mut drafts = std::collections::HashMap::new();
+    if let Some(s) = session.filter(|s| !s.drafts.is_empty()) {
+        let mut after = None;
+        let provider = muster_agent::model::Provider::parse(&chat.session.provider);
+        for m in chat.messages.iter().filter(|m| m.role == "user") {
+            if let Some(d) = s.drafts.iter().find(|d| {
+                // Codex can serialize inline backticks and hard line breaks
+                // with escapes. Only accept its known, complete rewrites.
+                let submitted = d.pair.english.trim();
+                let observed = m.text.trim();
+                d.after.as_deref() == after
+                    && (submitted == observed
+                        || provider.is_some_and(|p| {
+                            muster_agent::receipt::text_matches(p, submitted, observed)
+                        }))
+            }) {
+                drafts.insert(m.id.as_str(), (m.text.as_str(), d.pair.source.as_str()));
+            }
+            after = Some(m.id.as_str());
+        }
+    }
     fn visit(
         blocks: &mut [app::ChatBlock],
         session: Option<&Session>,
+        drafts: &std::collections::HashMap<&str, (&str, &str)>,
         translate: bool,
         speak: bool,
     ) {
         for block in blocks {
-            visit(&mut block.children, session, translate, speak);
-            let Some(m) = block.message.as_ref().filter(|m| prose(m)) else {
+            visit(&mut block.children, session, drafts, translate, speak);
+            for preview in &mut block.step_preview {
+                if let Some(part) = block
+                    .children
+                    .iter()
+                    .find(|c| c.id == preview.id)
+                    .and_then(|child| child.parts.iter().find(|p| !p.chinese.is_empty()))
+                {
+                    preview.title.push_str(" · ");
+                    preview
+                        .title
+                        .push_str(&crate::timeline::compact_label(&part.chinese));
+                }
+            }
+            let Some(m) = block.message.as_ref() else {
                 continue;
             };
+            if m.role == "user" {
+                if let Some(&(observed, source)) = drafts.get(m.id.as_str())
+                    && observed == m.text
+                {
+                    prose::pair(&mut block.parts, source.trim());
+                }
+                continue;
+            }
+            if !prose(m) {
+                continue;
+            }
             block.can_speak = speak;
-            block.can_adjust = translate;
+            block.can_adjust = translate && needs_chinese(&m.text);
             if let Some(row) = session.and_then(|s| {
                 s.rows
                     .iter()
                     .find(|r| r.id == m.id && m.text.starts_with(&r.pair.source))
             }) {
-                block.english = row.pair.english.clone();
+                if !row.pair.chinese.is_empty() && row.pair.chinese != row.pair.source {
+                    prose::pair(&mut block.parts, &row.pair.chinese);
+                }
                 block.translation_error = row.error.clone();
             }
         }
     }
-    visit(blocks, session, translate, speak);
+    visit(blocks, session, &drafts, translate, speak);
 }
 
-fn upsert(glossary: &str, source: &str, english: &str) -> Option<String> {
-    let (a, b) = (source.trim(), english.trim());
+fn upsert(glossary: &str, source: &str, target: &str, reply: bool) -> Option<String> {
+    let (a, b) = if reply {
+        (target.trim(), source.trim())
+    } else {
+        (source.trim(), target.trim())
+    };
     if [a, b]
         .iter()
         .any(|s| s.is_empty() || s.contains(['=', '\r', '\n']) || s.len() > 256)
@@ -703,7 +821,10 @@ fn upsert(glossary: &str, source: &str, english: &str) -> Option<String> {
     }
     let mut lines: Vec<_> = glossary
         .lines()
-        .filter(|s| s.split_once('=').is_none_or(|(k, _)| k.trim() != a))
+        .filter(|s| {
+            s.split_once('=')
+                .is_none_or(|(k, v)| k.trim() != a && (!reply || v.trim() != b))
+        })
         .collect();
     let term = format!("{a} = {b}");
     lines.push(&term);
@@ -749,7 +870,9 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
         .find(|m| m.id == a.message_id && prose(m));
     match Intent::try_from(a.action) {
         Ok(Intent::AddTerm) if enabled(state, chat) => {
-            let Some(glossary) = upsert(&c.glossary, &a.source, &a.english) else {
+            let reply = !a.message_id.is_empty();
+            let target = if reply { &a.chinese } else { &a.english };
+            let Some(glossary) = upsert(&c.glossary, &a.source, target, reply) else {
                 state.toast(t!(voice::TERM_INVALID), true);
                 return;
             };
@@ -778,10 +901,10 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
                 .find(|s| s.id == id)
                 .and_then(|s| {
                     s.rows.iter().find(|r| {
-                        r.id == m.id && r.pair.source == m.text && !r.pair.english.is_empty()
+                        r.id == m.id && r.pair.source == m.text && !r.pair.chinese.is_empty()
                     })
                 })
-                .map_or_else(|| m.text.clone(), |r| r.pair.english.clone());
+                .map_or_else(|| m.text.clone(), |r| r.pair.chinese.clone());
             if c.tts_gateway.is_empty() {
                 state.translation.playing = None;
                 if let Some(request) = device_speech(&text) {
@@ -946,6 +1069,7 @@ mod tests {
         let pair = TranslationPair {
             source: input.prompt,
             english: "Check the module".into(),
+            ..Default::default()
         };
         created(
             &mut state,
@@ -991,6 +1115,87 @@ mod tests {
         let request = saved.request.unwrap();
         assert_eq!(request.text, "Check the module");
         assert_eq!(request.session, "other");
+        let m = v1::AgentMessage {
+            id: "sent".into(),
+            role: "user".into(),
+            kind: "text".into(),
+            text: request.text,
+            ..Default::default()
+        };
+        state.chat.as_mut().unwrap().messages.push(m.clone());
+        let mut blocks = [app::ChatBlock {
+            parts: muster_terminal::commands::parts(&m, false),
+            message: Some(m),
+            ..Default::default()
+        }];
+        annotate(&state, state.chat.as_ref().unwrap(), &mut blocks);
+        assert_eq!(blocks[0].parts[0].text, "Check the module");
+        assert_eq!(blocks[0].parts[0].chinese, "检查模块");
+    }
+
+    #[tokio::test]
+    async fn codex_pairs_the_next_escaped_prompt_without_changing_the_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, _ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.session.provider = "codex".into();
+        let observed = r"Describe \`git status\`.";
+        let message = |id: &str| v1::AgentMessage {
+            id: id.into(),
+            role: "user".into(),
+            kind: "text".into(),
+            text: observed.into(),
+            ..Default::default()
+        };
+        chat.messages = vec![message("before")];
+        admitted(&mut state, "说明 `git status`。", "Describe `git status`.");
+        state.chat.as_mut().unwrap().messages.push(message("after"));
+        let chat = state.chat.as_ref().unwrap();
+        let mut blocks: Vec<_> = chat
+            .messages
+            .iter()
+            .map(|m| app::ChatBlock {
+                parts: muster_terminal::commands::parts(m, false),
+                message: Some(m.clone()),
+                ..Default::default()
+            })
+            .collect();
+        annotate(&state, chat, &mut blocks);
+        assert!(blocks[0].parts[0].chinese.is_empty());
+        assert_eq!(blocks[1].parts[0].text, observed);
+        assert_eq!(blocks[1].parts[0].chinese, "说明 `git status`。");
+    }
+
+    #[tokio::test]
+    async fn non_chinese_inputs_bypass_translation_on_create_and_send() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        for provider in ["codex", "claude"] {
+            state.chat.as_mut().unwrap().session.provider = provider.into();
+            for text in ["Check the module", "Vérifiez le module", "모듈 확인"] {
+                assert!(!intercept_first(
+                    &mut state,
+                    &ctx,
+                    &app::NativeCreate {
+                        provider: provider.into(),
+                        prompt: text.into(),
+                        ..Default::default()
+                    }
+                ));
+                assert!(!intercept(
+                    &mut state,
+                    &ctx,
+                    &app::AgentSend {
+                        text: text.into(),
+                        ..Default::default()
+                    }
+                ));
+            }
+        }
+        assert!(state.translation.pending.is_none());
+        assert!(state.translation.first_token.is_none());
     }
 
     #[tokio::test]
@@ -1003,7 +1208,7 @@ mod tests {
             id: "reply".into(),
             role: "assistant".into(),
             kind: "text".into(),
-            text: "检查".into(),
+            text: "Check".into(),
             ..Default::default()
         };
         c.messages = vec![
@@ -1017,7 +1222,7 @@ mod tests {
         let session = identity(c);
         observe(&mut state, &ctx);
         let token = state.translation.sessions[0].active.clone().unwrap();
-        state.chat.as_mut().unwrap().messages[0].text = "检查模块".into();
+        state.chat.as_mut().unwrap().messages[0].text = "Check the module".into();
         observe(&mut state, &ctx);
         assert_eq!(state.translation.sessions[0].active.as_ref(), Some(&token));
         finish(
@@ -1029,7 +1234,10 @@ mod tests {
                 message: "reply".into(),
                 source: reply.text.clone(),
             },
-            answer(),
+            Ok(LlmReply {
+                text: "检查模块".into(),
+                ..Default::default()
+            }),
         );
         observe(&mut state, &ctx);
         let token = state.translation.sessions[0].active.clone().unwrap();
@@ -1040,17 +1248,47 @@ mod tests {
                 session: session.clone(),
                 token,
                 message: "reply".into(),
-                source: "检查模块".into(),
+                source: "Check the module".into(),
             },
-            answer(),
+            Ok(LlmReply {
+                text: "检查模块".into(),
+                ..Default::default()
+            }),
         );
         let mut blocks = [app::ChatBlock {
+            parts: muster_terminal::commands::parts(
+                &state.chat.as_ref().unwrap().messages[0],
+                false,
+            ),
             message: Some(state.chat.as_ref().unwrap().messages[0].clone()),
             ..Default::default()
         }];
         annotate(&state, state.chat.as_ref().unwrap(), &mut blocks);
-        assert_eq!(blocks[0].english, "Check the module");
-        assert_eq!(blocks[0].message.as_ref().unwrap().text, "检查模块");
+        assert_eq!(blocks[0].parts[0].chinese, "检查模块");
+        assert_eq!(blocks[0].message.as_ref().unwrap().text, "Check the module");
+        let mut working = [app::ChatBlock {
+            children: vec![app::ChatBlock {
+                id: "step".into(),
+                parts: muster_terminal::commands::parts(blocks[0].message.as_ref().unwrap(), false),
+                message: blocks[0].message.clone(),
+                ..Default::default()
+            }],
+            step_preview: vec![app::ChatActivityRow {
+                id: "step".into(),
+                title: "Check the module".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+        annotate(&state, state.chat.as_ref().unwrap(), &mut working);
+        assert_eq!(
+            working[0].step_preview[0].title,
+            "Check the module · 检查模块"
+        );
+        assert_eq!(
+            state.translation.session(&session).history[0].chinese,
+            "检查模块"
+        );
         assert_eq!(state.translation.session(&session).history.len(), 1);
         state.chat.as_mut().unwrap().device = "another".into();
         let other = identity(state.chat.as_ref().unwrap());
@@ -1062,13 +1300,22 @@ mod tests {
 
     #[test]
     fn glossary_updates_are_exact_and_single_line() {
+        assert!(needs_chinese("All tests passed."));
+        assert!(needs_chinese("La vérification a réussi."));
+        assert!(needs_chinese("已完成。One step left."));
+        assert!(!needs_chinese("检查已完成，共 12 项。"));
+        assert!(!needs_chinese("42 ✅"));
         assert!(han("Read 模块.rs"));
         assert!(!han("Read module.rs"));
         assert_eq!(
-            upsert("组件 = component\n模块 = unit", "模块", "module").unwrap(),
+            upsert("组件 = component\n模块 = unit", "模块", "module", false).unwrap(),
             "组件 = component\n模块 = module"
         );
-        assert!(upsert("", "模块", "a\nb").is_none());
-        assert!(upsert("", "=", "module").is_none());
+        assert_eq!(
+            upsert("单元 = module", "module", "模块", true).unwrap(),
+            "模块 = module"
+        );
+        assert!(upsert("", "模块", "a\nb", false).is_none());
+        assert!(upsert("", "=", "module", false).is_none());
     }
 }
