@@ -19,15 +19,15 @@ pub(crate) type Work = std::collections::HashMap<String, crate::state::Work>;
 #[derive(Default)]
 pub(crate) struct Index {
     starts: Vec<usize>,
-    statuses: Vec<usize>,
+    cli_boundaries: Vec<usize>,
     indexed: usize,
     cli: Option<bool>,
 }
 impl Index {
     pub(crate) fn invalidate(&mut self, from: usize) {
         self.indexed = self.indexed.min(from);
-        self.statuses
-            .truncate(self.statuses.partition_point(|&i| i < from));
+        self.cli_boundaries
+            .truncate(self.cli_boundaries.partition_point(|&i| i < from));
         self.starts
             .truncate(self.starts.partition_point(|&i| i < from));
     }
@@ -45,13 +45,16 @@ impl Index {
             self.cli = Some(cli);
         }
         for (i, m) in messages.iter().enumerate().skip(self.indexed) {
-            if m.kind == "turn_status" {
-                self.statuses.push(i);
-            }
+            let turn_boundary = outline::ends_turn(m) || outline::starts_turn(m);
             let boundary = if cli {
+                // A later prompt or summary outside this page also closes
+                // the visible work, even without an explicit turn_status.
+                if turn_boundary || m.kind == "turn_status" {
+                    self.cli_boundaries.push(i);
+                }
                 !matches!(m.kind.as_str(), "tool_call" | "tool_result") || m.tool_name == "diff"
             } else {
-                outline::ends_turn(m) || outline::starts_turn(m)
+                turn_boundary
             };
             if boundary {
                 self.starts.push(i);
@@ -69,7 +72,7 @@ impl Index {
             start.saturating_sub(begin),
             end.saturating_sub(begin),
             if cli {
-                running && self.statuses.last().is_none_or(|&i| i < finish)
+                running && self.cli_boundaries.last().is_none_or(|&i| i < finish)
             } else {
                 running && finish == messages.len()
             },
@@ -1618,6 +1621,24 @@ mod indexed_window_tests {
             })
             .collect()
     }
+    #[test]
+    fn cli_page_uses_boundaries_beyond_the_next_tool_group() {
+        let mut messages = history();
+        let following = messages.split_off(9);
+        let mut index = Index::default();
+        let completed = |index: &mut Index, messages: &[AgentMessage]| {
+            index.window(messages, 1, 4, true, true, &Work::new())[0].completed
+        };
+        assert!(!completed(&mut index, &messages));
+        for next in following.into_iter().take(2) {
+            messages.push(next);
+            assert!(completed(&mut index, &messages));
+            messages.pop();
+            index.invalidate(9);
+            assert!(!completed(&mut index, &messages));
+        }
+    }
+
     #[test]
     fn indexed_windows_preserve_group_identity_and_only_project_the_window() {
         let mut messages = history();
