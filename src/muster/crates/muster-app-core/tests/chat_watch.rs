@@ -19,6 +19,7 @@ struct Server {
     cancelled_watches: AtomicUsize,
     snapshots: AtomicUsize,
     burst_sent: Notify,
+    resume_burst: Notify,
     first_snapshot_started: Notify,
     release_first_snapshot: Notify,
 }
@@ -412,6 +413,23 @@ impl Handler for Server {
                         // More events than Client::Call's 256-slot queue. Their
                         // envelopes precede the history response on the wire.
                         for index in 0..300 {
+                            // Require the client to drain the first half while
+                            // history is pending. Flooding 300 at once can
+                            // legitimately overflow the RPC reader before the
+                            // watch task has even been scheduled.
+                            if index == 150 {
+                                events
+                                    .send(event(v1::agent_event::Ev::State(v1::AgentSession {
+                                        id: SESSION.into(),
+                                        provider: "codex".into(),
+                                        state: "idle".into(),
+                                        title: "halfway".into(),
+                                        ..Default::default()
+                                    })))
+                                    .await
+                                    .unwrap();
+                                self.resume_burst.notified().await;
+                            }
                             events
                                 .send(event(v1::agent_event::Ev::Message(message(index))))
                                 .await
@@ -468,6 +486,7 @@ async fn fixture(
         cancelled_watches: AtomicUsize::new(0),
         snapshots: AtomicUsize::new(0),
         burst_sent: Notify::new(),
+        resume_burst: Notify::new(),
         first_snapshot_started: Notify::new(),
         release_first_snapshot: Notify::new(),
     });
@@ -502,8 +521,20 @@ async fn fixture(
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn drains_more_than_rpc_queue_capacity_before_snapshot_response() {
     let (_dir, core, shell, server, task) = fixture(false).await;
+    shell
+        .wait_for("live metadata before the snapshot", |v| {
+            v.chat
+                .as_ref()
+                .and_then(|c| c.session.as_ref())
+                .is_some_and(|s| s.title == "halfway")
+        })
+        .await;
+    server.resume_burst.notify_one();
     let view = shell
-        .wait(|v| v.chat.as_ref().is_some_and(|c| c.message_count == 300))
+        .wait_for("all messages and applied history", |v| {
+            v.chat.as_ref().is_some_and(|c| c.message_count == 300)
+                && v.session_load.as_ref().is_some_and(|m| m.history_ready)
+        })
         .await;
     let marker = view.session_load.as_ref().expect("correlated load marker");
     assert!(marker.history_ready);

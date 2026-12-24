@@ -104,27 +104,35 @@ fn exact(window: &impl Window, session: &str) -> Result<(), Error> {
 /// How long Codex may keep showing the previous thread after it was asked
 /// to open another (ADR 0005). The launch returns once Windows hands the
 /// link over, before the app has switched threads.
-const OPEN_WAIT: Duration = if cfg!(test) {
-    Duration::from_millis(300)
-} else {
-    Duration::from_secs(4)
-};
+const OPEN_WAIT: Duration = Duration::from_secs(4);
 const OPEN_POLL: Duration = Duration::from_millis(150);
 
 /// Wait until the window shows `session` after it was asked to open it.
 /// Only another thread's link is waited out; any other stop the adapter
 /// reports, and a failed [`Window::check`], end the wait at once.
 pub(crate) fn opened(window: &impl Window, session: &str) -> Result<(), Error> {
-    let deadline = Instant::now() + OPEN_WAIT;
+    // Unit tests advance one poll at a time. The same deadline and
+    // link checks apply regardless of how long the OS deschedules us.
+    #[cfg(test)]
+    let mut elapsed = Duration::ZERO;
+    #[cfg(not(test))]
+    let started = Instant::now();
     loop {
         window.check()?;
         if native_sidebar::codex_thread_id(&window.thread_link()?).as_deref() == Some(session) {
             return window.check();
         }
-        if Instant::now() >= deadline {
+        #[cfg(not(test))]
+        let elapsed = started.elapsed();
+        if elapsed >= OPEN_WAIT {
             return Err(wrong_thread());
         }
+        #[cfg(not(test))]
         thread::sleep(OPEN_POLL);
+        #[cfg(test)]
+        {
+            elapsed += OPEN_POLL;
+        }
     }
 }
 
@@ -647,13 +655,12 @@ mod tests {
     fn a_thread_that_never_opens_is_refused_after_the_wait() {
         let f = Fixture::new();
         *f.links.borrow_mut() = [OTHER].into();
-        let started = Instant::now();
         assert!(matches!(
             f.run(&WriteGuard::default()),
             Err(Error::Conflict(m)) if m.starts_with("Codex did not open the selected thread")
         ));
-        assert!(started.elapsed() >= OPEN_WAIT);
-        assert!(f.reads.get() > 1);
+        let polls = OPEN_WAIT.as_millis().div_ceil(OPEN_POLL.as_millis());
+        assert_eq!(f.reads.get() as u128, polls + 1);
         assert_eq!(f.submits.get(), 0);
     }
     #[test]

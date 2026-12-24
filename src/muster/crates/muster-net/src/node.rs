@@ -2090,10 +2090,23 @@ mod recovery_tests {
         wait(|| {
             a.relay_state() == RelayState::Registered
                 && b.relay_state() == RelayState::Registered
-                && a.connection_to(&b.device_id()).is_some()
-                && b.connection_to(&a.device_id()).is_some()
+                // During a simultaneous dial both ends can still be clients
+                // on different links. Wait for the dialers to finish and
+                // the two ends to adopt complementary roles.
+                && [(a.as_ref(), b.device_id()), (b.as_ref(), a.device_id())]
+                    .iter()
+                    .all(|(node, peer)| {
+                        node.dial_locks.lock().unwrap().get(peer)
+                            .is_none_or(|lock| lock.try_lock().is_ok())
+                    })
+                && a.connection_to(&b.device_id())
+                    .zip(b.connection_to(&a.device_id()))
+                    .is_some_and(|(local, remote)| local.side() != remote.side())
         })
         .await;
+        // Prove readiness before recording connection IDs or injecting
+        // faults. No operation under test is retried here.
+        echo(&a, b.device_id()).await;
         (a, b, server)
     }
 
@@ -2454,25 +2467,6 @@ mod recovery_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn fatal_socket_error_rebuilds_same_node_and_rejects_retired_connections() {
         let (a, b, server) = fixture().await;
-        // Initial simultaneous dials may still be choosing their shared link.
-        // This read-only echo is fixture readiness, before fault injection;
-        // recovery echoes below must still succeed without replay.
-        tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                let ready = async {
-                    let (mut send, mut recv) = a.open(b.device_id(), "echo", 1).await?;
-                    write_message(&mut send, b"fixture ready").await?;
-                    read_message(&mut recv, 1024).await
-                };
-                if let Ok(Ok(reply)) = tokio::time::timeout(CONNECT_TIMEOUT, ready).await {
-                    assert_eq!(reply.as_deref(), Some(b"fixture ready".as_slice()));
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .expect("fixture RPC ready before socket fault injection");
         let identity = a.device_id();
         let address = a.local_addr().unwrap();
         let old_connection = a.connection_to(&b.device_id()).unwrap();

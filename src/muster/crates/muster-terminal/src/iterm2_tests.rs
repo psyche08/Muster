@@ -535,7 +535,10 @@ async fn a_new_operation_reconnects_after_socket_loss_without_replaying_input() 
             ))
             .await
             .unwrap();
-            ws.close(None).await.unwrap();
+            // Drop the first socket after its flushed receipt to force a
+            // reconnect. The child exits after the second receipt, so a
+            // further close frame can race its exit and hit BrokenPipe.
+            drop(ws);
         }
     });
     let child = tokio::process::Command::new(std::env::current_exe().unwrap())

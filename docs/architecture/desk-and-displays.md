@@ -243,7 +243,7 @@ message Hello {
   RunStamp run = 6;
   uint64 features = 7;            // LOCK = 1, CLIP = 2, MOTION_DATAGRAM = 4 (reserved, not built); §4.1
 }
-// generation: the admission the source is sending under, 0 when Home or Entering (§4.6)
+// generation: the admission the source is sending under, 0 when Home, paused during Entering (§4.6)
 // echo_held_us: µs from receiving `echo` to queueing this heartbeat; present whenever echo != 0 (ADR 0017)
 // rtt_us: the sender's own RTT, informational; receivers ignore it
 message Heartbeat {
@@ -455,10 +455,10 @@ QUIC alone detects a dead peer late: keepalive is 5 s and the idle timeout is 15
 | Condition | Interval / deadline | Action |
 |---|---|---|
 | A stream is admitted on the link | `Heartbeat` every **250 ms** each way on control | — |
-| The source is entering on the link | every **250 ms** from the source; the target keeps **1 s** until it admits | — |
+| The source is entering on the link | the source pauses heartbeats on that outbound link until the reply or timeout (at most **1 s**). The target keeps **1 s** until it admits | prevent a generation-zero heartbeat sent after `Enter` from arriving behind admitted input on the separate input stream |
 | Otherwise | every **1 s** | — |
 | Target receives no `Heartbeat` or `InputBatch` carrying the admitted generation for **1 s** | — | end the admission whether or not anything is held: `release_all`, `Revoke{SILENCE}`, generation +1 (matches R120's 1 s and R83's 1 s watchdog; §5.7 uses the same rule). Link heartbeats with another generation never keep an admission alive |
-| Target receives a `Heartbeat` whose `generation` is not the admitted one | — | end that admission at once as a `Leave`: `release_all`, generation +1 |
+| Target receives a `Heartbeat` whose `generation` is not the admitted one | — | end that admission at once as a `Leave`, with `release_all` and generation +1. A generation-zero heartbeat from an older source before the first matching heartbeat or input is ignored and does not extend the deadline |
 | Source hears nothing for **1 s** while Sending or Pointing | — | return Home (R113); local control restored |
 | Either side hears nothing for **3 s** | — | close the link and reopen with backoff 1/2/4/8 s |
 | `Enter` unanswered for **2 × the link's RTT, at least 300 ms and at most 1 s** (ADR 0017) | — | treated as `Refuse`; the cursor slides along the edge. The RTT term keeps relay paths (allowed by §5.5 check 2) from timing out on every crossing; the cap keeps a timed-out `Enter` shorter than the silence rules even on a slow path. The source's 1 s silence rule does not apply while Entering: before its `Admit` the target heartbeats only every second, so the gap since the source last heard it passes 1 s for a moment each second. At the deadline the `Enter` counts as a lost link (a wall until the target's `Status`, step 5) if the link has been silent for 1 s by then, otherwise as a refusal (a 2 s hold) |

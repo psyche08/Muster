@@ -128,8 +128,7 @@ const TICK: Duration = Duration::from_millis(50);
 /// How long a placement asked for here is watched after it is written
 /// ([`PendingPlace`]).
 const PLACE_GUARD: Duration = Duration::from_secs(2);
-/// Heartbeats while a stream is admitted or entering on the link, and
-/// otherwise (§4.6).
+/// Heartbeats while admitted and idle. The source pauses while entering (§4.6).
 const HEARTBEAT_BUSY: Duration = Duration::from_millis(250);
 const HEARTBEAT_IDLE: Duration = Duration::from_secs(1);
 /// The source returns Home after this much silence while it sends or
@@ -3719,8 +3718,7 @@ impl Engine {
 
     fn tick_links(&mut self, now: Instant) {
         let source = match self.source {
-            Source::Home => None,
-            Source::Entering { link, .. } => Some((link, 0)),
+            Source::Home | Source::Entering { .. } => None,
             Source::Sending {
                 link, generation, ..
             } => Some((link, generation)),
@@ -3744,6 +3742,12 @@ impl Engine {
             }
             let busy = match link.dir {
                 Dir::In => visitor.filter(|(l, _)| l == id),
+                // Never queue generation zero behind Enter. The first
+                // admitted input on its separate stream can overtake that
+                // heartbeat, which would then release a valid admission.
+                Dir::Out if matches!(self.source, Source::Entering { link, .. } if link == *id) => {
+                    continue;
+                }
                 Dir::Out => source.filter(|(l, _)| l == id),
             };
             let interval = if busy.is_some() {
@@ -3801,6 +3805,10 @@ impl Engine {
                 .grants
                 .keys()
                 .copied()
+                // A grant can arrive after refresh_members, including
+                // between ticks on a lane-up event. Do not solicit the
+                // first inventory until the arranger includes this peer.
+                .filter(|peer| self.replica.entries().contains(peer))
                 .filter(|peer| policy::roster_candidate(roster.state(), &self.me, peer).is_ok())
                 .collect()
         };
