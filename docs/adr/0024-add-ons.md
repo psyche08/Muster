@@ -309,6 +309,12 @@ setting. The decisions:
   survive the composer. A desktop turn's tool calls, opened files and tokens
   are copied from the session's own record; without the record the step still
   succeeds and coverage is unknown.
+- The owner may archive or delete these sessions. An archived one is taken
+  out of the archive with the app's own `claude://resume` link, and is
+  continued; the app shows the session in its window meanwhile. A deleted
+  one, or one the app does not restore in time, is replaced by a new session.
+  The same holds when it happens while a turn runs. A session that Muster
+  merely stops listing is not sent to again.
 - Review Agent's own tools and its folder guard are missing in a desktop
   session, so its commands run on the Mac, outside the sandbox.
 
@@ -508,3 +514,18 @@ entry here: what changed, why, and how it was verified.
   opened, and its three major findings were checked. Its main session ran on
   the desktop, and the checks moved there because the gateway's cap was used
   up. One fix was pushed and the next round confirmed it.
+- 2026-12-24: a desktop session that was archived or deleted no longer fails
+  its task (§7). The owner archived ten finished review sessions at once.
+  Muster refuses to send to an archived session and says that nothing was
+  sent, which the add-on read as a busy window: four tasks asked again every
+  minute and would have failed after 30. A session archived while it ran would
+  have been waited for until the turn's time limit. Muster has no unarchive
+  action. The mark that the Agent SDK's `unarchiveSession` leaves next to a
+  session's record was tried first and dropped: the app applies it only when
+  its window lists the terminal's sessions, which took 12 seconds once and did
+  not happen in 40 minutes another time. The app's resume link
+  restored one within 10 seconds. Verified by the add-on's tests, and on the
+  owner's Mac: a step continued an archived session in place in 21 seconds.
+  Replacing a deleted session is covered by the tests only: at the time Muster
+  refused every new session, because the Claude window showed several notices
+  at once and Muster dismisses only a single one.

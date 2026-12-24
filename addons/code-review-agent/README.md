@@ -624,6 +624,7 @@ min_allowance_usd = 3.0       # also fall back when less than this is left; 0: o
 turn_timeout_s = 3600
 busy_wait_s = 1800            # keep asking this long while the Claude window is busy; 0: fail at once
 busy_retry_s = 60
+unarchive_wait_s = 60         # wait this long for the app to restore an archived session
 transcripts = "~/.claude/projects"   # where Claude Code keeps the app's session records
 ```
 
@@ -669,6 +670,12 @@ final message with the step's JSON. A session that waits 5 minutes on a
 prompt, or runs past `turn_timeout_s`, is interrupted and the step fails. A
 new round goes back to the Agent SDK once there is budget again. Codex
 reviewers are not affected.
+
+You may archive or delete these sessions in the app. When a step needs an
+archived session, or its session is archived while it runs, Review Agent asks
+the app to restore it and continues there. The app then shows that session in
+its window. After `unarchive_wait_s`, or when the session was deleted, the
+step runs in a new session.
 
 ## Checking findings
 

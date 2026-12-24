@@ -32,6 +32,17 @@ TOKENS = {"input_tokens": "input_tokens", "cache_read_input_tokens": "cached_inp
           "cache_creation_input_tokens": "cache_write_tokens", "output_tokens": "output_tokens"}
 
 
+def is_archived(projects: Path, session: str) -> bool:
+    """Whether the app marked the session's record as archived."""
+    for mark in projects.glob(f"*/{session}/archived.json"):
+        try:
+            if json.loads(mark.read_text(encoding="utf-8")).get("archived") is True:
+                return True
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
+
+
 @dataclass
 class _Call:
     name: str
