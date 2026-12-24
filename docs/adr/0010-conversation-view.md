@@ -232,6 +232,17 @@ English alongside the source, separate from provider history, actions and
 attachments. Only an explicit read-aloud action calls TTS. Selected
 source phrases can update the device glossary.
 
+Both translation paths use ordered source segments. The model receives
+source, terminology and history as JSON data. The daemon rejects malformed,
+truncated or tool responses, missing segments and dropped numeric tokens.
+The composer uses a distinct `TRANSLATE_DRAFT` operation so an older daemon
+cannot silently return unchecked prose. Before release, a separate request
+to the same model compares source, candidate and glossary without history.
+Only a positive verdict with no issue permits delivery. A failed fidelity
+check permits one new translation attempt. A failed request or exhausted
+retry leaves the draft unsent. Display translations skip semantic review
+to keep live updates responsive.
+
 ### 6. Voice input
 
 - **On the device by default.** On macOS and iOS the default provider is
@@ -398,6 +409,10 @@ source phrases can update the device glossary.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-24. Guard against partial translations and following the prompt
+  instead of translating it. Verify with strict segment tests, a loopback
+  gateway serving partial and answered prompts, and composer delivery tests.
 
 - 2026-12-24. Added independent gateway and model choices, session-local
   English translation, selected terminology and read-aloud (§5a). A single

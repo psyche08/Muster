@@ -292,8 +292,15 @@ message EditApplicationAccess {
   string bundle_id = 1;
   bool enabled = 2;
 }
+message AgentControlChoice {
+  string scope = 1;
+  string label = 2;
+  string bundle_id = 3; // empty for a CLI
+  bool enabled = 4;     // desktop control in the local policy draft
+}
 message ApplicationAccessView {
-  reserved 3; // Orca's control switch: always on since archived ADR 0502.
+  repeated AgentControlChoice agents = 6;
+  reserved 3; // Former Orca-only switch. Use agents for registered apps.
   reserved "orca_enabled";
   repeated string bundles = 1;
   string orca_bundle_id = 2;

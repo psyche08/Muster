@@ -10074,6 +10074,15 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   /// app's own fill sends it; a button press does not.
   public var ifUnset: Bool = false
 
+  public var allowlistEnabled: Bool {
+    get {_allowlistEnabled ?? false}
+    set {_allowlistEnabled = newValue}
+  }
+  /// Returns true if `allowlistEnabled` has been explicitly set.
+  public var hasAllowlistEnabled: Bool {self._allowlistEnabled != nil}
+  /// Clears the value of `allowlistEnabled`. Subsequent reads from it will return its default value.
+  public mutating func clearAllowlistEnabled() {self._allowlistEnabled = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -10097,6 +10106,9 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
 
     /// the endpoint of `gateway`; the model and apps stay
     case useGateway // = 8
+
+    /// only changes allowlist_enabled
+    case setAllowlist // = 9
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -10114,6 +10126,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case 6: self = .remove
       case 7: self = .endSession
       case 8: self = .useGateway
+      case 9: self = .setAllowlist
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -10129,6 +10142,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case .remove: return 6
       case .endSession: return 7
       case .useGateway: return 8
+      case .setAllowlist: return 9
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -10144,6 +10158,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       .remove,
       .endSession,
       .useGateway,
+      .setAllowlist,
     ]
 
   }
@@ -10153,6 +10168,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   fileprivate var _baseURL: String? = nil
   fileprivate var _model: String? = nil
   fileprivate var _auth: String? = nil
+  fileprivate var _allowlistEnabled: Bool? = nil
 }
 
 /// A local Anthropic-compatible gateway running on this Mac: CatBoss or
@@ -10273,6 +10289,16 @@ public nonisolated struct Muster_V1_AxAgentStatus: @unchecked Sendable {
     get {_storage._gateways}
     set {_uniqueStorage()._gateways = newValue}
   }
+
+  /// absent on older hosts
+  public var allowlistEnabled: Bool {
+    get {_storage._allowlistEnabled ?? false}
+    set {_uniqueStorage()._allowlistEnabled = newValue}
+  }
+  /// Returns true if `allowlistEnabled` has been explicitly set.
+  public var hasAllowlistEnabled: Bool {_storage._allowlistEnabled != nil}
+  /// Clears the value of `allowlistEnabled`. Subsequent reads from it will return its default value.
+  public mutating func clearAllowlistEnabled() {_uniqueStorage()._allowlistEnabled = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -11223,6 +11249,10 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
     case translate // = 3
     case speak // = 4
     case transcribe // = 5
+
+    /// Requires a separate fidelity check before automatic delivery. An old
+    /// daemon must refuse this operation instead of returning unchecked text.
+    case translateDraft // = 6
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -11237,6 +11267,7 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       case 3: self = .translate
       case 4: self = .speak
       case 5: self = .transcribe
+      case 6: self = .translateDraft
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -11249,6 +11280,7 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       case .translate: return 3
       case .speak: return 4
       case .transcribe: return 5
+      case .translateDraft: return 6
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -11261,6 +11293,7 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       .translate,
       .speak,
       .transcribe,
+      .translateDraft,
     ]
 
   }
@@ -26409,7 +26442,7 @@ nonisolated extension Muster_V1_AxReply: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{1}gateway\0\u{3}if_unset\0\u{c}\u{7}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{1}gateway\0\u{3}if_unset\0\u{3}allowlist_enabled\0\u{c}\u{7}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -26426,6 +26459,7 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
       case 8: try { try decoder.decodeSingularStringField(value: &self.sessionToken) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.gateway) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.ifUnset) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self._allowlistEnabled) }()
       default: break
       }
     }
@@ -26463,6 +26497,9 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     if self.ifUnset != false {
       try visitor.visitSingularBoolField(value: self.ifUnset, fieldNumber: 10)
     }
+    try { if let v = self._allowlistEnabled {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 11)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -26476,13 +26513,14 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     if lhs.sessionToken != rhs.sessionToken {return false}
     if lhs.gateway != rhs.gateway {return false}
     if lhs.ifUnset != rhs.ifUnset {return false}
+    if lhs._allowlistEnabled != rhs._allowlistEnabled {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Muster_V1_AxAgentRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0\u{1}USE_GATEWAY\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0\u{1}USE_GATEWAY\0\u{1}SET_ALLOWLIST\0")
 }
 
 nonisolated extension Muster_V1_AxAgentGateway: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -26572,7 +26610,7 @@ nonisolated extension Muster_V1_AxAgentSession: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0\u{1}gateways\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0\u{1}gateways\0\u{3}allowlist_enabled\0")
 
   fileprivate class _StorageClass {
     var _supported: Bool = false
@@ -26587,6 +26625,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
     var _session: Muster_V1_AxAgentSession? = nil
     var _settings: Muster_V1_AxAgentStatus.Settings = .readable
     var _gateways: [Muster_V1_AxAgentGateway] = []
+    var _allowlistEnabled: Bool? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -26609,6 +26648,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
       _session = source._session
       _settings = source._settings
       _gateways = source._gateways
+      _allowlistEnabled = source._allowlistEnabled
     }
   }
 
@@ -26639,6 +26679,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
         case 10: try { try decoder.decodeSingularMessageField(value: &_storage._session) }()
         case 11: try { try decoder.decodeSingularEnumField(value: &_storage._settings) }()
         case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._gateways) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._allowlistEnabled) }()
         default: break
         }
       }
@@ -26687,6 +26728,9 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
       if !_storage._gateways.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._gateways, fieldNumber: 12)
       }
+      try { if let v = _storage._allowlistEnabled {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 13)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -26708,6 +26752,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
         if _storage._session != rhs_storage._session {return false}
         if _storage._settings != rhs_storage._settings {return false}
         if _storage._gateways != rhs_storage._gateways {return false}
+        if _storage._allowlistEnabled != rhs_storage._allowlistEnabled {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -28332,7 +28377,7 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
 }
 
 nonisolated extension Muster_V1_LlmRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}CLEAR\0\u{1}TRANSLATE\0\u{1}SPEAK\0\u{1}TRANSCRIBE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}CLEAR\0\u{1}TRANSLATE\0\u{1}SPEAK\0\u{1}TRANSCRIBE\0\u{1}TRANSLATE_DRAFT\0")
 }
 
 nonisolated extension Muster_V1_LlmReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

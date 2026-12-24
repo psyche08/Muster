@@ -17637,6 +17637,9 @@ export namespace muster {
 
             /** AxAgentRequest ifUnset */
             ifUnset?: (boolean|null);
+
+            /** AxAgentRequest allowlistEnabled */
+            allowlistEnabled?: (boolean|null);
         }
 
         /** Represents an AxAgentRequest. */
@@ -17674,6 +17677,9 @@ export namespace muster {
 
             /** AxAgentRequest ifUnset. */
             public ifUnset: boolean;
+
+            /** AxAgentRequest allowlistEnabled. */
+            public allowlistEnabled?: (boolean|null);
 
             /**
              * Creates a new AxAgentRequest instance using the specified properties.
@@ -17720,7 +17726,8 @@ export namespace muster {
                 ALLOW = 5,
                 REMOVE = 6,
                 END_SESSION = 7,
-                USE_GATEWAY = 8
+                USE_GATEWAY = 8,
+                SET_ALLOWLIST = 9
             }
         }
 
@@ -17896,6 +17903,9 @@ export namespace muster {
 
             /** AxAgentStatus gateways */
             gateways?: (muster.v1.IAxAgentGateway[]|null);
+
+            /** AxAgentStatus allowlistEnabled */
+            allowlistEnabled?: (boolean|null);
         }
 
         /** Represents an AxAgentStatus. */
@@ -17942,6 +17952,9 @@ export namespace muster {
 
             /** AxAgentStatus gateways. */
             public gateways: muster.v1.IAxAgentGateway[];
+
+            /** AxAgentStatus allowlistEnabled. */
+            public allowlistEnabled?: (boolean|null);
 
             /**
              * Creates a new AxAgentStatus instance using the specified properties.
@@ -19968,7 +19981,8 @@ export namespace muster {
                 CLEAR = 2,
                 TRANSLATE = 3,
                 SPEAK = 4,
-                TRANSCRIBE = 5
+                TRANSCRIBE = 5,
+                TRANSLATE_DRAFT = 6
             }
         }
 
@@ -22331,8 +22345,81 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of an AgentControlChoice. */
+        interface IAgentControlChoice {
+
+            /** AgentControlChoice scope */
+            scope?: (string|null);
+
+            /** AgentControlChoice label */
+            label?: (string|null);
+
+            /** AgentControlChoice bundleId */
+            bundleId?: (string|null);
+
+            /** AgentControlChoice enabled */
+            enabled?: (boolean|null);
+        }
+
+        /** Represents an AgentControlChoice. */
+        class AgentControlChoice implements IAgentControlChoice {
+
+            /**
+             * Constructs a new AgentControlChoice.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IAgentControlChoice);
+
+            /** AgentControlChoice scope. */
+            public scope: string;
+
+            /** AgentControlChoice label. */
+            public label: string;
+
+            /** AgentControlChoice bundleId. */
+            public bundleId: string;
+
+            /** AgentControlChoice enabled. */
+            public enabled: boolean;
+
+            /**
+             * Creates a new AgentControlChoice instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns AgentControlChoice instance
+             */
+            public static create(properties?: muster.app.IAgentControlChoice): muster.app.AgentControlChoice;
+
+            /**
+             * Encodes the specified AgentControlChoice message. Does not implicitly {@link muster.app.AgentControlChoice.verify|verify} messages.
+             * @param message AgentControlChoice message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IAgentControlChoice, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an AgentControlChoice message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns AgentControlChoice
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.AgentControlChoice;
+
+            /**
+             * Gets the default type url for AgentControlChoice
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of an ApplicationAccessView. */
         interface IApplicationAccessView {
+
+            /** ApplicationAccessView agents */
+            agents?: (muster.app.IAgentControlChoice[]|null);
 
             /** ApplicationAccessView bundles */
             bundles?: (string[]|null);
@@ -22355,6 +22442,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.app.IApplicationAccessView);
+
+            /** ApplicationAccessView agents. */
+            public agents: muster.app.IAgentControlChoice[];
 
             /** ApplicationAccessView bundles. */
             public bundles: string[];

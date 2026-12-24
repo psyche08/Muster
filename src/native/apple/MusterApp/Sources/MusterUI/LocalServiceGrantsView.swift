@@ -6,6 +6,7 @@ import SwiftUI
 struct LocalServiceGrantsView: View {
     @Binding var policy: Muster_V1_Policy
     let members: [Muster_V1_MemberView]
+    let agents: [Muster_App_AgentControlChoice]
     let advanced: Bool
     @State private var editing: Service?
 
@@ -26,7 +27,7 @@ struct LocalServiceGrantsView: View {
         }
         .sheet(item: $editing) { service in
             ServiceGrantEditor(
-                service: service, existing: grants(for: service), members: members, advanced: advanced
+                service: service, existing: grants(for: service), members: members, agents: agents, advanced: advanced
             ) { setGrants($0, for: service) }
         }
     }
@@ -63,13 +64,15 @@ struct LocalServiceGrantsView: View {
     }
 
     private func summary(_ grants: Muster_V1_GrantSet?, for service: Service) -> String {
-        guard let grants else { return String(localized: "Existing policy") }
+        guard let grants else {
+            return service == .agents ? String(localized: "Member permissions") : String(localized: "Existing policy")
+        }
         if grants.allDevices { return service == .desktop ? String(localized: "All paired desktops, including control") : String(localized: "All paired devices") }
         let visible = grants.rules.filter { service != .network || advanced || $0.scope == service.wholeScope }
         let assignments = visible.compactMap { rule -> String? in
             let names = members.filter { rule.deviceIds.contains($0.deviceID) }.map(\.name)
             guard !names.isEmpty else { return nil }
-            let selector = service == .desktop ? (rule.scope == "desktop.mouse" ? String(localized: "View and control") : String(localized: "View only")) : (rule.scope == service.wholeScope ? String(localized: "All") : rule.scope)
+            let selector = service == .desktop ? (rule.scope == "desktop.mouse" ? String(localized: "View and control") : String(localized: "View only")) : (rule.scope == service.wholeScope ? String(localized: "All") : agents.first { $0.scope == rule.scope }?.label ?? rule.scope)
             return "\(selector) → \(names.joined(separator: ", "))"
         }
         return assignments.isEmpty ? String(localized: "No assigned devices") : assignments.joined(separator: "\n")
@@ -109,6 +112,7 @@ private struct ServiceGrantEditor: View {
 
     let service: Service
     let members: [Muster_V1_MemberView]
+    let agents: [Muster_App_AgentControlChoice]
     let advanced: Bool
     let save: (Muster_V1_GrantSet?) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -117,10 +121,11 @@ private struct ServiceGrantEditor: View {
 
     init(
         service: Service, existing: Muster_V1_GrantSet?, members: [Muster_V1_MemberView],
-        advanced: Bool, save: @escaping (Muster_V1_GrantSet?) -> Void
+        agents: [Muster_App_AgentControlChoice], advanced: Bool, save: @escaping (Muster_V1_GrantSet?) -> Void
     ) {
         self.service = service
         self.members = service == .desktop ? members.filter { ["desktop", "phone"].contains($0.kind) && !$0.isSelf } : members
+        self.agents = agents
         self.advanced = advanced
         self.save = save
         _audience = State(initialValue: existing.map { $0.allDevices ? .all : .assigned } ?? .existing)
@@ -136,7 +141,11 @@ private struct ServiceGrantEditor: View {
             Form {
                 Picker("Allow access for", selection: $audience) {
                     ForEach(Audience.allCases) { option in
-                        Text(service == .desktop && option == .all ? String(localized: "All paired desktops, including control") : option.title).tag(option)
+                        if service == .agents && option == .existing {
+                            Text("Member permissions").tag(option)
+                        } else {
+                            Text(service == .desktop && option == .all ? String(localized: "All paired desktops, including control") : option.title).tag(option)
+                        }
                     }
                 }
                 if audience == .assigned {
@@ -195,7 +204,17 @@ private struct ServiceGrantEditor: View {
         case .network:
             selectorField(String(localized: "Permission (net:* or net:tcp/443)"), index)
         case .agents:
-            selectorField(String(localized: "Permission (agents or agents:codex)"), index)
+            Picker("Permission", selection: $rules[index].scope) {
+                Text("All agents").tag(service.wholeScope)
+                ForEach(agents, id: \.scope) { agent in
+                    Text(verbatim: agent.label).tag(agent.scope)
+                }
+                let scope = rules[index].scope
+                if scope != service.wholeScope && !agents.contains(where: { $0.scope == scope }) {
+                    Text(verbatim: scope).tag(scope)
+                }
+            }
+            .accessibilityIdentifier("agent-permission-\(index)")
         }
     }
 

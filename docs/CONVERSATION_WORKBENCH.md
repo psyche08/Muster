@@ -162,6 +162,13 @@ English. Attachments, tools, reasoning, side chats and approvals stay out
 of translation. The composer sends the translation only after success.
 The original draft waits for the normal delivery receipt.
 
+The gateway translates numbered segments. For a draft, the same model
+checks the candidate against the original and glossary in a separate call.
+A rejected translation can be retried once. This costs up to four gateway
+calls and may delay sending. If verification fails, the draft remains
+editable and nothing is sent. Review can still miss semantic errors.
+Live display updates use segment checks without the extra review call.
+
 On opening or following the latest turn, the viewer translates non-ASCII
 assistant prose, considering the last 16 prose records. One snapshot is
 translated at a time per session. While a response grows, intermediate

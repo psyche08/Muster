@@ -130,6 +130,9 @@ pub struct Config {
     pub auth: Auth,
     /// The bundle ids the owner chose.
     pub apps: Vec<String>,
+    /// Legacy records with a populated list keep their restriction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allowlist_enabled: Option<bool>,
 }
 
 impl Config {
@@ -173,6 +176,7 @@ impl Config {
                 None => self.auth,
             },
             apps: self.apps.clone(),
+            allowlist_enabled: self.allowlist_enabled,
         };
         next.endpoint()?;
         Ok(next)
@@ -184,6 +188,7 @@ impl Config {
         list.extend(apps.iter().cloned());
         Ok(Config {
             apps: checked_apps(&list)?,
+            allowlist_enabled: Some(self.restricted()),
             ..self.clone()
         })
     }
@@ -193,6 +198,7 @@ impl Config {
     pub fn removed(&self, apps: &[String]) -> Result<Config, Error> {
         let gone = checked_apps(apps)?;
         Ok(Config {
+            allowlist_enabled: Some(self.restricted()),
             apps: self
                 .apps
                 .iter()
@@ -241,6 +247,7 @@ impl Config {
             model: self.model.clone(),
             auth: self.auth.name().to_owned(),
             key_stored,
+            allowlist_enabled: Some(self.restricted()),
             apps: self.apps.clone(),
             message,
             message_text,
@@ -248,12 +255,16 @@ impl Config {
         }
     }
 
+    pub fn restricted(&self) -> bool {
+        self.allowlist_enabled.unwrap_or(!self.apps.is_empty())
+    }
+
     /// Whether `bundle` may be driven; why not otherwise.
     pub fn admit(&self, bundle: &str) -> Result<(), Error> {
         if denied(bundle) {
             return Err(Error::Unavailable(display!(ax::DENIED, app = bundle)));
         }
-        if !self.apps.iter().any(|app| app == bundle) {
+        if self.restricted() && !self.apps.iter().any(|app| app == bundle) {
             return Err(Error::Unavailable(display!(ax::NOT_LISTED, app = bundle)));
         }
         Ok(())
@@ -987,6 +998,24 @@ mod tests {
     }
 
     #[test]
+    fn list_mode_is_independent_of_edits_and_never_bypasses_fixed_denials() {
+        let app = "com.example.Editor";
+        let mut c = Config::default();
+        assert_eq!(c.status(true, false, None).allowlist_enabled, Some(false));
+        assert!(c.admit(app).is_ok());
+        assert!(c.admit("com.apple.Terminal").is_err());
+        c = c.allowed(&[app.into()]).unwrap();
+        assert!(!c.restricted());
+        c.allowlist_enabled = Some(true);
+        assert!(c.admit(app).is_ok());
+        let empty = c.removed(&[app.into()]).unwrap();
+        assert!(empty.admit(app).is_err());
+        let old: Config = serde_json::from_str(r#"{"apps":["com.example.Editor"]}"#).unwrap();
+        assert!(old.restricted());
+        assert!(old.removed(&[app.into()]).unwrap().restricted());
+    }
+
+    #[test]
     fn the_owners_list_admits_only_what_the_deny_list_allows() {
         let config = Config {
             apps: vec!["com.apple.TextEdit".into(), "com.apple.Terminal".into()],
@@ -1112,6 +1141,7 @@ mod tests {
             model: "model-1".into(),
             auth: Auth::Bearer,
             apps: vec!["com.apple.TextEdit".into()],
+            allowlist_enabled: Some(true),
         };
         let saved = config
             .saved(&v1::AxAgentRequest {

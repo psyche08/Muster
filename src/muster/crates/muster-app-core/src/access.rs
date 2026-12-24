@@ -13,10 +13,6 @@ const JOIN_DEFAULTS: &[&str] = &[
     "chats:chatgpt",
     "chats:claude",
     "agents",
-    "agents:codex",
-    "agents:claude",
-    "agents:deepseek",
-    "agents:orca-ide",
     "terminals",
 ];
 
@@ -38,7 +34,8 @@ const EARLIER: &[(&str, Key)] = &[
 ];
 
 pub fn join_defaults(advanced: bool) -> AccessView {
-    let held: Vec<String> = JOIN_DEFAULTS.iter().map(|s| s.to_string()).collect();
+    let mut held: Vec<String> = JOIN_DEFAULTS.iter().map(|s| s.to_string()).collect();
+    held.extend(apps::providers().map(|p| format!("agents:{}", p.provider)));
     let mut result = view(&held, advanced);
     result.sections.retain(|section| section.id != "multica");
     result
@@ -419,7 +416,7 @@ mod tests {
         assert_eq!(section(&view, "chats").summary, "ChatGPT, Claude");
         assert_eq!(
             section(&view, "agents").summary,
-            "Codex, Claude Code, DeepSeek Harness, Orca"
+            "Codex, Claude Code, DeepSeek Harness, Orca, Codex CLI, Claude Code CLI"
         );
         assert_eq!(section(&view, "terminals").summary, t!(access::ON));
         assert_eq!(section(&view, "other").summary, t!(access::NONE));

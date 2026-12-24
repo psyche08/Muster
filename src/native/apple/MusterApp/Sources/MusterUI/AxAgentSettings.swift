@@ -199,7 +199,7 @@ struct AxAgentSettings: View {
             Text("AX agent")
         } footer: {
             Text("An AX gateway selected in General overrides this endpoint for new sessions. Test connection checks this endpoint only.")
-            Text("The ax-agent addon drives the apps listed below in the background, through musterd's Accessibility commands. Text it reads from them, such as titles, labels and field values, is sent to the endpoint above. The API Key is write-only: it is kept in musterd's own keychain item and never leaves musterd; the addon gets a short-lived local token instead. Test connection uses the saved settings.")
+            Text("AX Agent can read and control background apps. It sends window titles, labels and field values to the selected gateway. The daemon keeps the API key in Keychain.")
         }
         .onAppear { draft.load(status) }
         .onChange(of: status) { _, status in
@@ -210,34 +210,52 @@ struct AxAgentSettings: View {
             if status.apps.contains(trimmed(newApp)) { newApp = "" }
         }
         Section {
-            if status.apps.isEmpty && readable {
-                Text("No apps yet. The AX agent drives no app until you add one.")
-                    .foregroundStyle(.secondary)
+            if status.hasAllowlistEnabled {
+                Toggle("Restrict AX Agent to listed apps", isOn: Binding(
+                    get: { status.allowlistEnabled },
+                    set: { enabled in
+                        core.axAgent(.with {
+                            $0.action = .setAllowlist
+                            $0.allowlistEnabled = enabled
+                        })
+                    }
+                ))
+                .disabled(status.busy || !readable)
+                .accessibilityIdentifier("ax-agent-allowlist")
             }
-            ForEach(status.apps, id: \.self) { app in
-                HStack {
-                    Text(verbatim: app).textSelection(.enabled)
-                    Spacer()
-                    Button("Remove", role: .destructive) { remove(app) }
-                        .buttonStyle(.borderless)
-                        .disabled(status.busy)
+            if !status.hasAllowlistEnabled || status.allowlistEnabled {
+                if status.apps.isEmpty && readable {
+                    Text("No apps yet. The AX agent drives no app until you add one.")
+                        .foregroundStyle(.secondary)
                 }
-                .accessibilityIdentifier("ax-agent-app-\(app)")
-            }
-            HStack {
-                TextField("Bundle ID", text: $newApp, prompt: Text(verbatim: "com.example.app"))
-                    .autocorrectionDisabled()
-                    .onSubmit { add() }
-                    .disabled(!readable)
-                    .accessibilityIdentifier("ax-agent-new-app")
-                Button("Add") { add() }
-                    .disabled(status.busy || !readable || trimmed(newApp).isEmpty)
-                    .accessibilityIdentifier("ax-agent-add-app")
+                ForEach(status.apps, id: \.self) { app in
+                    HStack {
+                        Text(verbatim: app).textSelection(.enabled)
+                        Spacer()
+                        Button("Remove", role: .destructive) { remove(app) }
+                            .buttonStyle(.borderless)
+                            .disabled(status.busy)
+                    }
+                    .accessibilityIdentifier("ax-agent-app-\(app)")
+                }
+                HStack {
+                    TextField("Bundle ID", text: $newApp, prompt: Text(verbatim: "com.example.app"))
+                        .autocorrectionDisabled()
+                        .onSubmit { add() }
+                        .disabled(!readable)
+                        .accessibilityIdentifier("ax-agent-new-app")
+                    Button("Add") { add() }
+                        .disabled(status.busy || !readable || trimmed(newApp).isEmpty)
+                        .accessibilityIdentifier("ax-agent-add-app")
+                }
+            } else {
+                Text("AX Agent can access all eligible apps. Your saved list is inactive.")
+                    .foregroundStyle(.secondary)
             }
         } header: {
             Text("Apps the AX agent may drive")
         } footer: {
-            Text("Add an app by its bundle ID, such as com.apple.TextEdit; changes to the list are saved at once. musterd still refuses Muster itself, system security apps, terminals, password managers, the agent apps Muster drives itself and any app that is not validly signed.")
+            Text("Changes take effect immediately. Unsigned apps, security tools, terminals, password managers, Muster and its managed Agent apps remain blocked.")
         }
     }
 

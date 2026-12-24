@@ -257,13 +257,26 @@ impl Store {
 
     pub fn policy(&self) -> Result<LocalPolicy> {
         match self.meta("policy")? {
-            Some(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Some(bytes) => {
+                // Before explicit desktop controls, Orca was always allowed,
+                // even when absent from the saved list (ADR 0011).
+                let record: serde_json::Value = serde_json::from_slice(&bytes)?;
+                let legacy = record.get("explicit_orca_control").is_none();
+                let mut policy: LocalPolicy = serde_json::from_value(record)?;
+                let orca = muster_core::apps::ORCA_IDE.bundle_id;
+                if legacy && !policy.allows_app(orca) {
+                    policy.ax_allowlist.push(orca.into());
+                }
+                Ok(policy)
+            }
             None => Ok(LocalPolicy::default()),
         }
     }
 
     pub fn set_policy(&self, policy: &LocalPolicy) -> Result<()> {
-        self.set_meta("policy", &serde_json::to_vec(policy)?)
+        let mut record = serde_json::to_value(policy)?;
+        record["explicit_orca_control"] = true.into();
+        self.set_meta("policy", &serde_json::to_vec(&record)?)
     }
 
     // ---------------------------------------------------------------- ledger
@@ -675,6 +688,23 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn legacy_orca_access_is_materialized_once_and_can_be_revoked() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("member.db")).unwrap();
+        let mut policy = LocalPolicy::default();
+        policy.ax_allowlist.clear();
+        store
+            .set_meta("policy", &serde_json::to_vec(&policy).unwrap())
+            .unwrap();
+        assert_eq!(
+            store.policy().unwrap().ax_allowlist,
+            [muster_core::apps::ORCA_IDE.bundle_id]
+        );
+        store.set_policy(&policy).unwrap();
+        assert!(store.policy().unwrap().ax_allowlist.is_empty());
     }
 
     #[test]

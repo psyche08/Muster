@@ -62,9 +62,13 @@ section:
    The key is write-only: it is kept in musterd's login-keychain item and is
    never shown again or returned to any client. **Test** checks the
    endpoint.
-4. **Apps**: the bundle ids the agent may act on. The list is empty by
-   default. You can also add an app from a shell:
-   `muster ax allow <bundle-id>`.
+4. **Restrict AX Agent to listed apps** is off by default. The add-on
+   may read and operate any eligible app you target. Its window text can
+   reach the selected gateway. Turn the switch on to allow only the saved
+   bundle IDs. An empty active list blocks every app. Changes apply
+   immediately. Switching off preserves the list. Older populated lists
+   remain active. `muster ax allow <bundle-id>` edits the list without
+   changing the switch.
 
 If CatBoss or Magpie runs on the Mac, Muster finds its local gateway and
 fills in steps 1 and 3 for you the first time the section loads with no key
@@ -73,7 +77,7 @@ saved: the gateway's loopback root (`http://127.0.0.1:3425` by default),
 hold no gateway keys of their own. If yours holds some, save one of them as
 the key. Each running gateway also gets a **Use CatBoss** or **Use Magpie**
 button that switches to it later; a key you saved for it stays. Choose
-**Test** to check, then add the apps.
+**Test** to check the endpoint.
 
 Some apps can never be added: Muster itself, the login window and security
 dialogs, System Settings, Keychain Access and Passwords, terminals, password
@@ -108,7 +112,7 @@ ax-agent run --app com.example.notes --max-actions 0 "Summarize what the open wi
 
 | Option | Meaning |
 | --- | --- |
-| `--app` | The app's bundle id. It must be running and on your app list. |
+| `--app` | The app's bundle id. It must be running and allowed by the current settings. |
 | `--max-actions` | Most writes (press, focus, set_value, key) in the run, default 40; `0` makes the run read-only. Every write that reaches musterd counts, rejected ones too. |
 | `--max-turns` | Most agent turns, default `2 * max-actions + 10`. |
 | `--confirm` | Ask `y/N` on the terminal before each write. For `set_value` the whole text is shown, escaped, with its length; text over 4,000 characters is refused without asking. Without a terminal on stdin the run stops before the agent starts (exit 2). |
@@ -306,7 +310,7 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
 - **One app, fresh references**: tools are bound to `--app`, and every write
   passes it to `muster ax` as `--app`; writes refuse references from older
   snapshots and secure text. musterd checks again:
-  the owner's list and the fixed deny list, the app's signature, an unlocked
+  the optional app list and the fixed deny list, the app's signature, an unlocked
   and uncovered screen, no recent owner input in that app, and that the
   element has not changed since the capture.
 - **Budget and confirmation**: `--max-actions` caps writes and `--max-turns`

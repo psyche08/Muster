@@ -152,9 +152,9 @@ impl Runtime {
 }
 
 impl Session {
-    fn request(&self, revision: String, text: String) -> LlmRequest {
+    fn request(&self, action: Action, revision: String, text: String) -> LlmRequest {
         LlmRequest {
-            action: Action::Translate as i32,
+            action: action as i32,
             revision,
             text,
             context: self.history.iter().cloned().collect(),
@@ -203,10 +203,11 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
     let draft = chat.draft.clone();
     let revision = config(state).unwrap().revision.clone();
     let token = state.op_id();
-    let request = state
-        .translation
-        .session(&session)
-        .request(revision, send.text.clone());
+    let request = state.translation.session(&session).request(
+        Action::TranslateDraft,
+        revision,
+        send.text.clone(),
+    );
     state.translation.pending = Some(Pending {
         token: token.clone(),
         session,
@@ -283,7 +284,7 @@ fn dispatch_output(state: &mut State, ctx: &Ctx, id: String, message: String, so
         return;
     }
     session.active = Some(token.clone());
-    let request = session.request(revision, source.clone());
+    let request = session.request(Action::Translate, revision, source.clone());
     start(
         ctx,
         Job::Output {

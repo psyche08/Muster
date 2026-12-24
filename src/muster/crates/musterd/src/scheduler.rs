@@ -1065,11 +1065,13 @@ mod tests {
         preflight(&daemon, claude.provider).unwrap();
         preflight(&daemon, orca.provider).unwrap();
 
-        // Orca's control is always on (ADR 0011): an empty list refuses
-        // an app driven through its windows, never Orca.
+        // A disabled app is refused even with an independent runtime.
         for granted in [false, true] {
             let (_dir, daemon) = offering(granted, Vec::new()).await;
-            preflight(&daemon, orca.provider).unwrap();
+            assert!(matches!(
+                preflight(&daemon, orca.provider),
+                Err(Error::Unauthorized(_))
+            ));
             let refused = preflight(&daemon, claude.provider).unwrap_err();
             assert!(
                 matches!(refused, Error::Unauthorized(_) | Error::Unavailable(_)),

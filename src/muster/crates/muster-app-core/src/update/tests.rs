@@ -1216,8 +1216,7 @@ fn orca_history_is_local_persistent_and_leaves_the_policy_draft_alone() {
     }
 }
 
-/// The bundle list is one draft, edited entry by entry; Orca's bundle is
-/// an ordinary entry there, since its control needs none (ADR 0011).
+/// The named switches and bundle list edit the same draft (ADR 0011).
 #[test]
 fn settings_bundle_list_edits_one_draft() {
     let mut state = State::new(false, None);
@@ -1241,10 +1240,24 @@ fn settings_bundle_list_edits_one_draft() {
     let saved = view(&state);
     assert!(!saved.changed);
     assert_eq!(saved.orca_bundle_id, orca);
+    assert_eq!(saved.agents.len(), muster_core::apps::providers().count());
+    assert!(
+        saved
+            .agents
+            .iter()
+            .any(|a| a.scope == "agents:codex-cli" && a.bundle_id.is_empty())
+    );
+    assert!(
+        saved
+            .agents
+            .iter()
+            .any(|a| a.bundle_id == orca && a.enabled)
+    );
     edit(&mut state, orca, false);
     let removed = view(&state);
     assert!(removed.changed);
     assert_eq!(removed.bundles, ["com.example.editor"]);
+    assert!(removed.agents.iter().all(|a| !a.enabled));
     edit(&mut state, orca, true);
     edit(&mut state, orca, true);
     assert_eq!(view(&state).bundles, ["com.example.editor", orca]);

@@ -397,6 +397,7 @@ fn status(status: &v1::AxAgentStatus) -> Value {
         "auth": status.auth,
         "key_stored": status.key_stored,
         "apps": status.apps,
+        "allowlist_enabled": status.allowlist_enabled,
         "message": status.message,
         "settings": settings,
     })

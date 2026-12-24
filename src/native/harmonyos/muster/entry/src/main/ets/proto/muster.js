@@ -45357,6 +45357,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [sessionToken] AxAgentRequest sessionToken
              * @property {string|null} [gateway] AxAgentRequest gateway
              * @property {boolean|null} [ifUnset] AxAgentRequest ifUnset
+             * @property {boolean|null} [allowlistEnabled] AxAgentRequest allowlistEnabled
              */
 
             /**
@@ -45447,6 +45448,14 @@ export const muster = $root.muster = (() => {
              */
             AxAgentRequest.prototype.ifUnset = false;
 
+            /**
+             * AxAgentRequest allowlistEnabled.
+             * @member {boolean|null|undefined} allowlistEnabled
+             * @memberof muster.v1.AxAgentRequest
+             * @instance
+             */
+            AxAgentRequest.prototype.allowlistEnabled = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
@@ -45465,6 +45474,12 @@ export const muster = $root.muster = (() => {
             // Virtual OneOf for proto3 optional field
             Object.defineProperty(AxAgentRequest.prototype, "_auth", {
                 get: $util.oneOfGetter($oneOfFields = ["auth"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(AxAgentRequest.prototype, "_allowlistEnabled", {
+                get: $util.oneOfGetter($oneOfFields = ["allowlistEnabled"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -45515,6 +45530,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 9, wireType 2 =*/74).string(message.gateway);
                 if (message.ifUnset != null && Object.hasOwnProperty.call(message, "ifUnset"))
                     writer.uint32(/* id 10, wireType 0 =*/80).bool(message.ifUnset);
+                if (message.allowlistEnabled != null && Object.hasOwnProperty.call(message, "allowlistEnabled"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).bool(message.allowlistEnabled);
                 return writer;
             };
 
@@ -45590,6 +45607,10 @@ export const muster = $root.muster = (() => {
                             message.ifUnset = reader.bool();
                             break;
                         }
+                    case 11: {
+                            message.allowlistEnabled = reader.bool();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -45631,6 +45652,7 @@ export const muster = $root.muster = (() => {
              * @property {number} REMOVE=6 REMOVE value
              * @property {number} END_SESSION=7 END_SESSION value
              * @property {number} USE_GATEWAY=8 USE_GATEWAY value
+             * @property {number} SET_ALLOWLIST=9 SET_ALLOWLIST value
              */
             AxAgentRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -45643,6 +45665,7 @@ export const muster = $root.muster = (() => {
                 values[valuesById[6] = "REMOVE"] = 6;
                 values[valuesById[7] = "END_SESSION"] = 7;
                 values[valuesById[8] = "USE_GATEWAY"] = 8;
+                values[valuesById[9] = "SET_ALLOWLIST"] = 9;
                 return values;
             })();
 
@@ -46010,6 +46033,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IAxAgentSession|null} [session] AxAgentStatus session
              * @property {muster.v1.AxAgentStatus.Settings|null} [settings] AxAgentStatus settings
              * @property {Array.<muster.v1.IAxAgentGateway>|null} [gateways] AxAgentStatus gateways
+             * @property {boolean|null} [allowlistEnabled] AxAgentStatus allowlistEnabled
              */
 
             /**
@@ -46126,6 +46150,23 @@ export const muster = $root.muster = (() => {
             AxAgentStatus.prototype.gateways = $util.emptyArray;
 
             /**
+             * AxAgentStatus allowlistEnabled.
+             * @member {boolean|null|undefined} allowlistEnabled
+             * @memberof muster.v1.AxAgentStatus
+             * @instance
+             */
+            AxAgentStatus.prototype.allowlistEnabled = null;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(AxAgentStatus.prototype, "_allowlistEnabled", {
+                get: $util.oneOfGetter($oneOfFields = ["allowlistEnabled"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
              * Creates a new AxAgentStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.AxAgentStatus
@@ -46179,6 +46220,8 @@ export const muster = $root.muster = (() => {
                 if (message.gateways != null && message.gateways.length)
                     for (let i = 0; i < message.gateways.length; ++i)
                         $root.muster.v1.AxAgentGateway.encode(message.gateways[i], writer.uint32(/* id 12, wireType 2 =*/98).fork(), q + 1).ldelim();
+                if (message.allowlistEnabled != null && Object.hasOwnProperty.call(message, "allowlistEnabled"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.allowlistEnabled);
                 return writer;
             };
 
@@ -46266,6 +46309,10 @@ export const muster = $root.muster = (() => {
                             if (!(message.gateways && message.gateways.length))
                                 message.gateways = [];
                             message.gateways.push($root.muster.v1.AxAgentGateway.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 13: {
+                            message.allowlistEnabled = reader.bool();
                             break;
                         }
                     default:
@@ -51419,6 +51466,7 @@ export const muster = $root.muster = (() => {
              * @property {number} TRANSLATE=3 TRANSLATE value
              * @property {number} SPEAK=4 SPEAK value
              * @property {number} TRANSCRIBE=5 TRANSCRIBE value
+             * @property {number} TRANSLATE_DRAFT=6 TRANSLATE_DRAFT value
              */
             LlmRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -51428,6 +51476,7 @@ export const muster = $root.muster = (() => {
                 values[valuesById[3] = "TRANSLATE"] = 3;
                 values[valuesById[4] = "SPEAK"] = 4;
                 values[valuesById[5] = "TRANSCRIBE"] = 5;
+                values[valuesById[6] = "TRANSLATE_DRAFT"] = 6;
                 return values;
             })();
 
@@ -57453,12 +57502,192 @@ export const muster = $root.muster = (() => {
             return EditApplicationAccess;
         })();
 
+        app.AgentControlChoice = (function() {
+
+            /**
+             * Properties of an AgentControlChoice.
+             * @memberof muster.app
+             * @interface IAgentControlChoice
+             * @property {string|null} [scope] AgentControlChoice scope
+             * @property {string|null} [label] AgentControlChoice label
+             * @property {string|null} [bundleId] AgentControlChoice bundleId
+             * @property {boolean|null} [enabled] AgentControlChoice enabled
+             */
+
+            /**
+             * Constructs a new AgentControlChoice.
+             * @memberof muster.app
+             * @classdesc Represents an AgentControlChoice.
+             * @implements IAgentControlChoice
+             * @constructor
+             * @param {muster.app.IAgentControlChoice=} [properties] Properties to set
+             */
+            function AgentControlChoice(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AgentControlChoice scope.
+             * @member {string} scope
+             * @memberof muster.app.AgentControlChoice
+             * @instance
+             */
+            AgentControlChoice.prototype.scope = "";
+
+            /**
+             * AgentControlChoice label.
+             * @member {string} label
+             * @memberof muster.app.AgentControlChoice
+             * @instance
+             */
+            AgentControlChoice.prototype.label = "";
+
+            /**
+             * AgentControlChoice bundleId.
+             * @member {string} bundleId
+             * @memberof muster.app.AgentControlChoice
+             * @instance
+             */
+            AgentControlChoice.prototype.bundleId = "";
+
+            /**
+             * AgentControlChoice enabled.
+             * @member {boolean} enabled
+             * @memberof muster.app.AgentControlChoice
+             * @instance
+             */
+            AgentControlChoice.prototype.enabled = false;
+
+            /**
+             * Creates a new AgentControlChoice instance using the specified properties.
+             * @function create
+             * @memberof muster.app.AgentControlChoice
+             * @static
+             * @param {muster.app.IAgentControlChoice=} [properties] Properties to set
+             * @returns {muster.app.AgentControlChoice} AgentControlChoice instance
+             */
+            AgentControlChoice.create = function create(properties) {
+                return new AgentControlChoice(properties);
+            };
+
+            /**
+             * Encodes the specified AgentControlChoice message. Does not implicitly {@link muster.app.AgentControlChoice.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.AgentControlChoice
+             * @static
+             * @param {muster.app.IAgentControlChoice} message AgentControlChoice message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AgentControlChoice.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.scope != null && Object.hasOwnProperty.call(message, "scope"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.scope);
+                if (message.label != null && Object.hasOwnProperty.call(message, "label"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.label);
+                if (message.bundleId != null && Object.hasOwnProperty.call(message, "bundleId"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.bundleId);
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.enabled);
+                return writer;
+            };
+
+            /**
+             * Decodes an AgentControlChoice message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.AgentControlChoice
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.AgentControlChoice} AgentControlChoice
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AgentControlChoice.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.AgentControlChoice();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.scope = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.label = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.bundleId = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AgentControlChoice
+             * @function getTypeUrl
+             * @memberof muster.app.AgentControlChoice
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AgentControlChoice.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.AgentControlChoice";
+            };
+
+            return AgentControlChoice;
+        })();
+
         app.ApplicationAccessView = (function() {
 
             /**
              * Properties of an ApplicationAccessView.
              * @memberof muster.app
              * @interface IApplicationAccessView
+             * @property {Array.<muster.app.IAgentControlChoice>|null} [agents] ApplicationAccessView agents
              * @property {Array.<string>|null} [bundles] ApplicationAccessView bundles
              * @property {string|null} [orcaBundleId] ApplicationAccessView orcaBundleId
              * @property {boolean|null} [orcaSeparateHistory] ApplicationAccessView orcaSeparateHistory
@@ -57474,12 +57703,21 @@ export const muster = $root.muster = (() => {
              * @param {muster.app.IApplicationAccessView=} [properties] Properties to set
              */
             function ApplicationAccessView(properties) {
+                this.agents = [];
                 this.bundles = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * ApplicationAccessView agents.
+             * @member {Array.<muster.app.IAgentControlChoice>} agents
+             * @memberof muster.app.ApplicationAccessView
+             * @instance
+             */
+            ApplicationAccessView.prototype.agents = $util.emptyArray;
 
             /**
              * ApplicationAccessView bundles.
@@ -57550,6 +57788,9 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 4, wireType 0 =*/32).bool(message.changed);
                 if (message.orcaSeparateHistory != null && Object.hasOwnProperty.call(message, "orcaSeparateHistory"))
                     writer.uint32(/* id 5, wireType 0 =*/40).bool(message.orcaSeparateHistory);
+                if (message.agents != null && message.agents.length)
+                    for (let i = 0; i < message.agents.length; ++i)
+                        $root.muster.app.AgentControlChoice.encode(message.agents[i], writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -57587,6 +57828,12 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 6: {
+                            if (!(message.agents && message.agents.length))
+                                message.agents = [];
+                            message.agents.push($root.muster.app.AgentControlChoice.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
                     case 1: {
                             if (!(message.bundles && message.bundles.length))
                                 message.bundles = [];

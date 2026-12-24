@@ -71,10 +71,11 @@ offline fixtures (`AgentConfig.offline_app_fixtures`).
 The route is `Route::Plugin`: an app-owned local interface. It needs no
 Accessibility permission and no desktop turn, and the app must be running.
 
-## Control is always on
+## Desktop Agent control
 
-Orca has no owner's switch and needs no entry in the application allowlist:
-`LocalPolicy::allows_app` admits it. Every host with an agent service
+Orca defaults on. To revoke control on this host, turn off Orca in Desktop
+Agent control and save the policy. Upgrades retain the previous effective
+access until changed. Every host with an agent service
 advertises `agent.orca-ide.control.v1` (`muster_proto::ORCA_IDE_CONTROL`),
 so older clients keep offering Orca's operations. `ApplicationAccessView`
 field 3 is reserved; it was the old switch.
