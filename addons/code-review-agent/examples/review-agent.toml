@@ -42,6 +42,10 @@ trigger_command = "/review"  # a PR comment containing this starts a new round
 max_files_in_prompt = 300
 # Give Claude one more turn for changed files no reviewer opened.
 catch_up = true
+# Every finding quotes the code it is about, and the quotes are looked up in
+# the commits. One without a quote that is there goes back to its reviewer
+# once; if it still has none, its severity goes down by one.
+check_evidence = true
 # A change with more files than this is split into groups of at most
 # group_files files, each read in full by one reviewer. 0 never splits.
 group_over_files = 50
@@ -90,6 +94,7 @@ enabled = true
 severities = ["blocker", "major"]
 max_findings = 6
 share = 0.35                 # of the round's budget, kept back for these checks
+max_usd = 2.0                # the most one check may spend; 0: only the share limits it
 
 [notify]
 # Push results to a chat: your own send command gets the message on stdin
@@ -136,3 +141,11 @@ compose_file = "integration/docker-compose.yml"   # receives REVIEW_WS_API and R
 test_service = "e2e"
 probe_service = "probe"      # reviewers run their own commands here (needs sandbox exec allowed)
 timeout_s = 3600
+
+# Housekeeping at set local times: "HH:MM" every day, "YYYY-MM-DD HH:MM" once.
+# [schedule]
+# close_prs = ["12:00", "18:00", "22:00"]
+# After close_prs: the model that picks the closed PRs' Claude desktop sessions
+# to archive. It runs on the Codex SDK, not on Claude; "" only lists them.
+# archive_model = "catpaw-cli/gemini-4-neon"
+# tidy_memory = ["2026-12-25 00:00"]

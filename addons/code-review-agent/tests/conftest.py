@@ -57,7 +57,8 @@ def make_config(tmp_path: Path, repos: dict[str, Repo], **overrides: Any):
         "auth": {"mode": "api_key", "api_key_env": "TEST_REVIEW_KEY"},
         "budget": {"monthly_usd": 10.0, "per_round_usd": 2.0, "min_round_usd": 0.5},
         "sandbox": {"backend": "local", "timeout_s": 30},
-        "review": {"resume_sessions": True},
+        # Scripted findings quote no code, except in test_evidence.py.
+        "review": {"resume_sessions": True, "check_evidence": False},
         # Off unless a test scripts the verifier's turns (test_verify.py).
         "verify": {"enabled": False},
         "projects": {

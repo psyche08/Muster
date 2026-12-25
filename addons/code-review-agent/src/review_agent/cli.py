@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import mcode
+from . import mcode, stats
 from . import budget as budget_mod
 from .config import Config, ConfigError, checker_names, load_config, reviewer_names
 from .memory import KINDS, MemoryStore
@@ -62,7 +62,13 @@ def _orchestrator(cfg: Config, store: Store, runner_factory: RunnerFactory) -> O
 
         others, checkers = ({name: CodexRunner(cfg, model=model, name=name) for name, model in names.items()}
                             for names in (reviewer_names(cfg.codex), checker_names(cfg.codex, cfg.verify)))
-    return Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory), second_runner=others, checkers=checkers)
+    archiver = None
+    if cfg.schedule.archive_model:
+        from .codex_runner import CodexRunner
+
+        archiver = CodexRunner(cfg, model=cfg.schedule.archive_model, name="archiver")
+    return Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory), second_runner=others, checkers=checkers,
+                        archiver=archiver)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -94,6 +100,10 @@ def build_parser() -> argparse.ArgumentParser:
     worker.add_argument("--poll", type=float, default=10.0, help="seconds between polls")
 
     add("budget", help="show this billing cycle's credit use")
+
+    stat = add("stats", help="what became of the findings on merged PRs: fix and false positive rates")
+    stat.add_argument("--project")
+    stat.add_argument("--days", type=int, help="only findings first reported in the last DAYS days")
 
     status = add("status", help="list reviews, or show one review's rounds")
     status.add_argument("key", nargs="?")
@@ -245,6 +255,14 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
             _print(status.as_dict() | {"auth_mode": cfg.auth.mode})
         return 0
 
+    if cmd == "stats":
+        result = stats.collect(store, project=args.project, days=args.days)
+        if im:
+            print(stats.render(result))
+        else:
+            _print(result)
+        return 0
+
     if cmd == "status":
         if args.key:
             review = store.get_review(args.key)
@@ -271,7 +289,7 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
             print(render_findings(store, args.key, rows, max_chars=cfg.notify.max_chars))
             return 0
         _print([{k: r[k] for k in ("id", "status", "severity", "category", "project", "file", "line", "title",
-                                   "first_round", "last_round", "resolution_note")} for r in rows])
+                                   "first_round", "last_round", "resolution_note", "outcome")} for r in rows])
         return 0
 
     if cmd == "events":

@@ -19,8 +19,11 @@ names the branch a memory was proposed on.
 
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
+import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -30,7 +33,9 @@ from .store import Store
 KINDS = ("convention", "pattern", "false_positive", "decision", "contract", "hotspot", "note")
 SOURCES = ("human", "feedback", "agent", "repo")
 STATUSES = ("active", "pending", "archived")
-_WORD = re.compile(r"[A-Za-z0-9_]{3,}")
+_WORD = re.compile(r"[a-z0-9_]{3,}")
+# Chinese characters, kana and Hangul.
+_CJK = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+")
 
 
 @dataclass(frozen=True)
@@ -180,23 +185,13 @@ class MemoryStore:
             where.append(f"m.kind IN ({','.join('?' * len(kinds))})")
             args += kinds
 
-        terms = _terms(query)
-        if terms and self.store.has_fts:
-            match = " OR ".join(f'"{t}"' for t in terms)
-            sql = (
-                "SELECT m.* FROM memories_fts JOIN memories m ON m.id = memories_fts.rowid "
-                f"WHERE memories_fts MATCH ? AND {' AND '.join(where)} "
-                "ORDER BY bm25(memories_fts) - m.confidence - (m.hits * 0.01) LIMIT ?"
-            )
-            rows = self.db.execute(sql, [match, *args, limit]).fetchall()
-        elif terms:
-            like = " OR ".join("m.content LIKE ?" for _ in terms)
-            sql = f"SELECT m.* FROM memories m WHERE ({like}) AND {' AND '.join(where)} ORDER BY m.confidence DESC LIMIT ?"
-            rows = self.db.execute(sql, [*(f"%{t}%" for t in terms), *args, limit]).fetchall()
-        else:
-            sql = f"SELECT m.* FROM memories m WHERE {' AND '.join(where)} ORDER BY m.confidence DESC, m.hits DESC LIMIT ?"
-            rows = self.db.execute(sql, [*args, limit]).fetchall()
-        return [Memory.from_row(r) for r in rows]
+        rows = self.db.execute(
+            f"SELECT m.* FROM memories m WHERE {' AND '.join(where)} ORDER BY m.confidence DESC, m.hits DESC",
+            args).fetchall()
+        terms = set(_terms(query))
+        if terms:
+            rows = _rank(rows, terms)
+        return [Memory.from_row(r) for r in rows[:limit]]
 
     def relevant(self, *, projects: list[str], requirement: str | None, hints: Iterable[str], limit: int) -> list[Memory]:
         """Memories injected into a round's prompt.
@@ -223,9 +218,38 @@ class MemoryStore:
         return picked
 
 
-def _terms(query: str) -> list[str]:
-    seen: list[str] = []
-    for word in _WORD.findall(query.lower()):
-        if word not in seen:
-            seen.append(word)
-    return seen[:24]
+def _terms(text: str) -> list[str]:
+    """The words of a text to match on: Latin words and identifiers of three
+    letters or more (snake_case also by its parts), and each pair of
+    neighbouring characters where words are not separated by spaces."""
+    text = unicodedata.normalize("NFKC", text).lower()
+    terms: list[str] = []
+    for word in _WORD.findall(text):
+        parts = word.split("_")
+        terms += [t for t in ([word, *parts] if len(parts) > 1 else [word]) if len(t) >= 3]
+    for run in _CJK.findall(text):
+        terms += [run[i:i + 2] for i in range(len(run) - 1)]
+    return terms
+
+
+def _rank(rows: list[sqlite3.Row], terms: set[str]) -> list[sqlite3.Row]:
+    """The rows with any of the terms, best first: BM25 plus confidence and use.
+
+    Computed here and not by SQLite FTS5, whose tokenizer takes a whole run of
+    Chinese, with the identifiers next to it, for one word. A store holds
+    hundreds of memories, so reading them all is cheap.
+    """
+    docs = [Counter(_terms(f"{r['content']} {r['tags']} {r['kind']}")) for r in rows]
+    mean = sum(d.total() for d in docs) / len(docs) if docs else 0
+    weight = {}
+    for term in terms:
+        n = sum(term in d for d in docs)
+        weight[term] = math.log(1 + (len(docs) - n + 0.5) / (n + 0.5))
+    scored = []
+    for row, doc in zip(rows, docs, strict=True):
+        found = [t for t in terms if t in doc]
+        if found:
+            norm = 1.2 * (0.25 + 0.75 * doc.total() / mean)
+            text = sum(weight[t] * doc[t] * 2.2 / (doc[t] + norm) for t in found)
+            scored.append((text + row["confidence"] + row["hits"] * 0.01, row))
+    return [row for _, row in sorted(scored, key=lambda s: s[0], reverse=True)]

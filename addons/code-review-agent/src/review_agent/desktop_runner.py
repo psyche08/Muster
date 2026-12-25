@@ -486,6 +486,15 @@ class FallbackRunner:
         self.sdk, self.desktop, self.short, self.always = sdk, desktop, short, always
 
     async def run(self, req: AgentRequest) -> AgentResult:
+        if req.needs_tools:
+            if self.short():
+                return AgentResult(ok=False, subtype="error_no_budget", structured=None, text="", session_id=None,
+                                   cost_usd=0.0, errors=["no budget is left for a step that runs code"])
+            result = await self.sdk.run(req)
+            if any(SPEND_CAP in e for e in result.errors) and not result.ok:
+                return replace(result, subtype="error_no_budget",
+                               errors=["the gateway's spend cap is reached, and this step runs code"])
+            return result
         always = self.always and req.stage != "verify"
         # The pull request's desktop session, continued if this step needs one.
         earlier = req.resume if req.resume and req.resume.startswith(PREFIX) else None
@@ -495,8 +504,8 @@ class FallbackRunner:
             if req.stage not in STARTS or always or self.short():
                 return await self.desktop.run(req)
             req = replace(req, resume=None)
-        if req.stage == "catch_up":   # after a review on the SDK
-            # It sums up the whole review, which a new session has not seen.
+        if req.stage in ("catch_up", "evidence"):   # after a review on the SDK
+            # Both go on from the review, which a new session has not seen.
             return await self.sdk.run(req)
         if always:
             return await self.desktop.run(replace(req, resume=None))

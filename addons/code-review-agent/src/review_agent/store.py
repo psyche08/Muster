@@ -196,26 +196,27 @@ MIGRATIONS = (
     ("findings", "verification", "TEXT NOT NULL DEFAULT ''"),
     ("memories", "proposal", "TEXT NOT NULL DEFAULT ''"),
     ("spend", "uses", "TEXT"),
+    # {"citations": [...], "note": "..."}: the checked quotes, and what is wrong when there are none.
+    ("findings", "evidence", "TEXT NOT NULL DEFAULT ''"),
+    # What became of the finding (OUTCOMES), "" while that is open, and who
+    # settled it: review, thread, person, merge or history (backfilled).
+    ("findings", "outcome", "TEXT NOT NULL DEFAULT ''"),
+    ("findings", "outcome_by", "TEXT NOT NULL DEFAULT ''"),
 )
-
-FTS_SCHEMA = """
-CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
-    content, tags, kind, content='memories', content_rowid='id'
-);
-CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
-    INSERT INTO memories_fts(rowid, content, tags, kind) VALUES (new.id, new.content, new.tags, new.kind);
-END;
-CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
-    INSERT INTO memories_fts(memories_fts, rowid, content, tags, kind) VALUES ('delete', old.id, old.content, old.tags, old.kind);
-END;
-CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE OF content, tags, kind ON memories BEGIN
-    INSERT INTO memories_fts(memories_fts, rowid, content, tags, kind) VALUES ('delete', old.id, old.content, old.tags, old.kind);
-    INSERT INTO memories_fts(rowid, content, tags, kind) VALUES (new.id, new.content, new.tags, new.kind);
-END;
-"""
 
 OPEN = "open"
 DISMISSED_STATUSES = ("false_positive", "wont_fix")
+# What became of a finding, for the statistics (stats.py). A status says what
+# later rounds do with it; "resolved" alone does not say whether it was right.
+#   fixed: the code had the problem and no longer has it
+#   false_positive: it was not a problem
+#   wont_fix: it is real, and people left it
+#   unaddressed: still open in the code that was merged
+#   obsolete: the code it was about is gone
+#   not_merged: still open when the PR was closed without merging
+#   unclear: settled, but the record does not say how
+OUTCOMES = ("fixed", "false_positive", "wont_fix", "unaddressed", "obsolete", "not_merged", "unclear")
+OUTCOMES_VERSION = "1"
 FINDING_STATUSES = ("open", "acknowledged", "resolved", "false_positive", "wont_fix")
 
 
@@ -268,13 +269,43 @@ class Store:
             columns = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in columns:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
-        try:
-            self.db.executescript(FTS_SCHEMA)
-            self.has_fts = True
-        except sqlite3.OperationalError:
-            self.has_fts = False
         if self.get_meta("fingerprint_version") != FINGERPRINT_VERSION:
             self._refresh_fingerprints()
+        if self.get_meta("outcomes_version") != OUTCOMES_VERSION:
+            self._backfill_outcomes()
+
+    def _backfill_outcomes(self) -> None:
+        """Outcomes of findings settled before they were recorded, from the notes and the PRs' states."""
+        with self.tx():
+            self.db.execute("""
+                UPDATE findings SET outcome_by='history', outcome=CASE
+                    WHEN status IN ('false_positive', 'wont_fix') THEN status
+                    WHEN resolution_note LIKE 'round %: resolved:%' THEN 'fixed'
+                    WHEN resolution_note LIKE 'round %: obsolete:%' THEN 'obsolete'
+                    ELSE 'unclear' END
+                WHERE outcome='' AND status IN ('resolved', 'false_positive', 'wont_fix')""")
+            for pr in self.db.execute("SELECT * FROM prs WHERE state IN ('merged', 'closed')").fetchall():
+                self.settle_findings(f"pr:{pr['project']}#{pr['number']}", by="history")
+            self.set_meta("outcomes_version", OUTCOMES_VERSION)
+
+    def settle_findings(self, review_key: str, *, by: str = "merge") -> int:
+        """Record what became of the findings still open when their PR ended."""
+        project, _, number = review_key.removeprefix("pr:").rpartition("#")
+        pr = self.get_pr(project, int(number))
+        if pr is None or pr["state"] not in ("merged", "closed"):
+            return 0
+        outcome = "not_merged"
+        if pr["state"] == "merged":
+            last = self.last_completed_round(review_key)
+            reviewed = json.loads(last["heads"] or "{}").get(f"{project}#{number}", "") if last else ""
+            merged = pr["head_sha"] or ""
+            # Code pushed after the last review may have fixed them; nobody looked.
+            outcome = "unaddressed" if len(merged) >= 7 and reviewed.startswith(merged) else "unclear"
+        cur = self.db.execute(
+            "UPDATE findings SET outcome=?, outcome_by=? WHERE review_key=? "
+            "AND outcome IN ('', 'not_merged', 'unaddressed', 'unclear') "
+            "AND status IN ('open', 'acknowledged')", (outcome, by, review_key))
+        return cur.rowcount
 
     def _refresh_fingerprints(self) -> None:
         self.db.execute("BEGIN IMMEDIATE")
@@ -528,19 +559,20 @@ class Store:
         fid = self.new_finding_id()
         self.db.execute(
             "INSERT INTO findings(id, review_key, fingerprint, project, pr, file, line, severity, category, title, "
-            "detail, suggestion, provenance, verification, status, first_round, last_round, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "detail, suggestion, provenance, verification, evidence, status, first_round, last_round, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 fid, review_key, f["fingerprint"], f["project"], f.get("pr"), f.get("file", ""), f.get("line"),
                 f["severity"], f["category"], f["title"], f.get("detail", ""), f.get("suggestion", ""),
-                f.get("provenance", ""), f.get("verification", ""), OPEN, round_no, round_no, self.now(),
+                f.get("provenance", ""), f.get("verification", ""), f.get("evidence", ""), OPEN, round_no, round_no, self.now(),
             ),
         )
         return fid
 
     def update_finding(self, finding_id: str, **fields: Any) -> None:
         allowed = {"file", "line", "severity", "category", "title", "detail", "suggestion", "status",
-                   "last_round", "resolution_note", "fingerprint", "provenance", "verification"}
+                   "last_round", "resolution_note", "fingerprint", "provenance", "verification", "evidence",
+                   "outcome", "outcome_by"}
         fields = {k: v for k, v in fields.items() if k in allowed}
         if not fields:
             return

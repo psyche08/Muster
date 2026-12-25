@@ -438,6 +438,17 @@ async def test_the_gateways_spend_cap_moves_a_step_to_the_desktop_but_another_er
     assert not other.ok and len(desktop.requests) == 1
 
 
+async def test_a_step_that_runs_code_never_moves_to_the_desktop(tmp_path):
+    desktop = Scripted("desktop")
+    req = _req(tmp_path, stage="verify", needs_tools=True)
+    capped = FallbackRunner(Refusing("API Error: 429 · spend cap reached: every key ..."), desktop, lambda: False)
+    result = await capped.run(req)
+    assert not result.ok and result.subtype == "error_no_budget" and "runs code" in result.errors[0]
+    short = await FallbackRunner(Scripted("sdk"), desktop, lambda: True, always=True).run(req)
+    assert short.subtype == "error_no_budget" and not desktop.requests
+    assert (await FallbackRunner(Scripted("sdk"), desktop, lambda: False, always=True).run(req)).ok
+
+
 def test_desktop_config_is_checked(tmp_path, repos):
     from review_agent.config import ConfigError
     with pytest.raises(ConfigError):

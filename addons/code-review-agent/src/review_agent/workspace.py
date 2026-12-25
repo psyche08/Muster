@@ -173,6 +173,12 @@ class Workspaces:
             out = out[:max_chars] + f"\n... [diff truncated at {max_chars} of {len(out)} chars; ask for one path]"
         return out
 
+    def show(self, project: str, sha: str, path: str) -> str | None:
+        """A file's text at a commit; None when it is not there."""
+        proc = subprocess.run(["git", "--git-dir", str(self.mirror(project)), "cat-file", "blob", f"{sha}:{path}"],
+                              capture_output=True, timeout=60)
+        return proc.stdout.decode(errors="replace") if proc.returncode == 0 else None
+
     def stat(self, project: str, a: str, b: str) -> str:
         return git("diff", "--shortstat", a, b, git_dir=self.mirror(project)).strip()
 

@@ -114,6 +114,9 @@ class ReviewConfig:
     max_files_in_prompt: int = 300
     # Ask Claude once more for the changed files no reviewer opened.
     catch_up: bool = True
+    # Look up the code each finding quotes; one without a quote that is really
+    # there goes back to its reviewer once and is then lowered (evidence.py).
+    check_evidence: bool = True
     # A change with more files than this (or more than groups.OVER_LINES
     # lines) is split into groups of at most group_files files; 0 never splits.
     group_over_files: int = 50
@@ -158,12 +161,15 @@ class VerifyConfig:
     enabled: bool = True
     # Models that check every finding of the panel through Codex instead, each
     # in a fresh session, and then debate the contested ones with the
-    # reviewers (panel.py). The options below apply only without them.
+    # reviewers (panel.py). They only read; what they leave of the severities
+    # below is still checked one at a time by running it.
     models: tuple[str, ...] = ()
     severities: tuple[str, ...] = ("blocker", "major")
     max_findings: int = 6
     # Share of the round's budget kept back for these checks.
     share: float = 0.35
+    # The most one check may spend; 0: only the share limits it.
+    max_usd: float = 2.0
 
 
 @dataclass(frozen=True)
@@ -381,6 +387,11 @@ class ScheduleConfig:
 
     # Close the reviews of merged and declined PRs and remove their checkouts.
     close_prs: tuple[str, ...] = ()
+    # The model that then decides which desktop sessions of closed PRs to
+    # archive, such as "catpaw-cli/gemini-4-neon". It runs on the Codex SDK
+    # like codex.models, never on Claude. Muster archives them in the Claude
+    # app. Empty: they are only listed in closed-sessions.json.
+    archive_model: str = ""
     # Merge and archive memories, one step of the lead reviewer.
     tidy_memory: tuple[str, ...] = ()
 
@@ -512,6 +523,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         raise ConfigError(f"verify.severities must name only {SEVERITIES}")
     if not 0 <= verify.share <= 0.8 or verify.max_findings < 0:
         raise ConfigError("verify.share must be between 0 and 0.8 and verify.max_findings at least 0")
+    if verify.max_usd < 0:
+        raise ConfigError("verify.max_usd must be at least 0 (0: no cap per check)")
     if verify.models:
         named = (*(codex.models or (codex.model,)), *verify.models)
         if len(set(named)) != len(named) or any(not m.strip() for m in verify.models):
@@ -606,6 +619,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if desktop.enabled and not desktop.grant:
         raise ConfigError("[desktop] enabled needs grant, the name of Muster's dispatch grant")
     schedule = _build(ScheduleConfig, _tuples(section("schedule"), "close_prs", "tidy_memory"), "schedule")
+    if not isinstance(schedule.archive_model, str):
+        raise ConfigError("[schedule] archive_model must be a model id")
     for entry in (*schedule.close_prs, *schedule.tidy_memory):
         try:
             slot_time(entry)

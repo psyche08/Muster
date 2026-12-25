@@ -335,7 +335,7 @@ async def test_without_findings_no_checker_runs(tmp_path):
     assert result.result.ok and not glm.requests and result.notes == []
 
 
-async def test_a_round_with_checkers_replaces_the_checks_one_by_one(tmp_path, repos, clock):
+async def test_a_round_with_checkers_still_reproduces_the_severe_findings(tmp_path, repos, clock):
     from conftest import make_config
     from review_agent.orchestrator import Orchestrator
     from review_agent.store import Store
@@ -345,18 +345,24 @@ async def test_a_round_with_checkers_replaces_the_checks_one_by_one(tmp_path, re
     store = Store(cfg.state_dir / "review-agent.db", clock=clock)
     lead = StageRunner("claude", {"review": lambda req: output(findings=[finding("api", "Null id")]),
                                   "synthesis": lambda req: output(findings=[
-                                      {**finding("api", "Null id"), "merged_from": ["C1"]}])})
+                                      {**finding("api", "Null id"), "merged_from": ["C1"]}]),
+                                  "verify": lambda req: {"verdict": "confirmed", "evidence": "It crashes.",
+                                                         "reproduction": "$ python probe.py\nAttributeError"}})
     codex = StageRunner("codex", {"review": lambda req: output(), "challenge": said(("C1", "confirmed"))})
     glm = StageRunner("glm", {"check": said(("C1", "confirmed"))})
     orch = Orchestrator(cfg, store, lead, second_runner=codex, checkers={"glm": glm})
     head = repos["api"].commit({"server.py": "x = 1\n"}, "c", branch="feat")
     event_id, _ = orch.emit("pr.opened", {"project": "api", "pr": 5, "head_sha": head, "title": "Orders"})
     assert (await orch.process(event_id)).status == "done"
-    assert [r.stage for r in lead.requests] == ["review", "synthesis"]   # no "verify"
-    assert lead.requests[0].max_budget_usd == pytest.approx(cfg.budget.per_round_usd * LEAD_SHARE["review"])
+    assert [r.stage for r in lead.requests] == ["review", "synthesis", "verify"]
+    assert lead.requests[0].max_budget_usd == pytest.approx(
+        cfg.budget.per_round_usd * (1 - cfg.verify.share) * LEAD_SHARE["review"])
+    # Reading again would add nothing to the checkers' word.
+    assert lead.requests[-1].needs_tools
     assert "PR #5 of api" in glm.requests[0].prompt and head[:12] in glm.requests[0].prompt
     [row] = store.findings("pr:api#5")
     assert row["provenance"] == "claude; confirmed by codex, glm"
+    assert "AttributeError" in row["verification"]
     store.close()
 
 

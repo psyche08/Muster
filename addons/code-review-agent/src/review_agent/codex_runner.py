@@ -262,6 +262,9 @@ def normalize(value: Any, schema: dict[str, Any], *, project: str | None, fixes:
     if value is None and "string" in allowed and "null" not in allowed:
         fixes.append(f"{path} null as \"\"")
         return ""
+    if value is None and allowed == ["integer"] and path.endswith(".line"):
+        fixes.append(f"{path} null as 0")
+        return 0
     if isinstance(value, list) and isinstance(schema.get("items"), dict):
         return [normalize(v, schema["items"], project=project, fixes=fixes, path=f"{path}[{i}]")
                 for i, v in enumerate(value)]
@@ -311,6 +314,10 @@ def normalize(value: Any, schema: dict[str, Any], *, project: str | None, fixes:
             out[key] = None
         elif "array" in kinds:
             out[key] = []
+        elif "boolean" in kinds:
+            out[key] = False
+        elif key == "line":
+            out[key] = 0   # a citation without its line: the quote is searched in the whole file
         elif "string" in kinds and "enum" not in sub:
             out[key] = ""
         else:

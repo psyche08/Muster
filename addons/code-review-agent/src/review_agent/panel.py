@@ -7,10 +7,13 @@ several models through Codex, one reviewer each):
    for this PR;
    Changed files that no reviewer opened then go to the lead for one more
    turn (coverage.py), and what it finds joins its findings;
+   The code each finding quotes is looked up (evidence.py). A reviewer gets
+   its findings without a quote that is really there back once, to quote
+   them again or withdraw them;
 2. challenge: each checks the other reviewers' findings against the code,
    resuming its own session so it keeps what it has read. A finding that
    more reviewers refute with evidence than confirm is dropped (and listed
-   in the report);
+   in the report). A refutation must quote code too, or it does not count;
    With checkers (verify.models), models that did not review first check
    every finding, each in a fresh session. The challenge is then a debate:
    the reviewers see the checkers' evidence and also answer for their own
@@ -34,14 +37,17 @@ import json
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from .evidence import MAX_CITATIONS, Evidence
 from .prompts import (
     CATCH_UP_SCHEMA,
     CHALLENGE_SCHEMA,
+    EVIDENCE_SCHEMA,
     SYNTHESIS_SCHEMA,
     build_catch_up_prompt,
     build_challenge_prompt,
     build_check_prompt,
     build_debate_prompt,
+    build_evidence_prompt,
     build_synthesis_prompt,
     checker_system_prompt,
     lead_group_plan,
@@ -55,6 +61,8 @@ LEAD_SHARE = {"review": 0.6, "challenge": 0.15, "synthesis": 0.25}
 LEAD = "claude"
 # A catch-up turn with less than this is not worth starting.
 MIN_CATCH_UP_USD = 0.25
+# Nor is a turn for quotes with less than this.
+MIN_EVIDENCE_USD = 0.1
 ID_PREFIX = {"claude": "C", "codex": "X"}
 
 
@@ -66,6 +74,8 @@ class PanelResult:
     codex_thread_id: str | None = None
     dropped: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # Refutations that did not count, because no quote of theirs is in the code.
+    unquoted_refutations: int = 0
 
 
 def encode_threads(threads: dict[str, str | None]) -> str | None:
@@ -93,7 +103,8 @@ def decode_threads(value: str | dict[str, str] | None) -> dict[str, str]:
 class ReviewPanel:
     def __init__(self, lead: AgentRunner, others: AgentRunner | dict[str, AgentRunner] | None = None, *,
                  language: str = "English", catch_up: bool = True,
-                 checkers: dict[str, AgentRunner] | None = None, change: str = "") -> None:
+                 checkers: dict[str, AgentRunner] | None = None, change: str = "",
+                 evidence: Evidence | None = None) -> None:
         self.lead = lead
         self.catch_up = catch_up
         if others is None:
@@ -102,6 +113,8 @@ class ReviewPanel:
             others = {"codex": others}
         self.others: dict[str, AgentRunner] = dict(others)
         self.checkers = dict(checkers or {})
+        self.evidence = evidence      # None: quotes are not looked up
+        self._unquoted: set[tuple[str, str]] = set()   # (who, candidate id)
         self.change = change          # tells the checkers which change it is
         self.prefix = _prefixes([LEAD, *self.others])
         self.language = language
@@ -117,6 +130,7 @@ class ReviewPanel:
             notes: list[str] = []
             if result.ok and result.structured is not None:
                 result = await self._catch_up(req, result, notes)
+                result = await self._quotes(LEAD, self.lead, req, result, notes)
             _set_provenance(result, LEAD)
             return PanelResult(result, notes=notes)
 
@@ -132,8 +146,12 @@ class ReviewPanel:
         notes = []
         if lead.ok and lead.structured is not None:
             lead = await self._catch_up(lead_req, lead, notes)
-        costs = [r.cost_usd for r in (lead, *results[1:])]
-        uses = [u for r in (lead, *results[1:]) for u in r.uses]
+            lead, *quoted = await asyncio.gather(
+                self._quotes(LEAD, self.lead, lead_req, lead, notes),
+                *(self._quotes(n, self.others[n], other_reqs[n], r, notes) for n, r in others.items()))
+            others = dict(zip(others, quoted, strict=True))
+        costs = [r.cost_usd for r in (lead, *others.values())]
+        uses = [u for r in (lead, *others.values()) for u in r.uses]
         threads = {n: others[n].session_id or old_threads.get(n) for n in self.others}
         if not (lead.ok and lead.structured is not None):
             return PanelResult(_total(lead, costs, uses), encode_threads(threads))
@@ -196,7 +214,10 @@ class ReviewPanel:
         if synth.ok and synth.structured is not None:
             final = synth
             for f in final.structured.get("findings", []):
-                f["provenance"] = _provenance(f.pop("merged_from", []), everything, verdicts)
+                ids = f.pop("merged_from", [])
+                f["provenance"] = _provenance(ids, everything, verdicts)
+                if self.evidence is not None:
+                    self._carry_evidence(f, [c for c in everything if c["_id"] in ids])
         else:
             # Fall back to the lead's own review, without what the others refuted.
             notes.append(f"Merging the reviews failed ({'; '.join(synth.errors) or synth.subtype}); "
@@ -208,7 +229,7 @@ class ReviewPanel:
                                       for c in candidates[LEAD] if c["_id"] not in refuted]
             final = replace(lead, structured=structured)
         final = replace(_total(final, costs, uses), session_id=final.session_id or sessions[LEAD])
-        return PanelResult(final, encode_threads(threads), notes=notes, dropped=[
+        return PanelResult(final, encode_threads(threads), notes=notes, unquoted_refutations=len(self._unquoted), dropped=[
             _strip(c) | {"refuted_by": ", ".join(v["by"] for v in verdicts[c["_id"]] if v["verdict"] == "refuted"),
                          "evidence": "\n".join(v.get("evidence", "") for v in verdicts[c["_id"]]
                                                if v["verdict"] == "refuted")}
@@ -256,6 +277,79 @@ class ReviewPanel:
                       "findings": [*lead.structured.get("findings", []), *more.structured["findings"]]}
         return replace(lead, structured=structured, session_id=more.session_id or lead.session_id, **total)
 
+    async def _quotes(self, name: str, runner: AgentRunner, req: AgentRequest, result: AgentResult,
+                      notes: list[str]) -> AgentResult:
+        """Look up the code the findings quote. Those without a quote that
+        holds go back to their reviewer once; what still has none keeps the
+        reason in evidence_problem, which costs it severity later on."""
+        if self.evidence is None or not result.ok or result.structured is None:
+            return result
+        findings = [dict(f) for f in result.structured.get("findings", [])]
+        # Another project's finding is not published here, and one that repeats an open finding was quoted before.
+        failing = {}
+        for i, f in enumerate(findings):
+            problems = self.evidence.check_finding(f)
+            if problems and not f.get("existing_id") and f.get("project") in (None, "", req.primary_project):
+                failing[f"{self.prefix[name]}{i + 1}"] = (i, problems)
+        withdrawn: set[int] = set()
+        extra: AgentResult | None = None
+        on_desktop = (result.session_id or "").startswith(DESKTOP)
+        left = req.max_budget_usd - result.cost_usd
+        if failing and (name != LEAD or on_desktop or left >= MIN_EVIDENCE_USD):
+            req.log(name, "stage", f"{len(failing)} of {len(findings)} findings quote no code that is there; asking again")
+            extra = await _guarded(runner, replace(
+                req, stage="evidence", output_schema=EVIDENCE_SCHEMA, resume=result.session_id, groups=[],
+                max_budget_usd=max(left, MIN_EVIDENCE_USD),
+                prompt=build_evidence_prompt([(n, findings[i], why) for n, (i, why) in failing.items()])))
+            if extra.ok and extra.structured is not None:
+                for answer in extra.structured.get("findings", []):
+                    if answer.get("id") not in failing:
+                        continue
+                    i, _ = failing[answer["id"]]
+                    if answer.get("withdraw"):
+                        withdrawn.add(i)
+                        continue
+                    findings[i]["evidence"] = answer.get("evidence")
+                    problems = self.evidence.check_finding(findings[i])
+                    if problems:
+                        failing[answer["id"]] = (i, problems)
+                    else:
+                        del failing[answer["id"]]
+            else:
+                req.log(name, "error", f"no better quotes: {'; '.join(extra.errors) or extra.subtype}")
+        for i, problems in failing.values():
+            findings[i]["evidence_problem"] = "; ".join(problems)
+        if withdrawn:
+            notes.append(f"{name} withdrew {len(withdrawn)} finding(s) after its quotes were not found in the code: "
+                         + "; ".join(findings[i]["title"] for i in sorted(withdrawn)) + ".")
+        structured = {**result.structured, "findings": [f for i, f in enumerate(findings) if i not in withdrawn]}
+        if extra is None:
+            return replace(result, structured=structured)
+        return replace(result, structured=structured, session_id=extra.session_id or result.session_id,
+                       cost_usd=result.cost_usd + extra.cost_usd, uses=result.uses + extra.uses)
+
+    def _carry_evidence(self, finding: dict[str, Any], merged: list[dict[str, Any]]) -> None:
+        """The quotes of the candidates a final finding merges."""
+        quotes: list[dict[str, Any]] = []
+        for c in merged:
+            quotes += [q for q in c.get("evidence") or [] if q not in quotes]
+        finding["evidence"] = quotes[:MAX_CITATIONS]
+        problems = [c["evidence_problem"] for c in merged if c.get("evidence_problem")]
+        if not quotes and (problems or not merged):
+            finding["evidence_problem"] = "; ".join(problems) or "no reviewer's finding stands behind it"
+
+    def _count(self, verdict: dict[str, Any], candidate: dict[str, Any], by: str) -> dict[str, Any]:
+        """A refutation counts only with a quote that is in the code."""
+        if self.evidence is None or verdict.get("verdict") != "refuted":
+            return verdict
+        good, problems = self.evidence.check(str(candidate.get("project") or ""), verdict.get("citations"))
+        if good:
+            return {**verdict, "citations": good}
+        self._unquoted.add((by, candidate["_id"]))
+        return {**verdict, "citations": [], "verdict": "uncertain",
+                "evidence": f"{verdict.get('evidence', '')} [Refuted without a quote that is in the code, so it does "
+                            f"not count: {'; '.join(problems)}]"}
+
     async def _check(self, req: AgentRequest, candidates: dict[str, list[dict[str, Any]]]):
         """Every checker judges every finding on its own; returns verdicts by
         candidate id and the results by checker."""
@@ -264,11 +358,12 @@ class ReviewPanel:
                                     change=self.change, language=self.language)
         results = dict(zip(self.checkers, await asyncio.gather(
             *(_guarded(runner, replace(req, prompt=prompt)) for runner in self.checkers.values())), strict=True))
+        by_id = {c["_id"]: c for c in everything}
         checks: dict[str, list[dict[str, Any]]] = {}
         for name, result in results.items():
             if result.ok and result.structured:
-                for i, v in _verdicts(result, {c["_id"] for c in everything}).items():
-                    checks.setdefault(i, []).append({**v, "by": name})
+                for i, v in _verdicts(result, set(by_id)).items():
+                    checks.setdefault(i, []).append({**self._count(v, by_id[i], name), "by": name})
         return checks, results
 
     async def _challenge(self, req: AgentRequest, lead_req: AgentRequest, other_reqs: dict[str, AgentRequest],
@@ -307,9 +402,11 @@ class ReviewPanel:
                 req.log(name, "error", f"challenge failed: {'; '.join(result.errors) or result.subtype}")
                 continue
             # Only verdicts on the candidates it was given count, one per reviewer.
-            engine = {c["_id"]: c["_engine"] for c in judged[name]}
-            for i, v in _verdicts(result, set(engine)).items():
-                by_id.setdefault(i, {})[name] = {**v, "by": name, **({"own": True} if engine[i] == name else {})}
+            given = {c["_id"]: c for c in judged[name]}
+            for i, v in _verdicts(result, set(given)).items():
+                own = given[i]["_engine"] == name   # withdrawing one's own needs no quote
+                by_id.setdefault(i, {})[name] = {**(v if own else self._count(v, given[i], name)), "by": name,
+                                                 **({"own": True} if own else {})}
             if result.session_id:
                 sessions[name] = result.session_id
         verdicts = {i: list(vs.values()) for i, vs in by_id.items()}

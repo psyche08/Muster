@@ -47,9 +47,10 @@ APP_NAME = "Review Agent"
 
 LAUNCHER = """#!/bin/sh
 # Runs the review agent with the Python bundled next to this script; -I keeps
-# PYTHONPATH, user site-packages and the current directory out of it.
+# PYTHONPATH, user site-packages and the current directory out of it, and -B
+# keeps it from writing bytecode into the app, which would break its signature.
 here=$(cd "$(dirname "$0")" && pwd -P)
-exec "$here/../python/bin/python3" -I -m review_agent "$@"
+exec "$here/../python/bin/python3" -I -B -m review_agent "$@"
 """
 
 MACOS = PROJECT / "macos"
@@ -143,8 +144,9 @@ def mac_app(app: Path, *, engine: Path, version: str, sign: str | None) -> None:
         shutil.copytree(strings, resources / strings.name)
     sign_app(app, sign)
     run("plutil", "-lint", contents / "Info.plist")
-    run("codesign", "--verify", "--strict", "--verbose=1", app)
+    # Verified after a run: the engine must not write into the signed app.
     run(resources / "engine" / "bin" / "review-agent", "--help", stdout=subprocess.DEVNULL)
+    run("codesign", "--verify", "--strict", "--verbose=1", app)
 
 
 def sign_app(app: Path, identity: str | None) -> None:

@@ -12,6 +12,9 @@ integration_exec).
 * refuted: dropped, and listed in the report with the evidence;
 * unverified: published, marked as not reproduced.
 
+With verify.models, checkers have read every finding before; this step then
+adds what they cannot do, which is to run the code.
+
 The sessions are fresh on purpose: a verifier that inherited the reviewer's
 reasoning would tend to confirm what it was told. Claude runs them because
 it holds the sandbox tools; Codex's sandbox is read-only. The checkouts are
@@ -61,16 +64,22 @@ def select(findings: list[dict[str, Any]], cfg: VerifyConfig, *, project: str,
 
 async def verify(runner: AgentRunner, findings: list[dict[str, Any]], picked: list[int], *,
                  base: AgentRequest, budget_usd: float, review_key: str, language: str,
-                 reset: Callable[[], None]) -> VerifyOutcome:
+                 reset: Callable[[], None], max_usd: float = 0.0, needs_tools: bool = False) -> VerifyOutcome:
     """Check the picked findings in order; base supplies cwd, tools and logging."""
     findings = [dict(f) for f in findings]
     outcome = VerifyOutcome(findings=findings)
     refuted: set[int] = set()
     remaining = budget_usd
     run_tools = [f"mcp__review__{name}" for name, *_ in base.tools.tool_specs() if name in RUN_TOOLS]
+    stopped = ""
     for n, i in enumerate(picked, start=1):
         finding = findings[i]
+        if stopped:
+            finding["verification"] = _note("unverified", stopped)
+            continue
         share = remaining / (len(picked) - n + 1)
+        if max_usd:
+            share = min(share, max_usd)
         if share < MIN_CHECK_USD:
             finding["verification"] = _note("unverified", "Not checked: the round's budget was spent.")
             continue
@@ -78,6 +87,7 @@ async def verify(runner: AgentRunner, findings: list[dict[str, Any]], picked: li
         await asyncio.to_thread(reset)
         req = replace(
             base, stage="verify", output_schema=VERIFY_SCHEMA, resume=None, max_budget_usd=share,
+            groups=[], needs_tools=needs_tools,
             system_prompt=verifier_system_prompt(language=language),
             prompt=build_verify_prompt(finding, review_key=review_key, tools=run_tools, language=language),
             transcript_path=base.transcript_path.with_name(f"verify-{n}.jsonl") if base.transcript_path else None,
@@ -95,6 +105,8 @@ async def verify(runner: AgentRunner, findings: list[dict[str, Any]], picked: li
             error = "; ".join(result.errors) or result.subtype
             base.log("verify", "error", f"check did not finish: {error}")
             finding["verification"] = _note("unverified", f"The check did not finish: {error}")
+            if result.subtype == "error_no_budget":   # the next one would fare no better
+                stopped = f"Not checked: {error}"
             continue
         verdict = result.structured.get("verdict", "unverified")
         evidence = str(result.structured.get("evidence", "")).strip()

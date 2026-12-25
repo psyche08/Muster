@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -135,9 +136,115 @@ def test_states_come_from_the_host(tmp_path: Path, repos: dict[str, Repo], store
     orch = Orchestrator(cfg, store, FakeRunner())
     cfg.projects["code"] = maintenance.mcode.project_config(cfg, "code", "team/code")
     answers = {1: "OPEN", 2: "MERGED", 3: "DECLINED", 4: "SURPRISE"}
-    monkeypatch.setattr(maintenance.mcode.Client, "view", lambda self, repo, pr: {"state": answers[pr]})
+    monkeypatch.setattr(maintenance.mcode.Client, "view", lambda self, repo, pr: {
+        "state": answers[pr], "fromRef": {"commitId": "f" * 40}})
     prs = [store.upsert_pr("code", n) for n in answers] + [store.upsert_pr("api", 9, state="merged")]
     assert maintenance._states(orch, prs) == ["open", "merged", "closed", "error: unknown state 'SURPRISE'", "merged"]
+    # The head an ended PR had is kept, for the findings still open in it.
+    assert [store.get_pr("code", n)["head_sha"] == "f" * 40 for n in answers] == [False, True, True, False]
+
+
+# ---- archiving ------------------------------------------------------------------
+
+class FakeMuster:
+    """Archives in the app's record like Muster does, after `refuse` refusals."""
+
+    def __init__(self, orch: Orchestrator, *, refuse: int = 0, **listed) -> None:
+        self.folder, self.refuse, self.listed, self.archived = Path(orch.cfg.desktop.app_sessions), refuse, listed, []
+
+    async def call(self, request, *, timeout_s: int = 120):
+        if "agent_list" in request:
+            return {"agent_sessions": {"sessions": [{"id": f"cli-{n}", "state": "idle"} | self.listed
+                                                    for n in (1, 2, 3)]}}
+        assert request["agent_organize"]["action"] == 6
+        if self.refuse:
+            self.refuse -= 1
+            return {"op_result": {"status": 2, "message": "conflict: Close the native menu"}}
+        cli = request["agent_organize"]["session"]
+        path = self.folder / "a" / "b" / f"local_{cli.removeprefix('cli-')}.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"isArchived": True}))
+        self.archived.append(cli)
+        return {"op_result": {"status": 0, "message": ""}}
+
+
+def archive(orch: Orchestrator, monkeypatch, answer, muster: FakeMuster, *states: str, cwd: str | None = None):
+    monkeypatch.setattr(maintenance, "ARCHIVE_WAIT_S", 0)
+    for path in Path(orch.cfg.desktop.app_sessions).glob("*/*/*.json"):
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"cwd": cwd or orch.cfg.desktop.directory}))
+    object.__setattr__(orch.cfg.schedule, "archive_model", "gw/some-model")
+    orch.archiver, orch.muster = FakeRunner([lambda _: {"sessions": answer}]), muster
+    lead = len(orch.runner.requests)
+    assert close(orch, monkeypatch, *(states or ("merged", "open", "open"))).status == "done"
+    out = asyncio.run(orch.process())
+    assert len(orch.runner.requests) == lead   # never the lead reviewer
+    return out
+
+
+def yes(*sessions: int):
+    return [{"session_id": f"local_{n}", "archive": True, "reason": "done"} for n in sessions]
+
+
+def test_closed_sessions_are_archived_by_the_set_model(reviewed, monkeypatch):
+    muster = FakeMuster(reviewed)
+    out = archive(reviewed, monkeypatch, yes(1), muster)
+    assert out.status == "done" and out.details["archived"] == ["api PR 1 (pr:api#1)"]
+    assert muster.archived == ["cli-1"]
+    request = reviewed.archiver.requests[0]
+    assert request.stage == "archive" and "local_1" in request.prompt and "local_2" not in request.prompt
+
+
+def test_a_refusal_is_tried_again_and_then_reported(reviewed, monkeypatch):
+    assert archive(reviewed, monkeypatch, yes(1), FakeMuster(reviewed, refuse=2)).status == "done"
+
+
+def test_a_session_that_is_never_archived_fails_the_event(reviewed, monkeypatch):
+    out = archive(reviewed, monkeypatch, yes(1), FakeMuster(reviewed, refuse=99))
+    assert out.status == "failed" and "Close the native menu" in out.details["failed"][0]
+
+
+def test_the_model_can_keep_a_session_but_not_name_others(reviewed, monkeypatch):
+    muster = FakeMuster(reviewed)
+    out = archive(reviewed, monkeypatch, [{"session_id": "local_1", "archive": False, "reason": "other work"},
+                                          *yes(2, 3)], muster)
+    assert out.status == "done" and "other work" in out.details["kept"][0] and muster.archived == []
+
+
+@pytest.mark.parametrize("listed, why", [({"state": "running"}, "running"), ({"state": "waiting_approval"}, "waiting"),
+                                         ({"pinned": True}, "pinned"), ({"id": "other"}, "does not list")])
+def test_a_session_in_use_is_left_alone(reviewed, monkeypatch, listed, why):
+    muster = FakeMuster(reviewed, **listed)
+    out = archive(reviewed, monkeypatch, yes(1), muster)
+    assert why in out.details["failed"][0] and muster.archived == []
+
+
+def test_a_session_in_another_folder_is_left_alone(reviewed, monkeypatch):
+    muster = FakeMuster(reviewed)
+    out = archive(reviewed, monkeypatch, yes(1), muster, cwd="/elsewhere")
+    assert "another folder" in out.details["failed"][0] and muster.archived == []
+
+
+@pytest.mark.parametrize("minutes_ago, edge, why", [(60, 5, None), (5, 5, "last 30 minutes"),
+                                                    (60, -5, "may not have ended")])
+def test_a_session_without_a_process_must_be_finished_and_quiet(reviewed, monkeypatch, minutes_ago, edge, why):
+    active = int((time.time() - minutes_ago * 60) * 1000)
+    path = Path(reviewed.cfg.desktop.app_sessions) / "a" / "b" / "local_1.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {
+        "lastActivityAt": active, "latestUserFrameAt": active, "lastTurnEdgeAt": active + edge}))
+    muster = FakeMuster(reviewed, state="unknown")
+    out = archive(reviewed, monkeypatch, yes(1), muster)
+    assert out.status == "done" if why is None else why in out.details["failed"][0]
+    assert muster.archived == (["cli-1"] if why is None else [])
+
+
+def test_an_old_list_archives_nothing(reviewed, monkeypatch):
+    monkeypatch.setattr(maintenance, "SESSIONS_MAX_AGE", timedelta(seconds=-1))
+    muster = FakeMuster(reviewed)
+    assert archive(reviewed, monkeypatch, yes(1), muster).status == "skipped" and muster.archived == []
+
+
+def test_without_a_model_sessions_are_only_listed(reviewed, monkeypatch):
+    close(reviewed, monkeypatch, "merged", "open", "open")
+    assert reviewed.store.list_events()[0]["type"] == maintenance.CLOSE
 
 
 # ---- memory ---------------------------------------------------------------------
