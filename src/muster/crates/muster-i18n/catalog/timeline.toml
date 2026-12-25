@@ -145,5 +145,49 @@ en = "Steps · {count}"
 zh-Hans = "{count} 个步骤"
 
 [merged_steps]
-en = "Group {group} · {count} steps"
-zh-Hans = "{group} 组 · {count} 个步骤"
+en = "{group} · {count} steps"
+zh-Hans = "{group} · {count} 个步骤"
+
+[merge_name]
+en = "Group {letter}"
+zh-Hans = "{letter} 组"
+
+[merge_updates]
+en = "Assistant updates"
+zh-Hans = "助手进度"
+
+[merge_commands]
+en = "Commands"
+zh-Hans = "命令"
+
+[merge_searches]
+en = "Searches"
+zh-Hans = "搜索"
+
+[merge_reads]
+en = "File reads"
+zh-Hans = "文件读取"
+
+[merge_tools]
+en = "Other tool calls"
+zh-Hans = "其他工具调用"
+
+[merge_bad_name]
+en = "Use a unique name of up to 48 characters."
+zh-Hans = "请使用不重复的组名，最多 48 个字符。"
+
+[merge_bad_length]
+en = "Use one line of up to 512 characters and at most eight nested conditions."
+zh-Hans = "请使用单行格式，最多 512 个字符，条件最多嵌套 8 层。"
+
+[merge_bad_variable]
+en = "Unknown variable. Use a listed variable or count."
+zh-Hans = "变量无法识别。请使用下方列出的变量或计数。"
+
+[merge_bad_condition]
+en = "Check the if condition, comparison and matching else and end tags."
+zh-Hans = "请检查 if 条件、比较符以及 else 和 end 是否匹配。"
+
+[merge_bad_brace]
+en = "Check the opening and closing braces."
+zh-Hans = "请检查左右花括号是否匹配。"

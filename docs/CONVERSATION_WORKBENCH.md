@@ -63,18 +63,50 @@ updates separate and combine consecutive calls of the same type.
 |---|---|
 | Keep separate | Apply the message type's display style to each step. |
 | Same type | Combine consecutive calls of this tool type under one heading. Direct shows the rows without a heading. |
-| Group A, B or C | Two or more consecutive steps assigned to the same letter share one heading with their count. A single step keeps its own display style. |
+| Named group | Two or more consecutive steps assigned to the same group share one heading. A single step keeps its own display style. |
 
 For example, assign reasoning and commands to Group A, searches and
 file reads to Group B. A command, reasoning and another command share
-one heading. A search starts a new run. Expanding a lettered group
+one heading. A search starts a new run. Expanding a named group
 shows the steps in order with their translations and individual tool
-details. **Open merged groups by default** sets its initial state.
+details. Each group can start expanded, collapsed or follow **Open merged groups by default**.
 **Show all steps** opens all groups.
 
 Only intermediate assistant updates are eligible. A turn boundary,
 prompt, final answer, required action, provider card or notice ends
 the run. The grouping affects display only.
+
+#### Editing group headings
+
+Open **Settings → Appearance → Group headings**. Choose an existing
+group or use **Add group**. The three original groups retain their
+assignments. You can have up to six groups, one for each eligible type.
+The group name appears in each message type's picker. Renaming a group
+preserves its assignments. Deleting it sets its members to **Keep separate**.
+
+Leave the heading format empty for the localized name and count. Choose
+**Name only** for a fixed label, type any literal heading or insert
+variables. The preview uses a completed group with one reasoning step,
+two commands and a search. Save applies the format to existing and new
+conversations on this device.
+
+| Format | Result for the preview with a group named Review |
+|---|---|
+| `{name}` | Review |
+| `{types} · {count}` | Reasoning · Commands · Searches · 4 |
+| `{if commands > 1}{commands} commands{else}{name}{end}` | 2 commands |
+| `{if completed}Done{else}Running{end} · {count}` | Done · 4 |
+
+Use `{reasoning}`, `{updates}`, `{commands}`, `{searches}`, `{reads}` and
+`{tools}` for individual counts. Paired results belong to the original
+call. `{types}` lists the types present in this order, using the viewer's
+language. `{completed}` is 1 for a completed group and 0 otherwise.
+A condition accepts a nonzero count or a comparison with a nonnegative
+integer using `==`, `!=`, `<`, `<=`, `>` or `>=`. The else branch is optional.
+If a branch produces no text, the group name remains visible.
+Double braces produce literal braces. Use up to 48 characters for a
+name, 512 for a single-line format and eight levels of nested conditions.
+The formatter has no access to message bodies or commands.
 
 | Source | Reasoning | Answer |
 |---|---|---|

@@ -1005,8 +1005,12 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
   case displays // = 7
   case integrations // = 8
   case fileProtection // = 9
+
+  /// Agent
   case llmApi // = 10
   case appearance // = 11
+
+  /// old link to Agent
   case axAgent // = 12
   case UNRECOGNIZED(Int)
 
@@ -1407,7 +1411,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .multicaMutationAcknowledge(newValue)}
   }
 
-  /// Settings › Integrations › AX agent on a macOS desktop (archived ADR 0534 D5):
+  /// Settings › Agent › AX Agent on a macOS desktop (archived ADR 0534 D5):
   /// GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
   /// SESSION (its token is the addon's) and every request in an embedded
   /// core.
@@ -1948,7 +1952,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     case multicaService(Muster_V1_MulticaServiceRequest)
     case multicaMutation(Muster_V1_MulticaMutation)
     case multicaMutationAcknowledge(Bool)
-    /// Settings › Integrations › AX agent on a macOS desktop (archived ADR 0534 D5):
+    /// Settings › Agent › AX Agent on a macOS desktop (archived ADR 0534 D5):
     /// GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
     /// SESSION (its token is the addon's) and every request in an embedded
     /// core.
@@ -5712,6 +5716,16 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `workDisplay`. Subsequent reads from it will return its default value.
   public mutating func clearWorkDisplay() {_uniqueStorage()._workDisplay = nil}
 
+  /// local, never part of the saved preferences
+  public var groupPreview: Muster_App_GroupPreview {
+    get {_storage._groupPreview ?? Muster_App_GroupPreview()}
+    set {_uniqueStorage()._groupPreview = newValue}
+  }
+  /// Returns true if `groupPreview` has been explicitly set.
+  public var hasGroupPreview: Bool {_storage._groupPreview != nil}
+  /// Clears the value of `groupPreview`. Subsequent reads from it will return its default value.
+  public mutating func clearGroupPreview() {_uniqueStorage()._groupPreview = nil}
+
   /// Settings › Voice input (ADR 0010)
   public var voiceInput: Muster_V1_VoiceInputStatus {
     get {_storage._voiceInput ?? Muster_V1_VoiceInputStatus()}
@@ -9448,23 +9462,34 @@ public nonisolated struct Muster_App_CopyText: Sendable {
 }
 
 /// Local transcript visibility. Defaults apply until a reader changes them.
-public nonisolated struct Muster_App_WorkDisplay: Sendable {
+public nonisolated struct Muster_App_WorkDisplay: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var working: Muster_App_WorkDisplay.Style = .collapseCommands
+  public var working: Muster_App_WorkDisplay.Style {
+    get {_storage._working}
+    set {_uniqueStorage()._working = newValue}
+  }
 
-  public var worked: Muster_App_WorkDisplay.Style = .collapseCommands
+  public var worked: Muster_App_WorkDisplay.Style {
+    get {_storage._worked}
+    set {_uniqueStorage()._worked = newValue}
+  }
 
   public var rows: Muster_App_WorkDisplay.Rows {
-    get {_rows ?? Muster_App_WorkDisplay.Rows()}
-    set {_rows = newValue}
+    get {_storage._rows ?? Muster_App_WorkDisplay.Rows()}
+    set {_uniqueStorage()._rows = newValue}
   }
   /// Returns true if `rows` has been explicitly set.
-  public var hasRows: Bool {self._rows != nil}
+  public var hasRows: Bool {_storage._rows != nil}
   /// Clears the value of `rows`. Subsequent reads from it will return its default value.
-  public mutating func clearRows() {self._rows = nil}
+  public mutating func clearRows() {_uniqueStorage()._rows = nil}
+
+  public var groups: [Muster_App_WorkDisplay.Group] {
+    get {_storage._groups}
+    set {_uniqueStorage()._groups = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -9583,6 +9608,9 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
     case groupA // = 2
     case groupB // = 3
     case groupC // = 4
+    case groupD // = 5
+    case groupE // = 6
+    case groupF // = 7
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -9596,6 +9624,9 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
       case 2: self = .groupA
       case 3: self = .groupB
       case 4: self = .groupC
+      case 5: self = .groupD
+      case 6: self = .groupE
+      case 7: self = .groupF
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -9607,6 +9638,9 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
       case .groupA: return 2
       case .groupB: return 3
       case .groupC: return 4
+      case .groupD: return 5
+      case .groupE: return 6
+      case .groupF: return 7
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -9618,6 +9652,9 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
       .groupA,
       .groupB,
       .groupC,
+      .groupD,
+      .groupE,
+      .groupF,
     ]
 
   }
@@ -9681,35 +9718,110 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
     fileprivate var _merging: Muster_App_WorkDisplay.Merging? = nil
   }
 
+  public nonisolated struct Group: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    /// stable, independent of the editable name
+    public var id: Muster_App_WorkDisplay.Merge = .separate
+
+    /// empty uses the localized default
+    public var name: String = String()
+
+    /// empty uses the localized name and count
+    public var heading: String = String()
+
+    /// unspecified inherits the merged groups default
+    public var presentation: Muster_App_WorkDisplay.Presentation = .unspecified
+
+    /// available for a new group
+    public var inactive: Bool = false
+
+    /// projected only
+    public var defaultName: String = String()
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
+  }
+
   public init() {}
 
-  fileprivate var _rows: Muster_App_WorkDisplay.Rows? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-public nonisolated struct Muster_App_SetWorkDisplay: Sendable {
+public nonisolated struct Muster_App_GroupPreview: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var completed: Bool = false
-
-  public var style: Muster_App_WorkDisplay.Style = .collapseCommands
-
-  /// edit row preferences instead of a turn style
-  public var rows: Muster_App_WorkDisplay.Rows {
-    get {_rows ?? Muster_App_WorkDisplay.Rows()}
-    set {_rows = newValue}
+  public var draft: Muster_App_WorkDisplay.Group {
+    get {_draft ?? Muster_App_WorkDisplay.Group()}
+    set {_draft = newValue}
   }
-  /// Returns true if `rows` has been explicitly set.
-  public var hasRows: Bool {self._rows != nil}
-  /// Clears the value of `rows`. Subsequent reads from it will return its default value.
-  public mutating func clearRows() {self._rows = nil}
+  /// Returns true if `draft` has been explicitly set.
+  public var hasDraft: Bool {self._draft != nil}
+  /// Clears the value of `draft`. Subsequent reads from it will return its default value.
+  public mutating func clearDraft() {self._draft = nil}
+
+  public var example: String = String()
+
+  public var error: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _rows: Muster_App_WorkDisplay.Rows? = nil
+  fileprivate var _draft: Muster_App_WorkDisplay.Group? = nil
+}
+
+public nonisolated struct Muster_App_SetWorkDisplay: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var completed: Bool {
+    get {_storage._completed}
+    set {_uniqueStorage()._completed = newValue}
+  }
+
+  public var style: Muster_App_WorkDisplay.Style {
+    get {_storage._style}
+    set {_uniqueStorage()._style = newValue}
+  }
+
+  /// edit row preferences instead of a turn style
+  public var rows: Muster_App_WorkDisplay.Rows {
+    get {_storage._rows ?? Muster_App_WorkDisplay.Rows()}
+    set {_uniqueStorage()._rows = newValue}
+  }
+  /// Returns true if `rows` has been explicitly set.
+  public var hasRows: Bool {_storage._rows != nil}
+  /// Clears the value of `rows`. Subsequent reads from it will return its default value.
+  public mutating func clearRows() {_uniqueStorage()._rows = nil}
+
+  /// edit one group or deactivate and unassign it
+  public var group: Muster_App_WorkDisplay.Group {
+    get {_storage._group ?? Muster_App_WorkDisplay.Group()}
+    set {_uniqueStorage()._group = newValue}
+  }
+  /// Returns true if `group` has been explicitly set.
+  public var hasGroup: Bool {_storage._group != nil}
+  /// Clears the value of `group`. Subsequent reads from it will return its default value.
+  public mutating func clearGroup() {_uniqueStorage()._group = nil}
+
+  /// validate and render a sample without persisting
+  public var preview: Bool {
+    get {_storage._preview}
+    set {_uniqueStorage()._preview = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Muster_App_GatewaySettings: @unchecked Sendable {
@@ -17416,7 +17528,7 @@ nonisolated extension Muster_App_MulticaWorkspaceView: SwiftProtobuf.Message, Sw
 
 nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ViewModel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}toasts\0\u{1}busy\0\u{1}self\0\u{1}network\0\u{1}pending\0\u{3}selected_device\0\u{1}invite\0\u{1}join\0\u{1}agents\0\u{1}chat\0\u{1}terminals\0\u{1}terminal\0\u{2}\u{2}policy\0\u{1}embedded\0\u{1}files\0\u{1}file\0\u{1}git\0\u{3}service_devices\0\u{3}selected_device_has_services\0\u{3}local_device_has_services\0\u{1}browser\0\u{3}can_go_back\0\u{3}desktop_setup\0\u{3}desktop_update\0\u{3}desktop_chats\0\u{1}workspace\0\u{3}can_invite\0\u{3}device_access\0\u{3}join_access\0\u{3}device_actions\0\u{3}device_locked_use\0\u{3}navigation_path\0\u{1}multica\0\u{3}multica_page\0\u{4}\u{2}session_load\0\u{3}multica_workspace\0\u{3}require_locked_use_auth\0\u{3}device_blackout\0\u{3}remote_workspace\0\u{3}application_access\0\u{4}U\u{4}file_guard\0\u{4}\u{14}voice_input\0\u{3}device_picker\0\u{2}\u{5}report\0\u{2}\u{18}desk\0\u{1}monitors\0\u{3}menu_bar\0\u{3}settings_section\0\u{4},app_update\0\u{3}can_rename_devices\0\u{3}ax_agent\0\u{1}gateway\0\u{4}\u{2}work_display\0\u{b}presence\0\u{b}vision\0\u{c}\u{e}\u{1}\u{c}%\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}toasts\0\u{1}busy\0\u{1}self\0\u{1}network\0\u{1}pending\0\u{3}selected_device\0\u{1}invite\0\u{1}join\0\u{1}agents\0\u{1}chat\0\u{1}terminals\0\u{1}terminal\0\u{2}\u{2}policy\0\u{1}embedded\0\u{1}files\0\u{1}file\0\u{1}git\0\u{3}service_devices\0\u{3}selected_device_has_services\0\u{3}local_device_has_services\0\u{1}browser\0\u{3}can_go_back\0\u{3}desktop_setup\0\u{3}desktop_update\0\u{3}desktop_chats\0\u{1}workspace\0\u{3}can_invite\0\u{3}device_access\0\u{3}join_access\0\u{3}device_actions\0\u{3}device_locked_use\0\u{3}navigation_path\0\u{1}multica\0\u{3}multica_page\0\u{4}\u{2}session_load\0\u{3}multica_workspace\0\u{3}require_locked_use_auth\0\u{3}device_blackout\0\u{3}remote_workspace\0\u{3}application_access\0\u{4}U\u{4}file_guard\0\u{4}\u{14}voice_input\0\u{3}device_picker\0\u{2}\u{5}report\0\u{2}\u{18}desk\0\u{1}monitors\0\u{3}menu_bar\0\u{3}settings_section\0\u{4},app_update\0\u{3}can_rename_devices\0\u{3}ax_agent\0\u{1}gateway\0\u{4}\u{2}work_display\0\u{3}group_preview\0\u{b}presence\0\u{b}vision\0\u{c}\u{e}\u{1}\u{c}%\u{1}")
 
   fileprivate class _StorageClass {
     var _screen: Muster_App_Screen = .onboarding
@@ -17460,6 +17572,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
     var _axAgent: Muster_V1_AxAgentStatus? = nil
     var _gateway: Muster_App_GatewayView? = nil
     var _workDisplay: Muster_App_WorkDisplay? = nil
+    var _groupPreview: Muster_App_GroupPreview? = nil
     var _voiceInput: Muster_V1_VoiceInputStatus? = nil
     var _navigationPath: [Muster_App_Screen] = []
     var _multicaWorkspace: Muster_App_MulticaWorkspaceView? = nil
@@ -17524,6 +17637,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
       _axAgent = source._axAgent
       _gateway = source._gateway
       _workDisplay = source._workDisplay
+      _groupPreview = source._groupPreview
       _voiceInput = source._voiceInput
       _navigationPath = source._navigationPath
       _multicaWorkspace = source._multicaWorkspace
@@ -17609,6 +17723,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
         case 419: try { try decoder.decodeSingularMessageField(value: &_storage._axAgent) }()
         case 420: try { try decoder.decodeSingularMessageField(value: &_storage._gateway) }()
         case 422: try { try decoder.decodeSingularMessageField(value: &_storage._workDisplay) }()
+        case 423: try { try decoder.decodeSingularMessageField(value: &_storage._groupPreview) }()
         default: break
         }
       }
@@ -17783,6 +17898,9 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
       try { if let v = _storage._workDisplay {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 422)
       } }()
+      try { if let v = _storage._groupPreview {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 423)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -17833,6 +17951,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._axAgent != rhs_storage._axAgent {return false}
         if _storage._gateway != rhs_storage._gateway {return false}
         if _storage._workDisplay != rhs_storage._workDisplay {return false}
+        if _storage._groupPreview != rhs_storage._groupPreview {return false}
         if _storage._voiceInput != rhs_storage._voiceInput {return false}
         if _storage._navigationPath != rhs_storage._navigationPath {return false}
         if _storage._multicaWorkspace != rhs_storage._multicaWorkspace {return false}
@@ -23998,43 +24117,90 @@ nonisolated extension Muster_App_CopyText: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Muster_App_WorkDisplay: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WorkDisplay"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}working\0\u{1}worked\0\u{1}rows\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}working\0\u{1}worked\0\u{1}rows\0\u{1}groups\0")
+
+  fileprivate class _StorageClass {
+    var _working: Muster_App_WorkDisplay.Style = .collapseCommands
+    var _worked: Muster_App_WorkDisplay.Style = .collapseCommands
+    var _rows: Muster_App_WorkDisplay.Rows? = nil
+    var _groups: [Muster_App_WorkDisplay.Group] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _working = source._working
+      _worked = source._worked
+      _rows = source._rows
+      _groups = source._groups
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularEnumField(value: &self.working) }()
-      case 2: try { try decoder.decodeSingularEnumField(value: &self.worked) }()
-      case 3: try { try decoder.decodeSingularMessageField(value: &self._rows) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularEnumField(value: &_storage._working) }()
+        case 2: try { try decoder.decodeSingularEnumField(value: &_storage._worked) }()
+        case 3: try { try decoder.decodeSingularMessageField(value: &_storage._rows) }()
+        case 4: try { try decoder.decodeRepeatedMessageField(value: &_storage._groups) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if self.working != .collapseCommands {
-      try visitor.visitSingularEnumField(value: self.working, fieldNumber: 1)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._working != .collapseCommands {
+        try visitor.visitSingularEnumField(value: _storage._working, fieldNumber: 1)
+      }
+      if _storage._worked != .collapseCommands {
+        try visitor.visitSingularEnumField(value: _storage._worked, fieldNumber: 2)
+      }
+      try { if let v = _storage._rows {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+      } }()
+      if !_storage._groups.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._groups, fieldNumber: 4)
+      }
     }
-    if self.worked != .collapseCommands {
-      try visitor.visitSingularEnumField(value: self.worked, fieldNumber: 2)
-    }
-    try { if let v = self._rows {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
-    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_WorkDisplay, rhs: Muster_App_WorkDisplay) -> Bool {
-    if lhs.working != rhs.working {return false}
-    if lhs.worked != rhs.worked {return false}
-    if lhs._rows != rhs._rows {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._working != rhs_storage._working {return false}
+        if _storage._worked != rhs_storage._worked {return false}
+        if _storage._rows != rhs_storage._rows {return false}
+        if _storage._groups != rhs_storage._groups {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -24049,7 +24215,7 @@ nonisolated extension Muster_App_WorkDisplay.Presentation: SwiftProtobuf._ProtoN
 }
 
 nonisolated extension Muster_App_WorkDisplay.Merge: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SEPARATE\0\u{1}SAME_TYPE\0\u{1}GROUP_A\0\u{1}GROUP_B\0\u{1}GROUP_C\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SEPARATE\0\u{1}SAME_TYPE\0\u{1}GROUP_A\0\u{1}GROUP_B\0\u{1}GROUP_C\0\u{1}GROUP_D\0\u{1}GROUP_E\0\u{1}GROUP_F\0")
 }
 
 nonisolated extension Muster_App_WorkDisplay.Merging: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -24181,9 +24347,9 @@ nonisolated extension Muster_App_WorkDisplay.Rows: SwiftProtobuf.Message, SwiftP
   }
 }
 
-nonisolated extension Muster_App_SetWorkDisplay: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".SetWorkDisplay"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}completed\0\u{1}style\0\u{1}rows\0")
+nonisolated extension Muster_App_WorkDisplay.Group: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = Muster_App_WorkDisplay.protoMessageName + ".Group"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}heading\0\u{1}presentation\0\u{1}inactive\0\u{3}default_name\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -24191,9 +24357,64 @@ nonisolated extension Muster_App_SetWorkDisplay: SwiftProtobuf.Message, SwiftPro
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBoolField(value: &self.completed) }()
-      case 2: try { try decoder.decodeSingularEnumField(value: &self.style) }()
-      case 3: try { try decoder.decodeSingularMessageField(value: &self._rows) }()
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.heading) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.presentation) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.inactive) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.defaultName) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.id != .separate {
+      try visitor.visitSingularEnumField(value: self.id, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if !self.heading.isEmpty {
+      try visitor.visitSingularStringField(value: self.heading, fieldNumber: 3)
+    }
+    if self.presentation != .unspecified {
+      try visitor.visitSingularEnumField(value: self.presentation, fieldNumber: 4)
+    }
+    if self.inactive != false {
+      try visitor.visitSingularBoolField(value: self.inactive, fieldNumber: 5)
+    }
+    if !self.defaultName.isEmpty {
+      try visitor.visitSingularStringField(value: self.defaultName, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_WorkDisplay.Group, rhs: Muster_App_WorkDisplay.Group) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.heading != rhs.heading {return false}
+    if lhs.presentation != rhs.presentation {return false}
+    if lhs.inactive != rhs.inactive {return false}
+    if lhs.defaultName != rhs.defaultName {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_GroupPreview: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GroupPreview"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}draft\0\u{1}example\0\u{1}error\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._draft) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.example) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.error) }()
       default: break
       }
     }
@@ -24204,22 +24425,120 @@ nonisolated extension Muster_App_SetWorkDisplay: SwiftProtobuf.Message, SwiftPro
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    if self.completed != false {
-      try visitor.visitSingularBoolField(value: self.completed, fieldNumber: 1)
-    }
-    if self.style != .collapseCommands {
-      try visitor.visitSingularEnumField(value: self.style, fieldNumber: 2)
-    }
-    try { if let v = self._rows {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    try { if let v = self._draft {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
     } }()
+    if !self.example.isEmpty {
+      try visitor.visitSingularStringField(value: self.example, fieldNumber: 2)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_GroupPreview, rhs: Muster_App_GroupPreview) -> Bool {
+    if lhs._draft != rhs._draft {return false}
+    if lhs.example != rhs.example {return false}
+    if lhs.error != rhs.error {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_SetWorkDisplay: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SetWorkDisplay"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}completed\0\u{1}style\0\u{1}rows\0\u{1}group\0\u{1}preview\0")
+
+  fileprivate class _StorageClass {
+    var _completed: Bool = false
+    var _style: Muster_App_WorkDisplay.Style = .collapseCommands
+    var _rows: Muster_App_WorkDisplay.Rows? = nil
+    var _group: Muster_App_WorkDisplay.Group? = nil
+    var _preview: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _completed = source._completed
+      _style = source._style
+      _rows = source._rows
+      _group = source._group
+      _preview = source._preview
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularBoolField(value: &_storage._completed) }()
+        case 2: try { try decoder.decodeSingularEnumField(value: &_storage._style) }()
+        case 3: try { try decoder.decodeSingularMessageField(value: &_storage._rows) }()
+        case 4: try { try decoder.decodeSingularMessageField(value: &_storage._group) }()
+        case 5: try { try decoder.decodeSingularBoolField(value: &_storage._preview) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._completed != false {
+        try visitor.visitSingularBoolField(value: _storage._completed, fieldNumber: 1)
+      }
+      if _storage._style != .collapseCommands {
+        try visitor.visitSingularEnumField(value: _storage._style, fieldNumber: 2)
+      }
+      try { if let v = _storage._rows {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+      } }()
+      try { if let v = _storage._group {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+      } }()
+      if _storage._preview != false {
+        try visitor.visitSingularBoolField(value: _storage._preview, fieldNumber: 5)
+      }
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_SetWorkDisplay, rhs: Muster_App_SetWorkDisplay) -> Bool {
-    if lhs.completed != rhs.completed {return false}
-    if lhs.style != rhs.style {return false}
-    if lhs._rows != rhs._rows {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._completed != rhs_storage._completed {return false}
+        if _storage._style != rhs_storage._style {return false}
+        if _storage._rows != rhs_storage._rows {return false}
+        if _storage._group != rhs_storage._group {return false}
+        if _storage._preview != rhs_storage._preview {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -1429,9 +1429,9 @@ mod tests {
                     apply_display(
                         &mut view,
                         WorkDisplay {
-                            rows: None,
                             worked: worked as i32,
                             working: working as i32,
+                            ..Default::default()
                         },
                         &records,
                         "claude",

@@ -177,6 +177,25 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(view.config.axGateway, "selected")
     }
 
+    func testGroupRenamingKeepsThePickerTagAndPreviewUsesTheExactDraft() throws {
+        var group = Muster_App_WorkDisplay.Group.with {
+            $0.id = .groupD
+            $0.defaultName = "Group D"
+        }
+        XCTAssertEqual(group.label, "Group D")
+        let id = group.id
+        group.name = "检查"
+        group.heading = "{if commands}{name} · {commands}{else}{types}{end}"
+        group.presentation = .expanded
+        XCTAssertEqual(group.label, "检查")
+        XCTAssertEqual(group.id, id)
+        let edit = Muster_App_SetWorkDisplay.with { $0.group = group; $0.preview = true }
+        let decoded = try Muster_App_SetWorkDisplay(serializedBytes: edit.serializedData())
+        XCTAssertEqual(decoded.group, group)
+        XCTAssertTrue(decoded.preview)
+        XCTAssertFalse(decoded.hasRows)
+    }
+
     func testTargetAppliesOncePerID() {
         var navigation = SettingsNavigation()
         XCTAssertNil(navigation.category)

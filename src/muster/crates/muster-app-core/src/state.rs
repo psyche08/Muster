@@ -557,6 +557,7 @@ pub struct State {
     pub file_guard: crate::update::file_guard::FileGuard,
     pub translation: crate::update::translation::Runtime,
     pub work_display: app::WorkDisplay,
+    pub group_preview: Option<app::GroupPreview>,
     pub voice_input: v1::VoiceInputStatus,
     /// Whether `voice_input` was loaded, and the recordings the shell's
     /// own recognizer is working on (ADR 0010).
@@ -726,6 +727,7 @@ impl State {
             file_guard: Default::default(),
             translation: Default::default(),
             work_display: crate::update::default_work_display(),
+            group_preview: None,
             voice_input: v1::VoiceInputStatus::default(),
             voice_runtime: Default::default(),
             agents_errors: BTreeMap::new(),

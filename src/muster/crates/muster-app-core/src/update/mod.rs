@@ -579,6 +579,7 @@ fn valid_rows(r: &app::work_display::Rows) -> bool {
 pub(crate) fn default_work_display() -> app::WorkDisplay {
     app::WorkDisplay {
         rows: Some(default_rows()),
+        groups: crate::merge_groups::defaults(),
         ..Default::default()
     }
 }
@@ -597,7 +598,7 @@ fn read_work_display(ctx: &Ctx) -> app::WorkDisplay {
     let mut display = ctx
         .cache
         .get::<app::WorkDisplay>(WORK_DISPLAY)
-        .unwrap_or(defaults);
+        .unwrap_or_else(default_work_display);
     for (completed, value, default) in [
         (true, &mut display.worked, defaults.worked),
         (false, &mut display.working, defaults.working),
@@ -614,13 +615,28 @@ fn read_work_display(ctx: &Ctx) -> app::WorkDisplay {
             .unwrap_or_else(default_merging),
     );
     display.rows = Some(rows);
+    crate::merge_groups::restore(&mut display);
     display
 }
 
 fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
-    let mut next = state.work_display;
-    if let Some(mut rows) = edit.rows {
-        if !valid_rows(&rows) || rows.merging.as_ref().is_some_and(|m| !valid_merging(m)) {
+    let mut next = state.work_display.clone();
+    if let Some(group) = edit.group {
+        let preview = crate::merge_groups::edit(&mut next, group);
+        if edit.preview || !preview.error.is_empty() {
+            state.group_preview = Some(preview);
+            return;
+        }
+        state.group_preview = None;
+    } else if edit.preview {
+        state.group_preview = None;
+        return;
+    } else if let Some(mut rows) = edit.rows {
+        if !valid_rows(&rows)
+            || rows.merging.is_some_and(|m| {
+                !valid_merging(&m) || !crate::merge_groups::valid_targets(&next.groups, m)
+            })
+        {
             return;
         }
         rows.merging = rows

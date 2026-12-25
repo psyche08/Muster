@@ -1064,9 +1064,9 @@ struct SettingsView: View {
         Picker(label, selection: mergeBinding(field)) {
             Text("Keep separate").tag(Muster_App_WorkDisplay.Merge.separate)
             if tool { Text("Same type").tag(Muster_App_WorkDisplay.Merge.sameType) }
-            Text("Group A").tag(Muster_App_WorkDisplay.Merge.groupA)
-            Text("Group B").tag(Muster_App_WorkDisplay.Merge.groupB)
-            Text("Group C").tag(Muster_App_WorkDisplay.Merge.groupC)
+            ForEach(vm.workDisplay.groups.filter { !$0.inactive }, id: \.id) { group in
+                Text(verbatim: group.label).tag(group.id)
+            }
         }
     }
 
@@ -1111,8 +1111,9 @@ struct SettingsView: View {
             } header: {
                 Text("Merge messages")
             } footer: {
-                Text("Assign types to the same letter to share a heading. Only consecutive steps in one turn merge. Prompts, final answers and approvals stay separate.")
+                Text("Assign types to the same group to share a heading. Only consecutive steps in one turn merge. Prompts, final answers and approvals stay separate.")
             }
+            MergeGroupSettings(core: core, model: model, groups: vm.workDisplay.groups)
         }
         #if os(iOS)
         Section {

@@ -254,7 +254,8 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         settings_section: state.settings_section,
         report: crate::update::report::view(state),
         gateway: Some(state.translation.view.clone()),
-        work_display: Some(state.work_display),
+        work_display: Some(crate::merge_groups::project(&state.work_display)),
+        group_preview: state.group_preview.clone(),
         voice_input: Some(state.voice_input.clone()),
         selected_device_has_services: service_devices
             .iter()
@@ -468,7 +469,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 let mut timeline = session_timeline(
                     chat,
                     crate::update::admitted::open(state),
-                    state.work_display,
+                    state.work_display.clone(),
                 );
                 crate::update::translation::annotate(state, chat, &mut timeline);
                 crate::timeline::turn_progress(&mut timeline, &chat.session, &chat.messages);
@@ -825,7 +826,7 @@ impl Renderer {
                 c.session.state.clone(),
                 c.session.descendant_activity.clone(),
                 matches!(c.session.mode.as_str(), "cli" | "orca"),
-                state.work_display,
+                state.work_display.clone(),
                 c.session.provider.clone(),
             )
         });
@@ -867,7 +868,7 @@ impl Renderer {
                 self.timeline = session_timeline(
                     chat,
                     crate::update::admitted::open(state),
-                    state.work_display,
+                    state.work_display.clone(),
                 );
                 self.trace = crate::trace::spans(chat.visible_messages(), &chat.session.state);
                 #[cfg(test)]
@@ -962,6 +963,11 @@ mod tests {
             merging.set_reads(Merge::GroupB);
             merging.set_updates(Merge::GroupC);
             merging.set_tools(Merge::GroupC);
+            display.groups[0].name = "Build".into();
+            display.groups[0].heading =
+                "{if commands}{name} · {commands} / {count}{else}{types}{end}".into();
+            display.groups[1].heading = "{types} · {count}".into();
+            display.groups[2].heading = "Progress".into();
         }
         let timeline = session_timeline(&chat, &[], display);
         let page = app::ChatView {

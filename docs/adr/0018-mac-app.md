@@ -199,7 +199,8 @@ replaces".
   the configuration ([ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation)).
 - General holds the relay address. Route old Network links to General.
   Appearance holds conversation styling, message types, merge choices and
-  layout. The viewer uses the group membership supplied by Shared Rust
+  layout. The group editor previews the exact current draft before Save.
+  The viewer uses the group membership and headings supplied by Shared Rust
   ([ADR 0010](0010-conversation-view.md)).
   Displays only appears for supported monitors. Agent has a single AX
   connection picker. Show custom endpoint credentials and testing only
@@ -314,6 +315,9 @@ replaces".
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-25. Add editable group headings and per-group initial display
+  to Appearance. Verify renamed picker entries and preview round trips.
 
 - 2026-12-25. Merge both Agent settings destinations so an overridden
   endpoint cannot appear as a second active configuration. Verify both

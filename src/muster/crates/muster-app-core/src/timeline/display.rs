@@ -203,13 +203,13 @@ fn target(block: &ChatBlock, merge: Merging, in_work: bool) -> Option<Merge> {
         }
         _ => return None,
     };
-    matches!(key, Merge::GroupA | Merge::GroupB | Merge::GroupC).then_some(key)
+    (!matches!(key, Merge::Separate | Merge::SameType)).then_some(key)
 }
 
 // Keep work children flat so long runs remain individually recyclable.
 // CLI steps have no enclosing work block, so reuse the ordinary top-level
 // disclosure. Compact previews have already been computed from the originals.
-fn merge_steps(blocks: &mut Vec<ChatBlock>, display: WorkDisplay, merge: Merging, in_work: bool) {
+fn merge_steps(blocks: &mut Vec<ChatBlock>, display: &WorkDisplay, merge: Merging, in_work: bool) {
     use muster_proto::app::chat_block::StepGroup;
     let mut input = std::mem::take(blocks).into_iter().peekable();
     while let Some(mut first) = input.next() {
@@ -217,6 +217,10 @@ fn merge_steps(blocks: &mut Vec<ChatBlock>, display: WorkDisplay, merge: Merging
             merge_steps(&mut first.children, display, merge, true);
         }
         let Some(key) = target(&first, merge, in_work) else {
+            blocks.push(first);
+            continue;
+        };
+        let Some(group) = crate::merge_groups::active(&display.groups, key) else {
             blocks.push(first);
             continue;
         };
@@ -232,20 +236,18 @@ fn merge_steps(blocks: &mut Vec<ChatBlock>, display: WorkDisplay, merge: Merging
         while let Some(next) = input.next_if(matches) {
             steps.push(next);
         }
-        let count = steps.len();
-        let group = match key {
-            Merge::GroupA => "A",
-            Merge::GroupB => "B",
-            Merge::GroupC => "C",
-            _ => unreachable!("only named groups are merge targets"),
-        };
-        let title = t!(timeline::MERGED_STEPS, group = group, count = count);
+        let title = crate::merge_groups::heading(group, &steps, completed);
         let style = if completed {
             display.worked()
         } else {
             display.working()
         };
-        let expanded = merge.expanded || style == Style::ShowAll;
+        let expanded = style == Style::ShowAll
+            || match group.presentation() {
+                Presentation::Expanded => true,
+                Presentation::Collapsed => false,
+                _ => merge.expanded,
+            };
         for (index, step) in steps.iter_mut().enumerate() {
             step.step_group = Some(StepGroup {
                 id: if in_work { id.clone() } else { String::new() },
@@ -439,9 +441,9 @@ pub(crate) fn apply_display(
         merge.updates(),
     ]
     .iter()
-    .any(|key| matches!(key, Merge::GroupA | Merge::GroupB | Merge::GroupC))
+    .any(|key| !matches!(key, Merge::Separate | Merge::SameType))
     {
-        merge_steps(blocks, display, merge, false);
+        merge_steps(blocks, &display, merge, false);
     }
 }
 
@@ -471,6 +473,7 @@ mod tests {
                 rows: None,
                 working: style as i32,
                 worked: style as i32,
+                ..Default::default()
             },
             messages,
             "claude",
@@ -548,6 +551,53 @@ mod tests {
                 rest.iter()
                     .all(|r| r.step_group.is_none() && r.activity_rows.len() == 1)
             );
+        }
+    }
+
+    #[test]
+    fn edited_groups_use_actual_counts_and_hold_their_id_when_renamed() {
+        let records = [tool("a", "completed"), tool("b", "completed")];
+        for cli in [false, true] {
+            let mut prefs = grouping();
+            let render = |prefs: &WorkDisplay| {
+                let mut blocks = for_session(&records, false, cli);
+                apply_display(
+                    &mut blocks,
+                    prefs.clone(),
+                    &records,
+                    if cli { "codex-cli" } else { "codex" },
+                );
+                let header = &blocks[0];
+                if cli {
+                    (
+                        header.id.clone(),
+                        header.title.clone(),
+                        header.default_expanded,
+                    )
+                } else {
+                    let group = header.children[0].step_group.as_ref().unwrap();
+                    (group.id.clone(), group.title.clone(), group.expanded)
+                }
+            };
+            let before = render(&prefs);
+            prefs.groups[0].name = "Build".into();
+            prefs.groups[0].heading = "{if commands}{name} × {commands}{else}Other{end}".into();
+            prefs.groups[0].set_presentation(Presentation::Expanded);
+            let after = render(&prefs);
+            assert_eq!(after, (before.0, "Build × 2".to_string(), true));
+            prefs
+                .rows
+                .as_mut()
+                .unwrap()
+                .merging
+                .as_mut()
+                .unwrap()
+                .expanded = true;
+            prefs.groups[0].set_presentation(Presentation::Collapsed);
+            assert!(!render(&prefs).2);
+            prefs.set_working(Style::ShowAll);
+            prefs.set_worked(Style::ShowAll);
+            assert!(render(&prefs).2);
         }
     }
 
@@ -639,6 +689,7 @@ mod tests {
             rows: None,
             working: Style::CollapseCommands as i32,
             worked: Style::CollapseCommands as i32,
+            ..Default::default()
         };
         for provider in ["codex", "codex-cli", "claude", "claude-cli", "deepseek"] {
             let mut v = if provider == "codex-cli" {
@@ -651,7 +702,7 @@ mod tests {
                     ..Default::default()
                 }]
             };
-            apply_display(&mut v, prefs, &[], provider);
+            apply_display(&mut v, prefs.clone(), &[], provider);
             let rows = if provider == "codex-cli" {
                 &v
             } else {

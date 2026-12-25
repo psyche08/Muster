@@ -23,7 +23,7 @@ async fn work_display_edits_are_durable_independent_and_validated() {
             app::SetWorkDisplay {
                 completed,
                 style,
-                rows: None,
+                ..Default::default()
             },
         );
     }
@@ -42,7 +42,8 @@ async fn work_display_edits_are_durable_independent_and_validated() {
     assert_eq!(state.work_display.rows, Some(rows));
     // A pre-merge preference keeps its row styles and gains the legacy
     // grouping defaults. Malformed merge edits never reset other styles.
-    let mut legacy = state.work_display;
+    let mut legacy = state.work_display.clone();
+    legacy.groups.clear();
     legacy.rows.as_mut().unwrap().merging = None;
     ctx.cache.put_durable(WORK_DISPLAY.into(), &legacy).unwrap();
     assert_eq!(read_work_display(&ctx), state.work_display);
@@ -5780,4 +5781,56 @@ async fn the_update_reminder_opens_the_download_page_once() {
         assert_eq!(urls().last().unwrap().1, if opened { link } else { page });
         assert!(state.app_update.fallbacks.is_empty());
     }
+}
+
+#[tokio::test]
+async fn group_preview_is_ephemeral_and_deletion_detaches_only_its_members() {
+    use app::work_display::{Merge, Presentation};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+    let prior = state.work_display.clone();
+    let mut group = crate::merge_groups::project(&prior).groups[3].clone();
+    assert!(group.inactive && !group.default_name.is_empty());
+    group.inactive = false;
+    group.name = "Build".into();
+    group.heading = "{name} · {commands}/{count}".into();
+    group.set_presentation(Presentation::Expanded);
+    let mut edit = app::SetWorkDisplay {
+        group: Some(group.clone()),
+        preview: true,
+        ..Default::default()
+    };
+    set_work_display(&mut state, &ctx, edit.clone());
+    let sample = crate::render::view_model(&state).group_preview.unwrap();
+    assert_eq!(sample.example, "Build · 2/4");
+    assert_eq!(sample.draft, Some(group.clone()));
+    assert_eq!(state.work_display, prior);
+    assert_eq!(read_work_display(&ctx), prior);
+    edit.preview = false;
+    set_work_display(&mut state, &ctx, edit.clone());
+    assert!(state.group_preview.is_none());
+    let mut rows = state.work_display.rows.unwrap();
+    let m = rows.merging.as_mut().unwrap();
+    m.set_reasoning(Merge::GroupD);
+    m.set_commands(Merge::GroupD);
+    m.set_reads(Merge::GroupB);
+    let update = app::SetWorkDisplay {
+        rows: Some(rows),
+        ..Default::default()
+    };
+    set_work_display(&mut state, &ctx, update.clone());
+    assert_eq!(read_work_display(&ctx), state.work_display);
+    assert_eq!(state.work_display.groups[3].name, "Build");
+    assert!(state.work_display.groups[3].default_name.is_empty());
+    assert_eq!(state.work_display.rows, Some(rows));
+    edit.group.as_mut().unwrap().inactive = true;
+    set_work_display(&mut state, &ctx, edit);
+    set_work_display(&mut state, &ctx, update);
+    let restored = read_work_display(&ctx);
+    assert!(restored.groups[3].inactive);
+    let m = restored.rows.unwrap().merging.unwrap();
+    assert_eq!(m.reasoning(), Merge::Separate);
+    assert_eq!(m.commands(), Merge::Separate);
+    assert_eq!(m.reads(), Merge::GroupB);
+    assert_eq!(m.searches(), Merge::SameType);
 }

@@ -714,14 +714,15 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
     send(
         &core_b,
         It::SetWorkDisplay(app::SetWorkDisplay {
-            rows: None,
             completed: true,
             style: app::work_display::Style::ShowAll as i32,
+            ..Default::default()
         }),
     );
     let vm = shell_b
         .wait("full detail after foreground", |vm| {
             vm.work_display
+                .as_ref()
                 .is_some_and(|display| display.worked() == app::work_display::Style::ShowAll)
         })
         .await;

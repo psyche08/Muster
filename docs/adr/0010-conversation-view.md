@@ -60,9 +60,16 @@ message is [ADR 0015](0015-terminals.md).
   calls separately by default so repeated searches occupy one line.
   Store an independent local merge preference for reasoning, intermediate
   assistant updates, commands, searches, reads and other tools. Keep each
-  step separate, group consecutive calls by type, or assign the same
-  letter to types that share a disclosure. Three letters allow three
-  independent pairs. Apply grouping only after pairing results and
+  step separate, group consecutive calls by type, or assign types to a
+  shared disclosure. Use six stable slots for the six eligible types.
+  Retain the original three IDs and assignments on upgrade. Keep editable
+  names and heading formats independent of disclosure identity. Deleting
+  a group returns just its members to separate display. A group can
+  override the initial expansion preference. In Shared Rust, preview and
+  render the same bounded format using the group name, localized type
+  names, step counts and completion. Validate both conditional branches
+  before storing a format. Keep preview drafts out of durable settings.
+  Apply grouping only after pairing results and
   computing compact previews. A single step keeps its presentation.
   Preserve prompt, answer, turn, interaction, card and notice boundaries.
   Keep native work children flat with stable member IDs, a shared disclosure
@@ -549,6 +556,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Give merged steps editable names, conditional headings and
+  initial expansion so readers can identify the work behind a disclosure.
+  Verify format limits, preview isolation, saved assignments, deletion,
+  stable identifiers and real transcript disclosure replay.
 
 - 2026-12-25. Let readers choose consecutive step groups while preserving
   the existing defaults for older preferences. Verify boundaries, result

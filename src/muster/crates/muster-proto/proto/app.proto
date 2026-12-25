@@ -65,7 +65,7 @@ message Intent {
     muster.v1.MulticaServiceRequest multica_service = 97;
     muster.v1.MulticaMutation multica_mutation = 139;
     bool multica_mutation_acknowledge = 138;
-    // Settings › Integrations › AX agent on a macOS desktop (archived ADR 0534 D5):
+    // Settings › Agent › AX Agent on a macOS desktop (archived ADR 0534 D5):
     // GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
     // SESSION (its token is the addon's) and every request in an embedded
     // core.
@@ -1104,6 +1104,7 @@ message ViewModel {
   muster.v1.AxAgentStatus ax_agent = 419;
   GatewayView gateway = 420;
   WorkDisplay work_display = 422;
+  GroupPreview group_preview = 423; // local, never part of the saved preferences
   muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0010)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;
@@ -2166,9 +2167,9 @@ enum SettingsSection {
   SETTINGS_SECTION_DISPLAYS = 7;
   SETTINGS_SECTION_INTEGRATIONS = 8;
   SETTINGS_SECTION_FILE_PROTECTION = 9;
-  SETTINGS_SECTION_LLM_API = 10;
+  SETTINGS_SECTION_LLM_API = 10; // Agent
   SETTINGS_SECTION_APPEARANCE = 11;
-  SETTINGS_SECTION_AX_AGENT = 12;
+  SETTINGS_SECTION_AX_AGENT = 12; // old link to Agent
 }
 
 // A one-shot request to show a Settings page (ViewModel.settings_section).
@@ -2273,6 +2274,9 @@ message WorkDisplay {
     GROUP_A = 2;
     GROUP_B = 3;
     GROUP_C = 4;
+    GROUP_D = 5;
+    GROUP_E = 6;
+    GROUP_F = 7;
   }
   message Merging {
     Merge reasoning = 1;
@@ -2294,11 +2298,27 @@ message WorkDisplay {
     Merging merging = 8;
   }
   Rows rows = 3;
+  message Group {
+    Merge id = 1; // stable, independent of the editable name
+    string name = 2; // empty uses the localized default
+    string heading = 3; // empty uses the localized name and count
+    Presentation presentation = 4; // unspecified inherits the merged groups default
+    bool inactive = 5; // available for a new group
+    string default_name = 6; // projected only
+  }
+  repeated Group groups = 4;
+}
+message GroupPreview {
+  WorkDisplay.Group draft = 1;
+  string example = 2;
+  string error = 3;
 }
 message SetWorkDisplay {
   bool completed = 1;
   WorkDisplay.Style style = 2;
   WorkDisplay.Rows rows = 3; // edit row preferences instead of a turn style
+  WorkDisplay.Group group = 4; // edit one group or deactivate and unassign it
+  bool preview = 5; // validate and render a sample without persisting
 }
 
 message GatewaySettings {

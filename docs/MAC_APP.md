@@ -132,7 +132,10 @@ groups expandable profiles, independent service routes, voice input (ASR)
 and the translation glossary on one page. General contains the relay address.
 Appearance holds conversation preferences, including the
 [Merge messages](CONVERSATION_WORKBENCH.md#which-steps-appear) choices
-for six types of work steps. Displays contains only monitor controls. In Agent, select a named gateway or Custom endpoint for AX.
+for six types of work steps. In [Group headings](CONVERSATION_WORKBENCH.md#editing-group-headings),
+edit a group's name, heading format and initial display. Preview and validation
+use the transcript formatter in Shared Rust. Displays contains only monitor controls.
+In Agent, select a named gateway or Custom endpoint for AX.
 Only Custom endpoint shows the standalone credentials and connection test.
 Optional recovery images and app restrictions apply to both choices. Integrations holds Multica.
 This configures sessions hosted by this Mac. A controller uses the session
