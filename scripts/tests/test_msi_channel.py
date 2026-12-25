@@ -84,6 +84,17 @@ class MsiAuthoringTests(unittest.TestCase):
         self.assertEqual(desktop.build_number(history, 0, 1), 346)
         self.assertEqual(build.installer_version(label(0), 345), '26.12.345')
 
+    def test_fix_after_the_release_record_and_addon(self):
+        history = [desktop.RECORD_26_12_25, 'release', desktop.PRE_26_12_25]
+        self.assertEqual(desktop.build_number(history, 0, 0), 360)
+        history.insert(0, desktop.PRE_FIX_26_12_25)
+        self.assertEqual(desktop.build_number(history, 0, 0), 360)
+        self.assertEqual(desktop.build_number(history, 0, 1), 361)
+        history.insert(0, 'fix')
+        self.assertEqual(desktop.build_number(history, 0, 0), 361)
+        self.assertEqual(desktop.build_number(history, 0, 1), 362)
+        self.assertEqual(desktop.product_number(history, 0, 0), '26.12.25')
+
     def test_builds_after_the_local_197_release(self):
         self.assertEqual(desktop.build_number(['tag', desktop.PRE_197], 196, 0), 335)
         main = [desktop.INTEGRATION_197, desktop.PRE_197]

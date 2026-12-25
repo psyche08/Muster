@@ -564,6 +564,8 @@ struct NavigationHost<'a> {
     root: Element,
     foreground: Option<super::input::QuietWindow>,
     inspect_uncovered: bool,
+    inspect: bool,
+    routed: std::sync::atomic::AtomicBool,
 }
 
 impl NavigationHost<'_> {
@@ -621,8 +623,7 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         self.root != self.app || matches!(self.console, NativeConsole::Background(_))
     }
     fn dispatches_routes(&self) -> bool {
-        // Not switched on (archived ADR 0343 D12): `navigate` dispatches nothing.
-        false
+        !self.inspect && self.root != self.app
     }
     fn sole_window(&self) -> bool {
         super::session_window::sole(&self.app, &self.root)
@@ -811,12 +812,32 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
     }
     async fn navigate(
         &self,
-        _route: &str,
-        _permit: &muster_agent::native_navigation::ActionPermit,
+        route: &str,
+        permit: &muster_agent::native_navigation::ActionPermit,
     ) -> Result<(), Error> {
-        Err(Error::Unavailable(
-            "No window-scoped native URL dispatch is available".into(),
-        ))
+        if !self.dispatches_routes() || self.exact_route().as_deref() != Some(route) {
+            return Err(Error::Conflict("Session route changed".into()));
+        }
+        self.check()?;
+        self.check_navigation()?;
+        if !self.sole_window() {
+            return Err(Error::Conflict(
+                "Session window changed before navigation".into(),
+            ));
+        }
+        permit.check(self.generation())?;
+        muster_agent::native_navigation::restore::dispatch(true);
+        self.dispatched
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.routed
+            .store(true, std::sync::atomic::Ordering::Release);
+        let result = super::handoff::send_session_url(self.pid, route);
+        super::navigation_restore::note_foreground();
+        result.map_err(|status| {
+            Error::Unavailable(
+                format!("Session navigation event failed ({status}); not retried").into(),
+            )
+        })
     }
     fn refresh_renderer(&self, budget: Duration) -> Result<(), Error> {
         use muster_agent::ax_engine::host::{AxHost, Reading};
@@ -921,6 +942,8 @@ pub async fn select_session(
                 None
             },
             inspect_uncovered: inspect && !covered,
+            inspect,
+            routed: false.into(),
         };
         use muster_agent::native_navigation::Host as _;
         let initial = host.generation();
@@ -953,6 +976,17 @@ pub async fn select_session(
                 }
             }
         };
+        // Includes the advisor's read-only recovery after a possible dispatch.
+        if host.routed.load(std::sync::atomic::Ordering::Acquire) {
+            host.check()?;
+            host.check_navigation()?;
+            if !host.sole_window() {
+                return Err(Error::Conflict(
+                    muster_agent::native_navigation::ROUTE_WINDOW.into(),
+                ));
+            }
+            muster_agent::native_navigation::check_generation(generation, host.generation())?;
+        }
         trace.finish();
         Ok(PreparedSession {
             profile,

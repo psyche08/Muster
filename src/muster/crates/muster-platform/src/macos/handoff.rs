@@ -318,6 +318,11 @@ fn lock_starting() -> std::sync::MutexGuard<'static, Option<Vec<String>>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Address the already verified process directly. Never activate or launch it.
+pub(super) fn send_session_url(pid: u32, url: &str) -> Result<(), i32> {
+    forward(pid, &Request::Url(url.to_owned()))
+}
+
 /// Send `request` again, addressed to the app process `pid`.
 fn forward(pid: u32, request: &Request) -> Result<(), i32> {
     let pid = pid as i32;

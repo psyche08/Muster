@@ -52,6 +52,35 @@ struct Args {
     command: Command,
 }
 
+/// Keep positional text compatible, including a literal "-". The pipe
+/// carries UTF-8 without trim, newline conversion or escape interpretation.
+#[derive(clap::Args, Debug)]
+struct LiteralInput {
+    #[arg(required_unless_present = "stdin", conflicts_with = "stdin")]
+    text: Option<String>,
+    /// Read UTF-8 from stdin through EOF (max 64 KiB). Newlines are preserved.
+    #[arg(long)]
+    stdin: bool,
+}
+
+impl LiteralInput {
+    fn read(self, reader: impl std::io::Read) -> anyhow::Result<String> {
+        use std::io::Read;
+        if let Some(text) = self.text {
+            return Ok(text);
+        }
+        anyhow::ensure!(self.stdin, "Specify text or --stdin");
+        const LIMIT: usize = 64 * 1024;
+        let mut bytes = Vec::new();
+        reader.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+        anyhow::ensure!(
+            !bytes.is_empty() && bytes.len() <= LIMIT,
+            "Expected 1 to 65536 input bytes"
+        );
+        Ok(String::from_utf8(bytes)?)
+    }
+}
+
 #[derive(Subcommand, Debug)]
 enum Command {
     /// Local Linux server dashboard (interactive terminal required).
@@ -250,7 +279,8 @@ enum Command {
     },
     Send {
         session: String,
-        text: String,
+        #[command(flatten)]
+        input: LiteralInput,
     },
     Respond {
         interaction: String,
@@ -303,7 +333,8 @@ enum Command {
     },
     TermInput {
         session: String,
-        text: String,
+        #[command(flatten)]
+        input: LiteralInput,
     },
     /// Point this daemon at a relay (host:port); remembered
     Relay {
@@ -1402,13 +1433,13 @@ async fn main() -> anyhow::Result<()> {
                 print_chat_options(&o);
             }
         }
-        Command::Send { session, text } => print_op(
+        Command::Send { session, input } => print_op(
             client
                 .call(Req::AgentSend(v1::AgentSendRequest {
                     attachments: Vec::new(),
                     op_id: op_id(),
                     session,
-                    text,
+                    text: input.read(std::io::stdin().lock())?,
                     release_unconfirmed: String::new(),
                 }))
                 .await?,
@@ -1514,12 +1545,12 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
         }
-        Command::TermInput { session, text } => print_op(
+        Command::TermInput { session, input } => print_op(
             client
                 .call(Req::TerminalInput(v1::TerminalInputRequest {
                     op_id: op_id(),
                     session,
-                    bytes: text.into_bytes(),
+                    bytes: input.read(std::io::stdin().lock())?.into_bytes(),
                 }))
                 .await?,
         )?,
@@ -1630,6 +1661,41 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn agent_and_terminal_accept_one_literal_input_source() {
+        let payload = "  中文 '\" $(value) \x60code\x60 \\n\r\n\t\\path\\\n";
+        for name in ["send", "term-input"] {
+            let parse = |args: &[&str]| {
+                Args::try_parse_from(
+                    ["muster", name, "session"]
+                        .into_iter()
+                        .chain(args.iter().copied()),
+                )
+                .map(|a| match a.command {
+                    Command::Send { input, .. } | Command::TermInput { input, .. } => input,
+                    _ => unreachable!(),
+                })
+            };
+            assert!(parse(&[]).is_err());
+            assert!(parse(&["--stdin", "text"]).is_err());
+            assert_eq!(
+                parse(&["--stdin"])
+                    .unwrap()
+                    .read(payload.as_bytes())
+                    .unwrap(),
+                payload
+            );
+            assert_eq!(parse(&["-"]).unwrap().read(&[][..]).unwrap(), "-");
+            assert!(parse(&["--stdin"]).unwrap().read(&[0xff][..]).is_err());
+            assert!(
+                parse(&["--stdin"])
+                    .unwrap()
+                    .read(&vec![0; 65537][..])
+                    .is_err()
+            );
+        }
+    }
+
     #[test]
     fn presence_summary_reports_candidate_and_enrollment_separately() {
         for (public_key, enrolled, expected) in [

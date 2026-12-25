@@ -1059,6 +1059,37 @@ mod tests {
         client.close();
     }
 
+    const LITERAL: &str = " 中文 \"quotes\" ' \x60code\x60 \\n \\path\\ \r\n\t\u{1b}[A\n";
+
+    #[tokio::test]
+    async fn literal_agent_and_terminal_inputs_survive_local_and_forwarded_rpc() {
+        use v1::request::Req;
+        let (a, b) = tokio::io::duplex(32);
+        let server = tokio::spawn(serve(b, Principal::Local, delayed()));
+        let client = Client::new(a);
+        for client in [&client, &client.with_target("peer")] {
+            for request in [
+                Req::AgentSend(v1::AgentSendRequest {
+                    op_id: "prompt".into(),
+                    session: "a".into(),
+                    text: LITERAL.into(),
+                    ..Default::default()
+                }),
+                Req::TerminalInput(v1::TerminalInputRequest {
+                    op_id: "keys".into(),
+                    session: "b".into(),
+                    bytes: [LITERAL.as_bytes(), &[0, 255]].concat(),
+                }),
+            ] {
+                assert!(matches!(
+                    client.call(request).await.unwrap(),
+                    v1::response::Resp::Ack(_)
+                ));
+            }
+        }
+        server.abort();
+    }
+
     struct EchoHandler;
 
     impl Handler for EchoHandler {
@@ -1075,6 +1106,18 @@ mod tests {
                     return v1::response::Resp::Ack(v1::Ack {});
                 }
                 match request {
+                    v1::request::Req::AgentSend(r) => {
+                        assert_eq!(
+                            (r.session.as_str(), r.op_id.as_str(), r.text.as_str()),
+                            ("a", "prompt", LITERAL)
+                        );
+                        v1::response::Resp::Ack(v1::Ack {})
+                    }
+                    v1::request::Req::TerminalInput(r) => {
+                        assert_eq!((r.session.as_str(), r.op_id.as_str()), ("b", "keys"));
+                        assert_eq!(r.bytes, [LITERAL.as_bytes(), &[0, 255]].concat());
+                        v1::response::Resp::Ack(v1::Ack {})
+                    }
                     v1::request::Req::DeviceInfo(_) => {
                         v1::response::Resp::DeviceInfo(v1::DeviceInfo {
                             name: "test".into(),

@@ -138,9 +138,13 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   when available, else a guarded sidebar press. A dispatched route is
   never retried or switched. Attachment receives an opaque verified-surface
   token, which is not write authority (was 0095, 0343).
-- **Background location.** Inspections, sends, approvals, replies and
-  interrupts find the session through the app's own sidebar inside the
-  bound window, without Launch Services or global input. A sidebar row is
+- **Background location.** Reuse a proven surface first. For an explicit
+  operation on macOS with one session window, prefer the canonical route
+  over a title. Address one noninteractive URL event to the verified PID.
+  Recheck the mapping, input, window and owner before dispatch and require
+  the same sole window and exact destination after dispatch, including
+  read-only recovery. Inspections and multi-window operations use the
+  bound sidebar without Launch Services or global input. A sidebar row is
   only a locator; the destination's id is verified after the press. A
   provider's "temporarily unavailable" alert is reported, never retried
   (was 0201, 0205).
@@ -486,6 +490,10 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-25. Prefer the UUID in a single bound window because generated titles
+  drift or disappear. Verify the navigation fixtures for stale titles,
+  additional windows and a missing destination. Paired app acceptance remains open.
 
 - 2026-12-24 — A working-folder label hid a Claude session from both
   completion and delivery. Bind it to the desktop record and allow the

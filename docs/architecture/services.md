@@ -8,6 +8,12 @@ Part of the [Muster architecture](../ARCHITECTURE.md). Section numbers are share
 
 App connections to local `musterd` (UDS) and remote `musterd` (PeerLink streams) use **the same schema and client code**. The local principal is the local owner, verified through the UDS peer uid; the remote principal is a roster DeviceId.
 
+AgentSendRequest.text carries UTF-8 and TerminalInputRequest.bytes
+carries bytes in length-delimited Protobuf messages. The CLI accepts
+literal UTF-8 via `send SESSION --stdin` and `term-input SESSION --stdin`.
+Neither RPC interprets backslash escapes. Provider-specific encodings,
+such as Ghostty text actions, belong only at the adapter.
+
 Desktop Apps also ask local `musterd` to open PeerLink streams to remote devices. Each desktop thus has one network endpoint and shared links for vnet, forwarding, and services.
 
 Remote operations own independent service streams over Node's authenticated
@@ -30,7 +36,7 @@ service Terminal {
   rpc Sessions(Empty) returns (stream TermSessionList);       // Push iTerm2 window/tab/session changes
   rpc Attach(AttachReq{session, since_rev}) returns (stream TermFrame); // Snapshot followed by row deltas
   rpc History(HistoryReq{session, line_range}) returns (TermLines);     // Fetch scrollback on demand
-  rpc Input(InputReq{op_id, session, text}) returns (Ack);
+  rpc Input(InputReq{op_id, session, bytes}) returns (Ack);
   rpc Create(CreateReq{profile?, window?}) returns (TermSession);
   rpc Resize(ResizeReq) returns (Ack); rpc Close(CloseReq) returns (Ack);
 }

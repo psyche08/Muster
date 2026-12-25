@@ -1917,13 +1917,32 @@ pub async fn submit(
     if guard.foreground.is_some() {
         require_focus(&root, &window)?;
     }
+    // As on the existing-session path, focus the rich editor before
+    // writing. A focus change can replace the form or reveal a draft.
     composer
-        .set_string("AXValue", prompt)
+        .set_bool("AXFocused", true)
+        .map_err(|_| unavailable("Draft focus refused"))?;
+    form()?;
+    if guard.foreground.is_some() {
+        require_focus(&root, &window)?;
+    }
+    if composer
+        .string("AXValue")
+        .is_none_or(|v| !profile.is_empty(&v))
+    {
+        return Err(conflict("Native composer is not empty"));
+    }
+    super::native_app::draft(profile, &composer, prompt)
         .map_err(|_| unavailable("Draft write refused"))?;
-    let deadline = Instant::now() + Duration::from_secs(4);
+    let echoed = || {
+        composer
+            .string("AXValue")
+            .is_some_and(|v| v.trim_end() == prompt.trim_end())
+    };
+    let deadline = Instant::now() + muster_agent::native_send::ECHO_DEADLINE;
     loop {
         form()?;
-        if composer.string("AXValue").as_deref() == Some(prompt) {
+        if echoed() {
             break;
         }
         if Instant::now() >= deadline {
@@ -1937,7 +1956,7 @@ pub async fn submit(
     .await?;
     native_options::still_shown(&options, &shown).await?;
     form()?;
-    if composer.string("AXValue").as_deref() != Some(prompt) {
+    if !echoed() {
         return Err(conflict("Draft changed before submit"));
     }
     if guard.foreground.is_some() {

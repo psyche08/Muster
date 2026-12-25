@@ -30,6 +30,8 @@ muster-local = { path = "../muster-local" }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 sha2.workspace = true
+ring = "0.17"
+rusqlite = { workspace = true, features = ["serialize"] }
 muster-acp = { path = "../muster-acp" }
 url = { version = "2", features = ["serde"] }
 muster-browser = { path = "../muster-browser" }

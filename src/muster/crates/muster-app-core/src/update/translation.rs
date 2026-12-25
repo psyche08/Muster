@@ -27,6 +27,7 @@ struct Session {
     rows: VecDeque<Row>,
     drafts: VecDeque<DraftPair>,
     active: Option<String>,
+    term_revision: String,
 }
 
 struct DraftPair {
@@ -146,6 +147,10 @@ pub(super) async fn call(client: &Client, request: LlmRequest) -> ResultReply {
 fn start(state: &State, ctx: &Ctx, host: Host, job: Job, mut request: LlmRequest) {
     let backend = ctx.backend.clone();
     let local = state.self_id.clone();
+    if matches!(job, Job::Prompt(_) | Job::Output { .. }) {
+        let Some(chat) = &state.chat else { return };
+        request.translation_session = chat.session.id.clone();
+    }
     request.provider = host.provider;
     spawn(ctx, async move {
         let result = async {
@@ -200,6 +205,8 @@ pub(super) fn refresh(state: &mut State, ctx: &Ctx, device: &str, provider: &str
 async fn translate(client: &Client, mut request: LlmRequest) -> ResultReply {
     let draft = request.action() == Action::TranslateDraft;
     let original = std::mem::take(&mut request.text);
+    use sha2::Digest;
+    request.source_digest = sha2::Sha256::digest(original.as_bytes()).to_vec();
     request.text = prose::masked(&original, draft);
     if request.text.is_empty() {
         return Err(unexpected());
@@ -406,6 +413,7 @@ pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeC
             action: Action::TranslateDraft as i32,
             revision,
             text: input.prompt.clone(),
+            translation_scope: crate::cache::Cache::key(&["new", &input.directory]),
             ..Default::default()
         },
     );
@@ -500,6 +508,7 @@ impl Session {
             revision,
             text,
             context: self.history.iter().cloned().collect(),
+            translation_scope: self.term_revision.clone(),
             ..Default::default()
         }
     }
@@ -581,6 +590,11 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
     }
     let session = identity(chat);
     let draft = chat.draft.clone();
+    if let Err(error) = super::send_recovery::check_previous(state, ctx, &send.release_unconfirmed)
+    {
+        state.toast(error.shown(), true);
+        return true;
+    }
     let revision = host.services(state).unwrap().revision;
     let token = state.op_id();
     let request = state.translation.session(&session, &host).request(
@@ -655,10 +669,17 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
     };
     let message = m.id.clone();
     let source = m.text.clone();
-    dispatch_output(state, ctx, id, message, source);
+    dispatch_output(state, ctx, id, message, source, false);
 }
 
-fn dispatch_output(state: &mut State, ctx: &Ctx, id: String, message: String, source: String) {
+fn dispatch_output(
+    state: &mut State,
+    ctx: &Ctx,
+    id: String,
+    message: String,
+    source: String,
+    refresh: bool,
+) {
     if !needs_chinese(&source) {
         return;
     }
@@ -673,7 +694,8 @@ fn dispatch_output(state: &mut State, ctx: &Ctx, id: String, message: String, so
         return;
     }
     session.active = Some(token.clone());
-    let request = session.request(Action::TranslateToChinese, revision, source.clone());
+    let mut request = session.request(Action::TranslateToChinese, revision, source.clone());
+    request.refresh_translation = refresh;
     start(
         state,
         ctx,
@@ -749,7 +771,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                                     .find(|m| m.id == message && prose(m))
                             })
                         {
-                            dispatch_output(state, ctx, session, message, m.text.clone());
+                            dispatch_output(state, ctx, session, message, m.text.clone(), true);
                         }
                     }
                 }
@@ -1063,6 +1085,8 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
                 }
                 let retry = message.map(|m| (m.id.clone(), m.text.clone()));
                 let session = state.translation.session(&id, &host);
+                session.term_revision =
+                    crate::cache::Cache::key(&[&session.term_revision, &a.source, target]);
                 session.remember(&TranslationPair {
                     source: a.source,
                     english: a.english,
@@ -1071,7 +1095,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
                 session.active = None;
                 state.toast(t!(voice::TERM_ADDED), false);
                 if let Some((message, text)) = retry {
-                    dispatch_output(state, ctx, id, message, text);
+                    dispatch_output(state, ctx, id, message, text, true);
                 }
                 return;
             }
@@ -1095,7 +1119,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
         }
         Ok(Intent::Retry) if enabled(state, chat) => {
             if let Some(m) = message {
-                dispatch_output(state, ctx, id, m.id.clone(), m.text.clone());
+                dispatch_output(state, ctx, id, m.id.clone(), m.text.clone(), true);
             }
         }
         Ok(Intent::Speak) if can_speak(&c) && state.foreground && state.screen == Screen::Chat => {
@@ -1413,6 +1437,15 @@ mod tests {
         assert_eq!(saved.draft.unwrap().text, "检查模块");
         let request = saved.request.unwrap();
         assert_eq!(request.text, "Check the module");
+        let chat = state.chat.as_mut().unwrap();
+        chat.sending = false;
+        let retry = app::AgentSend {
+            text: "检查模块".into(),
+            ..Default::default()
+        };
+        assert!(intercept(&mut state, &ctx, &retry));
+        assert!(state.translation.pending.is_none());
+        assert!(state.chat.as_ref().unwrap().unconfirmed.is_some());
         assert_eq!(request.session, "other");
         let m = v1::AgentMessage {
             id: "sent".into(),

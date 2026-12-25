@@ -143,6 +143,53 @@ fn an_inserted_message_stays_visible_until_the_conversation_accounts_for_it() {
 }
 
 #[test]
+fn next_user_turn_hides_unknown_send_without_releasing_it() {
+    let mut state = running_chat();
+    let chat = state.chat.as_mut().unwrap();
+    chat.messages = vec![user_message("prior", "Previous")];
+    chat.pending_draft_id = "op:draft".into();
+    chat.pending_turn_anchor = admitted::anchor(chat);
+    chat.unconfirmed = Some(app::UnconfirmedSend {
+        token: "op".into(),
+        message: "Unknown".into(),
+    });
+    admitted::admit(&mut state, "op", "Check the module");
+    admitted::outcome(&mut state, "op", true, "Unknown");
+    let chat = state.chat.as_mut().unwrap();
+    chat.messages
+        .insert(0, user_message("older", "Check the module"));
+    chat.messages.push(v1::AgentMessage {
+        role: "assistant".into(),
+        ..user_message("assistant", "Check the module")
+    });
+    admitted::settle(&mut state);
+    assert_eq!(admitted_rows(&state).len(), 1);
+    assert!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .unconfirmed
+            .is_some()
+    );
+    state
+        .chat
+        .as_mut()
+        .unwrap()
+        .messages
+        .push(user_message("next", "Another prompt"));
+    admitted::settle(&mut state);
+    assert!(admitted_rows(&state).is_empty());
+    assert!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .unconfirmed
+            .is_none()
+    );
+    assert_eq!(state.chat.unwrap().unconfirmed.unwrap().token, "op");
+}
+
+#[test]
 fn a_repeated_prompt_rejection_and_unknown_outcome_keep_their_own_records() {
     let mut state = running_chat();
     // An identical message that was already there accounts for nothing.
@@ -932,6 +979,7 @@ fn change_preview_requires_a_loaded_summary_and_keeps_deleted_diff() {
         response_error: String::new(),
         response_unknown: false,
         pending_draft_id: String::new(),
+        pending_turn_anchor: None,
         sent_draft_id: String::new(),
         ipc_fallback_notice: String::new(),
         unconfirmed: None,

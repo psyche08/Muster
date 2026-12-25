@@ -297,6 +297,22 @@ check permits one new translation attempt. A failed request or exhausted
 retry leaves the draft unsent. Display translations skip semantic review
 to keep live updates responsive.
 
+### 5b. Host translation cache
+
+Reuse successful translations after a failed send or takeover. Resolve
+the original transcript through the host catalog, including the verified
+Codex rollout. Partition by authenticated caller, file, provider, session,
+direction, route revision, terminology and exact source before and after
+literal masking. Scope initial drafts by project until a file exists.
+An explicit retranslation bypasses lookup. Keep recent examples separate
+so a sliding history does not invalidate an identical retry.
+
+Keep SQLite in memory and persist only its authenticated AES-256-GCM
+image under the daemon state directory. Use a new nonce on each save
+and a random key in the host gateway Keychain item. Rotate on settings
+replacement. Never persist plaintext fallback data. An unreadable cache
+is a miss. A hit returns text only and confers no delivery authority.
+
 ### 6. Voice input
 
 - **On the device by default.** On macOS and iOS the default provider is
@@ -465,6 +481,10 @@ to keep live updates responsive.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Cache completed translations to avoid paying for identical
+  gateway work again after navigation fails. Verify restart, integrity,
+  isolation, refresh, failed translation and bilingual delivery tests.
 
 - 2026-12-25. Use the session host for gateway calls from Apple viewers.
   This avoids duplicating credentials or sending conversation data to a

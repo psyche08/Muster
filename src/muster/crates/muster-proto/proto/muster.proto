@@ -2788,6 +2788,11 @@ message LlmRequest {
   repeated TranslationPair context = 6;
   TranscribeRequest recording = 7;
   string provider = 8; // required for remote use under that provider's control grant
+  // Optional cache hints only. No viewer path or credential selects a file.
+  string translation_session = 9;
+  bytes source_digest = 10; // original before masking literals
+  bool refresh_translation = 11;
+  string translation_scope = 12; // new project or local terminology revision
 }
 message LlmServices {
   string revision = 1;

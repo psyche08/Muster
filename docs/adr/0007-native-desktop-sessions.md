@@ -56,8 +56,9 @@ replaces".
   Ambiguous mappings, archived entries, other accounts, malformed or
   oversized files and incomplete reads give no route. Muster never invents a
   desktop ID by prefixing the CLI UUID. (was 0040)
-- An exact route is dispatched once to the bundle of the running,
-  signature-verified process (`open -a`, 2 s deadline). A dispatch is
+- For an existing session on macOS, send the exact route once to the
+  running, signature-verified process by PID under a two-second dispatch
+  budget. Use a noninteractive URL event and require a sole window. A dispatch is
   navigation only. It is never retried or switched to another strategy after
   an uncertain result. The exact session surface must be verified before any
   mutation. The order of navigation strategies is
@@ -449,6 +450,11 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-25. Use the running PID for existing session URLs to avoid launching
+  another instance. Focus and recheck an empty new-session editor before
+  one draft write and compare its echo as on ordinary sends. Verify native
+  navigation and creation tests and repeat the paired harness before promotion.
 
 - 2026-12-24. Cover the initial prompt with the same translation choice
   as follow-up messages. Test failure before dispatch and transfer of the

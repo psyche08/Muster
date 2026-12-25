@@ -644,6 +644,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         response_error: String::new(),
         response_unknown: false,
         pending_draft_id: String::new(),
+        pending_turn_anchor: None,
         sent_draft_id: String::new(),
         ipc_fallback_notice: String::new(),
         unconfirmed: None,
@@ -1391,6 +1392,7 @@ pub(super) fn send_prepared(
     let chat = state.chat.as_mut().expect("checked");
     chat.sending = true;
     chat.pending_draft_id = tag.clone();
+    chat.pending_turn_anchor = super::admitted::anchor(chat);
     if chat.draft.text == s.text {
         state.pending_drafts.insert(tag, chat.draft.clone());
     }

@@ -242,8 +242,11 @@ operation ledger.
   as `user_confirmed`), retry with a fresh `op_id`, or ignore it with a
   dismissal token kept with the pending send (was 0061, 0068).
 - A sent prompt stays as an `admitted_send` block at the conversation's
-  tail, at most 8 per conversation, until its text appears in the
-  transcript (was 0048).
+  tail, at most 8 per conversation. Compare the actual outgoing text,
+  including a reviewed English translation, with the provider file.
+  Codex also records it as a user_message event. A later user turn hides
+  stale unconfirmed presentation even without a matching receipt. Preserve
+  the ledger, draft, queue evidence and explicit release requirement (was 0048).
 - A plugin operation binds the plugin's epoch, and its receipt is looked up
   read-only by `source.rpcId` (was 0094).
 
@@ -364,6 +367,10 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 | [0543](archive/0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | In force: §1, §2 |
 
 ## Amendments
+
+- 2026-12-25. Account for the submitted text separately from a bilingual draft.
+  Persist the preceding user turn to suppress stale notices across reopen.
+  Verify new rollout evidence, turn progression and unknown-send recovery.
 
 - 2026-12-24. Remove both Claude peer delivery paths to preserve the speaker.
   Check routing, legacy transcript reads, receipt rejection and paired native sends.
