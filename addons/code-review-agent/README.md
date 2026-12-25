@@ -1001,8 +1001,8 @@ dependencies into the image.
 | `contract` | Cross-project contracts found while reviewing a requirement |
 | `decision` | People, and the design decision of a merged PR |
 
-Memories are searched with SQLite FTS5 and ranked by relevance, confidence
-and use. People's memories for the projects in scope are always injected;
+Memories are searched by words and, in Chinese, Japanese and Korean, by pairs
+of characters, and ranked by relevance (BM25), confidence and use. People's memories for the projects in scope are always injected;
 the agent can search the rest with `memory_search`. Because the agent reads
 untrusted PR content, its own suggestions stay `pending` until approved with
 `review-agent memory approve <id>` (`memory.agent_writes = "auto"` skips

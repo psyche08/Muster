@@ -204,22 +204,6 @@ MIGRATIONS = (
     ("findings", "outcome_by", "TEXT NOT NULL DEFAULT ''"),
 )
 
-FTS_SCHEMA = """
-CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
-    content, tags, kind, content='memories', content_rowid='id'
-);
-CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
-    INSERT INTO memories_fts(rowid, content, tags, kind) VALUES (new.id, new.content, new.tags, new.kind);
-END;
-CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
-    INSERT INTO memories_fts(memories_fts, rowid, content, tags, kind) VALUES ('delete', old.id, old.content, old.tags, old.kind);
-END;
-CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE OF content, tags, kind ON memories BEGIN
-    INSERT INTO memories_fts(memories_fts, rowid, content, tags, kind) VALUES ('delete', old.id, old.content, old.tags, old.kind);
-    INSERT INTO memories_fts(rowid, content, tags, kind) VALUES (new.id, new.content, new.tags, new.kind);
-END;
-"""
-
 OPEN = "open"
 DISMISSED_STATUSES = ("false_positive", "wont_fix")
 # What became of a finding, for the statistics (stats.py). A status says what
@@ -285,11 +269,6 @@ class Store:
             columns = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if column not in columns:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
-        try:
-            self.db.executescript(FTS_SCHEMA)
-            self.has_fts = True
-        except sqlite3.OperationalError:
-            self.has_fts = False
         if self.get_meta("fingerprint_version") != FINGERPRINT_VERSION:
             self._refresh_fingerprints()
         if self.get_meta("outcomes_version") != OUTCOMES_VERSION:

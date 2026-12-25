@@ -146,6 +146,30 @@ def test_config_homes_and_gateway(tmp_path):
                      base_dir=tmp_path)
 
 
+def test_memory_search_in_chinese(store):
+    mem = MemoryStore(store)
+    lock = mem.add("持有锁期间不要调用外部接口,否则会死锁", kind="convention", project="api", confidence=0.5)
+    flush = mem.add("导出报表时先调用flushTotals,再关闭文件", kind="decision", project="api")
+    mem.add("Totals are in cents", kind="decision", project="api")
+
+    def ids(query):
+        return [m.id for m in mem.search(query, projects=["api"])]
+
+    assert ids("死锁") == [lock]
+    assert ids("调用外部接口时会不会死锁")[0] == lock  # not the exact words, and less confident
+    assert ids("flushTotals") == [flush]  # with no space next to the Chinese
+    assert ids("ＦｌｕｓｈTotals") == [flush]
+    assert ids("缓存穿透") == []
+
+
+def test_memory_search_matches_parts_of_identifiers(store):
+    mem = MemoryStore(store)
+    a = mem.add("Call close_session before a retry", kind="convention", project="api")
+    b = mem.add("A session lasts one hour", kind="note", project="api")
+    assert [m.id for m in mem.search("close_session", projects=["api"])] == [a, b]
+    assert [m.id for m in mem.search("src/close.py", projects=["api"])] == [a]
+
+
 def test_memory_dedup_search_and_scope(store):
     mem = MemoryStore(store)
     a = mem.add("Handlers must validate request ids before use", kind="convention", project="api")

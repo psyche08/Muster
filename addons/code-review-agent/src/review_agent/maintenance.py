@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 from . import mcode
 from .activity import Activity
 from .config import ScheduleConfig, slot_time
-from .desktop_runner import Muster, MusterError
+from .desktop_runner import MusterError
 from .memory import KINDS, Memory
 from .prompts import _obj
 from .runner import AgentRequest
