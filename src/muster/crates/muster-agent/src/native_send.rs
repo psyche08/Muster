@@ -1550,6 +1550,27 @@ mod tests {
     }
 
     #[test]
+    fn long_bilingual_drafts_match_only_complete_codex_link_echoes() {
+        let paragraph = "中文与 English · 🧪 https://example.invalid/data?q=1\n\n\
+                         \tprint(\"C:\\\\sample\")\nMore http://example.invalid/second\n";
+        for size in [4096, 12 * 1024, 32 * 1024, 65535, 65536] {
+            let mut draft = paragraph.repeat((size - 4) / paragraph.len());
+            draft.push_str(&"x".repeat(size - 4 - draft.len()));
+            draft.push_str("末!");
+            assert_eq!(draft.len(), size);
+            let text = composer_text(&draft, false).unwrap();
+            let ax = draft.replace(" http", " \nhttp");
+            assert!(draft_echo(&ax, &text, true));
+            assert!(!draft_echo(&ax, &text, false));
+            assert!(!draft_echo(&ax[..ax.len() - 1], &text, true));
+            assert!(!draft_echo(&ax.replace("末!", "末?"), &text, true));
+            assert!(!draft_echo(&ax.replacen("\t", " ", 1), &text, true));
+            assert!(!draft_echo(&format!("{ax}x"), &text, true));
+        }
+        assert!(composer_text(&"x".repeat(65537), false).is_err());
+    }
+
+    #[test]
     fn codex_ax_link_runs_are_not_general_whitespace_equivalence() {
         let draft = "文档 https://example.invalid/a and http://example.invalid/b\n  next";
         let ax = "文档 \nhttps://example.invalid/a and \nhttp://example.invalid/b\n  next";

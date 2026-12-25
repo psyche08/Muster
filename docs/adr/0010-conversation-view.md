@@ -278,7 +278,11 @@ Shared Rust excludes fenced and indented code and recognizable command
 lines from the translation request and history, and restores inline code
 from ordered placeholders. This preserves command bytes and execution
 handles across language changes. Only an explicit read-aloud action
-calls TTS. Local term edits update the host glossary. Remote edits add an
+calls TTS. Shared Rust exposes the action row once under the last
+top-level assistant answer in a finished turn. Keep inline translations
+inside work and streaming messages without controls. The Apple viewer
+uses labeled icon buttons and places term editing under More actions.
+Local term edits update the host glossary. Remote edits add an
 example only to the current conversation's in-memory translation history.
 
 The Apple new-session form and the conversation expose Auto-translate.
@@ -509,6 +513,10 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Place translation and speech controls once per completed
+  turn to avoid repeating them below each progress update. Test nested
+  work, adjacent answers, turn boundaries and streaming tails.
 
 - 2026-12-25. Use session output events so hidden replies can translate
   immediately. Group interleaved Codex reasoning and tools and support the

@@ -278,9 +278,12 @@ Chinese-only paragraphs and unchanged text appear once. Raw mode keeps
 the provider source. The viewer considers the last 16 prose records. One snapshot is
 translated at a time per session. While a response grows, intermediate
 updates coalesce and a translated prefix stays visible. Original text
-remains available on failure. Translate to Chinese requests a fresh
-translation of an individual reply, including older pages. Translations
-are plain display text. They cannot supply executable message parts.
+remains available on failure. Each completed turn shows a single compact
+action row under its final answer. Use the translation icon to request a
+fresh Chinese translation, the speaker to read the answer aloud, or More
+actions to adjust a term. Hover or use an accessibility reader for labels.
+The available actions depend on configured services. Interim steps keep
+their translations without repeated controls. Translations are plain display text. They cannot supply executable message parts.
 
 ### Voice input
 

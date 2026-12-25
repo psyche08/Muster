@@ -340,6 +340,30 @@ mod tests {
     }
 
     #[test]
+    fn long_drafts_and_replies_restore_every_literal_and_reject_a_missing_last_line() {
+        let source = (0..700)
+            .map(|i| {
+                format!("检查编号 {i} 的变量 `field_{i}`。\n\n~~~sh\nprintf 'value-{i}'\n~~~\n")
+            })
+            .collect::<String>();
+        assert!(source.len() > 32 * 1024);
+        let masked_draft = masked(&source, true);
+        assert_eq!(masked_draft.lines().count(), 700);
+        assert!(!masked_draft.contains("printf"));
+        let output = (0..700)
+            .map(|i| format!("Check number {i} for MUSTER_LITERAL_0."))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let english = restore(&source, &output, true).unwrap();
+        assert!(english.contains("Check number 699 for `field_699`."));
+        assert_eq!(english.matches("printf").count(), 700);
+        assert_eq!(masked(&english, false), output);
+        assert_eq!(restore(&english, &masked_draft, false).unwrap(), source);
+        let (short, _) = output.rsplit_once('\n').unwrap();
+        assert!(restore(&source, short, true).is_none());
+    }
+
+    #[test]
     fn draft_literals_are_exact_and_malformed_results_fail_closed() {
         let input = "请比较 `a` 和 `b`。\r\n\r\ngit commit -m '测试'\r\n~~~rust\n// 中文\n~~~\nKeep this intact.";
         assert_eq!(

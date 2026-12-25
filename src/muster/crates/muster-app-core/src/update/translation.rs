@@ -977,11 +977,9 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
         blocks: &mut [app::ChatBlock],
         session: Option<&Session>,
         drafts: &std::collections::HashMap<&str, (&str, &str)>,
-        translate: bool,
-        speak: bool,
     ) {
         for block in blocks {
-            visit(&mut block.children, session, drafts, translate, speak);
+            visit(&mut block.children, session, drafts);
             for preview in &mut block.step_preview {
                 if let Some(part) = block
                     .children
@@ -1009,8 +1007,6 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
             if !prose(m) {
                 continue;
             }
-            block.can_speak = speak;
-            block.can_adjust = translate && needs_chinese(&m.text);
             if let Some(row) = session.and_then(|s| {
                 s.rows
                     .iter()
@@ -1025,7 +1021,35 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
             }
         }
     }
-    visit(blocks, session, &drafts, translate, speak);
+    visit(blocks, session, &drafts);
+    turn_actions(blocks, translate, speak);
+}
+
+// Only the final top-level answer owns a turn's controls. In particular,
+// expanded work, intermediate CLI prose and an unfinished tail never do.
+fn turn_actions(blocks: &mut [app::ChatBlock], translate: bool, speak: bool) {
+    let mut assigned = false;
+    for block in blocks.iter_mut().rev() {
+        let Some(message) = block.message.as_ref() else {
+            continue;
+        };
+        if muster_proto::outline::starts_turn(message) || muster_proto::outline::ends_turn(message)
+        {
+            assigned = false;
+            continue;
+        }
+        if assigned
+            || !block.completed
+            || block.kind != "message"
+            || !prose(message)
+            || message.phase == "commentary"
+        {
+            continue;
+        }
+        block.can_speak = speak;
+        block.can_adjust = translate && needs_chinese(&message.text);
+        assigned = true;
+    }
 }
 
 fn upsert(glossary: &str, source: &str, target: &str, reply: bool) -> Option<String> {
@@ -1547,6 +1571,52 @@ mod tests {
         }
         assert!(state.translation.pending.is_none());
         assert!(state.translation.first_token.is_none());
+    }
+
+    #[test]
+    fn one_action_row_per_finished_turn_keeps_work_and_streaming_prose_clear() {
+        let block = |role: &str, kind: &str, phase: &str| app::ChatBlock {
+            kind: "message".into(),
+            completed: true,
+            message: Some(v1::AgentMessage {
+                id: "row".into(),
+                role: role.into(),
+                kind: kind.into(),
+                phase: phase.into(),
+                text: "Test prose".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut rows = vec![
+            block("user", "text", ""),
+            block("assistant", "text", "commentary"),
+            block("assistant", "text", ""),
+            block("assistant", "text", "final_answer"),
+            block("system", "turn_summary", ""),
+            block("user", "text", ""),
+            app::ChatBlock {
+                kind: "working".into(),
+                children: vec![block("assistant", "text", "")],
+                ..Default::default()
+            },
+            block("assistant", "text", ""),
+            block("user", "text", ""),
+            app::ChatBlock {
+                completed: false,
+                ..block("assistant", "text", "final_answer")
+            },
+        ];
+        turn_actions(&mut rows, true, true);
+        assert_eq!(
+            rows.iter()
+                .enumerate()
+                .filter_map(|(i, b)| (b.can_speak || b.can_adjust).then_some(i))
+                .collect::<Vec<_>>(),
+            [3, 7]
+        );
+        assert!(rows[3].can_speak && rows[3].can_adjust);
+        assert!(!rows[6].children[0].can_speak);
     }
 
     #[tokio::test]

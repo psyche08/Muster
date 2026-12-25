@@ -195,6 +195,26 @@ extension EnvironmentValues {
     }
 }
 
+private struct TurnActionIcon: View {
+    let symbol: String
+    @State private var hovered = false
+    #if os(macOS)
+    private let size: CGFloat = 30
+    #else
+    private let size: CGFloat = 44
+    #endif
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .regular))
+            .foregroundStyle(hovered ? Color.primary : Color.secondary)
+            .frame(width: size, height: size)
+            .background(hovered ? Color.primary.opacity(0.09) : Color.clear, in: Circle())
+            .contentShape(Circle())
+            .onHover { hovered = $0 }
+    }
+}
+
 struct TranslatedMessage: View {
     let block: Muster_App_ChatBlock
     @Environment(\.translationAction) private var dispatch
@@ -202,26 +222,45 @@ struct TranslatedMessage: View {
 
     var body: some View {
         MessageBubble(message: block.message, parts: block.parts)
+        if !block.translationError.isEmpty {
+            Text(block.translationError).foregroundStyle(.red).chatFont(.caption)
+        }
         if block.canSpeak || block.canAdjust {
-            VStack(alignment: .leading, spacing: 6) {
-                if !block.translationError.isEmpty {
-                    Text(block.translationError).foregroundStyle(.red).chatFont(.caption)
+            HStack(spacing: 2) {
+                if block.canAdjust {
+                    Button {
+                        dispatch(.with { $0.action = .retry; $0.messageID = block.message.id })
+                    } label: {
+                        TurnActionIcon(symbol: "character.bubble")
+                    }
+                    .accessibilityLabel("Translate to Chinese")
+                    .help("Translate to Chinese")
                 }
-                HStack(spacing: 16) {
-                    if block.canAdjust {
+                if block.canSpeak {
+                    Button {
+                        dispatch(.with { $0.action = .speak; $0.messageID = block.message.id })
+                    } label: {
+                        TurnActionIcon(symbol: "speaker.wave.2")
+                    }
+                    .accessibilityLabel("Read aloud")
+                    .help("Read aloud")
+                }
+                if block.canAdjust {
+                    Menu {
                         Button("Adjust term") { adjusting = true }
-                        Button("Translate to Chinese") {
-                            dispatch(.with { $0.action = .retry; $0.messageID = block.message.id })
-                        }
+                    } label: {
+                        TurnActionIcon(symbol: "ellipsis")
                     }
-                    if block.canSpeak {
-                        Button { dispatch(.with { $0.action = .speak; $0.messageID = block.message.id }) } label: {
-                            Image(systemName: "speaker.wave.2")
-                        }.accessibilityLabel("Read aloud")
-                    }
+                    #if os(macOS)
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    #endif
+                    .accessibilityLabel("More actions")
+                    .help("More actions")
                 }
-                .buttonStyle(.borderless).chatFont(.caption)
             }
+            .buttonStyle(.plain)
             .sheet(isPresented: $adjusting) {
                 GlossarySheet(text: block.message.text, reply: true) { source, chinese in
                     dispatch(.with {
