@@ -150,7 +150,11 @@ def close_prs(orch: Orchestrator, event_id: int) -> Outcome:
 
 
 def _states(orch: Orchestrator, prs: list[sqlite3.Row]) -> list[str]:
-    """Each PR's state on its host: open, merged, closed, or "error: ..."."""
+    """Each PR's state on its host: open, merged, closed, or "error: ...".
+
+    The head an ended PR had is recorded too: commits pushed after the last
+    event would else look reviewed (Store.settle_findings).
+    """
     jobs = []
     for pr in prs:
         name = pr["project"]
@@ -158,26 +162,35 @@ def _states(orch: Orchestrator, prs: list[sqlite3.Row]) -> list[str]:
         jobs.append((orch.cfg.projects[name] if known else None, pr["number"], pr["state"]))
     client = mcode.Client(orch.cfg.mcode.tool, timeout_s=orch.cfg.mcode.timeout_s)
 
-    def ask(job: tuple[Any, int, str]) -> str:
+    def ask(job: tuple[Any, int, str]) -> tuple[str, str]:
         project, number, stored = job
+        head = ""
         try:
             if project is not None and project.mcode:
-                state = str(client.view(project.mcode, number).get("state") or "")
+                view = client.view(project.mcode, number)
+                state = str(view.get("state") or "")
+                head = str((view.get("fromRef") or {}).get("commitId") or "")
             elif project is not None and project.github:
-                proc = subprocess.run(["gh", "pr", "view", str(number), "--repo", project.github, "--json", "state"],
+                proc = subprocess.run(["gh", "pr", "view", str(number), "--repo", project.github,
+                                       "--json", "state,headRefOid"],
                                       capture_output=True, text=True, timeout=60)
                 if proc.returncode:
-                    return f"error: gh: {proc.stderr.strip()[-300:]}"
-                state = str(json.loads(proc.stdout).get("state") or "")
+                    return f"error: gh: {proc.stderr.strip()[-300:]}", ""
+                view = json.loads(proc.stdout)
+                state, head = str(view.get("state") or ""), str(view.get("headRefOid") or "")
             else:
-                return stored   # no host to ask: what the last event said
+                return stored, ""   # no host to ask: what the last event said
         except (mcode.McodeError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-            return f"error: {exc}"
+            return f"error: {exc}", ""
         known = {"OPEN": "open", "MERGED": "merged", "DECLINED": "closed", "CLOSED": "closed"}
-        return known.get(state.upper(), f"error: unknown state {state!r}")
+        return known.get(state.upper(), f"error: unknown state {state!r}"), head
 
     with ThreadPoolExecutor(4) as pool:
-        return list(pool.map(ask, jobs))
+        answers = list(pool.map(ask, jobs))
+    for pr, (state, head) in zip(prs, answers, strict=True):
+        if state in ("merged", "closed") and head and head != pr["head_sha"]:
+            orch.store.upsert_pr(pr["project"], pr["number"], head_sha=head)
+    return [state for state, _ in answers]
 
 
 def _checkouts(folder: Path) -> list[Path]:

@@ -51,6 +51,7 @@ from .prompts import (
 )
 from .report import Publisher, limit_text, render_markdown
 from .desktop_runner import DesktopAgentRunner, FallbackRunner
+from .evidence import Evidence, lower_unquoted
 from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
 from .store import DISMISSED_STATUSES, Store, fingerprint, iso, local
@@ -416,8 +417,12 @@ class Orchestrator:
             raise EventError(f"unknown finding {p['finding']}")
         verdict, note = p["verdict"], str(p.get("note", "")).strip()
         author = str(p.get("author", "")).strip()
-        self.store.update_finding(finding["id"], status=verdict,
+        outcome = {"resolved": "fixed", "false_positive": "false_positive", "wont_fix": "wont_fix"}.get(verdict, "")
+        self.store.update_finding(finding["id"], status=verdict, outcome=outcome,
+                                  outcome_by="person" if outcome else "",
                                   resolution_note=(f"{author}: {note}" if author and note else note))
+        if not outcome:
+            self.store.settle_findings(finding["review_key"])   # opened again on a PR that has ended
         learned = None
         if verdict in DISMISSED_STATUSES:
             text = (f"{finding['category']} concern '{finding['title']}' in {finding['file'] or 'this project'} "
@@ -433,10 +438,12 @@ class Orchestrator:
 
     def _closed(self, event_id: int, p: dict[str, Any]) -> Outcome:
         state = "merged" if p.get("merged") else "closed"
-        pr = self.store.upsert_pr(p["project"], p["pr"], state=state)
+        pr = self.store.upsert_pr(p["project"], p["pr"], state=state,
+                                  **({"head_sha": p["head_sha"]} if p.get("head_sha") else {}))
         key = review_key(p["project"], p["pr"])
         if self.store.get_review(key) is not None:
             self.store.set_review(key, status="closed")
+            self.store.settle_findings(key)
         learned: list[int] = []
         if state == "merged":
             learned = self._learn_from_merge(key, p["project"], p["pr"], pr["requirement"])
@@ -453,7 +460,7 @@ class Orchestrator:
         status = "active" if self.cfg.memory.agent_writes == "auto" else "pending"
         ids = []
         for f in self.store.findings(key, ("resolved",)):
-            if f["severity"] not in ("blocker", "major"):
+            if f["severity"] not in ("blocker", "major") or f["outcome"] != "fixed":
                 continue
             text = f"Recurring {f['category']} pitfall: {f['title']} (fixed during review of {key})."
             ids.append(self.memory.add(text, kind="pattern", project=f["project"], tags=[f["category"]],
@@ -482,6 +489,9 @@ class Orchestrator:
         if review["status"] != "open":
             # A closed review with an open PR again: the PR was reopened.
             self.store.set_review(key, status="open")
+            for f in self.store.findings(key, ("open", "acknowledged")):
+                if f["outcome"]:
+                    self.store.update_finding(f["id"], outcome="", outcome_by="")
 
         completed = [r for r in self.store.rounds(key) if r["status"] == "completed"]
         if len(completed) >= self.cfg.review.max_rounds:
@@ -634,10 +644,9 @@ class Orchestrator:
         if matched or plan:
             activity("panel", "stage", f"rules: {', '.join(r.name for r, _ in matched) or 'none'}"
                      + (f"; {len(tools.coverage.files)} files in {len(plan)} groups" if plan else ""))
-        # Keep part of the budget back for checking severe findings one by one,
-        # unless the panel has checkers for that.
+        # Keep part of the budget back for checking severe findings one by one.
         verify_cfg = self.cfg.verify
-        one_by_one = verify_cfg.enabled and verify_cfg.max_findings and not self.checkers
+        one_by_one = verify_cfg.enabled and verify_cfg.max_findings
         panel_budget = allowance * (1 - verify_cfg.share) if one_by_one else allowance
         ctx = RoundContext(
             review_key=key, round_no=round_no, trigger=trigger, trigger_comment=trigger_comment,
@@ -670,9 +679,10 @@ class Orchestrator:
         )
         (log_dir / "prompt.md").write_text(request.prompt)
 
+        evidence = self._evidence(scopes) if self.cfg.review.check_evidence else None
         panel = ReviewPanel(self.runner, self.second_runner if "codex" in self.cfg.review.engines else None,
                             language=language, catch_up=self.cfg.review.catch_up, checkers=self.checkers,
-                            change=change_block(primary))
+                            change=change_block(primary), evidence=evidence)
         try:
             try:
                 outcome = await panel.run(request, codex_system_prompt=system_prompt("codex", language=language,
@@ -708,11 +718,8 @@ class Orchestrator:
                 return Outcome(event_id, "failed", f"round {round_no} did not finish: {error}", review_key=key,
                                round=round_no, cost_usd=result.cost_usd)
 
-            if self.checkers:
-                checked = verify.VerifyOutcome(findings=result.structured.get("findings", []))
-            else:
-                checked = await self._verify(key, scopes, result.structured, request,
-                                             budget=max(0.0, allowance - result.cost_usd))
+            checked = await self._verify(key, scopes, result.structured, request,
+                                         budget=max(0.0, allowance - result.cost_usd))
         finally:
             await tools.close()
         for r in checked.results:
@@ -720,6 +727,15 @@ class Orchestrator:
                                cost_usd=r.cost_usd, usage=r.usage, model_usage=r.model_usage, session_id=r.session_id,
                                uses=r.uses)
         cost = result.cost_usd + checked.cost_usd
+        lowered = 0
+        if evidence is not None:
+            known = self._known(key)
+            open_ids = {r["id"] for r in open_rows}
+            lowered = lower_unquoted(
+                checked.findings, skip=lambda f: f.get("project") != project or f.get("existing_id") in open_ids
+                or _print_of(project, f) in known)
+            if lowered:
+                activity("panel", "stage", f"{lowered} finding(s) lowered: the code they quote is not there")
         structured = {**result.structured, "findings": checked.findings}
 
         activity("panel", "stage", "publishing")
@@ -731,7 +747,8 @@ class Orchestrator:
         output["_reconcile"] = summary
         output["_usage"] = meter.total(result.uses + [u for r in checked.results for u in r.uses])
         output["_panel"] = {"engines": list(self.cfg.review.engines), "dropped": outcome.dropped + checked.dropped,
-                            "notes": outcome.notes, "verified": checked.checked, "checkers": list(self.checkers)}
+                            "notes": outcome.notes, "verified": checked.checked, "checkers": list(self.checkers),
+                            "lowered": lowered, "unquoted_refutations": outcome.unquoted_refutations}
         output["_coverage"] = tools.coverage.as_dict()
         report_md = render_markdown(
             key=key, round_no=round_no, output=output, findings=self.store.findings(key),
@@ -769,12 +786,11 @@ class Orchestrator:
                       base: AgentRequest, *, budget: float) -> verify.VerifyOutcome:
         primary = next(s for s in scopes.values() if s.role == "primary")
         # Findings already in this review (open, or dismissed by a person) were checked or settled before.
-        known = {r["fingerprint"] for r in self.store.findings(key)
-                 if r["status"] in ("open", "acknowledged", *DISMISSED_STATUSES)}
+        known = self._known(key)
         findings = structured.get("findings", [])
         picked = verify.select(
             findings, self.cfg.verify, project=primary.project,
-            skip=lambda f: fingerprint(primary.project, f.get("file", ""), f["category"], f["title"].strip()) in known)
+            skip=lambda f: _print_of(primary.project, f) in known)
         if not picked:
             return verify.VerifyOutcome(findings=findings)
 
@@ -786,7 +802,26 @@ class Orchestrator:
                     base.log("verify", "error", f"could not reset {s.project}: {exc}")
 
         return await verify.verify(self.runner, findings, picked, base=base, budget_usd=budget, review_key=key,
-                                   language=self._language(primary.project), reset=reset)
+                                   language=self._language(primary.project), reset=reset,
+                                   max_usd=self.cfg.verify.max_usd,
+                                   # The checkers have read them already: only running the code adds anything.
+                                   needs_tools=bool(self.checkers))
+
+    def _known(self, key: str) -> set[str]:
+        """Fingerprints of this review's findings that are open or that a person dismissed."""
+        return {r["fingerprint"] for r in self.store.findings(key)
+                if r["status"] in ("open", "acknowledged", *DISMISSED_STATUSES)}
+
+    def _evidence(self, scopes: dict[str, ProjectScope]) -> Evidence:
+        """Looks quotes up in the commits under review."""
+        def read(project: str, path: str, base: bool) -> str | None:
+            scope = scopes.get(project)
+            if scope is None or not path:
+                return None
+            sha = (scope.changes.base_sha if scope.changes else None) if base else scope.head_sha
+            return self.workspaces.show(project, sha, path) if sha else None
+
+        return Evidence(read, tuple(scopes))
 
     def _tools(self, key: str, scopes: dict[str, ProjectScope], integrations: list[str], log_dir: Path,
                requirement: str | None, compose_project: str) -> ReviewTools:
@@ -967,7 +1002,9 @@ class Orchestrator:
                                review_key=key, cost_usd=result.cost_usd)
             done = f"thread #{root.get('id')} resolved"
             if finding is not None:
-                self.store.update_finding(finding["id"], status="resolved",
+                outcome = {"fixed": "fixed", "not_a_problem": "false_positive",
+                           "accepted": "wont_fix"}.get(str(out.get("reason")), "unclear")
+                self.store.update_finding(finding["id"], status="resolved", outcome=outcome, outcome_by="thread",
                                           resolution_note=f"MCode thread resolved: {clip_line(out['assessment'])}")
         elif action == "reply" and text:
             answer = client.reply(repo, number, int(trigger.get("id")), text)
@@ -985,6 +1022,7 @@ class Orchestrator:
             message += f"\n\nReply: {text}"
         return Outcome(event_id, "done", message, review_key=key, cost_usd=result.cost_usd,
                        details={"thread": root.get("id"), "action": action, "holds": out.get("holds"),
+                                "reason": out.get("reason"),
                                 "reply": text if action == "reply" else ""})
 
     async def _fix(self, event_id: int, p: dict[str, Any]) -> Outcome:
@@ -1165,7 +1203,8 @@ class Orchestrator:
                 continue
             note = str(item.get("note", ""))
             if item.get("status") in ("resolved", "obsolete"):
-                self.store.update_finding(fid, status="resolved", last_round=round_no,
+                self.store.update_finding(fid, status="resolved", last_round=round_no, outcome_by="review",
+                                          outcome="fixed" if item["status"] == "resolved" else "obsolete",
                                           resolution_note=f"round {round_no}: {item['status']}: {note}")
                 summary["resolved"] += 1
             else:
@@ -1181,18 +1220,19 @@ class Orchestrator:
                 "severity": f["severity"], "category": f["category"], "title": f["title"].strip(),
                 "detail": f.get("detail", ""), "suggestion": f.get("suggestion", ""),
                 "provenance": f.get("provenance", ""), "verification": f.get("verification", ""),
+                "evidence": evidence_json(f),
             }
             fields["fingerprint"] = fingerprint(primary.project, fields["file"], fields["category"], fields["title"])
-            # A later round does not check a known finding again: keep its earlier verification.
+            # A later round does not check a known finding again: keep its earlier verification and quotes.
             updates = {k: v for k, v in fields.items()
-                       if k not in ("project", "pr", "fingerprint") and (k != "verification" or v)}
+                       if k not in ("project", "pr", "fingerprint") and (k not in ("verification", "evidence") or v)}
             existing = f.get("existing_id")
             if existing:
                 row = self.store.get_finding(existing)
                 if row is not None and row["review_key"] == key and row["status"] in ("open", "acknowledged",
                                                                                       "resolved"):
                     self.store.update_finding(existing, last_round=round_no, status=(
-                        "open" if row["status"] == "resolved" else row["status"]), **updates)
+                        "open" if row["status"] == "resolved" else row["status"]), outcome="", outcome_by="", **updates)
                     summary["updated"] += 1
                     continue
             matches = self.store.findings_by_fingerprint(key, fields["fingerprint"])
@@ -1231,6 +1271,16 @@ class Orchestrator:
 
 def _pr_only(p: dict[str, Any]) -> dict[str, Any]:
     return {k: p[k] for k in ("project", "pr", "head_sha", "requirement") if k in p}
+
+
+def _print_of(project: str, f: dict[str, Any]) -> str:
+    return fingerprint(project, f.get("file", ""), f["category"], f["title"].strip())
+
+
+def evidence_json(f: dict[str, Any]) -> str:
+    """The evidence column of a finding: its checked quotes, and the note when it has none."""
+    value = {k: v for k, v in (("citations", f.get("evidence")), ("note", f.get("evidence_note"))) if v}
+    return json.dumps(value, ensure_ascii=False) if value else ""
 
 
 def _view(row: Any) -> FindingView:

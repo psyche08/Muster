@@ -268,5 +268,5 @@ def test_evidence_is_written_before_the_verdict():
     from review_agent.prompts import CHALLENGE_SCHEMA, VERIFY_SCHEMA
 
     challenge = CHALLENGE_SCHEMA["properties"]["verdicts"]["items"]
-    assert list(challenge["properties"]) == challenge["required"] == ["id", "evidence", "verdict"]
+    assert list(challenge["properties"]) == challenge["required"] == ["id", "evidence", "citations", "verdict"]
     assert list(VERIFY_SCHEMA["properties"]) == ["reproduction", "evidence", "verdict"]

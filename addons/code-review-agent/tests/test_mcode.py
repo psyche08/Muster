@@ -331,7 +331,8 @@ async def test_my_thread_is_resolved_when_they_are_right(mc):
     def check(req):
         assert req.output_schema is THREAD_SCHEMA and "resolve:" in req.prompt and "It is fixed now" in req.prompt
         assert "<- this notice" in req.prompt
-        return {"holds": "yes", "action": "resolve", "reply": "", "assessment": "server.py:2 now reads req.id."}
+        return {"holds": "yes", "action": "resolve", "reply": "", "reason": "fixed",
+                "assessment": "server.py:2 now reads req.id."}
 
     runner.script.append(check)
     kind, payload = mcode.parse_notice(THREAD_NOTICE.format(id=50))
@@ -342,6 +343,27 @@ async def test_my_thread_is_resolved_when_they_are_right(mc):
     assert [c["opts"]["--comment"] for c in resolves] == ["41"]
     again = await emit(orch, kind, {**payload, "comment": 50})
     assert again.status == "skipped" and "nothing new" in again.message
+
+
+@pytest.mark.parametrize(("reason", "outcome"), [
+    ("fixed", "fixed"), ("not_a_problem", "false_positive"), ("accepted", "wont_fix"), (None, "unclear")])
+async def test_a_settled_thread_says_what_became_of_its_finding(mc, reason, outcome):
+    cfg, store, runner, orch, fake, upstream, head = mc
+    thread_state(fake)
+    kind, payload = mcode.parse_notice(THREAD_NOTICE.format(id=50))
+    project = mcode.project_name("sec/api")
+    store.upsert_pr(project, 7, head_sha=head)
+    store.ensure_review(f"pr:{project}#7")
+    row = store.insert_finding(f"pr:{project}#7", 1, {
+        **finding(project, "Attribute ident does not exist"), "pr": 7, "fingerprint": "x"})
+    fid = row if isinstance(row, str) else row["id"]
+    store.set_meta(mcode.COMMENT_PREFIX + fid, "41")
+    runner.script.append(lambda req: {"holds": "yes", "action": "resolve", "reply": "", "assessment": "Settled.",
+                                      **({"reason": reason} if reason else {})})
+    out = await emit(orch, kind, payload)
+    assert out.status == "done", out.message
+    got = store.get_finding(fid)
+    assert (got["status"], got["outcome"], got["outcome_by"]) == ("resolved", outcome, "thread")
 
 
 async def test_my_thread_gets_a_reply_when_they_are_wrong(mc):

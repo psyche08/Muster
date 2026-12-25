@@ -25,8 +25,13 @@ contains it.
 - **Generate, then verify**: each new blocker or major finding is then
   checked on its own, in a fresh session that tries to reproduce it by
   running code. Findings the check refutes are dropped; the others are
-  published with the evidence and the reproduction. Or models of your choice
-  check every finding, and all of them debate the contested ones.
+  published with the evidence and the reproduction. Models of your choice can
+  check every finding before that, and all of them debate the contested ones.
+- **Quoted code**: every finding quotes the code it is about, and a script
+  looks the quotes up in the commits. What cannot be found costs a finding
+  severity, and a refutation its vote.
+- **Outcomes**: Review Agent records what became of each finding, and
+  `review-agent stats` gives the rates by model, severity and category.
 - **Review kit**: both reviewers load the same skills, built on Anthropic's
   official code-review, code-simplifier and architecture guidance and
   OpenAI's Codex review rubric and security guide. Beyond bugs, they look at
@@ -376,8 +381,11 @@ sandbox steps without the model.
    projects). Every turn answers with a JSON schema-checked result.
    Changed files no reviewer opened get one more turn (see
    [Files nobody opened](#files-nobody-opened)).
+   The code the findings quote is looked up (see
+   [Quoted code](#quoted-code)).
 5. New blocker and major findings are checked one at a time (see
-   [Checking findings](#checking-findings)); refuted ones are dropped.
+   [Checking findings](#checking-findings)); refuted ones are dropped, and
+   those whose quotes were not found go down one severity.
    Integration environments started in the round are stopped.
 6. The result is reconciled: previous findings become resolved or stay open,
    new findings are matched to existing ones by id or fingerprint (project,
@@ -713,8 +721,28 @@ about design, duplication or comments are judged by reading.
 The checkouts are reset before each check, so files one check writes do not
 reach the next. `verify.share` (0.35) of the round's budget is kept back for
 the checks; whatever the panel left is shared by them, and a check that
-would get less than $0.15 is skipped and marked unverified. A finding that
-repeats an open or dismissed one is not checked again.
+would get less than $0.15 is skipped and marked unverified. One check may
+spend at most `verify.max_usd` ($2; 0 leaves only the share as a limit). A
+finding that repeats an open or dismissed one is not checked again.
+`max_findings = 0` turns these checks off.
+
+### Quoted code
+
+A finding cites one to three places: file, line and the text there. After the
+review, a script looks each quote up in the head commit, or in the base for
+lines the change removed; no model is asked, and whitespace does not matter.
+A quote found on another line of the file counts, and the line is corrected.
+
+- A new finding without a quote that is there goes back to its reviewer once,
+  to quote the code again or withdraw the finding.
+- If it still has none, its severity goes down by one (blocker to major,
+  major to minor), unless the check above confirmed it. It is published with
+  a note that says so.
+- A reviewer or checker that refutes another's finding must quote code too.
+  Without a quote that is there, its refutation counts as "uncertain".
+
+The report and the app show the quotes. `[review] check_evidence = false`
+turns this off.
 
 ### Checking with other models
 
@@ -726,8 +754,8 @@ models = ["vendor/model-a"]                    # reviews beside Claude
 models = ["vendor/glm-5", "vendor/model-b"]    # check, and do not review
 ```
 
-With `verify.models`, these models take the place of the checks above, and
-the other `verify` options except `enabled` do not apply:
+With `verify.models`, these models look at every finding first, and the
+checks above follow for what is left:
 
 1. **Review**: Claude and the reviewers in `[codex] models`, as before.
 2. **Check**: each checker, in a fresh Codex session, judges every finding of
@@ -737,12 +765,44 @@ the other `verify` options except `enabled` do not apply:
    the checkers go over the findings they disagree on. The last word of each
    counts. A finding is dropped when more refute it than confirm it; its
    author can withdraw it, but not save it with its own word.
-4. **Synthesis**: Claude merges the rest, and the engine publishes the result.
+4. **Synthesis**: Claude merges the rest.
+5. **Reproduction**: Claude checks the new blocker and major findings one at a
+   time by running code, as described above, within the same limits.
 
-The checkers run in Codex's read-only sandbox, so they judge by reading and
-reproduce nothing; findings carry no reproduction. They leave Claude's budget
-alone. A checker that fails is named in the report and the others go on;
+The checkers run in Codex's read-only sandbox, so they judge by reading; only
+the last step reproduces. That step never moves to a Claude desktop session,
+which cannot run code: when the budget or the gateway's spend cap is used up,
+its findings are published as "Not reproduced" with the reason. The checkers
+leave Claude's budget alone. A checker that fails is named in the report and the others go on;
 without any finding none runs.
+
+## What became of the findings
+
+```sh
+review-agent stats                          # JSON; --format im for a chat
+review-agent stats --project api --days 90
+```
+
+Each finding ends with an outcome:
+
+| Outcome | When |
+|---|---|
+| `fixed` | A later round, a person or a settled MCode thread says so |
+| `false_positive` | A person says so, or a thread is settled because it was no problem |
+| `wont_fix` | A person says so, or a thread is settled as accepted |
+| `unaddressed` | Still open when the PR was merged at the commit last reviewed |
+| `obsolete` | The code it was about is gone |
+| `not_merged` | Still open when the PR was closed without merging |
+| `unclear` | The PR was merged with commits nobody reviewed, or an old record does not say |
+
+Rates use only merged PRs, where nothing is waiting any more. `fix_rate` is
+the share of `fixed`, and `false_positive_rate` that of `false_positive`,
+among findings that ended `fixed`, `false_positive`, `wont_fix` or
+`unaddressed`. Most wrong findings are ignored and not called wrong, so read
+`false_positive_rate` as a lower bound. The rates are given by severity,
+category, the reviewer that found it, the round it was first seen in, and
+whether it was reproduced and quoted. Findings from before this was recorded
+get their outcome from their notes once, when the database is opened.
 
 ## Large changes
 
@@ -1069,7 +1129,8 @@ The suite drives complete flows with scripted agents against real git
 repositories, SQLite and the local sandbox: multi-round reviews, feedback and
 suppression, linked PRs and related projects as context, operator messages,
 the two-reviewer panel (challenge, refutation, provenance, fallbacks),
-per-finding checks (verdicts, budget, worktree reset), the knowledge base,
+per-finding checks (verdicts, budget, worktree reset), quoted code, outcomes
+and their statistics, the knowledge base,
 its export and its git repository (sync, proposals, closed proposals) with
 `gh` stubbed, the integration environment against a stand-in `docker`
 binary, the app's HTTP API, budget deferral,

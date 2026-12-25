@@ -153,7 +153,7 @@ def codex(monkeypatch):
 
 
 GOOD_FINDING = {"project": "api", "file": "a.py", "line": 3, "severity": "minor", "category": "docs",
-                "title": "t", "detail": "d", "suggestion": "s", "existing_id": None}
+                "title": "t", "detail": "d", "suggestion": "s", "evidence": [], "existing_id": None}
 
 
 def review(findings):
@@ -237,12 +237,21 @@ async def test_failed_turn_and_bad_answer_are_errors(tmp_path, repos, codex):
 async def test_small_slips_are_patched_without_another_turn(tmp_path, repos, codex):
     # catpaw-cli/gemini-4-neon on 2026-12-21: no "project", "description" for
     # "detail", and later no "suggestion".
-    off = ({k: v for k, v in GOOD_FINDING.items() if k not in ("project", "detail", "suggestion")}
+    off = ({k: v for k, v in GOOD_FINDING.items() if k not in ("project", "detail", "suggestion", "evidence")}
            | {"description": "d", "line": "3", "confidence": "high"})
     sdk = codex([message(review([off])), completed()])
     result = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path, primary_project="api"))
     assert result.ok and result.structured["findings"] == [GOOD_FINDING | {"suggestion": ""}]
     assert sum(c[0] == "turn" for c in sdk.calls) == 1
+
+
+def test_a_citation_without_line_or_base_is_filled_up():
+    from review_agent.codex_runner import normalize, schema_problems
+    from review_agent.prompts import REVIEW_OUTPUT_SCHEMA
+    answer = json.loads(review([GOOD_FINDING | {"evidence": [{"path": "a.py", "quote": "x = 1"}]}]))
+    fixed = normalize(answer, REVIEW_OUTPUT_SCHEMA, project="api", fixes=[])
+    assert fixed["findings"][0]["evidence"] == [{"file": "a.py", "line": 0, "quote": "x = 1", "base": False}]
+    assert schema_problems(fixed, REVIEW_OUTPUT_SCHEMA) == []
 
 
 def test_a_design_alternative_given_as_text_becomes_an_option():
@@ -376,7 +385,8 @@ def test_claude_login_uses_the_review_home(tmp_path, repos, capfd, monkeypatch):
 async def test_a_review_where_verdicts_were_asked_for_is_not_taken_as_an_empty_answer(tmp_path, repos, codex):
     # catpaw-cli/deepseek-v4.1-flash on 2026-12-24.
     from review_agent.prompts import CHALLENGE_SCHEMA
-    verdicts = {"verdicts": [{"id": "C1", "evidence": "a.py:3", "verdict": "refuted"}]}
+    verdicts = {"verdicts": [{"id": "C1", "evidence": "a.py:3", "citations": [
+        {"file": "a.py", "line": 3, "quote": "x = 1", "base": False}], "verdict": "refuted"}]}
     sdk = codex([message(review([])), completed()], more=[[message(json.dumps(verdicts)), completed()]])
     result = await CodexRunner(make_config(tmp_path, repos)).run(
         request(tmp_path, stage="check", output_schema=CHALLENGE_SCHEMA))

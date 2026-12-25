@@ -72,6 +72,9 @@ class AgentRequest:
     primary_project: str | None = None
     # A large change's groups of files, each to be read in full (groups.py).
     groups: list[list[str]] = field(default_factory=list)
+    # The step is of no use without Review Agent's own tools, so it must not
+    # fall back to a desktop session, which has none.
+    needs_tools: bool = False
     # Fixing (pr.fix): Edit and Write are allowed, inside cwd only.
     writable: bool = False
     # What the task is about ("api PR 12"), and the language its reader uses:

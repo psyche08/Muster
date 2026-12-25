@@ -29,6 +29,8 @@ api_key_env = "TEST_REVIEW_KEY"
 [budget]
 {budget}
 per_round_usd = 2.0
+[review]
+check_evidence = false
 [sandbox]
 backend = "local"
 [projects.api]

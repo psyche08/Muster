@@ -88,6 +88,12 @@ def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings
                 w(f"  {_indent(f['detail'])}")
             if f["suggestion"]:
                 w(f"  Suggestion: {_indent(f['suggestion'])}")
+            quoted = parse_note(f["evidence"]) or {}
+            for c in quoted.get("citations", []):
+                w(f"  Code: `{c['file']}:{c['line']}`" + (" (base)" if c.get("base") else ""))
+                w("  " + _indent(_fence(c["quote"])))
+            if quoted.get("note"):
+                w(f"  _{_indent(quoted['note'])}_")
             check = parse_note(f["verification"])
             if check:
                 w(f"  {CHECK_LABEL.get(check.get('verdict', ''), 'Checked')}: {_indent(check.get('evidence', ''))}")

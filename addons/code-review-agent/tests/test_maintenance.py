@@ -135,9 +135,12 @@ def test_states_come_from_the_host(tmp_path: Path, repos: dict[str, Repo], store
     orch = Orchestrator(cfg, store, FakeRunner())
     cfg.projects["code"] = maintenance.mcode.project_config(cfg, "code", "team/code")
     answers = {1: "OPEN", 2: "MERGED", 3: "DECLINED", 4: "SURPRISE"}
-    monkeypatch.setattr(maintenance.mcode.Client, "view", lambda self, repo, pr: {"state": answers[pr]})
+    monkeypatch.setattr(maintenance.mcode.Client, "view", lambda self, repo, pr: {
+        "state": answers[pr], "fromRef": {"commitId": "f" * 40}})
     prs = [store.upsert_pr("code", n) for n in answers] + [store.upsert_pr("api", 9, state="merged")]
     assert maintenance._states(orch, prs) == ["open", "merged", "closed", "error: unknown state 'SURPRISE'", "merged"]
+    # The head an ended PR had is kept, for the findings still open in it.
+    assert [store.get_pr("code", n)["head_sha"] == "f" * 40 for n in answers] == [False, True, True, False]
 
 
 # ---- memory ---------------------------------------------------------------------

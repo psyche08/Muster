@@ -226,11 +226,20 @@ function renderFindings(body, d) {
       el("td", {}, el("b", { text: f.title }), el("div", { class: "pre", text: f.detail }),
          f.suggestion ? el("div", { class: "muted pre", text: "Fix: " + f.suggestion }) : null,
          f.provenance ? el("div", { class: "muted", text: f.provenance }) : null,
-         checkView(f.verification)),
+         quotesView(f.evidence), checkView(f.verification)),
       el("td", { text: `${f.file}${f.line ? ":" + f.line : ""}` }),
       el("td", { text: `${f.status} (round ${f.first_round})` }), actions));
   }
   body.append(rows.length ? table : el("div", { class: "muted", text: "No findings." }));
+}
+
+function quotesView(text) {
+  let e = null;
+  try { e = text ? JSON.parse(text) : null; } catch (err) { return null; }
+  if (!e) return null;
+  return el("div", {}, e.note ? el("div", { class: "muted", text: e.note }) : null,
+    e.citations ? el("details", {}, el("summary", { text: "Code" }), ...e.citations.map((c) =>
+      el("div", { class: "pre log", text: `${c.file}:${c.line}${c.base ? " (base)" : ""}\n${c.quote}` }))) : null);
 }
 
 function checkView(text) {
