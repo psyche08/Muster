@@ -2,8 +2,10 @@
 //! gateway sees translation pairs. No history, credentials or translated
 //! replies are written into provider records by the viewer.
 mod prose;
+mod retry;
 use super::*;
 use std::collections::VecDeque;
+use tokio_util::sync::DropGuard;
 use v1::{LlmReply, LlmRequest, TranslationPair, llm_request::Action};
 
 #[derive(Default)]
@@ -14,6 +16,7 @@ pub(crate) struct Runtime {
     sessions: VecDeque<Session>,
     pending: Option<Pending>,
     first_token: Option<String>,
+    first_guard: Option<DropGuard>,
     pub(super) first_pair: Option<TranslationPair>,
     pub revision: u64,
     playing: Option<String>,
@@ -26,8 +29,17 @@ struct Session {
     history: VecDeque<TranslationPair>,
     rows: VecDeque<Row>,
     drafts: VecDeque<DraftPair>,
-    active: Option<String>,
+    active: Option<Output>,
     term_revision: String,
+}
+
+struct Output {
+    token: String,
+    message: String,
+    source: String,
+    manual: bool,
+    stale: CancellationToken,
+    _guard: DropGuard,
 }
 
 struct DraftPair {
@@ -42,6 +54,7 @@ struct Row {
 }
 
 struct Pending {
+    _guard: DropGuard,
     token: String,
     session: String,
     epoch: u64,
@@ -126,8 +139,6 @@ pub(crate) enum Job {
     Output {
         session: String,
         token: String,
-        message: String,
-        source: String,
     },
     Speak {
         session: String,
@@ -138,13 +149,28 @@ pub(crate) enum Job {
 type ResultReply = Result<LlmReply, Error>;
 
 pub(super) async fn call(client: &Client, request: LlmRequest) -> ResultReply {
-    match unary(client, Req::Llm(request)).await? {
-        Resp::Llm(reply) => Ok(reply),
-        _ => Err(unexpected()),
+    match client.call(Req::Llm(request)).await {
+        Ok(Resp::Llm(reply)) => Ok(reply),
+        Ok(_) => Err(unexpected()),
+        Err(
+            e @ muster_rpc::Error::Remote {
+                code: v1::error::Code::Timeout,
+                ..
+            },
+        ) => Err(Error::Unavailable(e.shown().into())),
+        Err(e @ muster_rpc::Error::Protocol(_)) => Err(Error::Rpc(e.to_string().into())),
+        Err(e) => Err(e.into()),
     }
 }
 
-fn start(state: &State, ctx: &Ctx, host: Host, job: Job, mut request: LlmRequest) {
+fn start(
+    state: &State,
+    ctx: &Ctx,
+    host: Host,
+    job: Job,
+    mut request: LlmRequest,
+    control: Option<retry::Control>,
+) {
     let backend = ctx.backend.clone();
     let local = state.self_id.clone();
     if matches!(job, Job::Prompt(_) | Job::Output { .. }) {
@@ -153,16 +179,14 @@ fn start(state: &State, ctx: &Ctx, host: Host, job: Job, mut request: LlmRequest
     }
     request.provider = host.provider;
     spawn(ctx, async move {
-        let result = async {
+        let attempt = |request| async {
             let client = backend.client_for(&host.device, &local).await?;
-            match request.action() {
-                Action::TranslateDraft | Action::TranslateToChinese => {
-                    translate(&client, request).await
-                }
-                _ => call(&client, request).await,
-            }
-        }
-        .await;
+            call(&client, request).await
+        };
+        let result = match control {
+            Some(control) => retry::run(control, request, attempt).await,
+            None => attempt(request).await,
+        };
         Msg::Gateway(job, result)
     });
 }
@@ -199,26 +223,8 @@ pub(super) fn refresh(state: &mut State, ctx: &Ctx, device: &str, provider: &str
             action: Action::Services as i32,
             ..Default::default()
         },
+        None,
     );
-}
-
-async fn translate(client: &Client, mut request: LlmRequest) -> ResultReply {
-    let draft = request.action() == Action::TranslateDraft;
-    let original = std::mem::take(&mut request.text);
-    use sha2::Digest;
-    request.source_digest = sha2::Sha256::digest(original.as_bytes()).to_vec();
-    request.text = prose::masked(&original, draft);
-    if request.text.is_empty() {
-        return Err(unexpected());
-    }
-    for pair in &mut request.context {
-        pair.source = prose::masked(&pair.source, !pair.english.is_empty());
-        pair.english = prose::masked(&pair.english, false);
-        pair.chinese = prose::masked(&pair.chinese, true);
-    }
-    let mut reply = call(client, request).await?;
-    reply.text = prose::restore(&original, &reply.text, draft).ok_or_else(unexpected)?;
-    Ok(reply)
 }
 
 pub(super) fn configure(
@@ -399,6 +405,8 @@ pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeC
     let revision = host.services(state).unwrap().revision;
     let token = state.op_id();
     let network = state.network.as_ref().map(|n| n.network_id.clone());
+    let control = retry::Control::default();
+    state.translation.first_guard = Some(control.guard());
     state.translation.first_token = Some(token.clone());
     start(
         state,
@@ -416,6 +424,7 @@ pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeC
             translation_scope: crate::cache::Cache::key(&["new", &input.directory]),
             ..Default::default()
         },
+        Some(control),
     );
     true
 }
@@ -602,14 +611,16 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
         revision,
         send.text.clone(),
     );
+    let control = retry::Control::default();
     state.translation.pending = Some(Pending {
+        _guard: control.guard(),
         token: token.clone(),
         session,
         epoch: state.chat_call_epoch,
         draft,
         send: send.clone(),
     });
-    start(state, ctx, host, Job::Prompt(token), request);
+    start(state, ctx, host, Job::Prompt(token), request, Some(control));
     true
 }
 
@@ -623,10 +634,46 @@ fn prose(m: &v1::AgentMessage) -> bool {
         && !muster_proto::outline::is_compact_context(m)
 }
 
+fn recent_prose(chat: &Chat) -> impl Iterator<Item = &v1::AgentMessage> {
+    chat.visible_messages()
+        .iter()
+        .rev()
+        .take_while(|m| !muster_proto::outline::starts_turn(*m))
+        .filter(|m| prose(m))
+        .take(16)
+}
+
 // Watch the last turn only. At most one output request per conversation;
 // coalesce updates while it runs, then immediately catch up to the newest
 // snapshot. Never walk older pages or upload tool rows.
 pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
+    if state.translation.first_token.is_some()
+        && (!state.foreground || !state.agents.native_creating)
+    {
+        state.translation.first_guard = None;
+        state.translation.first_token = None;
+        state.agents.native_creating = false;
+    }
+    let current = state
+        .chat
+        .as_ref()
+        .filter(|_| state.foreground && state.screen == Screen::Chat);
+    let current_id = current.map(identity);
+    for session in &mut state.translation.sessions {
+        let Some(active) = &session.active else {
+            continue;
+        };
+        let Some(chat) = current.filter(|_| current_id.as_ref() == Some(&session.id)) else {
+            session.active = None;
+            continue;
+        };
+        if !active.manual
+            && (chat.history_browsing
+                || !recent_prose(chat).any(|m| m.id == active.message && m.text == active.source))
+        {
+            active.stale.cancel();
+        }
+    }
     if let Some(p) = &state.translation.pending
         && (!state.foreground || !p.current(state))
     {
@@ -645,26 +692,18 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
     else {
         return;
     };
-    let id = identity(chat);
+    let Some(id) = current_id else { return };
     let session = state.translation.sessions.iter().find(|s| s.id == id);
     if session.is_some_and(|s| s.active.is_some()) {
         return;
     }
-    let Some(m) = chat
-        .visible_messages()
-        .iter()
-        .rev()
-        .take_while(|m| m.role != "user")
-        .filter(|m| prose(m))
-        .take(16)
-        .find(|m| {
-            !session.is_some_and(|s| {
-                s.rows
-                    .iter()
-                    .any(|row| row.id == m.id && row.pair.source == m.text)
-            }) && needs_chinese(&m.text)
-        })
-    else {
+    let Some(m) = recent_prose(chat).find(|m| {
+        !session.is_some_and(|s| {
+            s.rows
+                .iter()
+                .any(|row| row.id == m.id && row.pair.source == m.text)
+        }) && needs_chinese(&m.text)
+    }) else {
         return;
     };
     let message = m.id.clone();
@@ -693,20 +732,32 @@ fn dispatch_output(
     if session.active.is_some() {
         return;
     }
-    session.active = Some(token.clone());
-    let mut request = session.request(Action::TranslateToChinese, revision, source.clone());
+    if refresh {
+        session
+            .rows
+            .retain(|row| row.id != message || row.error.is_empty());
+    }
+    let control = retry::Control::default();
+    session.active = Some(Output {
+        token: token.clone(),
+        message,
+        source: source.clone(),
+        manual: refresh,
+        stale: control.stale.clone(),
+        _guard: control.guard(),
+    });
+    let mut request = session.request(Action::TranslateToChinese, revision, source);
     request.refresh_translation = refresh;
+    if refresh {
+        state.translation.revision += 1;
+    }
     start(
         state,
         ctx,
         host,
-        Job::Output {
-            session: id,
-            token,
-            message,
-            source,
-        },
+        Job::Output { session: id, token },
         request,
+        Some(control),
     );
 }
 
@@ -792,6 +843,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             }
             state.translation.first_token = None;
+            state.translation.first_guard = None;
             if !state.agents.native_creating {
                 return;
             }
@@ -851,21 +903,26 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
             };
             agents::send_prepared(state, ctx, p.send, Some(reply.text));
         }
-        Job::Output {
-            session,
-            token,
-            message,
-            source,
-        } => {
-            let Some(s) = state
-                .translation
-                .sessions
-                .iter_mut()
-                .find(|s| s.id == session && s.active.as_ref() == Some(&token))
+        Job::Output { session, token } => {
+            let Some(s) =
+                state.translation.sessions.iter_mut().find(|s| {
+                    s.id == session && s.active.as_ref().is_some_and(|a| a.token == token)
+                })
             else {
                 return;
             };
-            s.active = None;
+            let Some(Output {
+                message,
+                source,
+                stale,
+                ..
+            }) = s.active.take()
+            else {
+                return;
+            };
+            if stale.is_cancelled() && result.is_err() {
+                return;
+            }
             let (chinese, error) = match result {
                 Ok(r) if !r.text.trim().is_empty() => (r.text, String::new()),
                 Ok(_) => (String::new(), unexpected().shown()),
@@ -1003,7 +1060,9 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
                 if !row.pair.chinese.is_empty() && row.pair.chinese != row.pair.source {
                     prose::pair(&mut block.parts, &row.pair.chinese);
                 }
-                block.translation_error = row.error.clone();
+                if row.pair.source == m.text {
+                    block.translation_error = row.error.clone();
+                }
             }
         }
     }
@@ -1162,6 +1221,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
                     text,
                     ..Default::default()
                 },
+                None,
             );
         }
         _ => {}
@@ -1531,6 +1591,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn superseded_failures_skip_the_error_row_and_release_the_latest_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.messages = vec![
+            v1::AgentMessage {
+                id: "answer".into(),
+                role: "assistant".into(),
+                kind: "text".into(),
+                text: "Checking".into(),
+                ..Default::default()
+            },
+            v1::AgentMessage {
+                id: "result".into(),
+                role: "user".into(),
+                kind: "tool_result".into(),
+                text: "tool output".into(),
+                ..Default::default()
+            },
+        ];
+        let session = identity(chat);
+        observe(&mut state, &ctx);
+        let active = state.translation.sessions[0].active.as_ref().unwrap();
+        let token = active.token.clone();
+        let stale = active.stale.clone();
+        state.chat.as_mut().unwrap().messages[0]
+            .text
+            .push_str(" the module");
+        observe(&mut state, &ctx);
+        assert!(stale.is_cancelled());
+        finish(
+            &mut state,
+            &ctx,
+            Job::Output { session, token },
+            Err(unexpected()),
+        );
+        assert!(state.translation.sessions[0].rows.is_empty());
+        observe(&mut state, &ctx);
+        let active = state.translation.sessions[0].active.as_ref().unwrap();
+        assert_eq!(active.source, "Checking the module");
+        let cancel = active._guard.token().clone();
+        state.foreground = false;
+        observe(&mut state, &ctx);
+        assert!(cancel.is_cancelled());
+        assert!(state.translation.sessions[0].active.is_none());
+    }
+
+    #[tokio::test]
     async fn live_output_coalesces_and_never_replaces_the_source_or_crosses_sessions() {
         let dir = tempfile::tempdir().unwrap();
         let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
@@ -1553,18 +1662,27 @@ mod tests {
         ];
         let session = identity(c);
         observe(&mut state, &ctx);
-        let token = state.translation.sessions[0].active.clone().unwrap();
+        let token = state.translation.sessions[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .token
+            .clone();
         state.chat.as_mut().unwrap().messages[0].text = "Check the module".into();
         observe(&mut state, &ctx);
-        assert_eq!(state.translation.sessions[0].active.as_ref(), Some(&token));
+        assert_eq!(
+            state.translation.sessions[0]
+                .active
+                .as_ref()
+                .map(|a| &a.token),
+            Some(&token)
+        );
         finish(
             &mut state,
             &ctx,
             Job::Output {
                 session: session.clone(),
                 token,
-                message: "reply".into(),
-                source: reply.text.clone(),
             },
             Ok(LlmReply {
                 text: "检查模块".into(),
@@ -1572,15 +1690,18 @@ mod tests {
             }),
         );
         observe(&mut state, &ctx);
-        let token = state.translation.sessions[0].active.clone().unwrap();
+        let token = state.translation.sessions[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .token
+            .clone();
         finish(
             &mut state,
             &ctx,
             Job::Output {
                 session: session.clone(),
                 token,
-                message: "reply".into(),
-                source: "Check the module".into(),
             },
             Ok(LlmReply {
                 text: "检查模块".into(),

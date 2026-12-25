@@ -51,7 +51,9 @@ message is [ADR 0015](0015-terminals.md).
   changed files with command outcomes. Optional counts on outline spans
   let the viewer summarize unloaded work without fetching tool arguments.
   Older spans retain a disclosure when the outcome is unknown.
-  With Collapse commands, reasoning, changed-file summaries and activity
+  With Collapse commands, the outer Working and Worked groups start open
+  even for unloaded outlines and prose alone. This lets the visible row
+  request its steps. Reasoning, changed-file summaries and activity
   groups containing shell commands start collapsed, including mixed groups.
   Other activity starts expanded. Show all steps opens work, reasoning
   and tool groups. Final output only omits intermediate work, tool rows
@@ -293,9 +295,19 @@ The composer uses a distinct `TRANSLATE_DRAFT` operation so an older daemon
 cannot silently return unchecked prose. Before release, a separate request
 to the same model compares source, candidate and glossary without history.
 Only a positive verdict with no issue permits delivery. A failed fidelity
-check permits one new translation attempt. A failed request or exhausted
-retry leaves the draft unsent. Display translations skip semantic review
+check permits one new translation attempt. An exhausted review leaves
+the draft unsent. Display translations skip semantic review
 to keep live updates responsive.
+
+Shared Rust retries translation alone within one monotonic ten-minute
+deadline per draft or reply snapshot. This includes connection setup,
+in-flight calls and exponential waits from two to sixty seconds. Retry
+connection loss, temporary gateway failures (408, 429, 5xx) and malformed
+or incomplete translations. Bypass cached results after a failed literal
+restore. Stop on explicit refusal, access, configuration or review errors.
+Keep send and creation outside the retry loop to prevent duplicate writes.
+Cancel work with its owner and skip obsolete streaming retries so a failed
+partial reply cannot block the latest text.
 
 ### 5b. Host translation cache
 
@@ -481,6 +493,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Open the outer work disclosure so unloaded history honors
+  Collapse commands. Give transient translation failures a bounded retry
+  window so they cannot permanently suppress the same text. Check unloaded
+  and loaded turns, cancellation, permanent errors and simulated timeouts.
 
 - 2026-12-25. Cache completed translations to avoid paying for identical
   gateway work again after navigation fails. Verify restart, integrity,

@@ -90,10 +90,14 @@ class MsiAuthoringTests(unittest.TestCase):
         history.insert(0, desktop.PRE_FIX_26_12_25)
         self.assertEqual(desktop.build_number(history, 0, 0), 360)
         self.assertEqual(desktop.build_number(history, 0, 1), 361)
-        history.insert(0, 'fix')
+        history.insert(0, desktop.PRE_26_12_26)
         self.assertEqual(desktop.build_number(history, 0, 0), 361)
         self.assertEqual(desktop.build_number(history, 0, 1), 362)
         self.assertEqual(desktop.product_number(history, 0, 0), '26.12.25')
+        self.assertEqual(desktop.product_number(history, 0, 1), '26.12.26')
+        history.insert(0, 'candidate')
+        self.assertEqual(desktop.product_number(history, 0, 0), '26.12.26')
+        self.assertEqual(desktop.build_number(history, 0, 0), 362)
 
     def test_builds_after_the_local_197_release(self):
         self.assertEqual(desktop.build_number(['tag', desktop.PRE_197], 196, 0), 335)

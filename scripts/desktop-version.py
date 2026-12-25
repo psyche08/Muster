@@ -36,7 +36,9 @@ PRE_26_12_24 = "2ead3455304b99843e48d7e5b572a0bfda8fa56d"  # Parent of the 26.12
 # Newest first. New milestones hold their product label until explicitly changed.
 PRE_26_12_25 = "9eed53ad7e3d65cd035bbf3f7d6433bafa98d167"  # Parent of the 26.12.25 integration.
 
-MILESTONES = ((PRE_26_12_25, "26.12.25"), (PRE_26_12_24, "26.12.24"), (PRE_26_12_13, "26.12.13"), (PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
+PRE_26_12_26 = "c9550d861e89c8be5726a3ed91eaf169b63fffc3"  # First candidate above stable 26.12.25.
+
+MILESTONES = ((PRE_26_12_26, "26.12.26"), (PRE_26_12_25, "26.12.25"), (PRE_26_12_24, "26.12.24"), (PRE_26_12_13, "26.12.13"), (PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
 HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 
