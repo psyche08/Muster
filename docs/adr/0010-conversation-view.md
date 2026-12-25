@@ -55,6 +55,9 @@ message is [ADR 0015](0015-terminals.md).
   even for unloaded outlines and prose alone. This lets the visible row
   request its steps. Reasoning, changed-file summaries and activity
   groups containing shell commands start collapsed, including mixed groups.
+  Under Collapse commands, group adjacent Codex reasoning and activity
+  into one closed disclosure. Keep their order inside it and end the
+  group at prose, cards, notices or a turn boundary.
   Other activity starts expanded. Show all steps opens work, reasoning
   and tool groups. Final output only omits intermediate work, tool rows
   and usage footers. Keep user prompts, final replies, interactions,
@@ -228,6 +231,10 @@ The desktop owner configures independent AX, translation, ASR and TTS
 routes on the Mac. One Keychain record holds profiles, keys, glossary and
 a random revision. Only the local editor sees nonsecret settings. Changing
 the root requires a new key. HTTPS or loopback only, no redirects.
+For speech only, the normalized official DeepSeek API root selects
+model-free ASR and TTS tools. Use multipart file input and WAV output,
+with stella or tide selected on the host. Custom roots keep the OpenAI
+protocol. Never choose a destination from a model or display name.
 AX uses the host's separate admission and proxy rules ([ADR 0024](0024-add-ons.md)).
 
 A Codex or Claude viewer queries the selected host for three service
@@ -255,7 +262,7 @@ translation pairs and terminology go to the selected service. On Send,
 translate a draft containing Han characters into English before admitting
 the ordinary send. Preserve the original draft and receipt semantics and
 never fall back to sending the source on translation failure. Discard
-stale results after navigation, draft or configuration changes. Send
+stale draft results after navigation, draft or configuration changes. Send
 non-Chinese drafts unchanged. The reply direction has a separate
 `TRANSLATE_TO_CHINESE` operation so the English request of an older
 viewer cannot be mistaken for a Chinese translation. Detect the source
@@ -308,6 +315,15 @@ restore. Stop on explicit refusal, access, configuration or review errors.
 Keep send and creation outside the retry loop to prevent duplicate writes.
 Cancel work with its owner and skip obsolete streaming retries so a failed
 partial reply cannot block the latest text.
+
+Drive reply translation from authorized assistant events before display
+compaction. Catch up from the live tail independently of scrolling. On
+desktop, retain up to four recently enabled conversations after navigation.
+Subscribe to the original host and session, verify provider and identity,
+then read one bounded tail to cover the transition. Each session coalesces
+updates by message ID. Stop the follow on loss of the subscription, access,
+network identity, settings, opt-out, eviction or exit. Keep the phone's
+background suspension. Never open arbitrary catalog entries for translation.
 
 ### 5b. Host translation cache
 
@@ -493,6 +509,12 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Use session output events so hidden replies can translate
+  immediately. Group interleaved Codex reasoning and tools and support the
+  DeepSeek speech protocols. Verified with a detached local RPC stream,
+  timeline and cancellation tests, local HTTP fixtures and Swift settings
+  tests. Physical provider acceptance remains separate.
 
 - 2026-12-25. Open the outer work disclosure so unloaded history honors
   Collapse commands. Give transient translation failures a bounded retry

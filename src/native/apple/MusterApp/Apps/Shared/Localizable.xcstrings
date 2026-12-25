@@ -804,18 +804,18 @@
         }
       }
     },
-    "Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text." : {
+    "Select a gateway and model for each service. At api.deepseek.com, leave ASR and TTS models blank. Use stella (default) or tide for Voice ID. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text."
+            "value" : "Select a gateway and model for each service. At api.deepseek.com, leave ASR and TTS models blank. Use stella (default) or tide for Voice ID. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "为每项服务选择网关和模型。移除网关前，请先将使用它的服务切回默认设置。翻译网关会收到中文草稿、Codex 和 Claude 的近期回复、近期翻译记录和术语表。中文草稿译为英文，回复译为中文。AX 会发送应用内容，ASR 会发送录音，TTS 会发送选定文本。"
+            "value" : "为每项服务选择网关和模型。使用 api.deepseek.com 时，ASR 和 TTS 模型留空，音色 ID 可选 stella（默认）或 tide。移除网关前，请先将使用它的服务切回默认设置。翻译网关会收到中文草稿、Codex 和 Claude 的近期回复、近期翻译记录和术语表。中文草稿译为英文，回复译为中文。AX 会发送应用内容，ASR 会发送录音，TTS 会发送选定文本。"
           }
         }
       }

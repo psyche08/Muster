@@ -50,7 +50,9 @@ render the blocks and own only disclosure choices and the viewport.
   dropped. The latest button and an authoritative reset return to the tail.
 - **Work rows.** Recorded reasoning and tool rows show in a turn's work.
   Reasoning, changed-file summaries and activity groups containing shell
-  commands start collapsed. Tap the command count to see the rows.
+  commands start collapsed. With Collapse commands, adjacent Codex reasoning,
+  commands and tool calls share a single disclosure. Expand it to read
+  the steps in order. Prose, answers and cards stay separate.
   A tool row's title is
   the provider's description, else a short excerpt of its command, path or
   query.
@@ -176,9 +178,17 @@ only for the same profile and root. A final `/v1` is optional.
 | Service | Request | When it runs |
 | --- | --- | --- |
 | AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
-| Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in the foreground Codex or Claude conversation |
+| Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in an enabled Codex or Claude session |
 | ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
 | TTS | iOS system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
+
+For DeepSeek speech, select a gateway at `https://api.deepseek.com` with
+an optional trailing `/v1`. Leave the ASR and TTS models blank. The host uses
+[ASR](https://api-docs.deepseek.com/zh-cn/api/asr/) at `/v1/tools/asr`
+with the recording as the only multipart field and
+[TTS](https://api-docs.deepseek.com/zh-cn/api/tts/) at `/v1/tools/tts`
+with WAV audio. Set Voice ID to `stella` (default) or `tide`. The existing
+6 MiB audio limit applies. Other gateways retain the routes in the table.
 
 On iPhone and iPad, Default reads Chinese in Mandarin and switches to
 an English voice for English words, including within a single reply. The
@@ -252,11 +262,17 @@ two seconds. The wait doubles to at most one minute. Each draft or reply
 snapshot has one ten-minute limit, including requests and waiting. Explicit
 errors such as invalid credentials, refusal or failed review stop the wait.
 Only translation repeats. Sending and creating a conversation still happen
-once after a successful draft check. Leaving the conversation stops automatic
-reply retries. A newer snapshot supersedes retries for older text.
+once after a successful draft check. A newer snapshot supersedes retries for older text.
 
-On opening or following the latest turn, the viewer detects the language
-of assistant prose and translates it into Simplified Chinese, including
+The viewer forwards assistant prose for translation as it arrives, even
+when the reader scrolls back, collapses the work or backgrounds a Mac
+window. On desktop, it also follows up to four recent enabled sessions
+after switching away. Only those sessions are watched, with a bounded
+tail read on handover. A disconnected follow stops until reopening the
+session. Disabling translation, changing the route, losing access or
+quitting ends the follow. A suspended phone catches up on return.
+
+The viewer detects the language of assistant prose and translates it into Simplified Chinese, including
 ASCII English. Each original paragraph appears above its translation.
 Chinese-only paragraphs and unchanged text appear once. Raw mode keeps
 the provider source. The viewer considers the last 16 prose records. One snapshot is

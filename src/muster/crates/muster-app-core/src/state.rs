@@ -1073,6 +1073,7 @@ impl State {
     }
 
     pub fn cancel_all(&mut self) {
+        self.translation = Default::default();
         self.desktop_session = None;
         self.detach_session_terminal();
         self.manual_watches.clear();

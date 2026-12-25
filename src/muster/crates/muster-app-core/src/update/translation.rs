@@ -1,6 +1,7 @@
 //! A translator belongs to one host/provider/conversation. Only the host
 //! gateway sees translation pairs. No history, credentials or translated
 //! replies are written into provider records by the viewer.
+pub(super) mod output;
 mod prose;
 mod retry;
 use super::*;
@@ -30,6 +31,7 @@ struct Session {
     rows: VecDeque<Row>,
     drafts: VecDeque<DraftPair>,
     active: Option<Output>,
+    live: output::Live,
     term_revision: String,
 }
 
@@ -173,7 +175,7 @@ fn start(
 ) {
     let backend = ctx.backend.clone();
     let local = state.self_id.clone();
-    if matches!(job, Job::Prompt(_) | Job::Output { .. }) {
+    if matches!(job, Job::Prompt(_)) {
         let Some(chat) = &state.chat else { return };
         request.translation_session = chat.session.id.clone();
     }
@@ -365,8 +367,14 @@ pub(super) fn created(
     if let Some(choice) = choice {
         save_choice(state, ctx, &id, choice);
     }
+    let host = Host::new(state, device, provider);
+    if requested(provider, choice)
+        && host.services(state).is_some_and(|s| s.translation)
+        && !muster_agent::side_chat::is_child(session)
+    {
+        state.translation.session(&id, &host).live.session = session.to_owned();
+    }
     if let Some(pair) = pair {
-        let host = Host::new(state, device, provider);
         state.translation.session(&id, &host).draft(None, pair);
     }
 }
@@ -634,18 +642,6 @@ fn prose(m: &v1::AgentMessage) -> bool {
         && !muster_proto::outline::is_compact_context(m)
 }
 
-fn recent_prose(chat: &Chat) -> impl Iterator<Item = &v1::AgentMessage> {
-    chat.visible_messages()
-        .iter()
-        .rev()
-        .take_while(|m| !muster_proto::outline::starts_turn(*m))
-        .filter(|m| prose(m))
-        .take(16)
-}
-
-// Watch the last turn only. At most one output request per conversation;
-// coalesce updates while it runs, then immediately catch up to the newest
-// snapshot. Never walk older pages or upload tool rows.
 pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
     if state.translation.first_token.is_some()
         && (!state.foreground || !state.agents.native_creating)
@@ -654,61 +650,12 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
         state.translation.first_token = None;
         state.agents.native_creating = false;
     }
-    let current = state
-        .chat
-        .as_ref()
-        .filter(|_| state.foreground && state.screen == Screen::Chat);
-    let current_id = current.map(identity);
-    for session in &mut state.translation.sessions {
-        let Some(active) = &session.active else {
-            continue;
-        };
-        let Some(chat) = current.filter(|_| current_id.as_ref() == Some(&session.id)) else {
-            session.active = None;
-            continue;
-        };
-        if !active.manual
-            && (chat.history_browsing
-                || !recent_prose(chat).any(|m| m.id == active.message && m.text == active.source))
-        {
-            active.stale.cancel();
-        }
-    }
     if let Some(p) = &state.translation.pending
         && (!state.foreground || !p.current(state))
     {
         state.translation.pending = None;
     }
-    if state.screen != Screen::Chat
-        || !state.foreground
-        || chat_host(state).is_some_and(|h| h.busy(state))
-    {
-        return;
-    }
-    let Some(chat) = state
-        .chat
-        .as_ref()
-        .filter(|c| enabled(state, c) && !c.history_browsing)
-    else {
-        return;
-    };
-    let Some(id) = current_id else { return };
-    let session = state.translation.sessions.iter().find(|s| s.id == id);
-    if session.is_some_and(|s| s.active.is_some()) {
-        return;
-    }
-    let Some(m) = recent_prose(chat).find(|m| {
-        !session.is_some_and(|s| {
-            s.rows
-                .iter()
-                .any(|row| row.id == m.id && row.pair.source == m.text)
-        }) && needs_chinese(&m.text)
-    }) else {
-        return;
-    };
-    let message = m.id.clone();
-    let source = m.text.clone();
-    dispatch_output(state, ctx, id, message, source, false);
+    output::observe(state, ctx);
 }
 
 fn dispatch_output(
@@ -723,12 +670,30 @@ fn dispatch_output(
         return;
     }
     let token = state.op_id();
-    let Some(host) = chat_host(state) else { return };
-    let Some(route) = host.services(state) else {
+    let (host, target) = if refresh {
+        let Some(chat) = &state.chat else { return };
+        let Some(host) = chat_host(state) else { return };
+        (host, chat.session.id.clone())
+    } else {
+        let Some(s) = state.translation.sessions.iter().find(|s| s.id == id) else {
+            return;
+        };
+        (s.host.clone(), s.live.session.clone())
+    };
+    let Some(route) = host.services(state).filter(|route| route.translation) else {
         return;
     };
     let revision = route.revision;
-    let session = state.translation.session(&id, &host);
+    let session = state
+        .translation
+        .sessions
+        .iter_mut()
+        .find(|s| s.id == id && s.host == host);
+    let session = match session {
+        Some(s) => s,
+        None if refresh => state.translation.session(&id, &host),
+        None => return,
+    };
     if session.active.is_some() {
         return;
     }
@@ -747,6 +712,7 @@ fn dispatch_output(
         _guard: control.guard(),
     });
     let mut request = session.request(Action::TranslateToChinese, revision, source);
+    request.translation_session = target;
     request.refresh_translation = refresh;
     if refresh {
         state.translation.revision += 1;
@@ -933,14 +899,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 chinese,
                 ..Default::default()
             };
-            if error.is_empty()
-                && state.chat.as_ref().is_some_and(|c| {
-                    identity(c) == session
-                        && c.visible_messages()
-                            .iter()
-                            .any(|m| m.id == message && m.text == pair.source)
-                })
-            {
+            if error.is_empty() && !stale.is_cancelled() {
                 s.remember(&pair);
             }
             s.rows.retain(|r| r.id != message);
@@ -1591,6 +1550,225 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn detached_agent_stream_forwards_prose_to_its_own_translation_rpc() {
+        use tokio::sync::mpsc;
+        struct HostFixture(mpsc::UnboundedSender<LlmRequest>);
+        impl muster_rpc::Handler for HostFixture {
+            fn call(
+                &self,
+                _: muster_rpc::Context,
+                request: Req,
+                events: muster_rpc::EventSink,
+            ) -> muster_rpc::HandlerFuture<'_> {
+                Box::pin(async move {
+                    match request {
+                        Req::AgentWatch(w) => {
+                            assert_eq!(w.session, "session");
+                            let state = v1::agent_event::Ev::State(v1::AgentSession {
+                                id: w.session,
+                                provider: "claude".into(),
+                                ..Default::default()
+                            });
+                            let message = |kind: &str| {
+                                v1::agent_event::Ev::Message(v1::AgentMessage {
+                                    id: kind.into(),
+                                    role: "assistant".into(),
+                                    text: format!("Live {kind}"),
+                                    kind: kind.into(),
+                                    ..Default::default()
+                                })
+                            };
+                            for ev in [
+                                state,
+                                message("tool_call"),
+                                message("text"),
+                                message("text"),
+                            ] {
+                                events
+                                    .send(v1::event::Ev::AgentEvent(v1::AgentEvent {
+                                        ev: Some(ev),
+                                    }))
+                                    .await
+                                    .unwrap();
+                            }
+                            events.cancelled().cancelled().await;
+                            Resp::Ack(v1::Ack {})
+                        }
+                        Req::AgentMessages(r) => Resp::AgentMessages(v1::AgentMessagePage {
+                            session: r.session,
+                            ..Default::default()
+                        }),
+                        Req::Llm(r) => {
+                            self.0.send(r).unwrap();
+                            Resp::Llm(LlmReply {
+                                text: "实时内容".into(),
+                                ..Default::default()
+                            })
+                        }
+                        _ => Resp::Ack(v1::Ack {}),
+                    }
+                })
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, mut ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let path = dir.path().join("live.sock");
+        let listener = muster_local::Listener::bind(&path).unwrap();
+        let (sent, mut requests) = mpsc::unbounded_channel();
+        let handler = Arc::new(HostFixture(sent));
+        let accept = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(muster_rpc::serve(
+                    stream,
+                    muster_rpc::Principal::Local,
+                    handler.clone(),
+                ));
+            }
+        });
+        ctx.backend = Arc::new(
+            crate::backend::Backend::connect(
+                &crate::AppConfig {
+                    dir: dir.path().into(),
+                    mode: crate::Mode::Socket { path },
+                    allow_loopback: true,
+                },
+                ctx.shell.clone(),
+            )
+            .await
+            .unwrap(),
+        );
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        ctx.tx = tx;
+        observe(&mut state, &ctx);
+        state.chat = None;
+        state.screen = Screen::Agents;
+        observe(&mut state, &ctx);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(item) = rx.recv().await {
+                if let Loop::Msg(msg) = item {
+                    super::super::msg(&mut state, &ctx, *msg);
+                    observe(&mut state, &ctx);
+                    if !state.translation.sessions[0].rows.is_empty() {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let r = requests.try_recv().unwrap();
+        assert_eq!(r.action(), Action::TranslateToChinese);
+        assert_eq!(
+            (r.provider.as_str(), r.translation_session.as_str()),
+            ("claude", "session")
+        );
+        assert_eq!(r.text, "Live text");
+        assert_eq!(
+            state.translation.sessions[0].rows[0].pair.chinese,
+            "实时内容"
+        );
+        assert!(requests.try_recv().is_err());
+        state.cancel_all();
+        accept.abort();
+    }
+
+    #[tokio::test]
+    async fn live_events_survive_outline_compaction_background_and_navigation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.history_browsing = true;
+        let id = identity(chat);
+        let device = chat.device.clone();
+        let target = chat.session.id.clone();
+        let message = v1::AgentMessage {
+            id: "live".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            text: "Output before a view exists".into(),
+            ..Default::default()
+        };
+        state.foreground = false;
+        output::incoming(&mut state, &device, "other", &message);
+        assert!(state.translation.sessions.is_empty());
+        output::incoming(&mut state, &device, &target, &message);
+        // No visible message, even during the first dispatch.
+        observe(&mut state, &ctx);
+        let s = &state.translation.sessions[0];
+        assert_eq!(s.live.session, target);
+        let active = s.active.as_ref().unwrap();
+        assert_eq!(active.source, message.text);
+        let token = active.token.clone();
+        let cancel = active._guard.token().clone();
+        state.chat = None;
+        observe(&mut state, &ctx);
+        assert!(!cancel.is_cancelled());
+        finish(
+            &mut state,
+            &ctx,
+            Job::Output { session: id, token },
+            answer(),
+        );
+        assert_eq!(state.translation.sessions[0].rows[0].id, "live");
+        output::remove(&mut state, &device, &[target]);
+        assert!(state.translation.sessions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn hidden_history_still_uses_the_live_tail_and_respects_opt_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.history_browsing = true;
+        chat.history_end = Some("old".into());
+        chat.messages = vec![
+            v1::AgentMessage {
+                id: "old".into(),
+                role: "assistant".into(),
+                text: "Old answer".into(),
+                ..Default::default()
+            },
+            v1::AgentMessage {
+                id: "new".into(),
+                role: "user".into(),
+                text: "Next question".into(),
+                ..Default::default()
+            },
+            v1::AgentMessage {
+                id: "tail".into(),
+                role: "assistant".into(),
+                text: "Fresh answer".into(),
+                ..Default::default()
+            },
+        ];
+        let device = chat.device.clone();
+        let target = chat.session.id.clone();
+        let m = chat.messages.last().unwrap().clone();
+        observe(&mut state, &ctx);
+        let active = state.translation.sessions[0].active.as_ref().unwrap();
+        assert_eq!(active.message, "tail");
+        let cancel = active._guard.token().clone();
+        action(
+            &mut state,
+            &ctx,
+            app::TranslationAction {
+                device: device.clone(),
+                session: target.clone(),
+                action: app::translation_action::Action::SetEnabled as i32,
+                enabled: false,
+                ..Default::default()
+            },
+        );
+        output::incoming(&mut state, &device, &target, &m);
+        observe(&mut state, &ctx);
+        assert!(cancel.is_cancelled());
+        assert!(state.translation.sessions.is_empty());
+    }
+
+    #[tokio::test]
     async fn superseded_failures_skip_the_error_row_and_release_the_latest_snapshot() {
         let dir = tempfile::tempdir().unwrap();
         let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
@@ -1635,8 +1813,8 @@ mod tests {
         let cancel = active._guard.token().clone();
         state.foreground = false;
         observe(&mut state, &ctx);
-        assert!(cancel.is_cancelled());
-        assert!(state.translation.sessions[0].active.is_none());
+        assert!(!cancel.is_cancelled());
+        assert!(state.translation.sessions[0].active.is_some());
     }
 
     #[tokio::test]

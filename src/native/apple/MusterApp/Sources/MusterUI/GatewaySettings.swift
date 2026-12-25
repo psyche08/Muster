@@ -85,16 +85,31 @@ struct GatewaySettings: View {
         }
     }
 
+    // Text fields can finish editing after a deletion or a settings refresh.
+    // Resolve the stable ID on each access, including the final SwiftUI callback.
+    static func field(_ config: Binding<Muster_V1_LlmConfig>, _ id: String,
+                      _ path: WritableKeyPath<Muster_V1_LlmGateway, String>) -> Binding<String> {
+        Binding(get: {
+            config.wrappedValue.gateways.first { $0.id == id }?[keyPath: path] ?? ""
+        }, set: { value in
+            guard let index = config.wrappedValue.gateways.firstIndex(where: { $0.id == id }) else { return }
+            config.wrappedValue.gateways[index][keyPath: path] = value
+        })
+    }
+
     private var profiles: some View {
         Section("API gateways") {
-            ForEach($draft.gateways, id: \.id) { $gateway in
+            ForEach(draft.gateways, id: \.id) { gateway in
+                let id = gateway.id
                 VStack(alignment: .leading, spacing: 8) {
-                    TextField("Gateway name", text: $gateway.name)
-                    TextField("API URL", text: $gateway.baseURL)
-                    SecureField("API Key", text: Binding(get: { keys[gateway.id] ?? "" }, set: { keys[gateway.id] = $0 }),
+                    TextField("Gateway name", text: Self.field($draft, id, \.name))
+                    TextField("API URL", text: Self.field($draft, id, \.baseURL))
+                    SecureField("API Key", text: Binding(get: { keys[id] ?? "" }, set: { value in
+                        guard draft.gateways.contains(where: { $0.id == id }) else { return }
+                        keys[id] = value
+                    }),
                                 prompt: Text("Leave blank to keep the current key"))
                     Button("Remove gateway", role: .destructive) {
-                        let id = gateway.id
                         keys[id] = nil
                         draft.gateways.removeAll { $0.id == id }
                     }.buttonStyle(.borderless)
@@ -128,7 +143,7 @@ struct GatewaySettings: View {
         } header: {
             Text("Service models")
         } footer: {
-            Text("Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text.")
+            Text("Select a gateway and model for each service. At api.deepseek.com, leave ASR and TTS models blank. Use stella (default) or tide for Voice ID. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text.")
         }
     }
 

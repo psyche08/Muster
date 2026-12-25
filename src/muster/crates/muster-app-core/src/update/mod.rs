@@ -210,6 +210,7 @@ pub enum Msg {
     AxAgent(Result<v1::AxAgentStatus, Error>, Option<v1::AxAgentStatus>),
     /// Time to ask the file protection extension again (ADR 0023).
     FileGuardPoll,
+    TranslationOutput(translation::output::Event),
     Gateway(translation::Job, Result<v1::LlmReply, Error>),
     VoiceInput(Result<v1::VoiceInputStatus, Error>),
     Transcript {
@@ -1111,6 +1112,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             ax_agent::fill_from_gateway(state, ctx);
         }
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
+        Msg::TranslationOutput(event) => translation::output::receive(state, event),
         Msg::Gateway(job, result) => translation::finish(state, ctx, job, result),
         Msg::VoiceInput(result) => voice::apply_result(state, result),
         Msg::Transcript {

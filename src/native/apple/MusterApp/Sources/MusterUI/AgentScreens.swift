@@ -1147,7 +1147,12 @@ struct ToolActivityRow: View {
     private var expansion: Binding<Bool> { disclosure.binding("tool", id: row.id, defaultValue: expanded) }
 
     var body: some View {
-        if style == .deepseek { deepseekBody } else { standardBody }
+        if row.category == "reasoning" {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "brain").foregroundStyle(.secondary).accessibilityLabel(row.title)
+                ChatMarkdown(text: row.detail)
+            }
+        } else if style == .deepseek { deepseekBody } else { standardBody }
     }
 
     private var deepseekBody: some View {

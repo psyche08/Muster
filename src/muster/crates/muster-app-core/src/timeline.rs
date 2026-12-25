@@ -1433,6 +1433,7 @@ mod tests {
                             working: working as i32,
                         },
                         &records,
+                        "claude",
                     );
                     activity_indicator(&mut view, "waiting_approval", "");
                     assert_eq!(view.last().unwrap().id, SESSION_ACTIVITY);

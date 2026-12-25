@@ -158,11 +158,84 @@ fn compact(group: &mut ChatBlock, style: Style, outline: Option<(u64, &AgentWork
     true
 }
 
+// Codex interleaves recorded reasoning with its tools. Keep one stable
+// disclosure per continuous run, including CLI records outside a work group.
+// Activity rows were already paired by provider ID. Preserve their order.
+fn codex_steps(blocks: &mut Vec<ChatBlock>, display: WorkDisplay) {
+    let candidate = |b: &ChatBlock| {
+        let style = if b.completed {
+            display.worked()
+        } else {
+            display.working()
+        };
+        style == Style::CollapseCommands
+            && (b.kind == "activity" || (b.kind == "reasoning" && b.message.is_some()))
+    };
+    let mut input = std::mem::take(blocks).into_iter().peekable();
+    while let Some(mut first) = input.next() {
+        if first.kind == "working" {
+            codex_steps(&mut first.children, display);
+        }
+        if !candidate(&first)
+            || !input
+                .peek()
+                .is_some_and(|next| candidate(next) && next.completed == first.completed)
+        {
+            blocks.push(first);
+            continue;
+        }
+        let mut group = ChatBlock {
+            id: if first.kind == "activity" {
+                first.id.clone()
+            } else {
+                format!("activity:{}", first.id)
+            },
+            kind: "activity".into(),
+            completed: first.completed,
+            ..Default::default()
+        };
+        let mut reasoning = false;
+        let mut step = Some(first);
+        while let Some(mut b) = step {
+            if b.kind == "reasoning" {
+                let message = b.message.take().expect("reasoning candidate has text");
+                reasoning = true;
+                group.activity_rows.push(ChatActivityRow {
+                    id: b.id,
+                    title: b.title,
+                    category: "reasoning".into(),
+                    detail: message.text,
+                    ..Default::default()
+                });
+            } else {
+                group.activity.append(&mut b.activity);
+                group.activity_rows.append(&mut b.activity_rows);
+            }
+            step = input.next_if(|b| candidate(b) && b.completed == group.completed);
+        }
+        let mut titles = Vec::new();
+        if reasoning {
+            titles.push(muster_i18n::text(k::timeline::REASONING).to_owned());
+        }
+        if !group.activity.is_empty() {
+            let (summary, commands) = activity_summary(&group.activity);
+            titles.push(summary);
+            group.default_expanded = !reasoning && !commands;
+        }
+        group.title = titles.join(" · ");
+        blocks.push(group);
+    }
+}
+
 pub(crate) fn apply_display(
     blocks: &mut Vec<ChatBlock>,
     display: WorkDisplay,
     messages: &[AgentMessage],
+    provider: &str,
 ) {
+    if matches!(provider, "codex" | "codex-cli") {
+        codex_steps(blocks, display);
+    }
     let spans: std::collections::HashMap<_, _> = messages
         .iter()
         .filter_map(|m| {
@@ -270,9 +343,85 @@ mod tests {
                 worked: style as i32,
             },
             messages,
+            "claude",
         );
         blocks
     }
+    #[test]
+    fn codex_folds_interleaved_reasoning_and_commands_between_prose_boundaries() {
+        let thought = |id: &str| ChatBlock {
+            id: id.into(),
+            kind: "reasoning".into(),
+            title: "Reasoning".into(),
+            message: Some(AgentMessage {
+                id: id.into(),
+                phase: "reasoning".into(),
+                text: format!("step {id}"),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let activity = |id: &str| {
+            let mut v = vec![];
+            flush(
+                &mut vec![tool(id, "completed")],
+                Some(id.into()),
+                false,
+                &mut v,
+            );
+            v.pop().unwrap()
+        };
+        let steps = vec![
+            activity("a"),
+            thought("b"),
+            thought("c"),
+            activity("d"),
+            ChatBlock {
+                kind: "message".into(),
+                id: "prose".into(),
+                ..Default::default()
+            },
+            thought("e"),
+            activity("f"),
+        ];
+        let prefs = WorkDisplay {
+            working: Style::CollapseCommands as i32,
+            worked: Style::CollapseCommands as i32,
+        };
+        for provider in ["codex", "codex-cli", "claude"] {
+            let mut v = if provider == "codex-cli" {
+                steps.clone()
+            } else {
+                vec![ChatBlock {
+                    kind: "working".into(),
+                    completed: true,
+                    children: steps.clone(),
+                    ..Default::default()
+                }]
+            };
+            apply_display(&mut v, prefs, &[], provider);
+            let rows = if provider == "codex-cli" {
+                &v
+            } else {
+                &v[0].children
+            };
+            if provider == "claude" {
+                assert_eq!(rows, &steps);
+                continue;
+            }
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[0].id, "activity:a");
+            assert!(!rows[0].default_expanded);
+            assert_eq!(rows[0].activity.len(), 2);
+            assert_eq!(rows[0].activity_rows.len(), 4);
+            assert_eq!(rows[0].activity_rows[1].detail, "step b");
+            assert_eq!(rows[0].activity_rows[2].category, "reasoning");
+            assert_eq!(rows[1].id, "prose");
+            assert_eq!(rows[2].activity_rows.len(), 2);
+            assert!(!rows[2].default_expanded);
+        }
+    }
+
     #[test]
     fn collapse_commands_opens_the_turn_before_and_after_loading_steps() {
         let command = tool("command", "completed");

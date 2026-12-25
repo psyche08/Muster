@@ -26,6 +26,8 @@ fn changed() -> Error {
     Error::Conflict(display!(daemon_errors::GATEWAY_CHANGED))
 }
 
+const DEEPSEEK: &str = "https://api.deepseek.com";
+
 fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
     if c.gateways.len() > 16 {
         return Err(invalid());
@@ -61,13 +63,25 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
     ] {
         *model = muster_agent::ax_agent::checked_model(model)?;
     }
-    for (id, model) in [
-        (&c.ax_gateway, &c.ax_model),
-        (&c.translation_gateway, &c.translation_model),
-        (&c.asr_gateway, &c.asr_model),
-        (&c.tts_gateway, &c.tts_model),
+    for (id, model, speech) in [
+        (&c.ax_gateway, &c.ax_model, false),
+        (&c.translation_gateway, &c.translation_model, false),
+        (&c.asr_gateway, &c.asr_model, true),
+        (&c.tts_gateway, &c.tts_model, true),
     ] {
-        if !id.is_empty() && (!ids.contains(id) || model.is_empty()) {
+        if id.is_empty() {
+            continue;
+        }
+        let gateway = c
+            .gateways
+            .iter()
+            .find(|g| g.id == *id)
+            .ok_or_else(invalid)?;
+        if speech && gateway.base_url == DEEPSEEK {
+            if id == &c.tts_gateway && !matches!(c.voice.as_str(), "" | "stella" | "tide") {
+                return Err(invalid());
+            }
+        } else if model.is_empty() {
             return Err(invalid());
         }
     }
@@ -351,6 +365,58 @@ pub(super) async fn request(
 
 mod translation;
 
+// The normalized, owner-selected root determines the protocol. Never
+// infer it from a display name or redirect a proxy's credential.
+fn recognition(root: &str, model: &str) -> speech::Config {
+    let deepseek = root == DEEPSEEK;
+    speech::Config {
+        enabled: true,
+        format: if deepseek {
+            speech::Format::DeepSeek
+        } else {
+            speech::Format::OpenAi
+        },
+        base_url: if deepseek {
+            root.into()
+        } else {
+            format!("{root}/v1")
+        },
+        model: if deepseek {
+            String::new()
+        } else {
+            model.into()
+        },
+        language: String::new(),
+    }
+}
+
+fn synthesis(
+    root: &str,
+    config: &LlmConfig,
+    text: &str,
+) -> Result<(&'static str, serde_json::Value), Error> {
+    if root == DEEPSEEK {
+        let voice = match config.voice.as_str() {
+            "" | "stella" => "stella",
+            "tide" => "tide",
+            _ => return Err(invalid()),
+        };
+        if text.len() > 64 * 1024 {
+            return Err(invalid());
+        }
+        Ok((
+            "tools/tts",
+            json!({"text":text,"voice_id":voice,"format":"wav","filter_markdown":true}),
+        ))
+    } else {
+        Ok((
+            "audio/speech",
+            json!({"model":config.tts_model,"voice":if config.voice.is_empty() {"alloy"} else {&config.voice},
+            "input":text,"response_format":"mp3"}),
+        ))
+    }
+}
+
 async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
     let c = &settings.config;
     if c.revision.is_empty() || r.revision != c.revision {
@@ -366,14 +432,8 @@ async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
         _ => return Err(invalid()),
     })?;
     let mut reply = LlmReply::default();
-    if action == Action::Transcribe && !c.asr_model.is_empty() {
-        let config = speech::Config {
-            enabled: true,
-            format: speech::Format::OpenAi,
-            base_url: format!("{root}/v1"),
-            model: c.asr_model.clone(),
-            language: String::new(),
-        };
+    if action == Action::Transcribe && (root == DEEPSEEK || !c.asr_model.is_empty()) {
+        let config = recognition(root, &c.asr_model);
         reply.text = voice::recognize(&config, key, r.recording.ok_or_else(invalid)?)
             .await?
             .text;
@@ -382,10 +442,9 @@ async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
     if r.text.trim().is_empty() || r.text.len() > MAX_TEXT {
         return Err(invalid());
     }
-    if action == Action::Speak && !c.tts_model.is_empty() {
-        let body = json!({"model":c.tts_model,"voice":if c.voice.is_empty() {"alloy"} else {&c.voice},
-                "input":r.text,"response_format":"mp3"});
-        reply.audio = post(root, key, "audio/speech", body, MAX_AUDIO).await?;
+    if action == Action::Speak && (root == DEEPSEEK || !c.tts_model.is_empty()) {
+        let (path, body) = synthesis(root, c, &r.text)?;
+        reply.audio = post(root, key, path, body, MAX_AUDIO).await?;
     } else if matches!(
         action,
         Action::Translate | Action::TranslateDraft | Action::TranslateToChinese
@@ -532,6 +591,87 @@ mod tests {
         let mut c = s.config.clone();
         c.glossary = "missing mapping".into();
         assert!(normalize(c).is_err());
+    }
+
+    #[test]
+    fn deepseek_tools_are_model_free_only_on_the_official_root() {
+        let mut c = fixture("https://example.invalid").config;
+        c.asr_model.clear();
+        c.tts_model.clear();
+        c.voice.clear();
+        c.gateways[2].base_url = "https://api.deepseek.com/v1/".into();
+        c.gateways[3].base_url = DEEPSEEK.into();
+        let mut c = normalize(c).unwrap();
+        let asr = recognition(&c.gateways[2].base_url, "unused");
+        assert_eq!(
+            asr.endpoint().unwrap().as_str(),
+            "https://api.deepseek.com/v1/tools/asr"
+        );
+        assert_eq!(asr.format, speech::Format::DeepSeek);
+        assert!(asr.model.is_empty());
+        let (path, body) = synthesis(&c.gateways[3].base_url, &c, "Hello").unwrap();
+        assert_eq!(path, "tools/tts");
+        assert_eq!(
+            body,
+            json!({"text":"Hello","voice_id":"stella","format":"wav","filter_markdown":true})
+        );
+        c.voice = "tide".into();
+        assert_eq!(
+            synthesis(DEEPSEEK, &c, "Hello").unwrap().1["voice_id"],
+            "tide"
+        );
+        c.voice = "unknown".into();
+        assert!(normalize(c.clone()).is_err());
+        c.voice.clear();
+        c.gateways[3].base_url = "https://api.deepseek.com.example.invalid".into();
+        assert!(normalize(c).is_err());
+    }
+
+    #[tokio::test]
+    async fn deepseek_tools_use_file_only_and_stream_wav_bytes() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for path in ["asr", "tts"] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let request = read_http(&mut socket).await;
+                assert!(request.starts_with(&format!("POST /v1/tools/{path} HTTP")));
+                assert!(request.contains("authorization: Bearer fixture-key\r\n"));
+                if path == "asr" {
+                    assert!(request.contains("name=\"file\""));
+                    assert!(
+                        !request.contains("name=\"model\"")
+                            && !request.contains("name=\"language\"")
+                    );
+                    let data = r#"{"request_id":"example","text":"hello","duration_ms":400}"#;
+                    socket.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{data}",data.len()).as_bytes()).await.unwrap();
+                } else {
+                    assert!(request.contains("\"voice_id\":\"stella\""));
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nRIFF\r\n4\r\nWAVE\r\n0\r\n\r\n").await.unwrap();
+                }
+            }
+        });
+        let mut asr = recognition(DEEPSEEK, "");
+        asr.base_url.clone_from(&root);
+        let recording = TranscribeRequest {
+            audio: b"fixture".to_vec(),
+            media_type: "audio/wav".into(),
+        };
+        assert_eq!(
+            voice::recognize(&asr, "fixture-key", recording)
+                .await
+                .unwrap()
+                .text,
+            "hello"
+        );
+        let (path, body) = synthesis(DEEPSEEK, &LlmConfig::default(), "test").unwrap();
+        assert_eq!(
+            post(&root, "fixture-key", path, body, MAX_AUDIO)
+                .await
+                .unwrap(),
+            b"RIFFWAVE"
+        );
+        server.await.unwrap();
     }
 
     async fn read_http(socket: &mut tokio::net::TcpStream) -> String {

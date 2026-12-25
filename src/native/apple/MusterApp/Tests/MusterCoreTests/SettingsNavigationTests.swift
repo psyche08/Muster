@@ -3,6 +3,7 @@
 #if canImport(SwiftUI)
 import MusterCore
 import XCTest
+import SwiftUI
 @testable import MusterUI
 
 final class SettingsNavigationTests: XCTestCase {
@@ -16,6 +17,23 @@ final class SettingsNavigationTests: XCTestCase {
             .general, .llmApi, .members, .sharing, .network, .device,
             .sharedMacs, .displays, .integrations, .fileProtection,
         ])
+    }
+
+    @MainActor
+    func testGatewayEditorSurvivesReorderRemovalAndReload() {
+        var draft = Muster_V1_LlmConfig()
+        draft.gateways = ["first", "second"].map { id in .with { $0.id = id; $0.name = id } }
+        let config = Binding(get: { draft }, set: { draft = $0 })
+        let field = GatewaySettings.field(config, "second", \.name)
+        draft.gateways.removeFirst()
+        XCTAssertEqual(field.wrappedValue, "second")
+        field.wrappedValue = "renamed"
+        XCTAssertEqual(draft.gateways.first?.name, "renamed")
+        draft = .init()
+        XCTAssertEqual(field.wrappedValue, "")
+        draft.gateways = [.with { $0.id = "replacement"; $0.name = "new" }]
+        field.wrappedValue = "stale edit"
+        XCTAssertEqual(draft.gateways.first?.name, "new")
     }
 
     func testGatewayPageIsSeparateFromGeneralOnlyWithDesktopSupport() {
