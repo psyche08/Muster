@@ -141,3 +141,11 @@ compose_file = "integration/docker-compose.yml"   # receives REVIEW_WS_API and R
 test_service = "e2e"
 probe_service = "probe"      # reviewers run their own commands here (needs sandbox exec allowed)
 timeout_s = 3600
+
+# Housekeeping at set local times: "HH:MM" every day, "YYYY-MM-DD HH:MM" once.
+# [schedule]
+# close_prs = ["12:00", "18:00", "22:00"]
+# After close_prs: the model that picks the closed PRs' Claude desktop sessions
+# to archive. It runs on the Codex SDK, not on Claude; "" only lists them.
+# archive_model = "catpaw-cli/gemini-4-neon"
+# tidy_memory = ["2026-12-25 00:00"]

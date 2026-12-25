@@ -62,7 +62,13 @@ def _orchestrator(cfg: Config, store: Store, runner_factory: RunnerFactory) -> O
 
         others, checkers = ({name: CodexRunner(cfg, model=model, name=name) for name, model in names.items()}
                             for names in (reviewer_names(cfg.codex), checker_names(cfg.codex, cfg.verify)))
-    return Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory), second_runner=others, checkers=checkers)
+    archiver = None
+    if cfg.schedule.archive_model:
+        from .codex_runner import CodexRunner
+
+        archiver = CodexRunner(cfg, model=cfg.schedule.archive_model, name="archiver")
+    return Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory), second_runner=others, checkers=checkers,
+                        archiver=archiver)
 
 
 def build_parser() -> argparse.ArgumentParser:

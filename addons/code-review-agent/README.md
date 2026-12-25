@@ -336,6 +336,7 @@ review-agent emit <type> --payload '<json>' | --payload @event.json | < event.js
 | `review.run` | `project` + `pr`, or `requirement` | Runs a round on demand. |
 | `pr.closed` | `project`, `pr`, optional `merged` | Closes the PR's review. For a merged PR, major findings fixed during the review become pattern memories and its design decision a decision memory. |
 | `maintenance.close` | none | Closes the reviews of PRs that are merged or declined and frees their space ([housekeeping](#housekeeping)). No model call. |
+| `maintenance.archive` | none | Archives the desktop sessions of closed PRs that `schedule.archive_model` picks. |
 | `maintenance.memory` | none | Merges and archives memories with one step of the lead reviewer. |
 
 Exit codes: `0` done or skipped, `1` failed, `2` usage or configuration
@@ -1013,6 +1014,7 @@ the proposal PR is the approval, and its content is the `repo` source.
 ```toml
 [schedule]
 close_prs = ["12:00", "18:00", "22:00"]     # every day, local time
+archive_model = "catpaw-cli/gemini-4-neon"  # after close_prs; "" only lists the sessions
 tidy_memory = ["2026-12-25 00:00"]          # once; "HH:MM" repeats daily
 ```
 
@@ -1028,11 +1030,16 @@ checkouts are removed. The database, reports and `.review-logs` stay. A
 checkout with uncommitted changes, and a fix checkout with a commit that was
 never pushed, are kept and named in the result.
 
-Only the Claude app can archive its own sessions, and Muster's archive action
-depends on what the app's window shows. So the desktop sessions that belong
-only to closed PRs and are not archived yet are written to
-`<state_dir>/closed-sessions.json` (`session_id`, `title`, `pr`). A scheduled
-task in the Claude app can archive them with the app's session tool.
+The desktop sessions that belong only to closed PRs and are not archived yet
+are written to `<state_dir>/closed-sessions.json` (`session_id`, `title`,
+`pr`). With `archive_model`, a `maintenance.archive` event then archives them.
+The model runs on the Codex SDK like `codex.models`, never on Claude, and only
+says which sessions to archive. The code skips a session that is running,
+used in the last 30 minutes, pinned, in another folder or used by an open PR,
+and a list older than two hours. Muster archives the rest by working the Claude app's window, so the app
+must be open. A refusal is tried again up to three times, and the app's own
+record decides whether a session counts as archived. What is left is tried
+again after the next `close_prs`.
 
 `tidy_memory` gives the lead reviewer every active and pending memory: on the
 Agent SDK, or in a desktop session when the budget is used up. The code

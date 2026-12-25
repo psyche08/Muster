@@ -50,7 +50,7 @@ from .prompts import (
     system_prompt,
 )
 from .report import Publisher, limit_text, render_markdown
-from .desktop_runner import DesktopAgentRunner, FallbackRunner
+from .desktop_runner import DesktopAgentRunner, FallbackRunner, Muster
 from .evidence import Evidence, lower_unquoted
 from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
@@ -114,7 +114,8 @@ class Orchestrator:
                  second_runner: AgentRunner | dict[str, AgentRunner] | None = None,
                  checkers: dict[str, AgentRunner] | None = None,
                  workspaces: Workspaces | None = None, sandbox: Sandbox | None = None,
-                 publisher: Publisher | None = None, desktop_runner: AgentRunner | None = None) -> None:
+                 publisher: Publisher | None = None, desktop_runner: AgentRunner | None = None,
+                 archiver: AgentRunner | None = None) -> None:
         self.cfg = cfg
         self.store = store
         self.ledger = budget_mod.ledger(store, cfg)
@@ -128,6 +129,9 @@ class Orchestrator:
         self.second_runner = second_runner
         # One Codex-route checker per verify.models entry.
         self.checkers = checkers or {}
+        # schedule.archive_model, which picks the desktop sessions to archive.
+        self.archiver = archiver
+        self.muster = Muster(cfg.desktop.muster)
         self.memory = MemoryStore(store)
         self.workspaces = workspaces or Workspaces(cfg.state_dir, cfg.projects)
         self.sandbox = sandbox or Sandbox(cfg.sandbox, cfg.projects)
@@ -305,6 +309,8 @@ class Orchestrator:
             return self._closed(event_id, p)
         if type_ == maintenance.CLOSE:
             return maintenance.close_prs(self, event_id)
+        if type_ == maintenance.ARCHIVE:
+            return await maintenance.archive_sessions(self, event_id)
         if type_ == maintenance.MEMORY:
             return await maintenance.tidy_memory(self, event_id)
         raise EventError(f"no handler for {type_}")

@@ -387,6 +387,11 @@ class ScheduleConfig:
 
     # Close the reviews of merged and declined PRs and remove their checkouts.
     close_prs: tuple[str, ...] = ()
+    # The model that then decides which desktop sessions of closed PRs to
+    # archive, such as "catpaw-cli/gemini-4-neon". It runs on the Codex SDK
+    # like codex.models, never on Claude. Muster archives them in the Claude
+    # app. Empty: they are only listed in closed-sessions.json.
+    archive_model: str = ""
     # Merge and archive memories, one step of the lead reviewer.
     tidy_memory: tuple[str, ...] = ()
 
@@ -614,6 +619,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if desktop.enabled and not desktop.grant:
         raise ConfigError("[desktop] enabled needs grant, the name of Muster's dispatch grant")
     schedule = _build(ScheduleConfig, _tuples(section("schedule"), "close_prs", "tidy_memory"), "schedule")
+    if not isinstance(schedule.archive_model, str):
+        raise ConfigError("[schedule] archive_model must be a model id")
     for entry in (*schedule.close_prs, *schedule.tidy_memory):
         try:
             slot_time(entry)
