@@ -27,6 +27,10 @@ builds.
 
 ## Route order
 
+Use `muster send SESSION --stdin < prompt.txt` for literal UTF-8 up to
+64 KiB. The CLI passes the text unchanged to AgentSend over Protobuf RPC.
+The provider may serialize it differently in its own transcript.
+
 Every route runs inside the provider's FIFO queue and one operation ledger
 entry, under the desktop write guard. Locked Use applies to every route on a
 locked Mac ([LOCKED_USE.md](LOCKED_USE.md)).

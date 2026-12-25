@@ -7569,12 +7569,23 @@ public nonisolated struct Muster_App_PendingAgentSend: Sendable {
   /// Consumed by the next explicit send; not evidence of delivery.
   public var dismissedToken: String = String()
 
+  /// Last known prompt before dispatch. Absent on older records.
+  public var turnAnchor: String {
+    get {_turnAnchor ?? String()}
+    set {_turnAnchor = newValue}
+  }
+  /// Returns true if `turnAnchor` has been explicitly set.
+  public var hasTurnAnchor: Bool {self._turnAnchor != nil}
+  /// Clears the value of `turnAnchor`. Subsequent reads from it will return its default value.
+  public mutating func clearTurnAnchor() {self._turnAnchor = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _request: Muster_V1_AgentSendRequest? = nil
   fileprivate var _draft: Muster_App_ChatDraft? = nil
+  fileprivate var _turnAnchor: String? = nil
 }
 
 /// A confirmation shown before the action is sent: inline in the panel,
@@ -20539,7 +20550,7 @@ nonisolated extension Muster_App_CodeRunView: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_App_PendingAgentSend: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PendingAgentSend"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}request\0\u{1}draft\0\u{3}draft_id\0\u{3}dismissed_token\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}request\0\u{1}draft\0\u{3}draft_id\0\u{3}dismissed_token\0\u{3}turn_anchor\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20551,6 +20562,7 @@ nonisolated extension Muster_App_PendingAgentSend: SwiftProtobuf.Message, SwiftP
       case 2: try { try decoder.decodeSingularMessageField(value: &self._draft) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.draftID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.dismissedToken) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._turnAnchor) }()
       default: break
       }
     }
@@ -20573,6 +20585,9 @@ nonisolated extension Muster_App_PendingAgentSend: SwiftProtobuf.Message, SwiftP
     if !self.dismissedToken.isEmpty {
       try visitor.visitSingularStringField(value: self.dismissedToken, fieldNumber: 4)
     }
+    try { if let v = self._turnAnchor {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -20581,6 +20596,7 @@ nonisolated extension Muster_App_PendingAgentSend: SwiftProtobuf.Message, SwiftP
     if lhs._draft != rhs._draft {return false}
     if lhs.draftID != rhs.draftID {return false}
     if lhs.dismissedToken != rhs.dismissedToken {return false}
+    if lhs._turnAnchor != rhs._turnAnchor {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

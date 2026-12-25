@@ -11279,6 +11279,29 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
     set {_uniqueStorage()._provider = newValue}
   }
 
+  /// Optional cache hints only. No viewer path or credential selects a file.
+  public var translationSession: String {
+    get {_storage._translationSession}
+    set {_uniqueStorage()._translationSession = newValue}
+  }
+
+  /// original before masking literals
+  public var sourceDigest: Data {
+    get {_storage._sourceDigest}
+    set {_uniqueStorage()._sourceDigest = newValue}
+  }
+
+  public var refreshTranslation: Bool {
+    get {_storage._refreshTranslation}
+    set {_uniqueStorage()._refreshTranslation = newValue}
+  }
+
+  /// new project or local terminology revision
+  public var translationScope: String {
+    get {_storage._translationScope}
+    set {_uniqueStorage()._translationScope = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -28410,7 +28433,7 @@ nonisolated extension Muster_V1_TranslationPair: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LlmRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{1}config\0\u{1}keys\0\u{1}revision\0\u{1}text\0\u{1}context\0\u{1}recording\0\u{1}provider\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{1}config\0\u{1}keys\0\u{1}revision\0\u{1}text\0\u{1}context\0\u{1}recording\0\u{1}provider\0\u{3}translation_session\0\u{3}source_digest\0\u{3}refresh_translation\0\u{3}translation_scope\0")
 
   fileprivate class _StorageClass {
     var _action: Muster_V1_LlmRequest.Action = .get
@@ -28421,6 +28444,10 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
     var _context: [Muster_V1_TranslationPair] = []
     var _recording: Muster_V1_TranscribeRequest? = nil
     var _provider: String = String()
+    var _translationSession: String = String()
+    var _sourceDigest: Data = Data()
+    var _refreshTranslation: Bool = false
+    var _translationScope: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -28439,6 +28466,10 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
       _context = source._context
       _recording = source._recording
       _provider = source._provider
+      _translationSession = source._translationSession
+      _sourceDigest = source._sourceDigest
+      _refreshTranslation = source._refreshTranslation
+      _translationScope = source._translationScope
     }
   }
 
@@ -28465,6 +28496,10 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
         case 6: try { try decoder.decodeRepeatedMessageField(value: &_storage._context) }()
         case 7: try { try decoder.decodeSingularMessageField(value: &_storage._recording) }()
         case 8: try { try decoder.decodeSingularStringField(value: &_storage._provider) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._translationSession) }()
+        case 10: try { try decoder.decodeSingularBytesField(value: &_storage._sourceDigest) }()
+        case 11: try { try decoder.decodeSingularBoolField(value: &_storage._refreshTranslation) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._translationScope) }()
         default: break
         }
       }
@@ -28501,6 +28536,18 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
       if !_storage._provider.isEmpty {
         try visitor.visitSingularStringField(value: _storage._provider, fieldNumber: 8)
       }
+      if !_storage._translationSession.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._translationSession, fieldNumber: 9)
+      }
+      if !_storage._sourceDigest.isEmpty {
+        try visitor.visitSingularBytesField(value: _storage._sourceDigest, fieldNumber: 10)
+      }
+      if _storage._refreshTranslation != false {
+        try visitor.visitSingularBoolField(value: _storage._refreshTranslation, fieldNumber: 11)
+      }
+      if !_storage._translationScope.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._translationScope, fieldNumber: 12)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -28518,6 +28565,10 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._context != rhs_storage._context {return false}
         if _storage._recording != rhs_storage._recording {return false}
         if _storage._provider != rhs_storage._provider {return false}
+        if _storage._translationSession != rhs_storage._translationSession {return false}
+        if _storage._sourceDigest != rhs_storage._sourceDigest {return false}
+        if _storage._refreshTranslation != rhs_storage._refreshTranslation {return false}
+        if _storage._translationScope != rhs_storage._translationScope {return false}
         return true
       }
       if !storagesAreEqual {return false}

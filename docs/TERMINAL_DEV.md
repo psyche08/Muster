@@ -48,6 +48,11 @@ stays in the operation ledger.
 
 ### Input
 
+Use `muster term-input SESSION --stdin < input.txt` for literal UTF-8
+up to 64 KiB. This preserves every newline, including a final Return
+that may execute a command. The RPC carries bytes. iTerm2 receives a
+Protobuf SendText request and Ghostty receives a single encoded action.
+
 Each open view has one ordered queue in `muster-app-core`: one input RPC in
 flight, later keystrokes batched, and the next batch sent only after an
 Applied or Duplicate acknowledgement. A failure, an unknown outcome or more
