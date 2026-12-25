@@ -383,8 +383,9 @@ publication failure. This option never changes the service trust checks.
 The product label uses year.month.day. It stays at 26.12.25 until the
 next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
-with first-parent integrations. The release-record merge for build 360
-did not ship binaries. Its first successor uses 361. The candidate label
+with first-parent integrations. The release record for build 360 and the
+following review add-on shipped no app binaries. The next app integration
+uses 361. The candidate label
 `26.12.25.fix` keeps numeric bundle version `26.12.25` and build 361.
 Do not republish the existing 26.12.25 Velopack version. Promotion requires
 a strictly newer package version. Build 344 was used for a local

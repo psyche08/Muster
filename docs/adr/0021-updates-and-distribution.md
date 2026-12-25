@@ -54,8 +54,9 @@ bullets that come from them cite those numbers.
   the integration commit. Histories without that commit retain the
   previous calculation. The first integration of 26.12.13 skips the
   already installed validation build 344 and starts at 345. The release
-  record merge for 26.12.25 build 360 produced no new binaries. Count
-  from that merge at 360 so the first fix integration takes 361.
+  record merge for 26.12.25 build 360 and the following review add-on
+  produced no app binaries. Count from the add-on merge at 360 so the
+  first fix integration takes 361.
   (was 0402, 0403, 0407, 0453)
 - Different sources may share a marketing version. Never reuse a build
   number or a published update package version for different source.
@@ -425,8 +426,9 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
 
 ## Amendments
 
-- 2026-12-25. Exclude the documentation-only record for build 360 from the
-  next build number. Verify both project stamps and first-parent ordering.
+- 2026-12-25. Exclude the documentation-only record for build 360 and the
+  subsequent review add-on from the next build number. Verify both project
+  stamps and test first-parent ordering across both merges.
   The 26.12.25.fix label identifies a candidate only.
 
 - 2026-12-24. Offer the signed designated-device manifest from the download
