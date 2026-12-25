@@ -24,6 +24,27 @@ installation is not acceptance. Each entry reports the hosted CI results
 available at publication. Older releases may link to archived records for
 artifact digests and notarization submission IDs.
 
+## 26.12.26 (iOS build 370, 2026-12-25)
+
+- **Changes.** Apple viewers can choose on-device or host translation,
+  select translation only or bilingual comparison and render translated
+  Markdown. Wrapped cells reserve their full height. Visible reasoning
+  and replies get priority when translation requests back up.
+- **Source and checks.** Built from `e84d1b52`. The local app core suite
+  passed 573 tests with two ignored. Apple conversation, Markdown and
+  settings suites passed 55 tests with one optional private replay skipped.
+  No hosted CI or PR was requested.
+- **Publication.** Signed the registered-device iPhone and iPad package
+  with unchanged provisioning scope. Verified the public manifests, IPA,
+  checksums, version and download pages over HTTPS. The IPA SHA-256 is
+  `2417a411d063a0f09eee712724eddf1406408be06bb7fa01a37cbe1eaa8b9c56`.
+  Physical iOS installation and language download acceptance remain open.
+- **Mac verification.** Installed the signed Debug build privately on four
+  Macs with updates enabled. Verified the GUI, updater, daemon stamp,
+  paired restart receipts and a two-line gateway translation. System
+  language pack availability was checked separately. No Mac notarization
+  or public desktop feed change.
+
 ## 26.12.25 (2026-12-25)
 
 - **Ships.** [PR #565](https://github.com/psyche08/Muster/pull/565) pairs
