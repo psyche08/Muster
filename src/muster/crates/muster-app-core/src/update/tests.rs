@@ -8,8 +8,8 @@ async fn work_display_edits_are_durable_independent_and_validated() {
     use app::work_display::Style::*;
     let dir = tempfile::tempdir().unwrap();
     let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
-    assert_eq!(state.work_display.working(), LatestStep);
-    assert_eq!(state.work_display.worked(), OneLine);
+    assert_eq!(state.work_display.working(), CollapseCommands);
+    assert_eq!(state.work_display.worked(), CollapseCommands);
     for (completed, style) in [
         (true, FinalOnly as i32),
         (false, ShowAll as i32),
@@ -17,15 +17,36 @@ async fn work_display_edits_are_durable_independent_and_validated() {
         (true, LatestStep as i32),
         (false, ChangesAndChecks as i32),
     ] {
-        set_work_display(&mut state, &ctx, app::SetWorkDisplay { completed, style });
+        set_work_display(
+            &mut state,
+            &ctx,
+            app::SetWorkDisplay {
+                completed,
+                style,
+                rows: None,
+            },
+        );
     }
+    let mut rows = default_rows();
+    rows.set_searches(app::work_display::Presentation::Direct);
+    for reasoning in [rows.reasoning, 999] {
+        set_work_display(
+            &mut state,
+            &ctx,
+            app::SetWorkDisplay {
+                rows: Some(app::work_display::Rows { reasoning, ..rows }),
+                ..Default::default()
+            },
+        );
+    }
+    assert_eq!(state.work_display.rows, Some(rows));
     assert_eq!(state.work_display.working(), ShowAll);
     assert_eq!(state.work_display.worked(), FinalOnly);
     assert_eq!(read_work_display(&ctx), state.work_display);
     ctx.cache
         .put_durable(WORK_DISPLAY.into(), &app::WorkDisplay::default())
         .unwrap();
-    assert_eq!(read_work_display(&ctx), app::WorkDisplay::default());
+    assert_eq!(read_work_display(&ctx), default_work_display());
     ctx.cache
         .put_durable(WORK_DISPLAY.into(), &state.work_display)
         .unwrap();

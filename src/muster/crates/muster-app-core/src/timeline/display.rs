@@ -2,7 +2,10 @@
 //! receipts and the trace remain untouched. Live status is added afterwards.
 use super::*;
 use muster_proto::{
-    app::{WorkDisplay, work_display::Style},
+    app::{
+        WorkDisplay,
+        work_display::{Presentation, Rows, Style},
+    },
     v1::AgentWorkSpan,
 };
 use std::collections::HashMap;
@@ -159,96 +162,35 @@ fn compact(group: &mut ChatBlock, style: Style, outline: Option<(u64, &AgentWork
     true
 }
 
-// Codex interleaves recorded reasoning with its tools. Keep one stable
-// disclosure per continuous run, including CLI records outside a work group.
-// Activity rows were already paired by provider ID. Preserve their order.
-fn codex_steps(blocks: &mut Vec<ChatBlock>, display: WorkDisplay) {
-    let candidate = |b: &ChatBlock| {
-        let style = if b.completed {
-            display.worked()
-        } else {
-            display.working()
-        };
-        style == Style::CollapseCommands
-            && (b.kind == "activity" || (b.kind == "reasoning" && b.message.is_some()))
-    };
-    let mut input = std::mem::take(blocks).into_iter().peekable();
-    while let Some(mut first) = input.next() {
-        if first.kind == "working" {
-            codex_steps(&mut first.children, display);
-        }
-        if !candidate(&first)
-            || !input
-                .peek()
-                .is_some_and(|next| candidate(next) && next.completed == first.completed)
-        {
-            blocks.push(first);
-            continue;
-        }
-        let mut group = ChatBlock {
-            id: if first.kind == "activity" {
-                first.id.clone()
-            } else {
-                format!("activity:{}", first.id)
-            },
-            kind: "activity".into(),
-            completed: first.completed,
-            ..Default::default()
-        };
-        let mut reasoning = false;
-        let mut step = Some(first);
-        while let Some(mut b) = step {
-            if b.kind == "reasoning" {
-                let message = b.message.take().expect("reasoning candidate has text");
-                reasoning = true;
-                group.activity_rows.push(ChatActivityRow {
-                    id: b.id,
-                    title: b.title,
-                    category: "reasoning".into(),
-                    detail: message.text,
-                    ..Default::default()
-                });
-            } else {
-                group.activity.append(&mut b.activity);
-                group.activity_rows.append(&mut b.activity_rows);
-            }
-            step = input.next_if(|b| candidate(b) && b.completed == group.completed);
-        }
-        let mut titles = Vec::new();
-        if reasoning {
-            titles.push(muster_i18n::text(k::timeline::REASONING).to_owned());
-        }
-        if !group.activity.is_empty() {
-            let (summary, commands) = activity_summary(&group.activity);
-            titles.push(summary);
-            group.default_expanded = !reasoning && !commands;
-        }
-        group.title = titles.join(" · ");
-        blocks.push(group);
+fn present(block: &mut ChatBlock, mode: Presentation) {
+    block.set_presentation(mode);
+    block.default_expanded = mode == Presentation::Expanded;
+}
+
+fn activity_mode(rows: Rows, category: &str) -> Presentation {
+    match category {
+        "shell" => rows.commands(),
+        "search" => rows.searches(),
+        "read" => rows.reads(),
+        _ => rows.tools(),
     }
 }
 
-// Claude and DSH emit separate thinking blocks. A Bash call between file
-// reads should not hide the reads. Split only after matching results, so
-// parallel calls retain their own output even when results arrive reversed.
-fn separate_commands(blocks: &mut Vec<ChatBlock>, display: WorkDisplay) {
+// Providers have already identified their public reasoning and matched tool
+// results. Split only the projection, never move a result between calls.
+fn present_rows(blocks: &mut Vec<ChatBlock>, rows: Rows) {
     for mut b in std::mem::take(blocks) {
-        if b.kind == "working" {
-            separate_commands(&mut b.children, display);
+        match b.kind.as_str() {
+            "working" => present_rows(&mut b.children, rows),
+            "reasoning" => present(&mut b, rows.reasoning()),
+            "message" => match b.message.as_ref().map(|m| m.role.as_str()) {
+                Some("user") => present(&mut b, rows.prompts()),
+                Some("assistant") => present(&mut b, rows.replies()),
+                _ => {}
+            },
+            _ => {}
         }
-        let style = if b.completed {
-            display.worked()
-        } else {
-            display.working()
-        };
-        let shell = |row: &ChatActivityRow| row.category == "shell";
-        if style != Style::CollapseCommands
-            || b.kind != "activity"
-            || !b
-                .activity_rows
-                .windows(2)
-                .any(|w| shell(&w[0]) != shell(&w[1]))
-        {
+        if b.kind != "activity" || b.activity_rows.is_empty() {
             blocks.push(b);
             continue;
         }
@@ -256,8 +198,8 @@ fn separate_commands(blocks: &mut Vec<ChatBlock>, display: WorkDisplay) {
         let mut by_row = HashMap::new();
         let mut previous = None;
         for row in b.activity_rows {
-            let command = shell(&row);
-            if previous != Some(command) {
+            let mode = activity_mode(rows, &row.category);
+            if previous.as_ref() != Some(&row.category) {
                 blocks.push(ChatBlock {
                     id: if previous.is_none() {
                         b.id.clone()
@@ -265,11 +207,12 @@ fn separate_commands(blocks: &mut Vec<ChatBlock>, display: WorkDisplay) {
                         format!("activity:{}", row.id)
                     },
                     kind: "activity".into(),
-                    default_expanded: !command,
+                    presentation: mode as i32,
+                    default_expanded: mode == Presentation::Expanded,
                     completed: b.completed,
                     ..Default::default()
                 });
-                previous = Some(command);
+                previous = Some(row.category.clone());
             }
             by_row.insert(row.id.clone(), blocks.len() - 1);
             blocks.last_mut().unwrap().activity_rows.push(row);
@@ -297,13 +240,12 @@ pub(crate) fn apply_display(
     blocks: &mut Vec<ChatBlock>,
     display: WorkDisplay,
     messages: &[AgentMessage],
-    provider: &str,
+    _provider: &str,
 ) {
-    match provider {
-        "codex" | "codex-cli" => codex_steps(blocks, display),
-        "claude" | "claude-cli" | "deepseek" => separate_commands(blocks, display),
-        _ => {}
-    }
+    present_rows(
+        blocks,
+        display.rows.unwrap_or_else(crate::update::default_rows),
+    );
     let spans: std::collections::HashMap<_, _> = messages
         .iter()
         .filter_map(|m| {
@@ -407,6 +349,7 @@ mod tests {
         apply_display(
             &mut blocks,
             WorkDisplay {
+                rows: None,
                 working: style as i32,
                 worked: style as i32,
             },
@@ -416,7 +359,7 @@ mod tests {
         blocks
     }
     #[test]
-    fn codex_folds_interleaved_reasoning_and_commands_between_prose_boundaries() {
+    fn recorded_reasoning_is_inline_between_collapsed_commands_for_every_provider() {
         let thought = |id: &str| ChatBlock {
             id: id.into(),
             kind: "reasoning".into(),
@@ -453,6 +396,7 @@ mod tests {
             activity("f"),
         ];
         let prefs = WorkDisplay {
+            rows: None,
             working: Style::CollapseCommands as i32,
             worked: Style::CollapseCommands as i32,
         };
@@ -473,20 +417,71 @@ mod tests {
             } else {
                 &v[0].children
             };
-            if matches!(provider, "claude" | "claude-cli" | "deepseek") {
-                assert_eq!(rows, &steps);
-                continue;
-            }
-            assert_eq!(rows.len(), 3);
+            assert_eq!(rows.len(), steps.len());
             assert_eq!(rows[0].id, "activity:a");
             assert!(!rows[0].default_expanded);
-            assert_eq!(rows[0].activity.len(), 2);
-            assert_eq!(rows[0].activity_rows.len(), 4);
-            assert_eq!(rows[0].activity_rows[1].detail, "step b");
-            assert_eq!(rows[0].activity_rows[2].category, "reasoning");
-            assert_eq!(rows[1].id, "prose");
-            assert_eq!(rows[2].activity_rows.len(), 2);
-            assert!(!rows[2].default_expanded);
+            assert_eq!(rows[1].presentation(), Presentation::Direct);
+            assert_eq!(rows[1].message.as_ref().unwrap().text, "step b");
+            assert_eq!(rows[2].kind, "reasoning");
+            assert_eq!(rows[4].id, "prose");
+        }
+    }
+
+    #[test]
+    fn types_control_prompts_replies_and_reasoning_independently() {
+        let mut blocks: Vec<_> = ["user", "assistant", "assistant"]
+            .iter()
+            .map(|role| ChatBlock {
+                kind: "message".into(),
+                message: Some(AgentMessage {
+                    role: role.to_string(),
+                    kind: "text".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .collect();
+        blocks[2].kind = "reasoning".into();
+        let mut prefs = crate::update::default_work_display();
+        let rows = prefs.rows.as_mut().unwrap();
+        rows.set_prompts(Presentation::Expanded);
+        rows.set_reasoning(Presentation::Collapsed);
+        apply_display(&mut blocks, prefs, &[], "codex");
+        assert!(blocks[0].default_expanded);
+        assert_eq!(blocks[1].presentation(), Presentation::Direct);
+        assert_eq!(blocks[2].presentation(), Presentation::Collapsed);
+    }
+
+    #[test]
+    fn searches_group_like_commands_and_accept_independent_overrides() {
+        let mut search = tool("search", "completed");
+        search.tool_name = "web_search".into();
+        let mut other = search.clone();
+        other.id = "another".into();
+        other.tool_call_id = other.id.clone();
+        let records = vec![search, other, tool("command", "completed")];
+        for mode in [
+            Presentation::Collapsed,
+            Presentation::Expanded,
+            Presentation::Direct,
+        ] {
+            let mut blocks = vec![];
+            flush(
+                &mut records.clone(),
+                Some("search".into()),
+                true,
+                &mut blocks,
+            );
+            let mut display = crate::update::default_work_display();
+            if mode != Presentation::Collapsed {
+                display.rows.as_mut().unwrap().set_searches(mode);
+            }
+            apply_display(&mut blocks, display, &records, "codex");
+            assert_eq!(blocks.len(), 2);
+            assert_eq!(blocks[0].activity_rows.len(), 2);
+            assert_eq!(blocks[0].presentation(), mode);
+            assert_eq!(blocks[0].default_expanded, mode == Presentation::Expanded);
+            assert_eq!(blocks[1].presentation(), Presentation::Collapsed);
         }
     }
 
@@ -511,21 +506,17 @@ mod tests {
                 &mut blocks,
             );
             let prefs = WorkDisplay {
+                rows: None,
                 worked: Style::CollapseCommands as i32,
                 ..Default::default()
             };
             apply_display(&mut blocks, prefs, &records, provider);
-            if provider.starts_with("codex") {
-                assert_eq!(blocks.len(), 1);
-                assert!(!blocks[0].default_expanded);
-            } else {
-                assert_eq!(blocks.len(), 2);
-                assert!(blocks[0].default_expanded);
-                assert!(!blocks[1].default_expanded);
-                assert_eq!(blocks[0].activity_rows[0].output, "out-read");
-                assert_eq!(blocks[1].activity_rows[0].output, "out-shell");
-                assert_eq!(blocks[0].activity[1].id, "result-read");
-            }
+            assert_eq!(blocks.len(), 2);
+            assert!(blocks[0].default_expanded);
+            assert!(!blocks[1].default_expanded);
+            assert_eq!(blocks[0].activity_rows[0].output, "out-read");
+            assert_eq!(blocks[1].activity_rows[0].output, "out-shell");
+            assert_eq!(blocks[0].activity[1].id, "result-read");
         }
     }
 

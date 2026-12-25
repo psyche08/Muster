@@ -632,10 +632,9 @@ struct SettingsView: View {
         Form {
             switch group {
             case .general: generalSettings
-            case .llmApi: GatewaySettings(core: core, view: vm.gateway)
+            case .llmApi: GatewaySettings(core: core, view: vm.gateway, voice: vm.voiceInput)
             case .members: membersSettings
             case .sharing: sharingSettings
-            case .network: networkSettings
             case .device: deviceSettings
             case .sharedMacs: sharedMacsSettings
             case .displays: displaysSettings
@@ -665,7 +664,7 @@ struct SettingsView: View {
                 Text("Step list").tag(Muster_App_WorkDisplay.Style.stepList)
             }
             Text("Show all steps").tag(Muster_App_WorkDisplay.Style.showAll)
-            Text("Collapse commands").tag(Muster_App_WorkDisplay.Style.collapseCommands)
+            Text("By message type").tag(Muster_App_WorkDisplay.Style.collapseCommands)
             Text("Final output only").tag(Muster_App_WorkDisplay.Style.finalOnly)
         }
         .pickerStyle(.menu)
@@ -681,27 +680,11 @@ struct SettingsView: View {
             SettingsUpdateSection(core: core, update: vm.desktopUpdate)
         }
         LanguageSettings(core: core)
-        Section {
-            ConversationStylePicker()
-            ConversationRenderingPicker()
-            if vm.hasWorkDisplay {
-                workStyle("Working", completed: false, selection: vm.workDisplay.working)
-                workStyle("Worked", completed: true, selection: vm.workDisplay.worked)
-            }
-        } header: {
-            Text("Appearance")
-        } footer: {
-            Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
+        RelaySection(core: core, vm: vm)
+        if !vm.gateway.supported {
+            VoiceInputSettings(core: core, status: vm.voiceInput)
         }
-        VoiceInputSettings(core: core, status: vm.voiceInput)
         #if os(iOS)
-        Section {
-            LayoutPicker()
-        } header: {
-            Text("页面布局")
-        } footer: {
-            Text("上下布局将内容与输入区分开；左右分栏需要足够宽度，窄屏自动使用单页。iPhone 的自动模式使用单页。")
-        }
         Section {
             Toggle("Muster 内置键盘", isOn: Binding(get: { !keyboardPrefs.systemKeyboard }, set: { keyboardPrefs.systemKeyboard = !$0 }))
             Toggle("终端和远程桌面使用内置键盘", isOn: Binding(get: { !keyboardPrefs.terminalSystemKeyboard }, set: { keyboardPrefs.terminalSystemKeyboard = !$0 }))
@@ -963,11 +946,6 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private var networkSettings: some View {
-        RelaySection(core: core, vm: vm)
-    }
-
-    @ViewBuilder
     private var deviceSettings: some View {
         #if os(macOS)
         Section {
@@ -1057,11 +1035,61 @@ struct SettingsView: View {
         #endif
     }
 
-    /// Settings › Displays (archived ADR 0438 §4); a macOS desktop core only.
+    private func rowStyle(_ label: LocalizedStringKey,
+                          _ field: WritableKeyPath<Muster_App_WorkDisplay.Rows, Muster_App_WorkDisplay.Presentation>) -> some View {
+        Picker(label, selection: Binding(get: { vm.workDisplay.rows[keyPath: field] }, set: { value in
+            var rows = vm.workDisplay.rows
+            rows[keyPath: field] = value
+            core.send(.setWorkDisplay(.with { $0.rows = rows }))
+        })) {
+            Text("Direct").tag(Muster_App_WorkDisplay.Presentation.direct)
+            Text("Expanded").tag(Muster_App_WorkDisplay.Presentation.expanded)
+            Text("Collapsed").tag(Muster_App_WorkDisplay.Presentation.collapsed)
+        }
+    }
+
     @ViewBuilder
     private var displaysSettings: some View {
+        Section {
+            ConversationStylePicker()
+            ConversationRenderingPicker()
+            if vm.hasWorkDisplay {
+                workStyle("Working", completed: false, selection: vm.workDisplay.working)
+                workStyle("Worked", completed: true, selection: vm.workDisplay.worked)
+            }
+        } header: {
+            Text("Appearance")
+        } footer: {
+            Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
+        }
+        if vm.workDisplay.hasRows {
+            Section {
+                rowStyle("User messages", \.prompts)
+                rowStyle("Assistant messages", \.replies)
+                rowStyle("Reasoning", \.reasoning)
+                rowStyle("Commands", \.commands)
+                rowStyle("Searches", \.searches)
+                rowStyle("File reads", \.reads)
+                rowStyle("Other tool calls", \.tools)
+            } header: {
+                Text("Message display")
+            } footer: {
+                Text("Direct shows the content without a heading. Expanded and Collapsed add a heading you can click. Choose By message type to open turns with these defaults.")
+            }
+        }
+        #if os(iOS)
+        Section {
+            LayoutPicker()
+        } header: {
+            Text("页面布局")
+        } footer: {
+            Text("上下布局将内容与输入区分开；左右分栏需要足够宽度，窄屏自动使用单页。iPhone 的自动模式使用单页。")
+        }
+        #endif
         #if os(macOS)
-        DisplaysSettings(monitors: vm.monitors, actions: actions)
+        if vm.monitors.supported {
+            DisplaysSettings(monitors: vm.monitors, actions: actions)
+        }
         #endif
     }
 

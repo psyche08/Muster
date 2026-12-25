@@ -323,7 +323,8 @@ final class MacConversationTests: XCTestCase {
         for attributes in placed {
             guard let path = attributes.indexPath else { continue }
             guard let item = c.collection.item(at: path) else {
-                XCTFail("row \(path.item) placed but not realized at \(step)", file: file, line: line); continue
+                XCTFail("row \(path.item) placed but not realized at \(step), frame=\(attributes.frame) viewport=\(visible) intersection=\(attributes.frame.intersection(visible)) fault=\(String(describing: c.layoutFault()))", file: file, line: line)
+                continue
             }
             XCTAssertFalse(item.view.isHidden, "row \(path.item) hidden at \(step)", file: file, line: line)
             XCTAssertGreaterThan(item.view.alphaValue, 0.5, "row \(path.item) transparent at \(step)", file: file, line: line)
@@ -666,13 +667,15 @@ final class MacConversationTests: XCTestCase {
                             visit(child)
                         }
                     }
-                case "activity":
+                case "activity" where b.presentation != .direct:
                     toggle([root.id, "activity", b.id], "activity") {
                         for row in b.activityRows where row.category != "reasoning" {
                             toggle([root.id, b.id, "tool", row.id], "tool")
                         }
                     }
-                case "reasoning":
+                case "message" where b.presentation == .expanded || b.presentation == .collapsed:
+                    toggle([root.id, "message", b.id], "message")
+                case "reasoning" where b.presentation != .direct:
                     toggle([root.id, "reasoning", b.id], "reasoning")
                 case "compact_context":
                     toggle([root.id, "context", b.message.id], "context")
@@ -733,6 +736,37 @@ final class MacConversationTests: XCTestCase {
         XCTAssertEqual(c.recoveryCount, count + 1)
         XCTAssertEqual(earlier, 0)
         assertViewportCovered(c, "after one repair")
+    }
+
+    func testTableComparisonAndMessageStylesRemeasureWithoutEmptyRows() throws {
+        let c = MacConversationController()
+        var value = chat(0..<1)
+        let source = "| Item | Count |\n| --- | --- |\n| Completed | 42 |"
+        value.timeline[0].message.text = source
+        value.timeline[0].parts = [.with { $0.kind = "markdown"; $0.text = source }]
+        value.timeline[0].presentation = .direct
+        update(c, value)
+        let window = show(c); defer { window.close() }
+        func height() throws -> CGFloat {
+            XCTAssertNil(c.layoutFault())
+            return try XCTUnwrap(c.collection.layoutAttributesForItem(at: IndexPath(item: 1, section: 0))).frame.height
+        }
+        let original = try height()
+        value.timeline[0].parts[0].comparison = [.with { $0.cells = ["项目", "数量"] },
+                                                .with { $0.cells = ["已完成", "42"] }]
+        XCTAssertTrue(MessagePartDisplay.usesParts(value.timeline[0].parts, rendering: .rendered))
+        XCTAssertFalse(MessagePartDisplay.usesParts(value.timeline[0].parts, rendering: .raw))
+        value.translationRevision += 1
+        update(c, value)
+        let bilingual = try height()
+        XCTAssertGreaterThan(bilingual, original + 20)
+        value.timeline[0].presentation = .collapsed
+        update(c, value)
+        XCTAssertLessThan(try height(), bilingual)
+        c.disclosures.choice(["row-0", "message", "row-0"]).override = true
+        settle()
+        XCTAssertGreaterThan(try height(), bilingual)
+        XCTAssertEqual(value.timeline[0].parts[0].text, source)
     }
 
     func testTranslationBurstMaintainsTheReadingRowAndVisibleHosts() throws {

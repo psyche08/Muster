@@ -376,7 +376,15 @@ final class MacConversationController: NSViewController {
             settling = false
             anchoredOffset = scroll.contentView.bounds.minY
             if changedGeometry && settlePass < 6 { settlePass += 1; scheduleSettle() }
-            else { settlePass = 0; reconcilingProjection = false; scheduleProbe() }
+            else {
+                settlePass = 0
+                reconcilingProjection = false
+                if checkAfterScroll && !collection.scrolling {
+                    checkAfterScroll = false
+                    realizeVisibleItems()
+                }
+                scheduleProbe()
+            }
         }
         // The viewport also moves in ways no callback reports: keyboard
         // scrolling, Accessibility, scroll-to-visible. Any offset this
@@ -410,10 +418,36 @@ final class MacConversationController: NSViewController {
         if target == nil, scroll.contentView.bounds.minY > maximum + 0.5 { target = maximum }
         if let target, abs(scroll.contentView.bounds.minY - target) > 0.5 {
             changedGeometry = true
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: target)); scroll.reflectScrolledClipView(scroll.contentView)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: target))
+            scroll.reflectScrolledClipView(scroll.contentView)
         }
         if publishLatest { onLatest?(following) }
     }
+    private var checkAfterScroll = false
+
+    // Estimated heights may leave a partly visible edge item unmounted when
+    // scrolling stops. Ask AppKit to realize just the missing items before
+    // the delayed diagnostic probe, without resetting the reading position.
+    private func realizeVisibleItems() {
+        guard let layout = collection.collectionViewLayout else { return }
+        collection.layoutSubtreeIfNeeded()
+        let visible = scroll.contentView.bounds.insetBy(dx: 0, dy: 2)
+        let missing = layout.layoutAttributesForElements(in: visible).compactMap { item -> IndexPath? in
+            guard item.representedElementCategory == .item, item.frame.intersects(visible),
+                  let path = item.indexPath, collection.item(at: path) == nil else { return nil }
+            return path
+        }
+        guard !missing.isEmpty else { return }
+        let invalidation = NSCollectionViewLayoutInvalidationContext()
+        invalidation.invalidateItems(at: Set(missing))
+        layout.invalidateLayout(with: invalidation)
+        collection.layoutSubtreeIfNeeded()
+        if missing.contains(where: { collection.item(at: $0) == nil }) {
+            collection.reloadData()
+            collection.layoutSubtreeIfNeeded()
+        }
+    }
+
     private func userScrolled(began: Bool, ended: Bool) {
         guard !updating, !settling else { return }
         if began {
@@ -429,6 +463,7 @@ final class MacConversationController: NSViewController {
             onEarlier?()
         }
         if ended {
+            checkAfterScroll = true
             following = collection.collectionViewLayout!.collectionViewContentSize.height - scroll.contentView.bounds.height - scroll.contentView.bounds.minY <= 48
             scheduleSettle()
         }

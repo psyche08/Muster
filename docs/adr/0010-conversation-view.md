@@ -44,23 +44,21 @@ message is [ADR 0015](0015-terminals.md).
   title. Full arguments and output stay in the row's details. Codex
   reasoning summaries and Claude's displayable thinking are read. (was 0197)
 - **Work visibility.** Shared Rust stores separate local Working and
-  Worked preferences, using completion of each group. New readers follow
-  the latest step while running and see one summary line on completion.
+  Worked preferences, using completion of each group. New readers use
+  By message type for both phases.
   Existing saved choices survive. Live steps can also form a compact list.
   Either phase can show only recorded issues. Completed reviews combine
   changed files with command outcomes. Optional counts on outline spans
   let the viewer summarize unloaded work without fetching tool arguments.
   Older spans retain a disclosure when the outcome is unknown.
-  With Collapse commands, the outer Working and Worked groups start open
-  even for unloaded outlines and prose alone. This lets the visible row
-  request its steps. Reasoning, changed-file summaries and activity
-  groups containing shell commands start collapsed.
-  Under Collapse commands, group adjacent Codex reasoning and activity
-  into one closed disclosure. Keep their order inside it and end the
-  group at prose, cards, notices or a turn boundary.
-  For Claude and DeepSeek Harness keep thinking separate. Split mixed
-  activity into contiguous command and non-command runs after pairing
-  results. Only command runs start closed. Include the provider in the
+  By message type (the existing Collapse commands wire value) opens the
+  turn so visible outlines can request details. Persist seven local row
+  preferences alongside the two phase choices. Direct has no disclosure.
+  Expanded and Collapsed specify its initial state. Default to direct user
+  prose, assistant prose and recorded reasoning across Codex, Claude and
+  DSH. Keep reads expanded. Collapse searches, shell commands and other
+  calls separately so repeated searches occupy one line. Split adjacent
+  categories only after pairing results. Keep the provider in the
   projected timeline cache key. Show all steps opens work, reasoning
   and tool groups. Final output only omits intermediate work, tool rows
   and usage footers. Keep user prompts, final replies, interactions,
@@ -152,7 +150,9 @@ message is [ADR 0015](0015-terminals.md).
 - **Long turns.** On macOS lay out the children of large expanded work
   groups as reusable rows under their original disclosure path. Pin the
   header across a toggle. Invalidate the changed row's preferred height
-  when SwiftUI content grows. Reconcile a settled blank or displaced
+  when SwiftUI content grows. At the end of a scroll, check the visible
+  area for unmounted edge rows before the delayed diagnostic pass.
+  Reconcile a settled blank or displaced
   viewport once per incident using the existing snapshot and anchors,
   without loading history. Keep the interaction host and disclosure store.
 - **One reading-anchor policy on both platforms.** The anchors are the
@@ -256,8 +256,8 @@ caller cannot read or change the configuration. An unavailable route
 never redirects to a controller gateway. The viewer keeps drafts on
 failed translation. A separate send still requires ordinary admission.
 
-On iOS, Default for read-aloud uses system voices so reading a reply
-needs neither a server nor a connection to a Mac. Shared Rust validates
+On macOS and iOS, read-aloud uses system voices when no TTS route is
+selected. The device can synthesize a reply locally. Shared Rust validates
 the visible assistant message, selects its text and groups Chinese and
 English into ordered runs. The Apple shell maps each locale to a system
 voice and queues the utterances. A new request replaces playback. Missing
@@ -334,8 +334,11 @@ compaction. Catch up from the live tail independently of scrolling, then
 use remaining slots in the bounded scan for older prose on the open page.
 Queue distinct manual refreshes while busy and revalidate the original
 message on the open page before dispatch. Use the same Markdown paragraph
-boundaries before and after a translation arrives. Keep tables intact. On
-desktop, retain up to four recently enabled conversations after navigation.
+boundaries before and after a translation arrives. Keep the original pipe table in one
+Markdown part. Translate reply cells as separate prose units, restoring
+literals and separators locally. Display a complete changed translation
+as plain cells below that part. Never parse translated cells as Markdown.
+On desktop, retain up to four recently enabled conversations after navigation.
 Subscribe to the original host and session, verify provider and identity,
 then read one bounded tail to cover the transition. Each session coalesces
 updates by message ID. Stop the follow on loss of the subscription, access,
@@ -367,6 +370,13 @@ is a miss. A hit returns text only and confers no delivery authority.
   and returns `SpeechFacts`; Rust words the transcript or the error. The
   shell asks for the microphone and then Speech Recognition before it
   records. (was 0503)
+- **One ASR choice.** The Mac editor offers local recognition, standalone
+  presets and named gateways in the same picker. A combined edit sends
+  local microphone changes only to the local voice service. Complete that
+  save before changing gateway routes so a failed recognizer edit cannot
+  reactivate a previous endpoint. Each store reports its own result.
+  When the host routes ASR the composer setup offers microphone activation
+  and points to the host editor, without a competing service picker.
 - **Cloud presets.** DeepSeek, OpenAI and a custom OpenAI-compatible
   endpoint are desktop options. iOS offers the system recognizer and
   ignores previously saved custom endpoints. A configured host ASR
@@ -514,7 +524,7 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0246](archive/0246-desktop-chat-history-availability.md) | Distinguish unobserved desktop chat history from an empty conversation | In force: §8 |
 | [0302](archive/0302-codex-transcript-question-cards.md) | Render Codex questions at their transcript position | In force: §1 |
 | [0342](archive/0342-codex-typography-tokens.md) | Codex typography tokens for the Agent-session surfaces | In force: §7 |
-| [0352](archive/0352-reasoning-collapsed-by-default.md) | Reasoning starts collapsed in a session | In force: §1 |
+| [0352](archive/0352-reasoning-collapsed-by-default.md) | Reasoning starts collapsed in a session | Amended by §1, default is now Direct |
 | [0365](archive/0365-live-macos-transcript-items.md) | Update live macOS transcript items in place | In force: §3 |
 | [0375](archive/0375-turn-usage-for-new-conversations.md) | Show per-turn usage for new conversations | In force: §4 |
 | [0377](archive/0377-orca-style-composer-model-and-voice.md) | Name the model in the composer and add voice input | In force: §5, §6. Speech framework rejection reversed by 0503; option loading amended in [ADR 0008](0008-native-cli-sessions.md) (was 0540), which also owns CLI options |
@@ -526,6 +536,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Separate reasoning from tools to keep it readable and fold
+  repeated searches. Add local row preferences, table comparisons, a single
+  voice picker and native Mac playback. Verify with core and Apple tests
+  and local transcript replay.
 
 - 2026-12-25. Isolate provider work presentation, avoid measuring entire
   expanded turns and keep translation slots stable during catch-up.

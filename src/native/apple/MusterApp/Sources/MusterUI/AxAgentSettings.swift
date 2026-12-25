@@ -198,7 +198,7 @@ struct AxAgentSettings: View {
         } header: {
             Text("AX agent")
         } footer: {
-            Text("An AX gateway selected in General overrides this endpoint for new sessions. Test connection checks this endpoint only.")
+            Text("An AX gateway selected in LLM API overrides this endpoint for new sessions. Test connection checks this endpoint only.")
             Text("AX Agent can read and control background apps. It sends window titles, labels and field values to the selected gateway. The daemon keeps the API key in Keychain.")
         }
         .onAppear { draft.load(status) }

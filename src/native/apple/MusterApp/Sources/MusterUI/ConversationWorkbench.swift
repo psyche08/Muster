@@ -28,6 +28,9 @@ struct ConversationText: View {
                                 Text(verbatim: part.chinese).chatFont(.body).textSelection(.enabled)
                             }
                             ChatMarkdown(text: part.text)
+                            if !isUser && !part.comparison.isEmpty {
+                                TableComparison(rows: part.comparison)
+                            }
                             if !isUser && !part.chinese.isEmpty {
                                 Text(verbatim: part.chinese).chatFont(.body).textSelection(.enabled)
                                     .padding(.leading, 10)
@@ -40,6 +43,31 @@ struct ConversationText: View {
                 }
             }
         }
+    }
+}
+
+/// Never parse translated cells as Markdown, links or executable fences.
+private struct TableComparison: View {
+    let rows: [Muster_App_MessagePart.ComparisonRow]
+    var body: some View {
+        ScrollView(.horizontal) {
+            Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 7) {
+                ForEach(rows.indices, id: \.self) { i in
+                    GridRow {
+                        ForEach(rows[i].cells.indices, id: \.self) { j in
+                            Text(verbatim: rows[i].cells[j])
+                                .fontWeight(i == 0 ? .semibold : .regular)
+                                .frame(maxWidth: 300, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if i == 0 { Divider().gridCellUnsizedAxes(.horizontal) }
+                }
+            }
+            .chatFont(.body).textSelection(.enabled).padding(.vertical, 6)
+        }
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) { Capsule().fill(.tint).frame(width: 2) }
     }
 }
 

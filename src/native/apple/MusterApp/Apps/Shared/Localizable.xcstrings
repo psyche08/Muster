@@ -1,6 +1,342 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Enable microphone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable microphone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用麦克风"
+          }
+        }
+      }
+    },
+    "This conversation uses the host’s ASR gateway. Manage it in Settings → LLM API on the host." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This conversation uses the host’s ASR gateway. Manage it in Settings → LLM API on the host."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话使用主机的 ASR 网关。可在主机的“设置 → LLM API”中管理。"
+          }
+        }
+      }
+    },
+    "By message type" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By message type"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按消息类型"
+          }
+        }
+      }
+    },
+    "User messages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User messages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户消息"
+          }
+        }
+      }
+    },
+    "Assistant messages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant messages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助手消息"
+          }
+        }
+      }
+    },
+    "File reads" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File reads"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取文件"
+          }
+        }
+      }
+    },
+    "Commands" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commands"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令"
+          }
+        }
+      }
+    },
+    "Searches" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索"
+          }
+        }
+      }
+    },
+    "Other tool calls" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other tool calls"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他工具调用"
+          }
+        }
+      }
+    },
+    "Direct" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接显示"
+          }
+        }
+      }
+    },
+    "Message display" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message display"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息显示方式"
+          }
+        }
+      }
+    },
+    "Direct shows the content without a heading. Expanded and Collapsed add a heading you can click. Choose By message type to open turns with these defaults." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct shows the content without a heading. Expanded and Collapsed add a heading you can click. Choose By message type to open turns with these defaults."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“直接显示”不带标题。“展开”和“折叠”提供可点按的标题。选择“按消息类型”，即可按以下设置打开每轮对话。"
+          }
+        }
+      }
+    },
+    "New gateway" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新网关"
+          }
+        }
+      }
+    },
+    "Gateway" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网关"
+          }
+        }
+      }
+    },
+    "System voice" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System voice"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统语音"
+          }
+        }
+      }
+    },
+    "Voice input (ASR)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice input (ASR)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音输入（ASR）"
+          }
+        }
+      }
+    },
+    "Recordings go to the selected gateway. Leave Model empty for DeepSeek." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recordings go to the selected gateway. Leave Model empty for DeepSeek."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音将发送至所选网关。使用 DeepSeek 时请将模型留空。"
+          }
+        }
+      }
+    },
+    "Add a gateway once, then choose it for each service. Change the services using a gateway before removing it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a gateway once, then choose it for each service. Change the services using a gateway before removing it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加网关后，即可在各服务中选择。移除网关前，请先将使用它的服务切换到其他选项。"
+          }
+        }
+      }
+    },
+    "The AX gateway receives app content." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AX gateway receives app content."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用内容将发送至 AX 网关。"
+          }
+        }
+      }
+    },
+    "Translation sends drafts, replies, recent translation pairs and glossary terms to the selected gateway." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translation sends drafts, replies, recent translation pairs and glossary terms to the selected gateway."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "草稿、回复、最近的双语对照和术语表将发送至所选翻译网关。"
+          }
+        }
+      }
+    },
+    "The gateway receives the selected text. For DeepSeek, leave Model empty and use stella or tide for Voice ID." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The gateway receives the selected text. For DeepSeek, leave Model empty and use stella or tide for Voice ID."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选文本将发送至网关。使用 DeepSeek 时请将模型留空，音色 ID 可选 stella 或 tide。"
+          }
+        }
+      }
+    },
     "Auto-translate" : {
       "localizations" : {
         "en" : {
@@ -177,34 +513,18 @@
         }
       }
     },
-    "An ASR gateway selected in General overrides this service for recordings. Test connection checks this service only." : {
+    "An AX gateway selected in LLM API overrides this endpoint for new sessions. Test connection checks this endpoint only." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An ASR gateway selected in General overrides this service for recordings. Test connection checks this service only."
+            "value" : "An AX gateway selected in LLM API overrides this endpoint for new sessions. Test connection checks this endpoint only."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在通用设置里选择 ASR 网关后，录音将交由该网关识别。此处的连接测试只检查下方所述的独立服务。"
-          }
-        }
-      }
-    },
-    "An AX gateway selected in General overrides this endpoint for new sessions. Test connection checks this endpoint only." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An AX gateway selected in General overrides this endpoint for new sessions. Test connection checks this endpoint only."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在通用设置里选择 AX 网关后，新会话将使用该网关。此处的连接测试只检查本页配置的地址。"
+            "value" : "在 LLM API 设置里选择 AX 网关后，新会话将使用该网关。此处的连接测试只检查本页配置的地址。"
           }
         }
       }

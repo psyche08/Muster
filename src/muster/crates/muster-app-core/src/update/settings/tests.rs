@@ -112,7 +112,7 @@ async fn open_settings_navigates_and_sets_one_shot_id() {
 
     // The sidebar sends OpenSettings too: Rust stays the source.
     open_section(&mut state, &ctx, SettingsSection::Network);
-    assert_eq!(target(&state), (SettingsSection::Network, 3));
+    assert_eq!(target(&state), (SettingsSection::General, 3));
     assert_eq!(state.screen, Screen::Settings);
     assert_eq!(state.stack, [Screen::Agents], "no screen is pushed again");
 
@@ -129,7 +129,7 @@ async fn open_settings_navigates_and_sets_one_shot_id() {
     );
     assert_eq!(state.screen, Screen::Agents);
     open_section(&mut state, &ctx, SettingsSection::Network);
-    assert_eq!(target(&state), (SettingsSection::Network, 4));
+    assert_eq!(target(&state), (SettingsSection::General, 4));
     assert_eq!(state.screen, Screen::Settings);
 }
 
@@ -138,18 +138,18 @@ async fn unsupported_section_falls_back_to_unspecified() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = fixtures::context(dir.path()).await;
 
-    // A phone has neither page.
+    // A phone has conversation display settings but no Shared Macs.
     let mut phone = State::new(true, Some("phone".into()));
     phone.screen = Screen::Agents;
     open_section(&mut phone, &ctx, SettingsSection::SharedMacs);
     assert_eq!(target(&phone), (SettingsSection::Unspecified, 1));
     open_section(&mut phone, &ctx, SettingsSection::Displays);
-    assert_eq!(target(&phone), (SettingsSection::Unspecified, 2));
+    assert_eq!(target(&phone), (SettingsSection::Displays, 2));
     open_section(&mut phone, &ctx, SettingsSection::General);
     assert_eq!(target(&phone), (SettingsSection::General, 3));
     assert_eq!(phone.screen, Screen::Settings);
 
-    // A Mac whose musterd controls no display has no Displays page.
+    // Monitor availability does not govern conversation settings.
     let mut state = fixtures::desktop();
     open_section(&mut state, &ctx, SettingsSection::Displays);
     assert_eq!(target(&state), (SettingsSection::Displays, 1));
@@ -161,7 +161,7 @@ async fn unsupported_section_falls_back_to_unspecified() {
     };
     crate::update::msg(&mut state, &ctx, ended);
     open_section(&mut state, &ctx, SettingsSection::Displays);
-    assert_eq!(target(&state), (SettingsSection::Unspecified, 2));
+    assert_eq!(target(&state), (SettingsSection::Displays, 2));
     open_section(&mut state, &ctx, SettingsSection::SharedMacs);
     assert_eq!(target(&state), (SettingsSection::SharedMacs, 3));
 }

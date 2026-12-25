@@ -526,11 +526,38 @@ fn effect(state: &mut State, ctx: &Ctx, kind: EffectKind, ef: app::effect::Ef) -
 
 const WORK_DISPLAY: &str = "conversation-work-display";
 
+pub(crate) fn default_rows() -> app::work_display::Rows {
+    use app::work_display::Presentation::*;
+    app::work_display::Rows {
+        prompts: Direct as i32,
+        replies: Direct as i32,
+        reasoning: Direct as i32,
+        commands: Collapsed as i32,
+        searches: Collapsed as i32,
+        reads: Expanded as i32,
+        tools: Collapsed as i32,
+    }
+}
+
+fn valid_rows(r: &app::work_display::Rows) -> bool {
+    use app::work_display::Presentation::*;
+    [
+        r.prompts(),
+        r.replies(),
+        r.reasoning(),
+        r.commands(),
+        r.searches(),
+        r.reads(),
+        r.tools(),
+    ]
+    .iter()
+    .all(|v| matches!(v, Direct | Expanded | Collapsed))
+}
+
 pub(crate) fn default_work_display() -> app::WorkDisplay {
-    use app::work_display::Style::*;
     app::WorkDisplay {
-        working: LatestStep as i32,
-        worked: OneLine as i32,
+        rows: Some(default_rows()),
+        ..Default::default()
     }
 }
 
@@ -558,21 +585,29 @@ fn read_work_display(ctx: &Ctx) -> app::WorkDisplay {
             *value = default;
         }
     }
+    display.rows = display.rows.filter(valid_rows).or(defaults.rows);
     display
 }
 
 fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
-    let Ok(style) = app::work_display::Style::try_from(edit.style) else {
-        return;
-    };
-    if !valid_work_style(edit.completed, style) {
-        return;
-    }
     let mut next = state.work_display;
-    if edit.completed {
-        next.set_worked(style);
+    if let Some(rows) = edit.rows {
+        if !valid_rows(&rows) {
+            return;
+        }
+        next.rows = Some(rows);
     } else {
-        next.set_working(style);
+        let Ok(style) = app::work_display::Style::try_from(edit.style) else {
+            return;
+        };
+        if !valid_work_style(edit.completed, style) {
+            return;
+        }
+        if edit.completed {
+            next.set_worked(style);
+        } else {
+            next.set_working(style);
+        }
     }
     if ctx.cache.put_durable(WORK_DISPLAY.into(), &next).is_err() {
         state.toast(t!(timeline::DISPLAY_NOT_SAVED), true);

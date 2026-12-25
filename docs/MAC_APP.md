@@ -125,10 +125,13 @@ it on quit. The daemon knows nothing about it.
 ## Settings
 
 `MusterUI/Settings/SettingsCategory.swift` lists the categories: General, LLM API,
-members, access to this device, network, this device, shared Macs,
+members, access to this device, this device, shared Macs,
 displays, integrations and file protection. Each maps to a Rust settings
 section. On Mac only, [LLM API](CONVERSATION_WORKBENCH.md#llm-api-gateways)
-groups gateway profiles, per-service models and the glossary on one page.
+groups expandable profiles, independent service routes, voice input (ASR)
+and the translation glossary on one page. General contains the relay address.
+Displays always offers conversation preferences and adds monitor controls
+when available.
 This configures sessions hosted by this Mac. A controller uses the session
 host's services. The phone has no gateway settings page.
 General (`SettingsGeneral.swift`) shows the build from

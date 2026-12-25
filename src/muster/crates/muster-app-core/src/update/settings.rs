@@ -22,7 +22,8 @@ pub(super) fn open(state: &mut State, ctx: &Ctx, open: app::OpenSettings) {
             SettingsSection::Unspecified
         }
         SettingsSection::SharedMacs if !super::desk::shown(state) => SettingsSection::Unspecified,
-        SettingsSection::Displays if !super::monitors::shown(state) => SettingsSection::Unspecified,
+        // Older launchers link to the former relay-only page.
+        SettingsSection::Network => SettingsSection::General,
         section => section,
     };
     let id = state

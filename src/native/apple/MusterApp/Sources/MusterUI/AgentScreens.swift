@@ -1094,7 +1094,13 @@ struct ActivityGroup: View, Equatable {
     private var expansion: Binding<Bool> { disclosure.binding("activity", id: block.id, defaultValue: expanded ?? block.defaultExpanded) }
 
     var body: some View {
-        if style == .deepseek { deepseekBody } else { standardBody }
+        if block.presentation == .direct {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(block.activityRows, id: \.id) { row in
+                    ToolActivityRow(row: row, direct: true)
+                }
+            }
+        } else if style == .deepseek { deepseekBody } else { standardBody }
     }
 
     private var deepseekBody: some View {
@@ -1139,6 +1145,7 @@ struct ActivityGroup: View, Equatable {
 
 struct ToolActivityRow: View {
     let row: Muster_App_ChatActivityRow
+    var direct = false
     var expanded = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
@@ -1155,10 +1162,19 @@ struct ToolActivityRow: View {
     private var expansion: Binding<Bool> { disclosure.binding("tool", id: row.id, defaultValue: expanded) }
 
     var body: some View {
-        if row.category == "reasoning" {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "brain").foregroundStyle(.secondary).accessibilityLabel(row.title)
-                ChatMarkdown(text: row.detail)
+        if direct {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Label(row.title, systemImage: symbol)
+                    ToolStatus(status: row.status)
+                }
+                .foregroundStyle(.secondary).chatFont(.toolRow)
+                if !row.detail.isEmpty && row.detail != row.title {
+                    DeepSeekBoundedText(text: row.detail, maxHeight: 280)
+                }
+                if !row.output.isEmpty {
+                    DeepSeekBoundedText(text: row.output, maxHeight: 280)
+                }
             }
         } else if style == .deepseek { deepseekBody } else { standardBody }
     }

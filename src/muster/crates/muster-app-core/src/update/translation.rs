@@ -131,6 +131,7 @@ pub(crate) enum Job {
     },
     Settings {
         term: Option<(String, String)>,
+        voice: Option<Box<Result<v1::VoiceInputStatus, Error>>>,
     },
     Prompt(String),
     First {
@@ -232,18 +233,26 @@ pub(super) fn refresh(state: &mut State, ctx: &Ctx, device: &str, provider: &str
 pub(super) fn configure(
     state: &mut State,
     ctx: &Ctx,
-    edit: Option<app::GatewaySettings>,
+    mut edit: Option<app::GatewaySettings>,
     term: Option<(String, String)>,
 ) {
     if state.embedded || !cfg!(target_os = "macos") {
         return;
     }
+    let voice = edit
+        .as_mut()
+        .filter(|e| !e.clear && e.config.is_some())
+        .and_then(|e| e.voice.take())
+        .filter(|r| r.action == v1::voice_input_request::Action::Save as i32);
     let view = &mut state.translation.view;
-    if view.busy {
+    if view.busy || voice.is_some() && state.voice_input.busy {
         if edit.is_some() {
             state.toast(t!(voice::BUSY), true);
         }
         return;
+    }
+    if voice.is_some() {
+        state.voice_input.busy = true;
     }
     view.supported = true;
     view.busy = true;
@@ -259,7 +268,27 @@ pub(super) fn configure(
     };
     let client = ctx.backend.local().clone();
     spawn(ctx, async move {
-        Msg::Gateway(Job::Settings { term }, call(&client, request).await)
+        // Save a changed local recognizer before deselecting the gateway.
+        // A failed voice save must never activate an older service instead.
+        let voice = if let Some(r) = voice {
+            Some(Box::new(super::voice::call(&client, r).await.and_then(
+                |status| {
+                    if status.supported {
+                        Ok(status)
+                    } else {
+                        Err(unexpected())
+                    }
+                },
+            )))
+        } else {
+            None
+        };
+        let result = if voice.as_deref().is_some_and(Result::is_err) {
+            Err(unexpected())
+        } else {
+            call(&client, request).await
+        };
+        Msg::Gateway(Job::Settings { term, voice }, result)
     });
 }
 
@@ -459,7 +488,7 @@ fn is_han(c: char) -> bool {
 }
 
 fn can_speak(c: &v1::LlmServices) -> bool {
-    cfg!(target_os = "ios") || c.tts
+    cfg!(any(target_os = "ios", target_os = "macos")) || c.tts
 }
 
 // Keep digits, separators and whitespace with their surrounding speech.
@@ -768,7 +797,20 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 state.translation.revision += 1;
             }
         }
-        Job::Settings { term } => {
+        Job::Settings { term, voice } => {
+            if let Some(voice) = voice {
+                let failed = voice.is_err();
+                super::voice::apply_result(state, *voice);
+                if failed {
+                    state.translation.view.busy = false;
+                    state
+                        .translation
+                        .view
+                        .error
+                        .clone_from(&state.voice_input.message);
+                    return;
+                }
+            }
             let runtime = &mut state.translation;
             runtime.view.busy = false;
             match result {
@@ -1281,6 +1323,34 @@ mod tests {
             text: "Check the module".into(),
             ..Default::default()
         })
+    }
+
+    #[tokio::test]
+    async fn failed_voice_edit_keeps_the_old_route_and_releases_both_editors() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let config = state.translation.view.config.as_mut().unwrap();
+        config.asr_gateway = "speech".into();
+        config.asr_model = "model".into();
+        state.voice_input.busy = true;
+        state.translation.view.busy = true;
+        finish(
+            &mut state,
+            &ctx,
+            Job::Settings {
+                term: None,
+                voice: Some(Box::new(Err(unexpected()))),
+            },
+            Err(unexpected()),
+        );
+        assert!(!state.voice_input.busy && !state.translation.view.busy);
+        assert!(!state.translation.view.error.is_empty());
+        assert_eq!(
+            state.translation.view.config.as_ref().unwrap().asr_gateway,
+            "speech"
+        );
+        assert!(super::super::voice::gateway_asr(&state));
     }
 
     #[tokio::test]

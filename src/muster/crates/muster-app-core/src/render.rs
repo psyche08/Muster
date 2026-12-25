@@ -570,6 +570,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 available: crate::update::voice::available(state) && disabled.is_empty(),
                 setup: crate::update::voice::needs_setup(state) && disabled.is_empty(),
                 on_device: crate::update::voice::on_device(state),
+                gateway_asr: crate::update::voice::gateway_asr(state),
                 ..chat.voice.clone()
             }),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
@@ -956,6 +957,7 @@ mod tests {
             &chat,
             &[],
             app::WorkDisplay {
+                rows: None,
                 working: mode,
                 worked: mode,
             },
@@ -1376,6 +1378,13 @@ mod tests {
                 .unwrap()
                 .timeline
         };
+        // Exercise the saved summary styles independently of fresh-install defaults.
+        state
+            .work_display
+            .set_worked(app::work_display::Style::OneLine);
+        state
+            .work_display
+            .set_working(app::work_display::Style::LatestStep);
         let running = render(&state);
         assert_eq!(running[0].title, t!(timeline::TOOL_CALL, count = 1));
         assert!(!running[0].default_expanded);

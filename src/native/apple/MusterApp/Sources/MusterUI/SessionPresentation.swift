@@ -13,7 +13,9 @@ struct ReasoningRow: View {
     private var expansion: Binding<Bool> { disclosure.binding("reasoning", id: block.id, defaultValue: expanded ?? block.defaultExpanded) }
 
     var body: some View {
-        if style == .deepseek { deepseekBody } else { standardBody }
+        if block.presentation == .direct {
+            ChatMarkdown(text: block.message.text)
+        } else if style == .deepseek { deepseekBody } else { standardBody }
     }
 
     /// DSH's thinking row: the same quiet process row, the reasoning indented

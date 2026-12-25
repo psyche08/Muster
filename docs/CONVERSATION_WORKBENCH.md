@@ -29,7 +29,7 @@ DeepSeek conversation styles. The choice is a local display preference: it
 selects no agent or model, sends no intent and keeps the draft. Every Apple
 session surface takes its type from `ChatFont` in `ChatStyle.swift`. macOS
 uses Codex desktop's default sizes and line heights; iOS maps each role to a
-Dynamic Type style. The same menu, Settings › Appearance and the iOS "…"
+Dynamic Type style. The same menu, Settings › Displays and the iOS "…"
 menu switch messages between rendered text and raw selectable source
 (`conversationRendering`).
 
@@ -41,16 +41,28 @@ render the blocks and own only disclosure choices and the viewport.
 
 ### Which steps appear
 
-In **Settings → Appearance**, set **Working** for the active turn and
-**Worked** for completed turns. The session's provider determines the
-meaning of each record, even when the user selects another conversation
-style. With **Collapse commands** the outer work group starts open.
+On Apple platforms, **Settings → Displays** has two turn controls.
+**Working** applies while the turn runs and **Worked** after it finishes.
+Both default to **By message type**. This opens the turn and applies the
+following local preferences, regardless of the conversation theme.
 
-| Source | Thinking and tools | Answer |
+| Message type | Initial presentation |
+|---|---|
+| User messages, assistant messages, recorded reasoning | Direct |
+| Commands, searches, other tool calls | Collapsed |
+| File reads | Expanded |
+
+Each of the seven controls offers **Direct** (content only), **Expanded**
+(a heading with visible content) and **Collapsed** (a heading to open).
+Adjacent calls of one type share a group. A change of type, prose or
+reasoning ends the group. A collapsed search group shows the count once.
+Cards and required actions keep their dedicated controls.
+
+| Source | Reasoning | Answer |
 |---|---|---|
-| Codex desktop and CLI | One closed disclosure per uninterrupted run of reasoning summaries and tools. A stand-alone reasoning summary starts closed. A stand-alone tool group closes if it includes a shell command. | Commentary separates runs. Final prose stays outside the disclosure. |
-| Claude desktop and CLI | A displayable thinking block gets its own closed disclosure. Shell runs start closed. Reads and other tools remain visible in their own groups. | Keep prose in order. Preserve questions, plan and wrap-up cards at their recorded positions. |
-| DeepSeek Harness (DSH) | Keep each recorded reasoning block separate from tool calls. Close shell runs and show other tool groups. | A tool-free assistant step supplies final text. Render the turn boundary separately. |
+| Codex desktop and CLI | Show recorded summaries between tools, in source order. | Commentary stays in place. Final prose stays outside work. |
+| Claude desktop and CLI | Show each displayable thinking block in place. | Preserve question, plan and wrap-up cards. |
+| DeepSeek Harness (DSH) | Show each recorded reasoning block separately. | A tool-free assistant step supplies final text. Render the turn boundary separately. |
 
 Only matched call IDs attach an output to a tool. The viewer preserves the
 order of calls even when results arrive in reverse order. **Show all**
@@ -73,10 +85,8 @@ the reading flow. Changing the presentation never rewrites the session.
   window holds at most 1,000 records; the end the reader moved away from is
   dropped. The latest button and an authoritative reset return to the tail.
 - **Work rows.** Recorded reasoning and tool rows show in a turn's work.
-  Reasoning, changed-file summaries and activity groups containing shell
-  commands start collapsed. With Collapse commands, adjacent Codex reasoning,
-  commands and tool calls share a single disclosure. Expand it to read
-  the steps in order. Prose, answers and cards stay separate.
+  Changed-file summaries keep their own disclosure. Direct reasoning
+  remains visible between separate groups of tool calls.
   A tool row's title is
   the provider's description, else a short excerpt of its command, path or
   query.
@@ -104,7 +114,9 @@ the reading flow. Changing the presentation never rewrites the session.
 - **Apple lists.** iOS and macOS recycle rows in collection views that host
   the same SwiftUI blocks. Scrolling within 160 pt of the top asks for one
   earlier page per gesture. The reader's row and its offset are kept when
-  history arrives, rows resize or replies stream.
+  history arrives, rows resize or replies stream. On Mac, the list
+  checks partly visible rows when scrolling stops and requests missing
+  views without loading history.
 - **Desktop chat history.** A desktop chat that the daemon has not yet
   observed reports unavailable history, not an empty conversation.
 
@@ -164,7 +176,7 @@ by an input method is never sent, and Command+Return still sends.
 
 ### Working and Worked
 
-Apple Settings → General → Appearance, Android Display settings and HarmonyOS
+Apple Settings → Displays, Android Display settings and HarmonyOS
 General settings offer two local choices. Working
 applies to work in progress. Worked applies once a turn finishes, even
 when another turn in the same conversation is running. The choices apply
@@ -172,13 +184,13 @@ to both desktop and CLI conversations and survive a restart.
 
 | Choice | What appears |
 | --- | --- |
-| Latest step only (Working default) | The latest tool or process update. Expand for earlier steps. |
-| One-line summary (Worked default) | Recorded duration, operation counts and command outcomes where available. Expand for details. |
+| Latest step only (Working) | The latest tool or process update. Expand for earlier steps. |
+| One-line summary (Worked) | Recorded duration, operation counts and command outcomes where available. Expand for details. |
 | Issues only / Issue history | Failed or interrupted tools with their group. Waiting for permission and other notices remain visible. |
 | Step list (Working) | Compact step titles with recorded statuses. |
 | Changes and checks (Worked) | File changes, command results and issues, without token footers. A completed command does not establish how many tests passed. |
 | Show all steps | Work, reasoning and tool groups start open. Individual arguments and output remain available on demand. |
-| Collapse commands | Working and Worked open by default, including older turns that load details on display. A command count replaces its rows until expanded. Read and search groups without commands remain open. |
+| By message type (formerly Collapse commands) | Working and Worked open by default. Older turns request details when they come into view. Each message type uses its own preference. |
 | Final output only | Prompts and final replies remain, along with active status, notices and required actions. Intermediate work, changes and token footers are hidden. |
 
 The two choices have six options each. Previously saved preferences survive.
@@ -190,13 +202,16 @@ independently.
 ### LLM API gateways
 
 In Settings → LLM API on the Mac hosting the session, add named API roots and keys
-under API gateways. In Service models choose a gateway and enter a model
-ID separately for each service. Edit the translation glossary on the same
-page, then select Save.
-Several services can select the same profile. Default keeps the existing
-AX or voice settings and leaves translation off. Default TTS uses system
-voices on iOS and is off on macOS. Select Default
-before removing a profile in use. A blank key retains the saved credential
+under API gateways. Expand a profile to edit it. Choose routes and models
+independently for AX, translation, voice input (ASR) and read aloud (TTS).
+The translation section also holds the glossary. Save applies the form.
+The voice service picker lists the device recognizer, standalone presets
+and named gateways. A local voice edit saves before any gateway switch.
+If a gateway save fails, check the separate voice status before retrying.
+Default AX keeps the existing endpoint. Default translation is off.
+Read aloud uses system voices on Mac, iPhone and iPad unless the host has
+a TTS route. Change all services using a profile before removing it.
+A blank key retains the saved credential
 only for the same profile and root. A final `/v1` is optional.
 
 | Service | Request | When it runs |
@@ -204,7 +219,7 @@ only for the same profile and root. A final `/v1` is optional.
 | AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
 | Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in an enabled Codex or Claude session |
 | ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
-| TTS | iOS system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
+| TTS | Apple system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
 
 For DeepSeek speech, select a gateway at `https://api.deepseek.com` with
 an optional trailing `/v1`. Leave the ASR and TTS models blank. The host uses
@@ -214,11 +229,10 @@ with the recording as the only multipart field and
 with WAV audio. Set Voice ID to `stella` (default) or `tide`. The existing
 6 MiB audio limit applies. Other gateways retain the routes in the table.
 
-On iPhone and iPad, Default reads Chinese in Mandarin and switches to
+On Mac, iPhone and iPad, System voice reads Chinese in Mandarin and switches to
 an English voice for English words, including within a single reply. The
 system needs the corresponding voices. For Mandarin dictation, select the
-device recognizer in Voice input and set Language to `zh`. Leave the ASR
-gateway on Default to use that setting.
+device recognizer in Voice input and set Language to `zh`.
 
 iPhone and iPad have no LLM API editor. Voice input keeps the system
 recognizer and language choice. A previous phone gateway is ignored.
@@ -298,6 +312,9 @@ quitting ends the follow. A suspended phone catches up on return.
 
 The viewer detects the language of assistant prose and translates it into Simplified Chinese, including
 ASCII English. Each original paragraph appears above its translation.
+For Markdown pipe tables, the original stays intact. A Chinese comparison
+grid below it preserves column order, numbers, commands and inline code.
+A pending, incomplete or unchanged comparison leaves only the original.
 Chinese-only paragraphs and unchanged text appear once. Raw mode keeps
 the provider source. The viewer considers up to 16 distinct assistant
 prose records, starting with the live turn and filling remaining slots
@@ -322,12 +339,12 @@ and iOS the default provider recognizes speech on the device
 microphone and then Speech Recognition before it records. The locale is the
 configured one, else Simplified Chinese for a Chinese system and English
 otherwise. DeepSeek, OpenAI and a custom OpenAI-compatible endpoint are
-available on every platform. Their requests use HTTPS, or HTTP to loopback,
+available on the Mac. Their requests use HTTPS, or HTTP to loopback,
 and carry at most 6 MiB of audio. The key is write-only and stays in the
 transcribing device's keychain. Voice settings are local only, so a remote
 member can neither read them nor spend the key. The transcript is appended
-to the draft of the chat that recorded it. Settings › General › Voice input
-configures it.
+to the draft of the chat that recorded it. Use Settings › LLM API › Voice input (ASR)
+on Mac or Settings › General › Voice input (ASR) on iPhone and iPad.
 
 ## Command workbench
 

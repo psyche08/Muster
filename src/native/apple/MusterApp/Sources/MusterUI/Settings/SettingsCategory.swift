@@ -10,7 +10,6 @@ enum SettingsCategory: CaseIterable, Hashable {
     case llmApi
     case members
     case sharing
-    case network
     case device
     case sharedMacs
     case displays
@@ -24,7 +23,6 @@ enum SettingsCategory: CaseIterable, Hashable {
         case .llmApi: .llmApi
         case .members: .members
         case .sharing: .access
-        case .network: .network
         case .device: .thisDevice
         case .sharedMacs: .sharedMacs
         case .displays: .displays
@@ -46,7 +44,6 @@ enum SettingsCategory: CaseIterable, Hashable {
         case .llmApi: String(localized: "LLM API")
         case .members: String(localized: "Member permissions")
         case .sharing: String(localized: "Access to this device")
-        case .network: String(localized: "Network")
         case .device: String(localized: "This device")
         case .sharedMacs: String(localized: "Shared Macs")
         case .displays: String(localized: "Displays")
@@ -61,7 +58,6 @@ enum SettingsCategory: CaseIterable, Hashable {
         case .llmApi: "cpu.fill"
         case .members: "person.2.fill"
         case .sharing: "lock.shield.fill"
-        case .network: "network"
         case .device: "desktopcomputer"
         case .sharedMacs: "keyboard"
         case .displays: "display.2"
@@ -76,7 +72,6 @@ enum SettingsCategory: CaseIterable, Hashable {
         case .llmApi: .teal
         case .members: .blue
         case .sharing: .green
-        case .network: .indigo
         case .device: .orange
         case .sharedMacs: .teal
         case .displays: .cyan
@@ -85,21 +80,18 @@ enum SettingsCategory: CaseIterable, Hashable {
         }
     }
 
-    /// The categories this core shows, in sidebar order. Shared Macs and
-    /// Displays follow their views' `supported`, which only a macOS desktop
-    /// core sets (archived ADR 0436 §2.4). Integrations shows while any of its
-    /// sections does, the AX agent's on macOS only (archived ADR 0534 D5).
+    /// Displays includes conversation preferences even on devices without monitors.
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
             case .llmApi: vm.gateway.supported
             case .sharing: vm.localDeviceHasServices
             case .sharedMacs: vm.desk.supported
-            case .displays: vm.monitors.supported
+            case .displays: vm.hasWorkDisplay || vm.monitors.supported
             case .integrations:
                 (vm.multica.supported && !vm.embedded) || AxAgentSettings.shows(vm)
             case .fileProtection: FileProtectionSettings.shows(vm)
-            case .general, .members, .network, .device: true
+            case .general, .members, .device: true
             }
         }
     }

@@ -261,7 +261,7 @@ struct ChatComposer: View {
         // moment voice input is ready, and a sheet whose presenter went away
         // could stay on screen with `voiceSetup` still set.
         .sheet(isPresented: $voiceSetup) {
-            VoiceSetupSheet(core: core, status: voiceInput, ready: chat.voice.available) {
+            VoiceSetupSheet(core: core, status: voiceInput, ready: chat.voice.available, gatewayASR: chat.voice.gatewayAsr) {
                 voiceSetup = false
             }
         }

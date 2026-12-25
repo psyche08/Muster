@@ -1352,6 +1352,8 @@ message ComposerVoiceView {
   // The recording will be recognized on this device: the shell asks for the
   // Speech Recognition permission before it records (ADR 0010).
   bool on_device = 7;
+  // While the session host owns ASR, setup can only toggle the microphone.
+  bool gateway_asr = 8;
 }
 
 // The shell offers to release the earlier send once the user has checked the
@@ -1399,6 +1401,7 @@ message ChatBlock {
   bool can_speak = 42;
   bool can_adjust = 43;
   string translation_error = 44;
+  WorkDisplay.Presentation presentation = 45; // local presentation only
 }
 
 // A running turn's clock and tokens, decided by Shared Rust (ADR 0010). The
@@ -1572,6 +1575,9 @@ message MessagePart {
   // Plain Chinese paragraph. Above the sent English for a local user draft,
   // below the original for a reply. Never parsed as commands or links.
   string chinese = 5;
+  // Plain, locally aligned cells. The first row contains column headings.
+  message ComparisonRow { repeated string cells = 1; }
+  repeated ComparisonRow comparison = 6;
 }
 message CodeAction {
   enum Action { PREVIEW = 0; RUN = 1; DISMISS = 2; RETURN = 3; REFRESH = 4; }
@@ -2244,16 +2250,35 @@ message WorkDisplay {
   }
   Style working = 1;
   Style worked = 2;
+  enum Presentation {
+    UNSPECIFIED = 0;
+    DIRECT = 1;
+    EXPANDED = 2;
+    COLLAPSED = 3;
+  }
+  message Rows {
+    Presentation prompts = 1;
+    Presentation replies = 2;
+    Presentation reasoning = 3;
+    Presentation commands = 4;
+    Presentation searches = 5;
+    Presentation reads = 6;
+    Presentation tools = 7;
+  }
+  Rows rows = 3;
 }
 message SetWorkDisplay {
   bool completed = 1;
   WorkDisplay.Style style = 2;
+  WorkDisplay.Rows rows = 3; // edit row preferences instead of a turn style
 }
 
 message GatewaySettings {
   muster.v1.LlmConfig config = 1;
   map<string, string> keys = 2;
   bool clear = 3;
+  // Local intent only. Never forwarded to the LLM endpoint or another host.
+  muster.v1.VoiceInputRequest voice = 4;
 }
 message GatewayView {
   muster.v1.LlmConfig config = 1;

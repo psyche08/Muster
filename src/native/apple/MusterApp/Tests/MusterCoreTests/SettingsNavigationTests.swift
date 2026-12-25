@@ -14,7 +14,7 @@ final class SettingsNavigationTests: XCTestCase {
     func testSharedMacsAndDisplaysSitAfterThisDeviceAndBeforeIntegrations() {
         let order = SettingsCategory.allCases
         XCTAssertEqual(order, [
-            .general, .llmApi, .members, .sharing, .network, .device,
+            .general, .llmApi, .members, .sharing, .device,
             .sharedMacs, .displays, .integrations, .fileProtection,
         ])
     }
@@ -34,6 +34,49 @@ final class SettingsNavigationTests: XCTestCase {
         draft.gateways = [.with { $0.id = "replacement"; $0.name = "new" }]
         field.wrappedValue = "stale edit"
         XCTAssertEqual(draft.gateways.first?.name, "new")
+    }
+
+    func testVoiceEditorDoesNotForwardPresetFieldsToAGateway() {
+        var saved = Muster_V1_VoiceInputStatus()
+        saved.enabled = true
+        saved.apiFormat = "apple"
+        saved.language = "zh"
+        saved.presets = [.with { $0.id = "apple"; $0.apiFormat = "apple"; $0.onDevice = true }]
+        var draft = VoiceDraft()
+        draft.load(saved)
+        XCTAssertNil(draft.changes(from: saved, usingGateway: false))
+        draft.apiKey = "unsaved"
+        draft.baseURL = "https://example.com"
+        draft.model = "different"
+        XCTAssertNil(draft.changes(from: saved, usingGateway: true))
+        draft.enabled = false
+        let edit = draft.changes(from: saved, usingGateway: true)
+        XCTAssertEqual(edit?.apiKey, "")
+        XCTAssertEqual(edit?.baseURL, "")
+        XCTAssertEqual(edit?.language, "zh")
+        XCTAssertEqual(edit?.enabled, false)
+    }
+
+    @MainActor
+    func testAllFourServiceSelectionsProtectTheirGatewayFromRemoval() {
+        for field in [\Muster_V1_LlmConfig.axGateway, \.translationGateway, \.asrGateway, \.ttsGateway] {
+            var config = Muster_V1_LlmConfig()
+            config[keyPath: field] = "used"
+            XCTAssertTrue(GatewaySettings.inUse("used", in: config))
+            XCTAssertFalse(GatewaySettings.inUse("unused", in: config))
+        }
+    }
+
+    @MainActor
+    func testSystemReaderQueuesBothLanguagesWithoutPlayback() throws {
+        let speech = Muster_App_DeviceSpeech.with { request in
+            request.runs = [.with { $0.locale = "zh-CN"; $0.text = "就绪" },
+                            .with { $0.locale = "en-US"; $0.text = "Ready" }]
+        }
+        XCTAssertNil(MusterModel.utterances(.init()))
+        let runs = try XCTUnwrap(MusterModel.utterances(speech))
+        XCTAssertEqual(runs.map(\.speechString), ["就绪", "Ready"])
+        XCTAssertEqual(runs.map { $0.voice?.language }, ["zh-CN", "en-US"])
     }
 
     func testGatewayPageIsSeparateFromGeneralOnlyWithDesktopSupport() {
@@ -73,6 +116,9 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(SettingsCategory.visible(vm).contains(.sharedMacs))
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.displays))
 
+        vm.workDisplay = .init()
+        XCTAssertTrue(SettingsCategory.visible(vm).contains(.displays))
+        vm.clearWorkDisplay()
         vm.monitors = Muster_App_MonitorsView.with { $0.supported = true }
         let visible = SettingsCategory.visible(vm)
         XCTAssertTrue(visible.contains(.displays))
@@ -112,9 +158,9 @@ final class SettingsNavigationTests: XCTestCase {
 
         // The person moves on locally; the same target pushed again (any
         // other ViewModel change) does not pull the page back.
-        _ = navigation.choose(.network)
+        _ = navigation.choose(.general)
         XCTAssertFalse(navigation.apply(target(.sharedMacs, 1)))
-        XCTAssertEqual(navigation.category, .network)
+        XCTAssertEqual(navigation.category, .general)
 
         // The same page asked again is a new request.
         XCTAssertTrue(navigation.apply(target(.sharedMacs, 2)))

@@ -595,7 +595,7 @@ fn tool_category(name: &str) -> &'static str {
         .as_str()
     {
         "read" | "read_file" => "read",
-        "grep" | "glob" | "search" | "web_search" => "search",
+        "grep" | "glob" | "search" | "web_search" | "websearch" | "web_search_call" => "search",
         _ => "tool",
     }
 }
@@ -1429,6 +1429,7 @@ mod tests {
                     apply_display(
                         &mut view,
                         WorkDisplay {
+                            rows: None,
                             worked: worked as i32,
                             working: working as i32,
                         },
