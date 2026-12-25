@@ -1,6 +1,166 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Translation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译"
+          }
+        }
+      }
+    },
+    "Translation engine" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translation engine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译引擎"
+          }
+        }
+      }
+    },
+    "Remote gateway" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote 网关"
+          }
+        }
+      }
+    },
+    "Apple on-device" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple on-device"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 设备端翻译"
+          }
+        }
+      }
+    },
+    "Show translations" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show translations"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "译文显示"
+          }
+        }
+      }
+    },
+    "Chinese–English comparison" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chinese–English comparison"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中英对照"
+          }
+        }
+      }
+    },
+    "Translation only" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translation only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示译文"
+          }
+        }
+      }
+    },
+    "Apple translates on this device. You may need to download English and Chinese. Translations are not saved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple translates on this device. You may need to download English and Chinese. Translations are not saved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 在此设备上完成翻译，可能需要下载英文和中文语言包。译文不会保存。"
+          }
+        }
+      }
+    },
+    "Uses the host’s translation gateway and encrypted translation cache. Turn on Auto-translate in the conversation." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses the host’s translation gateway and encrypted translation cache. Turn on Auto-translate in the conversation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用主机的翻译网关和加密翻译缓存。请在对话中开启自动翻译。"
+          }
+        }
+      }
+    },
+    "Retry translation connection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry translation connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新连接翻译服务"
+          }
+        }
+      }
+    },
     "Name and count" : {
       "localizations" : {
         "en" : {
@@ -977,18 +1137,18 @@
         }
       }
     },
-    "Choose the translation gateway and model on the host computer in Settings → Agent." : {
+    "Choose Apple on-device in Appearance or configure a gateway under Agent on the host Mac." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose the translation gateway and model on the host computer in Settings → Agent."
+            "value" : "Choose Apple on-device in Appearance or configure a gateway under Agent on the host Mac."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在被控电脑的“设置 → Agent”中选择翻译网关和模型。"
+            "value" : "请在“外观”中选择 Apple 设备端翻译，或在主机 Mac 的“Agent”中配置网关。"
           }
         }
       }

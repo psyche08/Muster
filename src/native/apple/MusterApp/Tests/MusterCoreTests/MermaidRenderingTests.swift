@@ -28,6 +28,8 @@ final class MermaidRenderingTests: XCTestCase {
         paired.chinese = "已就绪。"
         XCTAssertTrue(MessagePartDisplay.usesParts([paired], rendering: .rendered))
         XCTAssertFalse(MessagePartDisplay.usesParts([paired], rendering: .raw))
+        paired.rawTranslation = "**已就绪。**"
+        XCTAssertTrue(MessagePartDisplay.usesParts([paired], rendering: .raw))
         XCTAssertFalse(MessagePartDisplay.usesParts([], rendering: .rendered))
         XCTAssertFalse(MessagePartDisplay.usesParts(prose, rendering: .rendered))
         XCTAssertTrue(MessagePartDisplay.usesParts(prose + prose, rendering: .rendered))

@@ -16,23 +16,32 @@ struct ConversationText: View {
     var isUser = false
     @Environment(\.conversationRendering) private var rendering
     var body: some View {
-        // Raw text is the whole source; ChatMarkdown draws it verbatim.
-        if parts.isEmpty || rendering == .raw { ChatMarkdown(text: text) }
-        else {
+        let only = parts.first?.translationOnly == true
+        if rendering == .raw, let raw = parts.first?.rawTranslation, !raw.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                if isUser { ChatMarkdown(text: raw) }
+                if !only { ChatMarkdown(text: text) }
+                if !isUser { ChatMarkdown(text: raw) }
+            }
+        } else if parts.isEmpty || rendering == .raw {
+            ChatMarkdown(text: text)
+        } else {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                     switch MessagePartDisplay(part, rendering: rendering) {
                     case .markdown:
                         VStack(alignment: .leading, spacing: 5) {
                             if isUser && !part.chinese.isEmpty {
-                                Text(verbatim: part.chinese).chatFont(.body).textSelection(.enabled)
+                                TranslatedMarkdown(text: part.chinese)
                             }
-                            ChatMarkdown(text: part.text)
+                            if !only || (part.chinese.isEmpty && part.comparison.isEmpty) {
+                                ChatMarkdown(text: part.text)
+                            }
                             if !isUser && !part.comparison.isEmpty {
                                 TableComparison(rows: part.comparison)
                             }
                             if !isUser && !part.chinese.isEmpty {
-                                Text(verbatim: part.chinese).chatFont(.body).textSelection(.enabled)
+                                TranslatedMarkdown(text: part.chinese)
                                     .padding(.leading, 10)
                                     .overlay(alignment: .leading) { Capsule().fill(.tint).frame(width: 2) }
                             }
@@ -46,7 +55,25 @@ struct ConversationText: View {
     }
 }
 
-/// Never parse translated cells as Markdown, links or executable fences.
+// Use the conversation's typography and Markdown rules, but never allow a
+// translation to open a URL or participate in code or attachment discovery.
+private struct TranslatedMarkdown: View {
+    let text: String
+
+    var body: some View {
+        ChatMarkdown(text: text)
+            .environment(\.openURL, OpenURLAction { _ in .discarded })
+    }
+
+    static func cell(_ text: String) -> AttributedString {
+        guard var value = try? AttributedString(markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(text) }
+        value.link = nil
+        return value
+    }
+}
+
+
 private struct TableComparison: View {
     let rows: [Muster_App_MessagePart.ComparisonRow]
     var body: some View {
@@ -56,7 +83,7 @@ private struct TableComparison: View {
                     GridRow {
                         ForEach(rows[i].cells.indices, id: \.self) { j in
                             ComparisonCellLayout(maxWidth: 300) {
-                                Text(verbatim: rows[i].cells[j])
+                                Text(TranslatedMarkdown.cell(rows[i].cells[j]))
                                     .fontWeight(i == 0 ? .semibold : .regular)
                                     .fixedSize(horizontal: false, vertical: true)
                             }

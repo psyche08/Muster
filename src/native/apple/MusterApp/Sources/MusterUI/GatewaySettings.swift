@@ -13,7 +13,7 @@ struct AutoTranslationToggle: View {
                 .disabled(!status.available || status.busy)
                 .accessibilityIdentifier("auto-translation")
             if !status.available && !status.busy {
-                Text("Choose the translation gateway and model on the host computer in Settings → Agent.")
+                Text("Choose Apple on-device in Appearance or configure a gateway under Agent on the host Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -47,6 +47,18 @@ struct ChatTranslationToggle: View {
             AutoTranslationToggle(status: chat.autoTranslation, enabled: enabled)
                 .controlSize(.small)
             #endif
+            if !chat.autoTranslation.available && !chat.autoTranslation.busy {
+                if !chat.autoTranslation.error.isEmpty {
+                    Text(verbatim: chat.autoTranslation.error).font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Retry translation connection") {
+                    core.send(.translationAction(.with {
+                        $0.action = .reconnect
+                        $0.device = chat.deviceID
+                        $0.session = chat.session.id
+                    }))
+                }
+            }
         }
     }
 }
@@ -275,13 +287,11 @@ private struct TurnActionIcon: View {
 struct TranslationCatchUp: ViewModifier {
     let block: Muster_App_ChatBlock
     @Environment(\.translationAction) private var dispatch
-    @Environment(\.conversationRendering) private var rendering
 
     func body(content: Content) -> some View {
-        content.onChange(of: block.translationPending && rendering == .rendered ? block.message.id : "", initial: true) { _, id in
-            if !id.isEmpty {
-                dispatch(.with { $0.action = .visible; $0.messageID = id })
-            }
+        content.task(id: block.translationPending ? block.message.id : "") {
+            guard block.translationPending, !block.message.id.isEmpty else { return }
+            dispatch(.with { $0.action = .visible; $0.messageID = block.message.id })
         }
     }
 }
@@ -327,7 +337,7 @@ struct TranslatedMessage: View {
                     .accessibilityLabel("Read aloud")
                     .help("Read aloud")
                 }
-                if block.canAdjust {
+                if block.canEditTerms {
                     Menu {
                         Button("Adjust term") { adjusting = true }
                     } label: {

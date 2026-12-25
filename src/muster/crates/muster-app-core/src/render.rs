@@ -254,6 +254,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         settings_section: state.settings_section,
         report: crate::update::report::view(state),
         gateway: Some(state.translation.view.clone()),
+        translation_preferences: Some(state.translation.preferences),
         work_display: Some(crate::merge_groups::project(&state.work_display)),
         group_preview: state.group_preview.clone(),
         voice_input: Some(state.voice_input.clone()),

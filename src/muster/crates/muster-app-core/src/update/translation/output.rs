@@ -14,6 +14,7 @@ pub(super) struct Live {
     requested: VecDeque<String>,
     follow: Option<DropGuard>,
     scanned: Option<u64>,
+    visible: VecDeque<String>,
 }
 
 pub(crate) struct Event {
@@ -55,6 +56,26 @@ impl Live {
 
 impl Session {
     pub(super) fn enqueue_visible(&mut self, message: &str, source: &str) {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|a| a.message == message && a.source == source)
+            || self
+                .rows
+                .iter()
+                .any(|r| r.id == message && r.pair.source == source)
+            || !needs_chinese(source)
+        {
+            return;
+        }
+        // Keep visible IDs separate from the bounded event queue. Re-resolve
+        // the source on dispatch so scrolling cannot resurrect stale prose.
+        if !self.live.visible.iter().any(|id| id == message) {
+            if self.live.visible.len() >= 256 {
+                self.live.visible.pop_front();
+            }
+            self.live.visible.push_back(message.to_owned());
+        }
         if self.live.queued.len() < TAIL * 4 {
             self.enqueue(message, source);
         }
@@ -70,6 +91,7 @@ impl Session {
     pub(super) fn dequeue(&mut self, message: &str) {
         self.live.queued.retain(|(id, _)| id != message);
         self.live.requested.retain(|id| id != message);
+        self.live.visible.retain(|id| id != message);
     }
 
     fn enqueue(&mut self, message: &str, source: &str) {
@@ -188,10 +210,14 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
                 // fetching any additional work for the translator.
                 let page = loaded(chat).filter(|m| prose(m));
                 let mut seen = std::collections::HashSet::new();
-                for m in live.chain(page).filter(|m| seen.insert(&m.id)).take(TAIL) {
+                for m in live
+                    .chain(page)
+                    .filter(|m| seen.insert(&m.id))
+                    .take(TAIL * 4)
+                {
                     // Catch-up must never evict a live event waiting for its
                     // first RPC. Still update snapshots already in the queue.
-                    if s.live.queued.len() >= TAIL
+                    if s.live.queued.len() >= TAIL * 4
                         && !s.live.queued.iter().any(|(id, _)| id == &m.id)
                         && !s.active.as_ref().is_some_and(|a| a.message == m.id)
                     {
@@ -221,6 +247,7 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
         } else {
             followed += 1;
             s.live.requested.clear();
+            s.live.visible.clear();
             s.live.scanned = None;
             if s.active.as_ref().is_some_and(|a| a.manual) {
                 s.active = None;
@@ -229,12 +256,16 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
                 s.live.follow = Some(follow(ctx, &state.self_id, s));
             }
         }
-        if s.active.is_none() && (!s.live.queued.is_empty() || !s.live.requested.is_empty()) {
+        if s.active.is_none()
+            && (!s.live.queued.is_empty()
+                || !s.live.requested.is_empty()
+                || !s.live.visible.is_empty())
+        {
             ready.push((s.host.clone(), s.id.clone()));
         }
     }
     for (host, id) in ready {
-        if host.busy(state) || !host.services(state).is_some_and(|route| route.translation) {
+        if host.busy(state) || host.translation_revision(state).is_none() {
             continue;
         }
         if let Some(session) = state
@@ -255,7 +286,28 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
                 }
             }
             let refresh = manual.is_some();
-            if let Some((message, text)) = manual.or_else(|| session.live.queued.pop_front()) {
+            let next = manual.or_else(|| {
+                while let Some(id) = session.live.visible.pop_front() {
+                    let Some(m) = state
+                        .chat
+                        .as_ref()
+                        .and_then(|chat| loaded(chat).find(|m| m.id == id && prose(m)))
+                    else {
+                        continue;
+                    };
+                    if !session
+                        .rows
+                        .iter()
+                        .any(|r| r.id == id && r.pair.source == m.text)
+                        && needs_chinese(&m.text)
+                    {
+                        session.dequeue(&id);
+                        return Some((id, m.text.clone()));
+                    }
+                }
+                None
+            });
+            if let Some((message, text)) = next.or_else(|| session.live.queued.pop_front()) {
                 dispatch_output(state, ctx, id, message, text, refresh);
             }
         }

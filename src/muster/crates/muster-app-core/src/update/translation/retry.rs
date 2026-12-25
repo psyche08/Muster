@@ -36,6 +36,22 @@ fn transient(error: &Error) -> bool {
     }
 }
 
+// A phone often reconnects while the host route is still coming up.
+// A failed availability probe otherwise disables all translation until reopen.
+pub(super) async fn probe<F, Fut>(request: LlmRequest, mut attempt: F) -> ResultReply
+where
+    F: FnMut(LlmRequest) -> Fut,
+    Fut: Future<Output = ResultReply>,
+{
+    for seconds in [2, 4] {
+        match attempt(request.clone()).await {
+            Err(e) if transient(&e) => sleep(Duration::from_secs(seconds)).await,
+            result => return result,
+        }
+    }
+    attempt(request).await
+}
+
 pub(super) async fn run<F, Fut>(
     control: Control,
     mut request: LlmRequest,
@@ -123,6 +139,27 @@ mod tests {
             text: text.into(),
             ..Default::default()
         })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn availability_recovers_after_a_temporary_mobile_connection_failure() {
+        let mut calls = 0;
+        let request = LlmRequest {
+            action: Action::Services as i32,
+            ..Default::default()
+        };
+        let result = probe(request, |r| {
+            assert_eq!(r.action(), Action::Services);
+            calls += 1;
+            ready(if calls == 1 {
+                Err(Error::Unavailable("offline".into()))
+            } else {
+                Ok(LlmReply::default())
+            })
+        })
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(calls, 2);
     }
 
     #[tokio::test(start_paused = true)]

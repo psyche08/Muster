@@ -211,6 +211,10 @@ pub enum Msg {
     /// Time to ask the file protection extension again (ADR 0023).
     FileGuardPoll,
     TranslationOutput(translation::output::Event),
+    DeviceTranslation(
+        app::DeviceTranslation,
+        tokio::sync::oneshot::Sender<app::EffectResult>,
+    ),
     Gateway(translation::Job, Result<v1::LlmReply, Error>),
     VoiceInput(Result<v1::VoiceInputStatus, Error>),
     Transcript {
@@ -664,6 +668,7 @@ fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
 
 pub fn init(state: &mut State, ctx: &Ctx) {
     state.work_display = read_work_display(ctx);
+    state.translation.preferences = ctx.cache.get(translation::PREFERENCES).unwrap_or_default();
     activate_network(state, ctx);
     load_basics(state, ctx);
     multica::request(state, ctx, v1::MulticaRequest::default());
@@ -739,6 +744,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         // Display only: every later render uses it (ADR 0018).
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
         It::GatewaySettings(edit) => translation::configure(state, ctx, Some(edit), None),
+        It::TranslationPreferences(prefs) => translation::preferences(state, ctx, prefs),
         It::TranslationAction(action) => translation::action(state, ctx, action),
         It::SetWorkDisplay(edit) => set_work_display(state, ctx, edit),
         It::VoiceInput(request) => voice::request(state, ctx, request),
@@ -1194,6 +1200,17 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             ax_agent::fill_from_gateway(state, ctx);
         }
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
+        Msg::DeviceTranslation(request, reply) => {
+            if !reply.is_closed() && state.translation.preferences.on_device {
+                let id = effect(
+                    state,
+                    ctx,
+                    EffectKind::Translation,
+                    app::effect::Ef::TranslateOnDevice(request),
+                );
+                state.translation.device_requests.insert(id, reply);
+            }
+        }
         Msg::TranslationOutput(event) => translation::output::receive(state, event),
         Msg::Gateway(job, result) => translation::finish(state, ctx, job, result),
         Msg::VoiceInput(result) => voice::apply_result(state, result),

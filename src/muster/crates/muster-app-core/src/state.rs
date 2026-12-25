@@ -416,6 +416,7 @@ pub enum EffectKind {
     /// chat is in `State::voice_runtime`.
     Speech,
     Playback,
+    Translation,
     /// The HarmonyOS installer link for a newer release (ADR 0021); its
     /// fallback page is in `State::app_update`.
     InstallUpdate,

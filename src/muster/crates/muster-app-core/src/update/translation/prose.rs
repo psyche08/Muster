@@ -143,7 +143,7 @@ struct Line<'a> {
     literals: Vec<&'a str>,
 }
 
-const MARKER: &str = "MUSTER_LITERAL_";
+pub(super) const MARKER: &str = "MUSTER_LITERAL_";
 
 impl<'a> Line<'a> {
     fn new(raw: &'a str, skip: bool) -> Self {
@@ -258,8 +258,20 @@ pub(super) fn restore(source: &str, translated: &str, draft: bool) -> Option<Str
     answers.next().is_none().then_some(result)
 }
 
-// Only split existing Markdown. Fences already have their original command
-// handles, and a translation is never passed to a Markdown or command parser.
+// Only split existing Markdown. Never send translated text to command discovery.
+// Keep the full comparison for raw mode, including literal source fences.
+pub(super) fn display(parts: &mut Vec<MessagePart>, chinese: &str, only: bool) {
+    pair(parts, chinese);
+    if !chinese.is_empty()
+        && parts
+            .iter()
+            .any(|p| !p.chinese.is_empty() || !p.comparison.is_empty())
+    {
+        parts[0].raw_translation = chinese.into();
+        parts[0].translation_only = only;
+    }
+}
+
 pub(super) fn pair(parts: &mut Vec<MessagePart>, chinese: &str) {
     fn markdown() -> MessagePart {
         MessagePart {

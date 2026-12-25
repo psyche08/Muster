@@ -252,6 +252,24 @@ message is [ADR 0015](0015-terminals.md).
 
 ### 5a. Gateway routes and bilingual translation
 
+The viewer stores the translation engine and display mode separately from
+the per-session switch. Preserve the existing host gateway and bilingual
+comparison by default. Apple viewers may explicitly select the system
+translator on iOS 18 or macOS 15 and later. A local selection works without
+a configured gateway and never falls back to one. Switching engines cancels
+outstanding translations and discards their context. Changing presentation
+reuses the current result without another translation.
+
+Shared Rust prepares ordered prose segments and retains literals, Markdown
+delimiters and line boundaries. A typed shell effect runs Apple's English
+and Simplified Chinese language pair in the requested direction. The app
+root owns this task so recycling a row cannot cancel the translation. The
+OS may offer language downloads. Validate the returned direction, segment
+count and content before restoring the original structure. On failure
+retain the draft and show the error. System results exist only in the
+current viewer state. Only the host gateway uses the persistent cache,
+model review and glossary. Sending still requires ordinary admission.
+
 The desktop owner configures independent AX, translation, ASR and TTS
 routes on the Mac. One Keychain record holds profiles, keys, glossary and
 a random revision. Only the local editor sees nonsecret settings. Changing
@@ -296,13 +314,21 @@ Chinese-only paragraphs alone. Include provider-recorded reasoning prose
 under the same rules. Exclude questions, tools and decisions. A visible
 row outside the bounded live scan can request translation by ID. Resolve
 it against loaded source records in the selected session, deduplicate
-work and use the same host cache. Keep turn actions on final answers.
+work and use the selected engine. A separate bounded list of visible
+IDs gives these records priority after a manual refresh even when the
+live queue is full. Revalidate them before translating. Retry transient
+host capability lookup failures and expose reconnect on failure.
+Keep turn actions on final answers.
 
 Pair each paragraph with its translation underneath. Keep the original
 local Chinese draft above the actual English user message when it can
 be matched to that turn. Keep the provider's original reply above the
-Chinese translation. A translation is plain text and cannot create a
-command, link or attachment. Raw mode shows the provider source.
+Chinese translation. Translation only replaces completed reply paragraphs
+and tables when the result is available. Preserve the submitted user
+message and fall back to source wherever a result is missing. Render
+translations as display-only Markdown with URL opening disabled. Never
+derive commands, executable diagrams or attachments from a translation.
+Raw mode shows the complete unparsed text in the selected languages.
 Shared Rust excludes fenced and indented code and recognizable command
 lines from the translation request and history, and restores inline code
 from ordered placeholders. This preserves command bytes and execution
@@ -324,11 +350,11 @@ session. A configured translator defaults on for Codex, Claude and DSH desktop
 sessions. Their native CLI sessions require explicit opt-in because their
 transcripts were previously excluded. A disabled switch drops pending
 translation results, local translated rows and context. The switch remains
-visible but unavailable without a translation gateway. A first prompt has
+visible but unavailable if the selected engine is unavailable. A first prompt has
 no session yet. Use an empty translation history and attach the first pair
 only to the confirmed session ID ([ADR 0007](0007-native-desktop-sessions.md)).
 
-Both translation paths use ordered source segments. The model receives
+Both gateway directions use ordered source segments. The model receives
 source, terminology and history as JSON data. The daemon rejects malformed,
 truncated or tool responses, missing segments and dropped numeric tokens.
 The composer uses a distinct `TRANSLATE_DRAFT` operation so an older daemon
@@ -357,7 +383,8 @@ message on the open page before dispatch. Use the same Markdown paragraph
 boundaries before and after a translation arrives. Keep the original pipe table in one
 Markdown part. Translate reply cells as separate prose units, restoring
 literals and separators locally. Display a complete changed translation
-as plain cells below that part. Never parse translated cells as Markdown.
+as a grid with inline formatting and no active links. Measure each cell
+at the wrapping width before choosing a row height.
 On desktop, retain up to four recently enabled conversations after navigation.
 Subscribe to the original host and session, verify provider and identity,
 then read one bounded tail to cover the transition. Each session coalesces
@@ -556,6 +583,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Add an explicit on-device translation path and independent
+  language display preference. Preserve the gateway cache boundary and
+  prioritize visible reasoning when the live queue is full. Verify with
+  local effect, route change, queue, raw text and wrapped table tests.
 
 - 2026-12-25. Give merged steps editable names, conditional headings and
   initial expansion so readers can identify the work behind a disclosure.

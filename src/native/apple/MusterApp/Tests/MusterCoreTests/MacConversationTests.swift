@@ -927,6 +927,38 @@ final class MacConversationTests: XCTestCase {
         }
     }
 
+    func testReasoningTranslationHonorsDisplayAndRenderingWithoutLosingTheSource() {
+        let source = "**Choosing group slots**"
+        let target = "**选择分组位置**"
+        func height(_ mode: ConversationRendering, only: Bool, translated: Bool) -> CGFloat {
+            let block = Muster_App_ChatBlock.with {
+                $0.kind = "reasoning"
+                $0.presentation = .direct
+                $0.message.text = source
+                $0.parts = [.with {
+                    $0.kind = "markdown"
+                    $0.text = source
+                    if translated {
+                        $0.chinese = target
+                        $0.rawTranslation = target
+                        $0.translationOnly = only
+                    }
+                }]
+            }
+            let host = NSHostingView(rootView: ReasoningRow(block: block)
+                .environment(\.conversationRendering, mode).frame(width: 340)
+                .fixedSize(horizontal: false, vertical: true))
+            return host.fittingSize.height
+        }
+        for mode in ConversationRendering.allCases {
+            let comparison = height(mode, only: false, translated: true)
+            let translated = height(mode, only: true, translated: true)
+            XCTAssertGreaterThan(translated, 0)
+            XCTAssertGreaterThan(comparison, translated + 10)
+            XCTAssertGreaterThan(height(mode, only: true, translated: false), 0)
+        }
+    }
+
     func testTranslationBurstMaintainsTheReadingRowAndVisibleHosts() throws {
         let c = MacConversationController()
         var value = chat(0..<80)

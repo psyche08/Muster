@@ -88,7 +88,7 @@ struct ChatComposer: View {
     }
 
     private var showsSuggestion: Bool { text.isEmpty && chat.canComplete }
-    private var showsTermAdjustment: Bool { chat.translationEnabled && !text.isEmpty }
+    private var showsTermAdjustment: Bool { chat.translationEnabled && !chat.autoTranslation.onDevice && !text.isEmpty }
 
     @ViewBuilder
     private var composerActions: some View {

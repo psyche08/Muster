@@ -1070,6 +1070,14 @@ struct SettingsView: View {
         }
     }
 
+    private func translationPreference(_ key: WritableKeyPath<Muster_App_TranslationPreferences, Bool>) -> Binding<Bool> {
+        Binding(get: { vm.translationPreferences[keyPath: key] }, set: { value in
+            var preferences = vm.translationPreferences
+            preferences[keyPath: key] = value
+            core.send(.translationPreferences(preferences))
+        })
+    }
+
     @ViewBuilder
     private var appearanceSettings: some View {
         Section {
@@ -1083,6 +1091,28 @@ struct SettingsView: View {
             Text("Appearance")
         } footer: {
             Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
+        }
+        if vm.hasTranslationPreferences {
+            Section {
+                Picker("Translation engine", selection: translationPreference(\.onDevice)) {
+                    Text("Remote gateway").tag(false)
+                    if #available(iOS 18, macOS 15, *) {
+                        Text("Apple on-device").tag(true)
+                    }
+                }
+                Picker("Show translations", selection: translationPreference(\.translationOnly)) {
+                    Text("Chinese–English comparison").tag(false)
+                    Text("Translation only").tag(true)
+                }
+            } header: {
+                Text("Translation")
+            } footer: {
+                if vm.translationPreferences.onDevice {
+                    Text("Apple translates on this device. You may need to download English and Chinese. Translations are not saved.")
+                } else {
+                    Text("Uses the host’s translation gateway and encrypted translation cache. Turn on Auto-translate in the conversation.")
+                }
+            }
         }
         if vm.workDisplay.hasRows {
             Section {

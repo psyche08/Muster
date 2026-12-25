@@ -300,6 +300,20 @@ The API key is write-only. Roots must use HTTPS or loopback HTTP. A gateway sees
 selected services. Manage AX app permissions in AX agent. The standalone
 voice and AX tests exercise those standalone settings.
 
+In **Settings → Appearance → Translation**, choose the remote gateway or
+Apple on-device translation. The default gateway uses the host's encrypted
+cache. Apple translation works on iOS 18 and macOS 15 or later. The system
+can ask to download English and Simplified Chinese. This mode sends no
+translation requests to a gateway and saves no translations to disk.
+It skips gateway glossary and model review. A failed translation leaves
+the original draft in the composer.
+
+Choose **Chinese–English comparison** to keep both versions or
+**Translation only** to show translated replies and the actual submitted
+user message. Missing translations leave the original visible. Switching
+display modes reuses the current translation. Switching engines clears
+active translations and pending requests.
+
 Use **Auto-translate** in New session. In a conversation, open the
 upper-right **…** menu on iPhone or use the switch beside **Read
 suggestion** on Mac. The Mac switch stays available while typing. A
@@ -309,7 +323,7 @@ saved on the viewer for that session. Turning it off cancels pending draft
 translation, clears the in-memory translations and leaves original messages
 visible. Requests already received by the gateway cannot be withdrawn.
 
-The translation agent keeps up to six small source/translation pairs per
+The gateway translator keeps up to six small source/translation pairs per
 conversation, across up to 32 recent conversations in memory. A settings
 change or restart clears this context. The device glossary uses one
 `Chinese = English` entry per line. Select a Chinese term in a draft to
@@ -336,7 +350,7 @@ fresh nonce. The random key stays in the host gateway Keychain item.
 An unavailable key disables persistence. Authentication failure discards
 the cache. The provider's files remain unmodified.
 
-Fenced and indented code, recognizable command lines, tools, reasoning,
+Fenced and indented code, recognizable command lines, tools,
 attachments, side chats and approvals stay out of translation. Inline
 code is replaced by placeholders and restored locally. Use fences or
 backticks for unusual commands and code fragments.
@@ -368,13 +382,15 @@ ASCII English. Each original paragraph appears above its translation.
 For Markdown pipe tables, the original stays intact. A Chinese comparison
 grid below it preserves column order, numbers, commands and inline code.
 A pending, incomplete or unchanged comparison leaves only the original.
-Chinese-only paragraphs and unchanged text appear once. Raw mode keeps
-the provider source. The viewer considers up to 16 distinct assistant
+Chinese-only paragraphs and unchanged text appear once. Rendered mode
+formats translated prose as Markdown and formats inline text in table
+cells. Raw mode preserves whole messages with their Markdown source.
+The viewer considers up to 64 distinct assistant
 prose records, starting with the live turn and filling remaining slots
 from the open page, newest first. This includes prose in loaded work
 groups and recorded reasoning shown by the provider. When older rows
 appear or expand, the viewer asks for any missing translation by ID and
-uses the same queue and encrypted cache. The resident display cache holds
+prioritizes these IDs even when the event queue is full. The viewer holds
 up to 256 pairs or 8 MiB per session. Translation never requests missing steps. Starting a new prompt does not cancel
 the previous answer. A manual request for another answer while busy takes
 the next slot if that answer is still on the open page. One snapshot is
@@ -385,7 +401,8 @@ action row under its final answer. Use the translation icon to request a
 fresh Chinese translation, the speaker to read the answer aloud, or More
 actions to adjust a term. Hover or use an accessibility reader for labels.
 The available actions depend on configured services. Interim steps keep
-their translations without repeated controls. Translations are plain display text. They cannot supply executable message parts.
+their translations without repeated controls. Translations cannot open
+links or supply executable message parts.
 
 ### Voice input
 
