@@ -363,7 +363,7 @@ sandbox steps without the model.
    working directory stable and incremental build outputs warm.
 3. The prompt is rebuilt from the database: scope (first round, incremental
    since the last reviewed head, or a full re-review after a force push), open
-   findings to re-check, dismissed findings, the newest 20 findings that
+   findings to re-check, dismissed findings, the newest 50 findings that
    earlier rounds refuted with the evidence, comments and operator messages
    since the last round, relevant memories, the latest review of the
    requirement's other PRs, and earlier PRs that changed the same files. PR
@@ -390,7 +390,7 @@ sandbox steps without the model.
    and with `"mcode"` the findings go to an MCode PR (see
    [PRs on MCode](#prs-on-mcode)).
 
-A PR gets at most `max_rounds` completed rounds (10 by default). The first
+A PR gets at most `max_rounds` completed rounds (20 by default). The first
 push after that is answered with one comment on the PR, if the publisher of
 its host is on: no more automatic reviews, the last reviewed commit and what
 is still open. Raising the limit resumes the reviews.

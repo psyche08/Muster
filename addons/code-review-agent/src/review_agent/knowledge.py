@@ -60,7 +60,7 @@ def earlier_prs(store: Store, *, project: str, pr: int, files: list[str], limit:
     return [_context(row) for _, _, row in scored[:limit]]
 
 
-def refuted_findings(store: Store, key: str, *, limit: int = 20) -> list[RefutedFinding]:
+def refuted_findings(store: Store, key: str, *, limit: int = 50) -> list[RefutedFinding]:
     """What earlier rounds of this PR refuted, the newest first, so that no
     round has to find and refute it again."""
     project, _, number = key.removeprefix("pr:").rpartition("#")

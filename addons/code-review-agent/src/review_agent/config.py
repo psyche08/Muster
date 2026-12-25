@@ -108,7 +108,7 @@ class MemoryConfig:
 @dataclass(frozen=True)
 class ReviewConfig:
     resume_sessions: bool = True
-    max_rounds: int = 10
+    max_rounds: int = 20
     publish: tuple[str, ...] = ("file",)
     trigger_command: str = "/review"
     max_files_in_prompt: int = 300
