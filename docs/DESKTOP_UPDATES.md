@@ -380,15 +380,18 @@ then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
 source and compare them with the signed copies. A missing feed is a
 publication failure. This option never changes the service trust checks.
 
-The product label uses year.month.day. It stays at 26.12.25 until the
+The product label uses year.month.day. It stays at 26.12.26 until the
 next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
 with first-parent integrations. The release record for build 360 and the
 following review add-on shipped no app binaries. The next app integration
 uses 361. The candidate label
 `26.12.25.fix` keeps numeric bundle version `26.12.25` and build 361.
-Do not republish the existing 26.12.25 Velopack version. Promotion requires
-a strictly newer package version. Build 344 was used for a local
+The private 26.12.26-fix.362 package uses 26.12.26 (362). A prerelease
+on the same numeric version as the stable feed sorts below it, so the
+updater can replace a newer local build with an older stable build. Use
+a higher numeric version for local candidates with updates enabled.
+Do not republish an existing Velopack version. Build 344 was used for a local
 validation package. The first 26.12.13 integration uses 345. Build 335 was published from the local
 1.9.7 release line. The main merge resumes at 336 and increments from
 there without renumbering the tag. Build 307 is already spent. The Windows

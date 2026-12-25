@@ -152,7 +152,7 @@ to both desktop and CLI conversations and survive a restart.
 | Step list (Working) | Compact step titles with recorded statuses. |
 | Changes and checks (Worked) | File changes, command results and issues, without token footers. A completed command does not establish how many tests passed. |
 | Show all steps | Work, reasoning and tool groups start open. Individual arguments and output remain available on demand. |
-| Collapse commands | A command count replaces its rows until expanded. Read and search groups without commands remain open. |
+| Collapse commands | Working and Worked open by default, including older turns that load details on display. A command count replaces its rows until expanded. Read and search groups without commands remain open. |
 | Final output only | Prompts and final replies remain, along with active status, notices and required actions. Intermediate work, changes and token footers are hidden. |
 
 The two choices have six options each. Previously saved preferences survive.
@@ -242,10 +242,18 @@ backticks for unusual commands and code fragments.
 
 The gateway translates numbered segments. For a draft, the same model
 checks the candidate against the original and glossary in a separate call.
-A rejected translation can be retried once. This costs up to four gateway
-calls and may delay sending. If verification fails, the draft remains
+A rejected draft can be translated and reviewed once more. If verification fails, the draft remains
 editable and nothing is sent. Review can still miss semantic errors.
 Live display updates use segment checks without the extra review call.
+
+Muster automatically retries temporary connection errors, HTTP 408, 429
+and 5xx responses, and incomplete translations. The first retry waits
+two seconds. The wait doubles to at most one minute. Each draft or reply
+snapshot has one ten-minute limit, including requests and waiting. Explicit
+errors such as invalid credentials, refusal or failed review stop the wait.
+Only translation repeats. Sending and creating a conversation still happen
+once after a successful draft check. Leaving the conversation stops automatic
+reply retries. A newer snapshot supersedes retries for older text.
 
 On opening or following the latest turn, the viewer detects the language
 of assistant prose and translates it into Simplified Chinese, including

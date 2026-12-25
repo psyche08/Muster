@@ -179,7 +179,13 @@ pub(crate) fn apply_display(
         };
         match style {
             Style::ShowAll => expand(&mut b),
-            Style::CollapseCommands => {}
+            Style::CollapseCommands => {
+                // A closed outline never mounts the lazy detail loader. Open
+                // the turn, keeping each nested disclosure's own default.
+                if b.kind == "working" {
+                    b.default_expanded = true;
+                }
+            }
             Style::FinalOnly => {
                 if intermediate(&b) || matches!(b.kind.as_str(), "working" | "diff" | "summary") {
                     continue;
@@ -266,6 +272,36 @@ mod tests {
             messages,
         );
         blocks
+    }
+    #[test]
+    fn collapse_commands_opens_the_turn_before_and_after_loading_steps() {
+        let command = tool("command", "completed");
+        let prose = AgentMessage {
+            id: "comment".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            phase: "commentary".into(),
+            text: "Checking the result".into(),
+            ..Default::default()
+        };
+        let stub = outline::stub(&[&prose, &command], vec![1]);
+        for records in [vec![stub], vec![prose.clone()], vec![prose, command]] {
+            let blocks = for_session(&records, false, false);
+            let view = display(Style::CollapseCommands, blocks.clone(), &records);
+            let turn = &view[0];
+            assert_eq!(turn.kind, "working");
+            assert!(turn.completed && turn.default_expanded);
+            if records[0].work.is_some() {
+                assert_eq!(turn.details, "unloaded");
+            } else {
+                assert_eq!(turn.children[0].kind, "message");
+                if records.len() == 2 {
+                    assert_eq!(turn.children[1].kind, "activity");
+                    assert!(!turn.children[1].default_expanded);
+                }
+            }
+            assert!(!display(Style::OneLine, blocks, &records)[0].default_expanded);
+        }
     }
     #[test]
     fn live_preview_follows_the_last_tool_and_retains_expandable_steps() {

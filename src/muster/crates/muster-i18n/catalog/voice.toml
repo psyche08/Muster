@@ -119,6 +119,10 @@ zh-Hans = "自动翻译设置未能保存，本次会话中仍然生效。"
 en = "Translation stopped. Nothing was sent. Check the gateway and try again."
 zh-Hans = "翻译已停止，消息未发送。请检查网关后重试。"
 
+[translation_timeout]
+en = "Translation timed out after 10 minutes. Try again or check the gateway."
+zh-Hans = "翻译已等待 10 分钟，现已超时。请重试或检查网关。"
+
 [term_invalid]
 en = "Choose a source phrase and enter its preferred translation, one line each."
 zh-Hans = "请划选原词并填写指定译法，各限一行。"

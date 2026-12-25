@@ -16,8 +16,8 @@
          which PublishSingleFile bundles into Muster.exe (ADR 0018). -->
     <NeutralLanguage>en</NeutralLanguage>
     <DefineConstants Condition="'$(MusterIsolatedDevelopment)' == 'true'">$(DefineConstants);MUSTER_ISOLATED_DEVELOPMENT</DefineConstants>
-    <Version>26.12.25</Version>
-    <MusterBuildNumber>361</MusterBuildNumber>
+    <Version>26.12.26</Version>
+    <MusterBuildNumber>362</MusterBuildNumber>
     <AssemblyVersion>$(Version).$(MusterBuildNumber)</AssemblyVersion>
     <!-- MSI compares this before removing the older product. Keep it monotonic
          when the display label in AssemblyVersion moves back. -->

@@ -127,6 +127,12 @@ fn assemble(source: &str, raw: &str, chinese: bool) -> Option<String> {
     Some(result.trim().to_owned())
 }
 
+// Explicit provider errors and refusals must stop the viewer's retry loop.
+// Do not send provider text (which may contain prompts or keys) to the UI.
+fn rejected() -> Error {
+    Error::Invalid(display!(daemon_errors::TRANSLATION_REJECTED))
+}
+
 async fn completion(
     root: &str,
     key: &str,
@@ -139,19 +145,30 @@ async fn completion(
         {"role":"user","content":data.to_string()}
     ]});
     let bytes = post(root, key, "chat/completions", body, 1024 * 1024).await?;
-    let data: Value = serde_json::from_slice(&bytes).map_err(|_| failed())?;
+    decode_completion(&bytes, key)
+}
+
+fn decode_completion(bytes: &[u8], key: &str) -> Result<String, Error> {
+    let data: Value = serde_json::from_slice(bytes).map_err(|_| failed())?;
     let choice = &data["choices"][0];
     let message = &choice["message"];
-    if choice["finish_reason"].as_str() != Some("stop")
+    if !data["error"].is_null()
+        || matches!(
+            choice["finish_reason"].as_str(),
+            Some("content_filter" | "tool_calls" | "function_call")
+        )
         || !message["tool_calls"].is_null()
         || !message["function_call"].is_null()
         || !message["refusal"].is_null()
     {
+        return Err(rejected());
+    }
+    if choice["finish_reason"].as_str() != Some("stop") {
         return Err(failed());
     }
     let text = message["content"].as_str().ok_or_else(failed)?;
     if key.len() >= 8 && text.contains(key) {
-        return Err(failed());
+        return Err(rejected());
     }
     // Some chat endpoints wrap a JSON object in a Markdown code block.
     // Permit only a single complete wrapper. The strict parser rejects prose.
@@ -187,7 +204,7 @@ pub(super) async fn translate(
             continue;
         };
         if key.len() >= 8 && candidate.contains(key) {
-            return Err(failed());
+            return Err(rejected());
         }
         if !draft {
             return Ok(candidate);
@@ -221,6 +238,24 @@ mod tests {
 
     fn assemble(source: &str, raw: &str) -> Option<String> {
         super::assemble(source, raw, false)
+    }
+
+    #[test]
+    fn explicit_gateway_refusals_are_terminal_but_truncation_can_retry() {
+        for data in [
+            json!({"error":{"message":"private detail"}}),
+            json!({"choices":[{"finish_reason":"content_filter"}]}),
+            json!({"choices":[{"finish_reason":"stop","message":{"refusal":"private detail"}}]}),
+        ] {
+            let error = decode_completion(data.to_string().as_bytes(), "").unwrap_err();
+            assert!(matches!(error, Error::Invalid(_)));
+            assert!(!error.to_string().contains("private detail"));
+        }
+        let truncated = json!({"choices":[{"finish_reason":"length"}]});
+        assert!(matches!(
+            decode_completion(truncated.to_string().as_bytes(), ""),
+            Err(Error::Unavailable(_))
+        ));
     }
 
     #[test]
