@@ -39,11 +39,35 @@ Shared Rust projects the transcript into timeline blocks: user messages, a
 turn's work, the final Markdown answer, cards and turn summaries. Shells
 render the blocks and own only disclosure choices and the viewport.
 
-- **Turns.** Each completed turn's work is one collapsed group. Expanding a
+### Which steps appear
+
+In **Settings → Appearance**, set **Working** for the active turn and
+**Worked** for completed turns. The session's provider determines the
+meaning of each record, even when the user selects another conversation
+style. With **Collapse commands** the outer work group starts open.
+
+| Source | Thinking and tools | Answer |
+|---|---|---|
+| Codex desktop and CLI | One closed disclosure per uninterrupted run of reasoning summaries and tools. A stand-alone reasoning summary starts closed. A stand-alone tool group closes if it includes a shell command. | Commentary separates runs. Final prose stays outside the disclosure. |
+| Claude desktop and CLI | A displayable thinking block gets its own closed disclosure. Shell runs start closed. Reads and other tools remain visible in their own groups. | Keep prose in order. Preserve questions, plan and wrap-up cards at their recorded positions. |
+| DeepSeek Harness (DSH) | Keep each recorded reasoning block separate from tool calls. Close shell runs and show other tool groups. | A tool-free assistant step supplies final text. Render the turn boundary separately. |
+
+Only matched call IDs attach an output to a tool. The viewer preserves the
+order of calls even when results arrive in reverse order. **Show all**
+opens reasoning and tool groups. **Final output only** hides work, diffs
+and usage footers. The compact modes show the latest step or step list
+while running, a summary or changes and checks after completion, or issues
+in either phase. User prompts, interactions and final answers remain in
+the reading flow. Changing the presentation never rewrites the session.
+
+### History and work groups
+
+- **Turns.** Work groups follow the selected display mode. Expanding a
   group whose records are not loaded fetches them on demand, from memory,
   then the disk cache, then the host; a span over 2,000 records loads its
-  newest 2,000 and says how many steps it leaves out. The running turn is
-  never collapsed.
+  newest 2,000 and says how many steps it leaves out. On macOS, an expanded
+  group with more than 12 children uses separately recycled steps. The
+  clicked header stays on screen while those rows are inserted or removed.
 - **Window.** Opening a session shows its latest ten turns. Load earlier and
   Load newer add ten turns at a time, at most 200 records a step. A browsed
   window holds at most 1,000 records; the end the reader moved away from is
@@ -275,7 +299,12 @@ quitting ends the follow. A suspended phone catches up on return.
 The viewer detects the language of assistant prose and translates it into Simplified Chinese, including
 ASCII English. Each original paragraph appears above its translation.
 Chinese-only paragraphs and unchanged text appear once. Raw mode keeps
-the provider source. The viewer considers the last 16 prose records. One snapshot is
+the provider source. The viewer considers up to 16 distinct assistant
+prose records, starting with the live turn and filling remaining slots
+from the open page, newest first. This includes prose in loaded work
+groups. Translation never requests missing steps. Starting a new prompt does not cancel
+the previous answer. A manual request for another answer while busy takes
+the next slot if that answer is still on the open page. One snapshot is
 translated at a time per session. While a response grows, intermediate
 updates coalesce and a translated prefix stays visible. Original text
 remains available on failure. Each completed turn shows a single compact

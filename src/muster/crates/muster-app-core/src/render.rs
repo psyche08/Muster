@@ -797,7 +797,7 @@ impl CatalogCache {
 pub(crate) struct Renderer {
     previous: Option<app::ViewModel>,
     catalog: CatalogCache,
-    content_key: Option<(u64, String, String, bool, app::WorkDisplay)>,
+    content_key: Option<(u64, String, String, bool, app::WorkDisplay, String)>,
     timeline: Vec<app::ChatBlock>,
     trace: Vec<app::TraceSpan>,
     /// The display locale the caches above were rendered in (ADR 0018).
@@ -825,6 +825,7 @@ impl Renderer {
                 c.session.descendant_activity.clone(),
                 matches!(c.session.mode.as_str(), "cli" | "orca"),
                 state.work_display,
+                c.session.provider.clone(),
             )
         });
         let mut comparison = vm.clone();
@@ -912,6 +913,72 @@ impl Renderer {
 mod tests {
     use super::*;
     use muster_proto::v1;
+
+    /// Opt-in bridge for the macOS layout replay. The caller supplies a private
+    /// directory containing only the selected session's AgentMessage array.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires a private transcript fixture"]
+    fn project_local_transcript_for_layout_replay() {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let dir = std::path::PathBuf::from(std::env::var_os("MUSTER_TRANSCRIPT_REPLAY").unwrap());
+        assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o077, 0);
+        let messages: Vec<v1::AgentMessage> =
+            serde_json::from_slice(&std::fs::read(dir.join("messages.json")).unwrap())
+                .expect("expected local AgentMessage array");
+        assert!(!messages.is_empty());
+        let provider = std::env::var("MUSTER_REPLAY_PROVIDER").unwrap();
+        assert!(matches!(
+            provider.as_str(),
+            "codex" | "claude" | "deepseek" | "codex-cli" | "claude-cli"
+        ));
+        let cli = provider.ends_with("-cli");
+        let chat = crate::state::Chat {
+            session: v1::AgentSession {
+                provider,
+                mode: if cli { "cli".into() } else { String::new() },
+                state: "running".into(),
+                ..Default::default()
+            },
+            history_browsing: true,
+            history_start: Some(messages[0].id.clone()),
+            messages,
+            ..Default::default()
+        };
+        assert_eq!(
+            chat.visible_messages().len(),
+            chat.messages.len(),
+            "supply one history window"
+        );
+        let mode = app::work_display::Style::CollapseCommands as i32;
+        let timeline = session_timeline(
+            &chat,
+            &[],
+            app::WorkDisplay {
+                working: mode,
+                worked: mode,
+            },
+        );
+        let page = app::ChatView {
+            timeline,
+            message_count: chat.messages.len() as u32,
+            ..Default::default()
+        };
+        std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(dir.join("timeline.pb"))
+            .unwrap()
+            .write_all(&page.encode_to_vec())
+            .unwrap();
+        println!(
+            "records={} rows={}",
+            chat.messages.len(),
+            page.timeline.len()
+        );
+    }
 
     #[test]
     fn session_list_reflects_descendants_without_changing_chat_control_state() {

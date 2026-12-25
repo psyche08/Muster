@@ -5,6 +5,7 @@ use muster_proto::{
     app::{WorkDisplay, work_display::Style},
     v1::AgentWorkSpan,
 };
+use std::collections::HashMap;
 
 fn intermediate(b: &ChatBlock) -> bool {
     match b.kind.as_str() {
@@ -227,14 +228,81 @@ fn codex_steps(blocks: &mut Vec<ChatBlock>, display: WorkDisplay) {
     }
 }
 
+// Claude and DSH emit separate thinking blocks. A Bash call between file
+// reads should not hide the reads. Split only after matching results, so
+// parallel calls retain their own output even when results arrive reversed.
+fn separate_commands(blocks: &mut Vec<ChatBlock>, display: WorkDisplay) {
+    for mut b in std::mem::take(blocks) {
+        if b.kind == "working" {
+            separate_commands(&mut b.children, display);
+        }
+        let style = if b.completed {
+            display.worked()
+        } else {
+            display.working()
+        };
+        let shell = |row: &ChatActivityRow| row.category == "shell";
+        if style != Style::CollapseCommands
+            || b.kind != "activity"
+            || !b
+                .activity_rows
+                .windows(2)
+                .any(|w| shell(&w[0]) != shell(&w[1]))
+        {
+            blocks.push(b);
+            continue;
+        }
+        let begin = blocks.len();
+        let mut by_row = HashMap::new();
+        let mut previous = None;
+        for row in b.activity_rows {
+            let command = shell(&row);
+            if previous != Some(command) {
+                blocks.push(ChatBlock {
+                    id: if previous.is_none() {
+                        b.id.clone()
+                    } else {
+                        format!("activity:{}", row.id)
+                    },
+                    kind: "activity".into(),
+                    default_expanded: !command,
+                    completed: b.completed,
+                    ..Default::default()
+                });
+                previous = Some(command);
+            }
+            by_row.insert(row.id.clone(), blocks.len() - 1);
+            blocks.last_mut().unwrap().activity_rows.push(row);
+        }
+        let mut calls = HashMap::new();
+        for m in b.activity {
+            // Only a paired result has no separate display row.
+            let index = by_row
+                .get(&m.id)
+                .or_else(|| calls.get(&m.tool_call_id))
+                .copied()
+                .unwrap_or(begin);
+            if m.kind == "tool_call" {
+                calls.insert(m.tool_call_id.clone(), index);
+            }
+            blocks[index].activity.push(m);
+        }
+        for group in &mut blocks[begin..] {
+            group.title = activity_summary(&group.activity).0;
+        }
+    }
+}
+
 pub(crate) fn apply_display(
     blocks: &mut Vec<ChatBlock>,
     display: WorkDisplay,
     messages: &[AgentMessage],
     provider: &str,
 ) {
-    if matches!(provider, "codex" | "codex-cli") {
-        codex_steps(blocks, display);
+    match provider {
+        "codex" | "codex-cli" => codex_steps(blocks, display),
+        "claude" | "claude-cli" | "deepseek" => separate_commands(blocks, display),
+        _ => {}
     }
     let spans: std::collections::HashMap<_, _> = messages
         .iter()
@@ -388,7 +456,7 @@ mod tests {
             working: Style::CollapseCommands as i32,
             worked: Style::CollapseCommands as i32,
         };
-        for provider in ["codex", "codex-cli", "claude"] {
+        for provider in ["codex", "codex-cli", "claude", "claude-cli", "deepseek"] {
             let mut v = if provider == "codex-cli" {
                 steps.clone()
             } else {
@@ -405,7 +473,7 @@ mod tests {
             } else {
                 &v[0].children
             };
-            if provider == "claude" {
+            if matches!(provider, "claude" | "claude-cli" | "deepseek") {
                 assert_eq!(rows, &steps);
                 continue;
             }
@@ -419,6 +487,45 @@ mod tests {
             assert_eq!(rows[1].id, "prose");
             assert_eq!(rows[2].activity_rows.len(), 2);
             assert!(!rows[2].default_expanded);
+        }
+    }
+
+    #[test]
+    fn claude_and_dsh_do_not_fold_reads_into_commands_or_swap_parallel_results() {
+        let mut read = tool("read", "completed");
+        read.tool_name = "Read".into();
+        let shell = tool("shell", "completed");
+        let result = |t: &AgentMessage| AgentMessage {
+            id: format!("result-{}", t.id),
+            kind: "tool_result".into(),
+            text: format!("out-{}", t.id),
+            ..t.clone()
+        };
+        let records = vec![read.clone(), shell.clone(), result(&shell), result(&read)];
+        for provider in ["claude", "claude-cli", "deepseek", "codex", "codex-cli"] {
+            let mut blocks = vec![];
+            flush(
+                &mut records.clone(),
+                Some(read.id.clone()),
+                true,
+                &mut blocks,
+            );
+            let prefs = WorkDisplay {
+                worked: Style::CollapseCommands as i32,
+                ..Default::default()
+            };
+            apply_display(&mut blocks, prefs, &records, provider);
+            if provider.starts_with("codex") {
+                assert_eq!(blocks.len(), 1);
+                assert!(!blocks[0].default_expanded);
+            } else {
+                assert_eq!(blocks.len(), 2);
+                assert!(blocks[0].default_expanded);
+                assert!(!blocks[1].default_expanded);
+                assert_eq!(blocks[0].activity_rows[0].output, "out-read");
+                assert_eq!(blocks[1].activity_rows[0].output, "out-shell");
+                assert_eq!(blocks[0].activity[1].id, "result-read");
+            }
         }
     }
 

@@ -54,11 +54,14 @@ message is [ADR 0015](0015-terminals.md).
   With Collapse commands, the outer Working and Worked groups start open
   even for unloaded outlines and prose alone. This lets the visible row
   request its steps. Reasoning, changed-file summaries and activity
-  groups containing shell commands start collapsed, including mixed groups.
+  groups containing shell commands start collapsed.
   Under Collapse commands, group adjacent Codex reasoning and activity
   into one closed disclosure. Keep their order inside it and end the
   group at prose, cards, notices or a turn boundary.
-  Other activity starts expanded. Show all steps opens work, reasoning
+  For Claude and DeepSeek Harness keep thinking separate. Split mixed
+  activity into contiguous command and non-command runs after pairing
+  results. Only command runs start closed. Include the provider in the
+  projected timeline cache key. Show all steps opens work, reasoning
   and tool groups. Final output only omits intermediate work, tool rows
   and usage footers. Keep user prompts, final replies, interactions,
   notices and the live activity marker. The presentation choice never
@@ -146,6 +149,12 @@ message is [ADR 0015](0015-terminals.md).
   caches a recycled item's height at its width and measures again on a
   content, reuse, attachment, intrinsic-size or width change. (was 0041,
   0139)
+- **Long turns.** On macOS lay out the children of large expanded work
+  groups as reusable rows under their original disclosure path. Pin the
+  header across a toggle. Invalidate the changed row's preferred height
+  when SwiftUI content grows. Reconcile a settled blank or displaced
+  viewport once per incident using the existing snapshot and anchors,
+  without loading history. Keep the interaction host and disclosure store.
 - **One reading-anchor policy on both platforms.** The anchors are the
   visible rows in order with their screen offsets, rows starting at or below
   the top first. A projection change is a geometry transaction, reconciled
@@ -321,7 +330,11 @@ Cancel work with its owner and skip obsolete streaming retries so a failed
 partial reply cannot block the latest text.
 
 Drive reply translation from authorized assistant events before display
-compaction. Catch up from the live tail independently of scrolling. On
+compaction. Catch up from the live tail independently of scrolling, then
+use remaining slots in the bounded scan for older prose on the open page.
+Queue distinct manual refreshes while busy and revalidate the original
+message on the open page before dispatch. Use the same Markdown paragraph
+boundaries before and after a translation arrives. Keep tables intact. On
 desktop, retain up to four recently enabled conversations after navigation.
 Subscribe to the original host and session, verify provider and identity,
 then read one bounded tail to cover the transition. Each session coalesces
@@ -513,6 +526,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Isolate provider work presentation, avoid measuring entire
+  expanded turns and keep translation slots stable during catch-up.
+  Verify with reversed results, a busy translation queue, macOS viewport
+  tests and the private disclosure replay described in Diagnostics.
 
 - 2026-12-25. Place translation and speech controls once per completed
   turn to avoid repeating them below each progress update. Test nested

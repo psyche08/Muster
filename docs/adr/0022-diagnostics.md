@@ -41,6 +41,13 @@ replaces".
 
 ### 2. Local logs
 
+- macOS reports settled transcript layout faults through unified logging.
+  Rate-limit the category to one warning per controller per ten seconds.
+  Record only the fault category, counts and viewport height. Layout
+  reconciliation works independently of logging. A private test replay
+  requires an explicitly supplied local fixture. No transcript or screen
+  capture goes into the diagnostic log or uploader.
+
 - musterd writes `musterd.log` and the macOS app writes `app.log`, both in
   `muster_paths::log_dir()`: `~/Library/Logs/Muster` on macOS, or
   `$MUSTER_DIR` when set, so a development app logs beside its development
@@ -342,6 +349,10 @@ by [docs/RELEASES.md](../RELEASES.md), is the source of the release
 prerequisites in §5.
 
 ## Amendments
+
+- 2026-12-25. Diagnose empty, detached, overlapping and displaced
+  conversation rows locally. Verify with a hidden-host regression test
+  and a private offline transcript replay.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.

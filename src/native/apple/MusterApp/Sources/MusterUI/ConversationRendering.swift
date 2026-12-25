@@ -47,7 +47,7 @@ enum MessagePartDisplay: Equatable {
     /// Whether a message is drawn part by part. Raw text is always the whole
     /// message source; bilingual paragraphs keep their individual translations.
     static func usesParts(_ parts: [Muster_App_MessagePart], rendering: ConversationRendering) -> Bool {
-        rendering == .rendered && parts.contains { $0.kind != "markdown" || !$0.chinese.isEmpty }
+        rendering == .rendered && (parts.count > 1 || parts.contains { $0.kind != "markdown" || !$0.chinese.isEmpty })
     }
 }
 

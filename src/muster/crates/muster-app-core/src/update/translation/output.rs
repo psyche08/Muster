@@ -9,6 +9,9 @@ const TAIL: usize = 16;
 pub(super) struct Live {
     pub(super) session: String,
     queued: VecDeque<(String, String)>,
+    // A click while the automatic queue is busy must survive to the next
+    // slot. Resolve the ID against the open page again before dispatch.
+    requested: VecDeque<String>,
     follow: Option<DropGuard>,
     scanned: Option<u64>,
 }
@@ -30,6 +33,18 @@ fn recent(messages: &[v1::AgentMessage]) -> impl Iterator<Item = &v1::AgentMessa
 }
 
 impl Session {
+    pub(super) fn request_refresh(&mut self, message: &str) {
+        self.live.queued.retain(|(id, _)| id != message);
+        if !self.live.requested.iter().any(|id| id == message) {
+            self.live.requested.push_back(message.to_owned());
+        }
+    }
+
+    pub(super) fn dequeue(&mut self, message: &str) {
+        self.live.queued.retain(|(id, _)| id != message);
+        self.live.requested.retain(|id| id != message);
+    }
+
     fn enqueue(&mut self, message: &str, source: &str) {
         if let Some(active) = &self.active
             && active.message == message
@@ -41,10 +56,11 @@ impl Session {
                 active.stale.cancel();
             }
         }
-        if self
-            .rows
-            .iter()
-            .any(|r| r.id == message && r.pair.source == source)
+        if self.live.requested.iter().any(|id| id == message)
+            || self
+                .rows
+                .iter()
+                .any(|r| r.id == message && r.pair.source == source)
             || self
                 .live
                 .queued
@@ -136,9 +152,34 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
                 .translation
                 .session(current_id.as_ref().unwrap(), &host);
             s.live.session.clone_from(&chat.session.id);
-            // Catch up after opening/reconnecting, independent of the viewport.
+            // Prioritize the live turn even while browsing. A later prompt
+            // must not mask earlier answers on the newly opened page.
             if chat.content_revision == 0 || s.live.scanned != Some(chat.content_revision) {
-                for m in recent(&chat.messages) {
+                let live = recent(&chat.messages);
+                // Completed history can hold an outline stub in place of the
+                // actual messages. Include already loaded prose, without
+                // fetching any additional work for the translator.
+                let page = chat.visible_messages().iter().rev().flat_map(|m| {
+                    let records = match chat.work.get(&m.id) {
+                        Some(crate::state::Work::Loaded { records, .. })
+                            if m.kind == muster_proto::outline::KIND =>
+                        {
+                            records.as_slice()
+                        }
+                        _ => std::slice::from_ref(m),
+                    };
+                    records.iter().rev().filter(|m| prose(m))
+                });
+                let mut seen = std::collections::HashSet::new();
+                for m in live.chain(page).filter(|m| seen.insert(&m.id)).take(TAIL) {
+                    // Catch-up must never evict a live event waiting for its
+                    // first RPC. Still update snapshots already in the queue.
+                    if s.live.queued.len() == TAIL
+                        && !s.live.queued.iter().any(|(id, _)| id == &m.id)
+                        && !s.active.as_ref().is_some_and(|a| a.message == m.id)
+                    {
+                        continue;
+                    }
                     s.enqueue(&m.id, &m.text);
                 }
                 s.live.scanned = Some(chat.content_revision);
@@ -162,6 +203,7 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
             s.live.follow = None;
         } else {
             followed += 1;
+            s.live.requested.clear();
             s.live.scanned = None;
             if s.active.as_ref().is_some_and(|a| a.manual) {
                 s.active = None;
@@ -170,7 +212,7 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
                 s.live.follow = Some(follow(ctx, &state.self_id, s));
             }
         }
-        if s.active.is_none() && !s.live.queued.is_empty() {
+        if s.active.is_none() && (!s.live.queued.is_empty() || !s.live.requested.is_empty()) {
             ready.push((s.host.clone(), s.id.clone()));
         }
     }
@@ -178,14 +220,27 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
         if host.busy(state) || !host.services(state).is_some_and(|route| route.translation) {
             continue;
         }
-        if let Some((message, text)) = state
+        if let Some(session) = state
             .translation
             .sessions
             .iter_mut()
             .find(|s| s.id == id && s.host == host)
-            .and_then(|s| s.live.queued.pop_front())
         {
-            dispatch_output(state, ctx, id, message, text, false);
+            let mut manual = None;
+            while let Some(message) = session.live.requested.pop_front() {
+                if let Some(m) = state.chat.as_ref().and_then(|chat| {
+                    chat.visible_messages()
+                        .iter()
+                        .find(|m| m.id == message && prose(m))
+                }) {
+                    manual = Some((message, m.text.clone()));
+                    break;
+                }
+            }
+            let refresh = manual.is_some();
+            if let Some((message, text)) = manual.or_else(|| session.live.queued.pop_front()) {
+                dispatch_output(state, ctx, id, message, text, refresh);
+            }
         }
     }
 }

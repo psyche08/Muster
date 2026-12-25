@@ -1,6 +1,7 @@
 #if os(macOS)
 import SwiftUI
 import AppKit
+import OSLog
 import MusterCore
 
 struct RecycledConversation: NSViewControllerRepresentable {
@@ -23,6 +24,7 @@ struct RecycledConversation: NSViewControllerRepresentable {
     func updateNSViewController(_ controller: MacConversationController, context: Context) {
         var environment = self.environment
         environment.transcriptDisclosures = controller.disclosures
+        controller.stepEnvironment = environment
         let binding = $atLatest
         controller.onLatest = { if binding.wrappedValue != $0 { binding.wrappedValue = $0 } }
         controller.onEarlier = loadEarlier
@@ -36,7 +38,7 @@ struct RecycledConversation: NSViewControllerRepresentable {
 }
 
 final class MacConversationController: NSViewController {
-    enum Row: Hashable { case header, block(String), interactions }
+    enum Row: Hashable { case header, block(String), step(String, String), interactions }
     struct Anchor { let row: Row; let offset: CGFloat }
     let disclosures = TranscriptDisclosures()
     let interactionHost = TranscriptHostingView(rootView: AnyView(EmptyView()))
@@ -44,6 +46,9 @@ final class MacConversationController: NSViewController {
     private(set) var scroll: MacConversationScrollView!
     private var source: NSCollectionViewDiffableDataSource<Int, Row>!
     private var blocks: [String: Muster_App_ChatBlock] = [:]
+    private var steps: [Row: Muster_App_ChatBlock] = [:]
+    var stepEnvironment: EnvironmentValues?
+    func path(for row: Row) -> IndexPath? { source.indexPath(for: row) }
     private var header = AnyView(EmptyView())
     private var content: ((Muster_App_ChatBlock) -> AnyView)?
     private var previousChat: Muster_App_ChatView?
@@ -65,10 +70,23 @@ final class MacConversationController: NSViewController {
     private var reconcilingProjection = false
     private var historyTrigger = HistoryScrollTrigger()
     private var scrollObservers: [NSObjectProtocol] = []
+    private static let log = Logger(subsystem: "dev.linsheng.muster", category: "TranscriptLayout")
+    private var probing = false
+    private var probeAfter: TimeInterval = 0
+    private var recovering = false
+    private var lastWarning = -Double.infinity
+    private(set) var recoveryCount = 0
     var onLatest: ((Bool) -> Void)?
     var onEarlier: (() -> Void)?
 
     override func loadView() {
+        disclosures.stepLayoutChanged = { [weak self] group in
+            guard let self, let chat = self.previousChat, let content = self.content else { return }
+            self.update(chat: chat, showsInteractions: self.source.indexPath(for: .interactions) != nil,
+                spacing: self.spacing, columnWidth: self.columnWidth, appearance: self.appearance,
+                jump: self.lastJump, hold: self.lastHold, header: self.header,
+                interactions: AnyView(EmptyView()), toggledGroup: group, content: content)
+        }
         let layout = NSCollectionViewCompositionalLayout { [weak self] _, environment in
             let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(100))
             let section = NSCollectionLayoutSection(group: .vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)]))
@@ -105,6 +123,9 @@ final class MacConversationController: NSViewController {
         // bursts are owned by the scroll view to avoid duplicate gesture starts.
         let center = NotificationCenter.default
         scrollObservers = [
+            center.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in
+                self?.scheduleProbe()
+            },
             center.addObserver(forName: NSScrollView.willStartLiveScrollNotification, object: scroll, queue: .main) { [weak self] _ in
                 guard let self, !self.scroll.wheelActive else { return }; self.collection.beginScrolling()
             },
@@ -113,6 +134,71 @@ final class MacConversationController: NSViewController {
                 guard let self, !self.scroll.wheelActive else { return }; self.collection.endScrolling()
             }
         ]
+        scroll.contentView.postsBoundsChangedNotifications = true
+    }
+
+    /// Check only the settled viewport. No text, window titles, IDs, images or
+    /// provider data go into unified logging. A transient diff is not a fault.
+    enum LayoutFault: String { case empty, unmounted, displaced, overlapping }
+    func layoutFault() -> LayoutFault? {
+        guard !blocks.isEmpty, scroll.window != nil, !scroll.isHiddenOrHasHiddenAncestor,
+              let layout = collection.collectionViewLayout else { return nil }
+        let rect = scroll.contentView.bounds
+        guard rect.height > 40, rect.width > 40, rect.minY >= 0 else { return nil }
+        let placed = layout.layoutAttributesForElements(in: rect.insetBy(dx: 0, dy: 2))
+            .filter { $0.representedElementCategory == .item && $0.frame.intersects(rect) }
+            .sorted { $0.frame.minY < $1.frame.minY }
+        if placed.isEmpty { return .empty }
+        var bottom = -CGFloat.infinity
+        for a in placed {
+            if a.frame.minY < bottom - 2 { return .overlapping }
+            bottom = a.frame.maxY
+            guard let path = a.indexPath, let item = collection.item(at: path),
+                  item.view.superview === collection, !item.view.isHidden, item.view.alphaValue > 0.5,
+                  let host = item.view.subviews.first, !host.isHidden, host.frame.width > 0
+            else { return .unmounted }
+            if abs(item.view.frame.minY - a.frame.minY) > 2 || abs(item.view.frame.height - a.frame.height) > 2 {
+                return .displaced
+            }
+        }
+        return nil
+    }
+
+    private func scheduleProbe() {
+        guard !blocks.isEmpty else { return }
+        probeAfter = ProcessInfo.processInfo.systemUptime + 0.09
+        armProbe()
+    }
+
+    private func armProbe() {
+        guard !probing else { return }
+        probing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self else { return }
+            self.probing = false
+            if ProcessInfo.processInfo.systemUptime < self.probeAfter || self.scheduled {
+                self.armProbe()
+                return
+            }
+            guard !self.collection.scrolling, !self.updating, !self.settling else { return }
+            guard let fault = self.layoutFault() else { self.recovering = false; return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - self.lastWarning > 10 {
+                self.lastWarning = now
+                let count = self.collection.numberOfItems(inSection: 0)
+                let visible = self.collection.indexPathsForVisibleItems().count
+                let height = Int(self.scroll.contentView.bounds.height)
+                Self.log.warning("fault=\(fault.rawValue, privacy: .public) rows=\(count) visible=\(visible) viewportHeight=\(height)")
+            }
+            guard !self.recovering else { return }
+            self.recovering = true
+            self.recoveryCount += 1
+            // Re-establish geometry at this offset. Keep the diffable snapshot,
+            // retained forms and disclosure choices. No history request.
+            self.collection.collectionViewLayout?.invalidateLayout()
+            if fault == .empty || fault == .unmounted { self.collection.reloadData() }
+            self.settleViewport()
+        }
     }
 
     private func configure(_ item: MacConversationItem, for row: Row) {
@@ -124,9 +210,19 @@ final class MacConversationController: NSViewController {
             case .block(let id):
                 guard let block = blocks[id], let content = self.content else { return }
                 rendered = content(block)
+            case .step(let parent, _):
+                guard let step = steps[row] else { return }
+                let item = WorkStep(child: step)
+                    .environment(\.transcriptDisclosurePath, [parent])
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let environment = stepEnvironment {
+                    rendered = AnyView(item.transcriptRowEnvironment(environment))
+                } else { rendered = AnyView(item) }
             case .interactions: return
             }
-            item.render(AnyView(rendered.id(row).environment(\.transcriptDisclosures, disclosures).padding(.bottom, spacing)))
+            item.render(AnyView(rendered.id(row).environment(\.transcriptDisclosures, disclosures)
+                .padding(.bottom, steps[row] == nil ? spacing : 12)))
         }
     }
 
@@ -144,19 +240,43 @@ final class MacConversationController: NSViewController {
 
     func update(chat: Muster_App_ChatView, showsInteractions: Bool, spacing: CGFloat, columnWidth: CGFloat,
                 appearance: String, jump: Int, hold: Int = 0, header: AnyView, interactions: AnyView,
-                content: @escaping (Muster_App_ChatBlock) -> AnyView) {
+                toggledGroup: String? = nil, content: @escaping (Muster_App_ChatBlock) -> AnyView) {
         _ = view
         if hold != lastHold { following = false; lastHold = hold; captureAnchor() }
         // Captured before applying a new projection. Only an active gesture
         // owns its own anchors; otherwise earlier geometry work may have moved
         // the reader since, and stale offsets would restore the wrong place.
         if !following && (anchors.isEmpty || !collection.scrolling) { captureAnchor() }
+        // Opening hundreds of steps must keep the clicked header on screen.
+        // A following sibling would move by the full inserted height.
+        if let id = toggledGroup, let path = source.indexPath(for: .block(id)),
+           let frame = collection.layoutAttributesForItem(at: path)?.frame,
+           frame.intersects(scroll.contentView.bounds) {
+            following = false
+            anchors = [Anchor(row: .block(id), offset: max(0, frame.minY - scroll.contentView.bounds.minY))]
+        }
         let restyle = self.appearance != appearance || self.columnWidth != columnWidth
         self.appearance = appearance; self.columnWidth = columnWidth; self.spacing = spacing
         self.header = header; self.content = content
         let old = blocks
         blocks = Dictionary(chat.timeline.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        let rows: [Row] = [.header] + chat.timeline.map { .block($0.id) } + (showsInteractions && !chat.interactions.isEmpty ? [.interactions] : [])
+        let oldSteps = steps
+        steps = [:]
+        var rows: [Row] = [.header]
+        for b in chat.timeline {
+            rows.append(.block(b.id))
+            guard b.kind == "working", disclosures.recyclesSteps(b.children.count) else { continue }
+            let choice = disclosures.choice([b.id, b.completed ? "worked" : "working", b.id])
+            choice.changed = { [weak disclosures, id = b.id] in disclosures?.stepLayoutChanged?(id) }
+            if choice.override ?? b.defaultExpanded {
+                for step in b.children {
+                    let row = Row.step(b.id, step.id)
+                    steps[row] = step
+                    rows.append(row)
+                }
+            }
+        }
+        if showsInteractions && !chat.interactions.isEmpty { rows.append(.interactions) }
         let previousRows = source.snapshot().itemIdentifiers
         let changed = rows.filter { row in
             switch row {
@@ -168,6 +288,7 @@ final class MacConversationController: NSViewController {
                     previousChat?.responseError != chat.responseError ||
                     previousChat?.responseUnknown != chat.responseUnknown)
                 return restyle || old[id] != blocks[id] || formChanged
+            case .step: return restyle || oldSteps[row] != steps[row]
             case .interactions: return false
             }
         }
@@ -213,7 +334,12 @@ final class MacConversationController: NSViewController {
         let visible = collection.indexPathsForVisibleItems().sorted().filter {
             (collection.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > top
         }
-        let messages = visible.filter { if case .block = source.itemIdentifier(for: $0) { return true }; return false }
+        let messages = visible.filter {
+            switch source.itemIdentifier(for: $0) {
+            case .block, .step: return true
+            default: return false
+            }
+        }
         let candidates = messages.isEmpty ? visible : messages
         // A row that starts above the viewport keeps its origin when its own
         // height changes, so pinning it pushes everything the reader can see
@@ -250,7 +376,7 @@ final class MacConversationController: NSViewController {
             settling = false
             anchoredOffset = scroll.contentView.bounds.minY
             if changedGeometry && settlePass < 6 { settlePass += 1; scheduleSettle() }
-            else { settlePass = 0; reconcilingProjection = false }
+            else { settlePass = 0; reconcilingProjection = false; scheduleProbe() }
         }
         // The viewport also moves in ways no callback reports: keyboard
         // scrolling, Accessibility, scroll-to-visible. Any offset this
@@ -290,7 +416,11 @@ final class MacConversationController: NSViewController {
     }
     private func userScrolled(began: Bool, ended: Bool) {
         guard !updating, !settling else { return }
-        if began { historyTrigger.beginGesture(); following = false; anchors = [] }
+        if began {
+            historyTrigger.beginGesture(); following = false; anchors = []
+            // A fresh gesture supersedes the previous disclosure's geometry.
+            reconcilingProjection = false
+        }
         // Estimated rows self-size over the passes that follow a geometry
         // transaction. Adopting that intermediate state loses the reader's row.
         if !reconcilingProjection || anchors.isEmpty { captureAnchor() }
@@ -396,8 +526,14 @@ final class MacConversationItem: NSCollectionViewItem {
             guard let collection = self.collectionView,
                   let path = collection.indexPath(for: self),
                   let attributes = collection.layoutAttributesForItem(at: path),
-                  abs(self.measuredHeight(width: attributes.size.width) - attributes.size.height) > 0.5 else { return }
-            collection.collectionViewLayout?.invalidateLayout()
+                  let layout = collection.collectionViewLayout else { return }
+            let preferred = self.preferredLayoutAttributesFitting(attributes)
+            guard abs(preferred.size.height - attributes.size.height) > 0.5 else { return }
+            // Invalidating the entire layout for every arriving translation
+            // discards neighboring measurements and resurrects 100pt estimates.
+            let change = layout.invalidationContext(forPreferredLayoutAttributes: preferred,
+                                                    withOriginalAttributes: attributes)
+            layout.invalidateLayout(with: change)
         }
     }
     override func prepareForReuse() { super.prepareForReuse(); detach(); host?.setContent(AnyView(EmptyView())) }

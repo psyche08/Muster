@@ -269,6 +269,19 @@ pub(super) fn pair(parts: &mut Vec<MessagePart>, chinese: &str) {
                 }
                 continue;
             }
+            // A pipe table must reach the Markdown renderer as a unit.
+            // The header, delimiter and cells are all protected together.
+            let pipe = raw.trim().starts_with('|') && raw.trim().ends_with('|');
+            if pipe {
+                if !paragraph.text.is_empty() && !paragraph.text.trim_start().starts_with('|') {
+                    result.push(std::mem::replace(&mut paragraph, markdown()));
+                }
+                paragraph.text.push_str(raw);
+                continue;
+            }
+            if paragraph.text.trim_start().starts_with('|') {
+                result.push(std::mem::replace(&mut paragraph, markdown()));
+            }
             let separate = protected.skip(raw)
                 || [
                     "# ", "## ", "### ", "#### ", "##### ", "###### ", "- ", "* ", "+ ",
@@ -361,6 +374,28 @@ mod tests {
         assert_eq!(restore(&english, &masked_draft, false).unwrap(), source);
         let (short, _) = output.rsplit_once('\n').unwrap();
         assert!(restore(&source, short, true).is_none());
+    }
+
+    #[test]
+    fn pending_paragraphs_keep_their_table_and_slots_when_translation_arrives() {
+        let text = "First paragraph.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast line.";
+        let message = AgentMessage {
+            text: text.into(),
+            ..Default::default()
+        };
+        let mut pending = muster_terminal::commands::parts(&message, false);
+        let mut translated = pending.clone();
+        pair(&mut pending, "");
+        pair(
+            &mut translated,
+            &restore(text, "第一段。\n最后一行。", false).unwrap(),
+        );
+        assert_eq!(pending.len(), 3);
+        assert_eq!(pending[1].text.lines().count(), 4);
+        assert_eq!(translated[2].chinese, "最后一行。");
+        for (a, b) in pending.iter().zip(&translated) {
+            assert_eq!(a.text, b.text);
+        }
     }
 
     #[test]

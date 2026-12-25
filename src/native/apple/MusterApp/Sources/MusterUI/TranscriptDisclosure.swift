@@ -5,8 +5,12 @@ import Observation
 /// Only rendering choices live here. Rust still owns the timeline and defaults.
 final class TranscriptDisclosures {
     @Observable final class Choice {
-        var override: Bool?
+        @ObservationIgnored var changed: (() -> Void)?
+        var override: Bool? { didSet { if oldValue != override { changed?() } } }
     }
+    // The macOS collection can mount long, expanded groups one step at a time.
+    var stepLayoutChanged: ((String) -> Void)?
+    func recyclesSteps(_ count: Int) -> Bool { stepLayoutChanged != nil && count > 12 }
     private var choices: [[String]: Choice] = [:]
 
     func choice(_ key: [String]) -> Choice {

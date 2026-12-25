@@ -694,10 +694,14 @@ fn dispatch_output(
         None if refresh => state.translation.session(&id, &host),
         None => return,
     };
-    if session.active.is_some() {
+    if let Some(active) = &session.active {
+        if refresh && (active.message != message || active.source != source) {
+            session.request_refresh(&message);
+        }
         return;
     }
     if refresh {
+        session.dequeue(&message);
         session
             .rows
             .retain(|row| row.id != message || row.error.is_empty());
@@ -1007,17 +1011,18 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
             if !prose(m) {
                 continue;
             }
-            if let Some(row) = session.and_then(|s| {
+            let row = session.and_then(|s| {
                 s.rows
                     .iter()
                     .find(|r| r.id == m.id && m.text.starts_with(&r.pair.source))
-            }) {
-                if !row.pair.chinese.is_empty() && row.pair.chinese != row.pair.source {
-                    prose::pair(&mut block.parts, &row.pair.chinese);
-                }
-                if row.pair.source == m.text {
-                    block.translation_error = row.error.clone();
-                }
+            });
+            // Keep original paragraph boundaries stable across arrival,
+            // failure and retry. Never rebuild the source from translated text.
+            if session.is_some() && (row.is_some() || needs_chinese(&m.text)) {
+                prose::pair(&mut block.parts, row.map_or("", |r| &r.pair.chinese));
+            }
+            if let Some(row) = row.filter(|r| r.pair.source == m.text) {
+                block.translation_error = row.error.clone();
             }
         }
     }
@@ -1784,6 +1789,109 @@ mod tests {
         assert_eq!(state.translation.sessions[0].rows[0].id, "live");
         output::remove(&mut state, &device, &[target]);
         assert!(state.translation.sessions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn earlier_answers_catch_up_and_a_manual_refresh_survives_a_busy_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        let record = |id: &str, role: &str| v1::AgentMessage {
+            id: id.into(),
+            role: role.into(),
+            kind: "text".into(),
+            text: format!("{id} paragraph.\n\nNext paragraph."),
+            ..Default::default()
+        };
+        chat.messages = vec![
+            record("one", "assistant"),
+            record("prompt", "user"),
+            record("two", "assistant"),
+            record("again", "user"),
+            record("latest", "assistant"),
+        ];
+        let request = app::TranslationAction {
+            device: chat.device.clone(),
+            session: chat.session.id.clone(),
+            message_id: "one".into(),
+            action: app::translation_action::Action::Retry as i32,
+            ..Default::default()
+        };
+        let session = identity(chat);
+        observe(&mut state, &ctx);
+        let first = state.translation.sessions[0].active.as_ref().unwrap();
+        assert_eq!(first.message, "latest");
+        let token = first.token.clone();
+        action(&mut state, &ctx, request.clone());
+        action(&mut state, &ctx, request);
+        finish(
+            &mut state,
+            &ctx,
+            Job::Output {
+                session: session.clone(),
+                token,
+            },
+            answer(),
+        );
+        observe(&mut state, &ctx);
+        let next = state.translation.sessions[0].active.as_ref().unwrap();
+        assert!(next.manual);
+        assert_eq!(next.message, "one");
+        let token = next.token.clone();
+        finish(&mut state, &ctx, Job::Output { session, token }, answer());
+        observe(&mut state, &ctx);
+        let last = state.translation.sessions[0].active.as_ref().unwrap();
+        assert_eq!(last.message, "two");
+        assert!(!last.manual);
+    }
+
+    #[tokio::test]
+    async fn loaded_work_catches_up_only_displayable_prose() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.messages = vec![v1::AgentMessage {
+            id: "work".into(),
+            kind: muster_proto::outline::KIND.into(),
+            ..Default::default()
+        }];
+        let text = v1::AgentMessage {
+            id: "prose".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            text: "Checking a module.".into(),
+            ..Default::default()
+        };
+        chat.work.insert(
+            "work".into(),
+            crate::state::Work::Loaded {
+                records: vec![
+                    text.clone(),
+                    v1::AgentMessage {
+                        id: "thinking".into(),
+                        phase: "reasoning".into(),
+                        ..text.clone()
+                    },
+                    v1::AgentMessage {
+                        id: "command".into(),
+                        kind: "tool_call".into(),
+                        ..text
+                    },
+                ],
+                omitted: 0,
+            },
+        );
+        observe(&mut state, &ctx);
+        assert_eq!(
+            state.translation.sessions[0]
+                .active
+                .as_ref()
+                .unwrap()
+                .message,
+            "prose"
+        );
     }
 
     #[tokio::test]

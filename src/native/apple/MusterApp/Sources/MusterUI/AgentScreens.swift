@@ -933,6 +933,7 @@ extension EnvironmentValues {
 
 struct WorkingGroup: View {
     let block: Muster_App_ChatBlock
+    @Environment(\.transcriptDisclosures) private var store
     @Environment(\.conversationStyle) private var style
     // Not private: a plain private stored property makes the synthesized
     // memberwise initializer private and unusable from other types.
@@ -1038,13 +1039,20 @@ struct WorkingGroup: View {
     }
 
     @ViewBuilder private var rows: some View {
-        ForEach(block.children, id: \.id) { child in
-            if child.kind == "activity" { ActivityGroup(block: child) }
-            else if child.kind == "reasoning" { ReasoningRow(block: child) }
-            else if child.kind == "notice" { Text(child.title).chatFont(.caption).foregroundStyle(.secondary) }
-            else { TranslatedMessage(block: child) }
+        if store?.recyclesSteps(block.children.count) != true {
+            ForEach(block.children, id: \.id) { WorkStep(child: $0) }
         }
         WorkDetails(block: block)
+    }
+}
+
+struct WorkStep: View {
+    let child: Muster_App_ChatBlock
+    var body: some View {
+        if child.kind == "activity" { ActivityGroup(block: child) }
+        else if child.kind == "reasoning" { ReasoningRow(block: child) }
+        else if child.kind == "notice" { Text(child.title).chatFont(.caption).foregroundStyle(.secondary) }
+        else { TranslatedMessage(block: child) }
     }
 }
 
@@ -1319,7 +1327,7 @@ struct MessageBubble: View, Equatable {
                         })
                     }
                 }
-                if MessagePartDisplay.usesParts(parts, rendering: rendering) {
+                if (!isUser && rendering == .rendered && !parts.isEmpty) || MessagePartDisplay.usesParts(parts, rendering: rendering) {
                     ConversationText(text: message.text, parts: parts, isUser: isUser)
                 } else if isUser {
                     Text(message.text).chatFont(style.body)
