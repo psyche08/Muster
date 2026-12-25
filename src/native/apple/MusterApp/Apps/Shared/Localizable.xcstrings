@@ -1,6 +1,134 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        }
+      }
+    },
+    "AX Agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX Agent（辅助功能）"
+          }
+        }
+      }
+    },
+    "Custom endpoint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom endpoint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义端点"
+          }
+        }
+      }
+    },
+    "Save gateway settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save gateway settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存网关设置"
+          }
+        }
+      }
+    },
+    "Clear gateways" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear gateways"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除网关"
+          }
+        }
+      }
+    },
+    "Save endpoint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save endpoint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存端点"
+          }
+        }
+      }
+    },
+    "Test connection checks the saved custom endpoint." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test connection checks the saved custom endpoint."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接测试仅检查已保存的自定义端点。"
+          }
+        }
+      }
+    },
+    "Save gateway settings to use this selection for new AX sessions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save gateway settings to use this selection for new AX sessions."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存网关设置后，新建的 AX 会话将使用所选配置。"
+          }
+        }
+      }
+    },
     "Merge messages" : {
       "localizations" : {
         "en" : {
@@ -193,18 +321,18 @@
         }
       }
     },
-    "This conversation uses the host’s ASR gateway. Manage it in Settings → LLM API on the host." : {
+    "This conversation uses the host’s ASR gateway. Manage it in Settings → Agent on the host." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This conversation uses the host’s ASR gateway. Manage it in Settings → LLM API on the host."
+            "value" : "This conversation uses the host’s ASR gateway. Manage it in Settings → Agent on the host."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此会话使用主机的 ASR 网关。可在主机的“设置 → LLM API”中管理。"
+            "value" : "此会话使用主机的 ASR 网关。可在主机的“设置 → Agent”中管理。"
           }
         }
       }
@@ -529,18 +657,18 @@
         }
       }
     },
-    "Choose the translation gateway and model on the host computer in Settings → LLM API." : {
+    "Choose the translation gateway and model on the host computer in Settings → Agent." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose the translation gateway and model on the host computer in Settings → LLM API."
+            "value" : "Choose the translation gateway and model on the host computer in Settings → Agent."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在被控电脑的“设置 → LLM API”中选择翻译网关和模型。"
+            "value" : "请在被控电脑的“设置 → Agent”中选择翻译网关和模型。"
           }
         }
       }
@@ -689,22 +817,6 @@
         }
       }
     },
-    "An AX gateway selected in LLM API overrides this endpoint for new sessions. Test connection checks this endpoint only." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An AX gateway selected in LLM API overrides this endpoint for new sessions. Test connection checks this endpoint only."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 LLM API 设置里选择 AX 网关后，新会话将使用该网关。此处的连接测试只检查本页配置的地址。"
-          }
-        }
-      }
-    },
     "Translating before sending…" : {
       "localizations" : {
         "en" : {
@@ -752,9 +864,6 @@
           }
         }
       }
-    },
-    "LLM API" : {
-      "shouldTranslate" : false
     },
     "API gateways" : {
       "localizations" : {
@@ -1831,22 +1940,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按 API 价格折算的费用，并非订阅账单。价格快照：%@"
-          }
-        }
-      }
-    },
-    "AX agent" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AX agent"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AX agent（辅助功能）"
           }
         }
       }

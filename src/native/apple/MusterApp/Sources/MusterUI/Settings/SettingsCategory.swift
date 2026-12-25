@@ -8,8 +8,7 @@ import SwiftUI
 enum SettingsCategory: CaseIterable, Hashable {
     case general
     case appearance
-    case llmApi
-    case axAgent
+    case agent
     case members
     case sharing
     case device
@@ -23,8 +22,7 @@ enum SettingsCategory: CaseIterable, Hashable {
         switch self {
         case .general: .general
         case .appearance: .appearance
-        case .llmApi: .llmApi
-        case .axAgent: .axAgent
+        case .agent: .llmApi
         case .members: .members
         case .sharing: .access
         case .device: .thisDevice
@@ -38,6 +36,8 @@ enum SettingsCategory: CaseIterable, Hashable {
     /// The category of a section; nil for no choice (UNSPECIFIED) and for a
     /// value this build does not know.
     init?(section: Muster_App_SettingsSection) {
+        // Older cores can still target the former AX page.
+        if section == .axAgent { self = .agent; return }
         guard let category = Self.allCases.first(where: { $0.section == section }) else { return nil }
         self = category
     }
@@ -46,8 +46,7 @@ enum SettingsCategory: CaseIterable, Hashable {
         switch self {
         case .general: String(localized: "General")
         case .appearance: String(localized: "Appearance")
-        case .llmApi: String(localized: "LLM API")
-        case .axAgent: String(localized: "AX agent")
+        case .agent: String(localized: "Agent")
         case .members: String(localized: "Member permissions")
         case .sharing: String(localized: "Access to this device")
         case .device: String(localized: "This device")
@@ -62,8 +61,7 @@ enum SettingsCategory: CaseIterable, Hashable {
         switch self {
         case .general: "gearshape.fill"
         case .appearance: "paintpalette.fill"
-        case .llmApi: "cpu.fill"
-        case .axAgent: "accessibility"
+        case .agent: "cpu.fill"
         case .members: "person.2.fill"
         case .sharing: "lock.shield.fill"
         case .device: "desktopcomputer"
@@ -78,8 +76,7 @@ enum SettingsCategory: CaseIterable, Hashable {
         switch self {
         case .general: .gray
         case .appearance: .indigo
-        case .llmApi: .teal
-        case .axAgent: .blue
+        case .agent: .teal
         case .members: .blue
         case .sharing: .green
         case .device: .orange
@@ -93,12 +90,11 @@ enum SettingsCategory: CaseIterable, Hashable {
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
-            case .llmApi: vm.gateway.supported
+            case .agent: !vm.embedded && (vm.gateway.supported || AxAgentSettings.shows(vm))
             case .sharing: vm.localDeviceHasServices
             case .sharedMacs: vm.desk.supported
             case .appearance: vm.hasWorkDisplay
             case .displays: vm.monitors.supported
-            case .axAgent: AxAgentSettings.shows(vm)
             case .integrations: vm.multica.supported && !vm.embedded
             case .fileProtection: FileProtectionSettings.shows(vm)
             case .general, .members, .device: true

@@ -548,7 +548,7 @@ or a different session. After possible delivery only evidence is checked.
 A diagnostic records the stage, decision and outcome without window content.
 Background observation is read-only and rate limited.
 
-**Settings → AX agent → Include window image on AX errors** defaults off.
+**Settings → Agent → Include window image on AX errors** defaults off.
 With existing Screen Recording access, a foreground failure can send one
 JPEG of the signed provider window to the configured AX gateway. This
 includes visible conversation content. Require one matching visible window,

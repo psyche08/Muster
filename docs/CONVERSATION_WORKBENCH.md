@@ -219,14 +219,17 @@ independently.
 
 ### LLM API gateways
 
-In Settings → LLM API on the Mac hosting the session, add named API roots and keys
+In Settings → Agent on the Mac hosting the session, add named API roots and keys
 under API gateways. Expand a profile to edit it. Choose routes and models
 independently for AX, translation, voice input (ASR) and read aloud (TTS).
-The translation section also holds the glossary. Save applies the form.
+The translation section also holds the glossary. Save gateway settings applies the form.
 The voice service picker lists the device recognizer, standalone presets
 and named gateways. A local voice edit saves before any gateway switch.
 If a gateway save fails, check the separate voice status before retrying.
-Default AX keeps the existing endpoint. Default translation is off.
+For AX choose Custom endpoint to use the standalone connection. Save endpoint
+updates that connection independently. Test connection probes its saved URL.
+Save gateway settings activates a route change for new sessions.
+Default translation is off.
 Read aloud uses system voices on Mac, iPhone and iPad unless the host has
 a TTS route. Change all services using a profile before removing it.
 A blank key retains the saved credential
@@ -364,7 +367,7 @@ available on the Mac. Their requests use HTTPS, or HTTP to loopback,
 and carry at most 6 MiB of audio. The key is write-only and stays in the
 transcribing device's keychain. Voice settings are local only, so a remote
 member can neither read them nor spend the key. The transcript is appended
-to the draft of the chat that recorded it. Use Settings › LLM API › Voice input (ASR)
+to the draft of the chat that recorded it. Use Settings › Agent › Voice input (ASR)
 on Mac or Settings › General › Voice input (ASR) on iPhone and iPad.
 
 ## Command workbench

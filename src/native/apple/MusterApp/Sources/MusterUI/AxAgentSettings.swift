@@ -1,4 +1,4 @@
-// Settings › AX agent (archived ADR 0534 D5).
+// Settings › Agent › AX Agent (archived ADR 0534 D5).
 #if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
@@ -115,6 +115,9 @@ struct AxAgentDraft: Equatable {
 struct AxAgentSettings: View {
     let core: MusterCore
     let status: Muster_V1_AxAgentStatus
+    let gateways: Muster_App_GatewayView
+    @Binding var config: Muster_V1_LlmConfig
+    let loaded: Bool
     @State private var draft = AxAgentDraft()
     @State private var apiKey = ""
     @State private var newApp = ""
@@ -135,60 +138,19 @@ struct AxAgentSettings: View {
 
     var body: some View {
         Section {
-            // Settings never read show no fields: their initial values
-            // would read as the defaults.
-            if readable || draft.loaded {
-                Group {
-                    TextField("API URL", text: binding(.baseURL), prompt: Text(verbatim: AxAgentDraft.defaultBaseURL))
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("ax-agent-base-url")
-                    TextField("Model", text: binding(.model), prompt: Text("Default"))
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("ax-agent-model")
-                    Picker("Authentication", selection: binding(.auth)) {
-                        Text("API key header").tag(AxAgentDraft.apiKeyHeader)
-                        Text("Bearer token").tag(AxAgentDraft.bearer)
-                    }
-                    .accessibilityIdentifier("ax-agent-auth")
-                    SecureField("API Key", text: $apiKey,
-                                prompt: status.keyStored ? Text("Saved; leave empty to keep") : Text("Required"))
-                        .accessibilityIdentifier("ax-agent-api-key")
+            if gateways.supported && gateways.hasConfig && loaded {
+                GatewayRoute(gateways: config.gateways, gateway: $config.axGateway,
+                             model: $config.axModel, fallback: status.supported ? "Custom endpoint" : "Default")
+                if !config.axGateway.isEmpty {
+                    Toggle("Use x-api-key for AX", isOn: $config.axApiKeyHeader)
                 }
-                .disabled(!readable)
-            }
-            // Gateways musterd found running on this Mac (ADR 0024 §5),
-            // other than the one in use. Settings never set up are filled
-            // in from the first one by itself.
-            if readable {
-                ForEach(status.gateways.filter { $0.baseURL != status.baseURL }, id: \.name) { gateway in
-                    HStack {
-                        Text("\(gateway.label) is running on this Mac")
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Use \(gateway.label)") { useGateway(gateway) }
-                            .disabled(status.busy)
-                            .accessibilityIdentifier("ax-agent-use-\(gateway.name)")
-                    }
+                if config.axGateway != gateways.config.axGateway {
+                    Text("Save gateway settings to use this selection for new AX sessions.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            HStack {
-                Button("Save") { save() }.disabled(status.busy || !readable)
-                    .accessibilityIdentifier("ax-agent-save")
-                Button("Test connection") { core.axAgent(.with { $0.action = .test }) }
-                    .disabled(status.busy || !status.keyStored || !readable)
-                    .accessibilityIdentifier("ax-agent-test")
-                // CLEAR_KEY also resets settings this build cannot decode
-                // (archived ADR 0534 D3), with or without a key.
-                if status.settings == .unknownForm {
-                    Button("Reset AX Agent Settings", role: .destructive) { clearKey() }
-                        .disabled(status.busy)
-                        .accessibilityIdentifier("ax-agent-reset")
-                } else if status.keyStored {
-                    Button("Delete API Key", role: .destructive) { clearKey() }
-                        .disabled(status.busy)
-                        .accessibilityIdentifier("ax-agent-clear-key")
-                }
-                if status.busy { ProgressView().controlSize(.small) }
+            if Self.showsEndpoint(status: status, gateways: gateways, draft: config, loaded: loaded) {
+                customEndpoint
             }
             if !status.message.isEmpty {
                 Text(status.message)
@@ -196,9 +158,8 @@ struct AxAgentSettings: View {
                     .accessibilityIdentifier("ax-agent-message")
             }
         } header: {
-            Text("AX agent")
+            Label("AX Agent", systemImage: "macwindow")
         } footer: {
-            Text("An AX gateway selected in LLM API overrides this endpoint for new sessions. Test connection checks this endpoint only.")
             Text("AX Agent can read and control background apps. It sends window titles, labels and field values to the selected gateway. The daemon keeps the API key in Keychain.")
         }
         .onAppear { draft.load(status) }
@@ -209,6 +170,78 @@ struct AxAgentSettings: View {
             // The typed app is on the list now: the add went through.
             if status.apps.contains(trimmed(newApp)) { newApp = "" }
         }
+        .onChange(of: config.axGateway) { _, _ in apiKey = "" }
+        if status.supported { appAccess }
+    }
+
+    // A gateway still loading its configuration must not briefly expose
+    // an unrelated URL, key editor or connection test as the active route.
+    static func showsEndpoint(status: Muster_V1_AxAgentStatus, gateways: Muster_App_GatewayView,
+                              draft: Muster_V1_LlmConfig, loaded: Bool = true) -> Bool {
+        status.supported && (!gateways.supported || (loaded && gateways.hasConfig && draft.axGateway.isEmpty))
+    }
+
+    @ViewBuilder private var customEndpoint: some View {
+        // Settings never read show no fields: their initial values
+        // would read as the defaults.
+        if readable || draft.loaded {
+            Group {
+                TextField("API URL", text: binding(.baseURL), prompt: Text(verbatim: AxAgentDraft.defaultBaseURL))
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("ax-agent-base-url")
+                TextField("Model", text: binding(.model), prompt: Text("Default"))
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("ax-agent-model")
+                Picker("Authentication", selection: binding(.auth)) {
+                    Text("API key header").tag(AxAgentDraft.apiKeyHeader)
+                    Text("Bearer token").tag(AxAgentDraft.bearer)
+                }
+                .accessibilityIdentifier("ax-agent-auth")
+                SecureField("API Key", text: $apiKey,
+                            prompt: status.keyStored ? Text("Saved; leave empty to keep") : Text("Required"))
+                    .accessibilityIdentifier("ax-agent-api-key")
+            }
+            .disabled(!readable)
+        }
+        // Gateways musterd found running on this Mac (ADR 0024 §5),
+        // other than the one in use. Settings never set up are filled
+        // in from the first one by itself.
+        if readable {
+            ForEach(status.gateways.filter { $0.baseURL != status.baseURL }, id: \.name) { gateway in
+                HStack {
+                    Text("\(gateway.label) is running on this Mac")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Use \(gateway.label)") { useGateway(gateway) }
+                        .disabled(status.busy)
+                        .accessibilityIdentifier("ax-agent-use-\(gateway.name)")
+                }
+            }
+        }
+        HStack {
+            Button("Save endpoint") { save() }.disabled(status.busy || !readable)
+                .accessibilityIdentifier("ax-agent-save")
+            Button("Test connection") { core.axAgent(.with { $0.action = .test }) }
+                .disabled(status.busy || !status.keyStored || !readable)
+                .accessibilityIdentifier("ax-agent-test")
+            // CLEAR_KEY also resets settings this build cannot decode
+            // (archived ADR 0534 D3), with or without a key.
+            if status.settings == .unknownForm {
+                Button("Reset AX Agent Settings", role: .destructive) { clearKey() }
+                    .disabled(status.busy)
+                    .accessibilityIdentifier("ax-agent-reset")
+            } else if status.keyStored {
+                Button("Delete API Key", role: .destructive) { clearKey() }
+                    .disabled(status.busy)
+                    .accessibilityIdentifier("ax-agent-clear-key")
+            }
+            if status.busy { ProgressView().controlSize(.small) }
+        }
+        Text("Test connection checks the saved custom endpoint.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var appAccess: some View {
         if status.hasRecoveryImages {
             Section {
                 Toggle("Include window image on AX errors", isOn: Binding(

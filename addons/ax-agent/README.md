@@ -42,14 +42,14 @@ else `/Applications/Muster.app/Contents/Helpers/muster`.
 
 ## Setup
 
-To use a named gateway, open Settings → General → LLM API gateway,
+To use a named gateway, open Settings → Agent → API gateways,
 add a root and key, then choose the gateway and model for AX agent.
 Choose the x-api-key option for an Anthropic key, or leave it off for
 bearer authentication. This choice takes precedence for new sessions.
-Manage allowed apps in **Settings → AX agent**. Selecting Default restores
-the standalone endpoint below.
+Manage allowed apps in **Settings → Agent**. Select **Custom endpoint** and save the gateway settings to use the
+standalone endpoint below.
 
-In Muster on the Mac, open **Settings → AX agent**. The optional window
+In Muster on the Mac, open **Settings → Agent**. The optional window
 image switch is for [native recovery](../../docs/AGENT_CONTROL_DESIGN.md#native-ax-agent-recovery)
 only. It does not provide a screenshot tool to this add-on.
 

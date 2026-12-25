@@ -13,7 +13,7 @@ struct AutoTranslationToggle: View {
                 .disabled(!status.available || status.busy)
                 .accessibilityIdentifier("auto-translation")
             if !status.available && !status.busy {
-                Text("Choose the translation gateway and model on the host computer in Settings → LLM API.")
+                Text("Choose the translation gateway and model on the host computer in Settings → Agent.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -56,6 +56,7 @@ struct GatewaySettings: View {
     let core: MusterCore
     let view: Muster_App_GatewayView
     let voice: Muster_V1_VoiceInputStatus
+    let ax: Muster_V1_AxAgentStatus
     @State private var voiceDraft = VoiceDraft()
     @State private var expanded = Set<String>()
     @State private var draft = Muster_V1_LlmConfig()
@@ -64,24 +65,28 @@ struct GatewaySettings: View {
     @State private var loadedRevision: String?
 
     var body: some View {
-        if view.supported {
-            Group {
-                profiles
+        Group {
+            if view.supported { profiles }
+            #if os(macOS)
+            AxAgentSettings(core: core, status: ax, gateways: view, config: $draft,
+                            loaded: loadedRevision == view.config.revision)
+            #endif
+            if view.supported {
                 services
                 actions
             }
-            .autocorrectionDisabled()
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
-            .onChange(of: view.config, initial: true) { _, config in
-                // Form sections can appear independently as the page scrolls.
-                guard view.hasConfig, loadedRevision != config.revision else { return }
-                loadedRevision = config.revision
-                draft = config
-                keys = [:]
-                expanded.formIntersection(config.gateways.map(\.id))
-            }
+        }
+        .autocorrectionDisabled()
+        #if os(iOS)
+        .textInputAutocapitalization(.never)
+        #endif
+        .onChange(of: view.config, initial: true) { _, config in
+            // Form sections can appear independently as the page scrolls.
+            guard view.hasConfig, loadedRevision != config.revision else { return }
+            loadedRevision = config.revision
+            draft = config
+            keys = [:]
+            expanded.formIntersection(config.gateways.map(\.id))
         }
     }
 
@@ -152,20 +157,8 @@ struct GatewaySettings: View {
     }
 
     @ViewBuilder private var services: some View {
-        #if os(macOS)
         Section {
-            route($draft.axGateway, $draft.axModel)
-            if !draft.axGateway.isEmpty {
-                Toggle("Use x-api-key for AX", isOn: $draft.axApiKeyHeader)
-            }
-        } header: {
-            Label("AX agent", systemImage: "macwindow")
-        } footer: {
-            if !draft.axGateway.isEmpty { Text("The AX gateway receives app content.") }
-        }
-        #endif
-        Section {
-            route($draft.translationGateway, $draft.translationModel)
+            GatewayRoute(gateways: draft.gateways, gateway: $draft.translationGateway, model: $draft.translationModel, fallback: "Default")
             DisclosureGroup("Translation glossary") {
                 TextField("Glossary · Chinese = English", text: $draft.glossary, axis: .vertical)
                     .lineLimit(3...10)
@@ -177,7 +170,7 @@ struct GatewaySettings: View {
         }
         VoiceEditor(core: core, status: voice, draft: $voiceDraft, config: $draft)
         Section {
-            route($draft.ttsGateway, $draft.ttsModel, system: true)
+            GatewayRoute(gateways: draft.gateways, gateway: $draft.ttsGateway, model: $draft.ttsModel, fallback: "System voice")
             if !draft.ttsGateway.isEmpty { TextField("Voice ID", text: $draft.voice) }
         } header: {
             Label("Read aloud (TTS)", systemImage: "speaker.wave.2")
@@ -197,7 +190,7 @@ struct GatewaySettings: View {
     private var actions: some View {
         Section {
             HStack {
-                Button("Save") {
+                Button("Save gateway settings") {
                     let edit = voiceEdit
                     if draft == view.config && keys.isEmpty, let edit {
                         core.voiceInput(edit)
@@ -215,10 +208,10 @@ struct GatewaySettings: View {
                 .disabled(!view.hasConfig || (draft == view.config && keys.isEmpty && voiceEdit == nil))
                 if view.busy || voice.busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Clear all", role: .destructive) { clearing = true }
+                Button("Clear gateways", role: .destructive) { clearing = true }
                     .buttonStyle(.borderless)
                     .confirmationDialog("Remove all gateways, keys and glossary terms?", isPresented: $clearing) {
-                        Button("Clear all", role: .destructive) {
+                        Button("Clear gateways", role: .destructive) {
                             keys = [:]
                             core.send(.gatewaySettings(.with { $0.clear = true }))
                         }
@@ -230,17 +223,22 @@ struct GatewaySettings: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func route(_ gateway: Binding<String>, _ model: Binding<String>, system: Bool = false) -> some View {
-        Picker("Gateway", selection: gateway) {
-            if system { Text("System voice").tag("") }
-            else { Text("Default").tag("") }
-            ForEach(draft.gateways, id: \.id) { entry in
+struct GatewayRoute: View {
+    let gateways: [Muster_V1_LlmGateway]
+    @Binding var gateway: String
+    @Binding var model: String
+    let fallback: LocalizedStringKey
+
+    var body: some View {
+        Picker("Gateway", selection: $gateway) {
+            Text(fallback).tag("")
+            ForEach(gateways, id: \.id) { entry in
                 Text(verbatim: entry.name.isEmpty ? String(localized: "New gateway") : entry.name).tag(entry.id)
             }
         }
-        if !gateway.wrappedValue.isEmpty { TextField("Model", text: model) }
+        if !gateway.isEmpty { TextField("Model", text: $model) }
     }
 }
 

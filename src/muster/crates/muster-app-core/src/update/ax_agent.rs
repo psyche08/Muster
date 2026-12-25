@@ -1,4 +1,4 @@
-//! Settings › AX agent (archived ADR 0534 D5): the LLM endpoint the
+//! Settings › Agent › AX Agent (archived ADR 0534 D5): the LLM endpoint the
 //! AX agent addon reaches through musterd's loopback gateway, and the apps
 //! it may drive. The settings live with this Mac's musterd, as the voice
 //! input settings do (ADR 0010): the API key goes out once in SAVE and never

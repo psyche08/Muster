@@ -14,7 +14,7 @@ final class SettingsNavigationTests: XCTestCase {
     func testSharedMacsAndDisplaysSitAfterThisDeviceAndBeforeIntegrations() {
         let order = SettingsCategory.allCases
         XCTAssertEqual(order, [
-            .general, .appearance, .llmApi, .axAgent, .members, .sharing, .device,
+            .general, .appearance, .agent, .members, .sharing, .device,
             .sharedMacs, .displays, .integrations, .fileProtection,
         ])
     }
@@ -79,17 +79,19 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(runs.map { $0.voice?.language }, ["zh-CN", "en-US"])
     }
 
-    func testGatewayPageIsSeparateFromGeneralOnlyWithDesktopSupport() {
+    func testGatewayAndAXLinksOpenTheSameAgentPage() {
         var vm = ViewModel()
-        XCTAssertFalse(SettingsCategory.visible(vm).contains(.llmApi))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.agent))
         vm.gateway.supported = true
         let visible = SettingsCategory.visible(vm)
-        XCTAssertEqual(Array(visible.prefix(2)), [.general, .llmApi])
+        XCTAssertEqual(Array(visible.prefix(2)), [.general, .agent])
         var navigation = SettingsNavigation()
-        XCTAssertEqual(navigation.choose(.llmApi), .llmApi)
+        XCTAssertEqual(navigation.choose(.agent), .llmApi)
         navigation.apply(target(.llmApi, 1))
-        XCTAssertEqual(navigation.shown(in: visible), .llmApi)
-        XCTAssertEqual(navigation.pushed(in: visible), .llmApi)
+        XCTAssertFalse(navigation.apply(target(.axAgent, 2)))
+        XCTAssertEqual(navigation.appliedID, 2)
+        XCTAssertEqual(navigation.shown(in: visible), .agent)
+        XCTAssertEqual(navigation.pushed(in: visible), .agent)
         XCTAssertEqual(navigation.choose(nil), .unspecified)
         XCTAssertNil(navigation.pushed(in: visible))
     }
@@ -129,7 +131,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertLessThan(visible.firstIndex(of: .displays)!, visible.firstIndex(of: .fileProtection) ?? visible.count)
     }
 
-    func testAXAgentHasItsOwnPage() {
+    func testAgentVisibilityWithAXOnlyAndBothServices() {
         var vm = ViewModel()
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
         XCTAssertFalse(AxAgentSettings.shows(vm))
@@ -138,7 +140,9 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(vm.multica.supported)
         #if os(macOS)
         XCTAssertTrue(AxAgentSettings.shows(vm))
-        XCTAssertTrue(SettingsCategory.visible(vm).contains(.axAgent))
+        XCTAssertTrue(SettingsCategory.visible(vm).contains(.agent))
+        vm.gateway.supported = true
+        XCTAssertEqual(SettingsCategory.visible(vm).filter { $0 == .agent }.count, 1)
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
         #else
         XCTAssertFalse(AxAgentSettings.shows(vm))
@@ -146,8 +150,31 @@ final class SettingsNavigationTests: XCTestCase {
         #endif
 
         vm.embedded = true
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.agent))
         XCTAssertFalse(AxAgentSettings.shows(vm))
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
+    }
+
+    @MainActor
+    func testOnlyTheSelectedAXConnectionIsEditable() {
+        var ax = Muster_V1_AxAgentStatus()
+        var view = Muster_App_GatewayView()
+        var draft = Muster_V1_LlmConfig()
+        func custom() -> Bool { AxAgentSettings.showsEndpoint(status: ax, gateways: view, draft: draft) }
+        XCTAssertFalse(custom())
+        ax.supported = true
+        XCTAssertTrue(custom())
+        view.supported = true
+        XCTAssertFalse(custom())
+        view.config = .init()
+        XCTAssertFalse(AxAgentSettings.showsEndpoint(status: ax, gateways: view, draft: draft, loaded: false))
+        XCTAssertTrue(custom())
+        draft.axGateway = "selected"
+        XCTAssertFalse(custom())
+        view.config = draft
+        draft.axGateway = ""
+        XCTAssertTrue(custom())
+        XCTAssertEqual(view.config.axGateway, "selected")
     }
 
     func testTargetAppliesOncePerID() {

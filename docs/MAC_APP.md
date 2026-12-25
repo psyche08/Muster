@@ -124,16 +124,17 @@ it on quit. The daemon knows nothing about it.
 
 ## Settings
 
-`MusterUI/Settings/SettingsCategory.swift` lists the categories. They include General, Appearance, LLM API, AX agent,
+`MusterUI/Settings/SettingsCategory.swift` lists the categories. They include General, Appearance, Agent,
 members, access to this device, this device, shared Macs,
 displays, integrations and file protection. Each maps to a Rust settings
-section. On Mac only, [LLM API](CONVERSATION_WORKBENCH.md#llm-api-gateways)
+section. On Mac only, [Agent](CONVERSATION_WORKBENCH.md#llm-api-gateways)
 groups expandable profiles, independent service routes, voice input (ASR)
 and the translation glossary on one page. General contains the relay address.
 Appearance holds conversation preferences, including the
 [Merge messages](CONVERSATION_WORKBENCH.md#which-steps-appear) choices
-for six types of work steps. Displays contains only monitor controls. AX agent holds its endpoint, optional recovery images and
-application restrictions. Integrations holds Multica.
+for six types of work steps. Displays contains only monitor controls. In Agent, select a named gateway or Custom endpoint for AX.
+Only Custom endpoint shows the standalone credentials and connection test.
+Optional recovery images and app restrictions apply to both choices. Integrations holds Multica.
 This configures sessions hosted by this Mac. A controller uses the session
 host's services. The phone has no gateway settings page.
 General (`SettingsGeneral.swift`) shows the build from

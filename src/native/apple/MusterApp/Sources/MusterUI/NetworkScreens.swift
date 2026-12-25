@@ -632,13 +632,13 @@ struct SettingsView: View {
         Form {
             switch group {
             case .general: generalSettings
-            case .llmApi: GatewaySettings(core: core, view: vm.gateway, voice: vm.voiceInput)
+            case .agent:
+                GatewaySettings(core: core, view: vm.gateway, voice: vm.voiceInput, ax: vm.axAgent)
             case .members: membersSettings
             case .sharing: sharingSettings
             case .device: deviceSettings
             case .sharedMacs: sharedMacsSettings
             case .appearance: appearanceSettings
-            case .axAgent: AxAgentSettings(core: core, status: vm.axAgent)
             case .displays: displaysSettings
             case .integrations: integrationsSettings
             case .fileProtection: FileProtectionSettings(core: core, view: vm.fileGuard)

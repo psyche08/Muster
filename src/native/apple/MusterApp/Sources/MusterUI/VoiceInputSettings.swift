@@ -233,7 +233,7 @@ struct VoiceSetupSheet: View {
                         }.disabled(status.busy || status.presets.isEmpty)
                         if !status.message.isEmpty { Text(status.message) }
                     } footer: {
-                        Text("This conversation uses the host’s ASR gateway. Manage it in Settings → LLM API on the host.")
+                        Text("This conversation uses the host’s ASR gateway. Manage it in Settings → Agent on the host.")
                     }
                 } else {
                     VoiceInputSettings(core: core, status: status)
