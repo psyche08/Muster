@@ -78,6 +78,19 @@ impl AgentService {
         Ok(())
     }
 
+    /// Resolve only catalog-owned transcripts. Migrated Codex history is
+    /// shared by all threads, so follow its verified per-thread rollout.
+    pub fn translation_source(&self, id: &str, provider: &str) -> Option<std::path::PathBuf> {
+        let session = self.discovered(id)?;
+        if session.provider.as_str() != provider || session.id != id {
+            return None;
+        }
+        if crate::codex_history::is(&session) {
+            return crate::codex_history::receipt_rollout(&session);
+        }
+        session.path.is_file().then_some(session.path)
+    }
+
     /// The conversation Muster lists under `id`.
     pub(crate) fn discovered(&self, id: &str) -> Option<crate::viewer::Discovered> {
         self.inner.lock().unwrap().catalog.get(id).cloned()

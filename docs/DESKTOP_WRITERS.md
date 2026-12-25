@@ -101,8 +101,13 @@ rejected. Structured answers receive no line-ending conversion.
   with a fresh `op_id`, or ignores the notice with a dismissal token kept
   with the pending send (`pending-send-v1`).
 - **Admitted sends.** A sent prompt stays as an `admitted_send` block at the
-  conversation's tail, at most 8 per conversation, until its text appears in
-  the transcript.
+  conversation's tail, at most 8 per conversation. Match the sent text
+  against newly appended records, including Codex user_message events.
+  For bilingual sends this is the English request. The Chinese draft
+  remains available for recovery. The viewer remembers the preceding user
+  record and hides an unconfirmed placeholder and notice once another
+  user turn follows it. This never confirms delivery or releases the host
+  latch. A new explicit attempt can surface the original controls again.
 - **Plugins.** A plugin operation binds the plugin's epoch, and its receipt
   is looked up read-only by `source.rpcId`.
 

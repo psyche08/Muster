@@ -22,6 +22,35 @@ pub(crate) fn key(device: &str, session: &str) -> String {
     format!("{device}\u{1}{session}")
 }
 
+/// Stable user records survive assistant streaming and outline compaction.
+/// An empty first turn is known only once initial history has loaded.
+pub(crate) fn anchor(chat: &Chat) -> Option<String> {
+    chat.messages
+        .iter()
+        .rev()
+        .find(|m| muster_proto::outline::starts_turn(*m))
+        .map(|m| m.id.clone())
+        .filter(|id| !id.is_empty())
+        .or_else(|| (!chat.loading && chat.messages.is_empty()).then(String::new))
+}
+
+/// A different user turn after the anchor retires presentation only. A
+/// missing anchor, earlier page or assistant delta cannot establish this.
+pub(crate) fn advanced(chat: &Chat, anchor: Option<&str>) -> bool {
+    let Some(anchor) = anchor else {
+        return false;
+    };
+    for message in chat.messages.iter().rev() {
+        if message.id == anchor && !anchor.is_empty() {
+            return false;
+        }
+        if muster_proto::outline::starts_turn(message) && !message.id.is_empty() {
+            return anchor.is_empty() || chat.messages.iter().any(|m| m.id == anchor);
+        }
+    }
+    false
+}
+
 /// How often each of `texts` appears as a user message, and as a row of the
 /// provider's queue. One pass: this runs on every streamed event while a send
 /// is still unaccounted for, over a transcript of any length.
@@ -81,6 +110,7 @@ pub(crate) fn admit(state: &mut State, op_id: &str, text: &str) {
         op_id: op_id.to_owned(),
         text: text.to_owned(),
         prior_messages,
+        turn_anchor: anchor(chat),
         prior_queued,
         sending: true,
         queued: false,
@@ -110,6 +140,7 @@ pub(crate) fn outcome(state: &mut State, op_id: &str, unknown: bool, error: &str
     record.unknown = unknown;
     record.error = error.to_owned();
     bump(state);
+    settle(state);
 }
 
 /// Remove only this operation's local placeholder, never a provider record.
@@ -152,13 +183,18 @@ pub(crate) fn settle(state: &mut State) {
     let mut changed = false;
     let mut kept: Vec<AdmittedSend> = Vec::with_capacity(current.len());
     for (record, (messages, queued)) in current.iter().zip(found) {
-        if messages > record.prior_messages {
+        let next_turn = advanced(chat, record.turn_anchor.as_deref());
+        if messages > record.prior_messages && (record.turn_anchor.is_none() || next_turn) {
             // The conversation itself now carries the text: the reader can see
             // it in the transcript, so this record has nothing left to say.
             changed = true;
             continue;
         }
         let queued = queued > record.prior_queued;
+        if !record.sending && !queued && (record.unknown || record.error.is_empty()) && next_turn {
+            changed = true;
+            continue;
+        }
         changed |= queued != record.queued;
         kept.push(AdmittedSend {
             queued,

@@ -98,6 +98,28 @@ pub(super) fn release_for_send(
     Ok(explicit.to_owned())
 }
 
+/// A blocked send must not spend a translation request. Recheck the
+/// same journal at admission because translation can finish much later.
+pub(super) fn check_previous(state: &mut State, ctx: &Ctx, release: &str) -> Result<(), Error> {
+    let Some(chat) = &state.chat else {
+        return Ok(());
+    };
+    let key = key(state, &chat.device, &chat.session.id);
+    if let Some(previous) = load(ctx, &key) {
+        let original = previous.request.as_ref().expect("loaded");
+        if release != original.op_id && previous.dismissed_token != original.op_id {
+            restore(state, ctx);
+            // A new explicit attempt needs the original retry/dismiss controls.
+            // Never turn a hidden notice into permission to release the latch.
+            if let Some(chat) = &mut state.chat {
+                chat.pending_turn_anchor = None;
+            }
+            return Err(Error::Busy(t!(send::PREVIOUS_UNCONFIRMED).into()));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn prepare(
     state: &mut State,
     ctx: &Ctx,
@@ -107,12 +129,11 @@ pub(super) fn prepare(
     source: &str,
 ) -> Result<(), Error> {
     let key = key(state, device, &request.session);
-    if let Some(previous) = load(ctx, &key) {
-        let original = previous.request.as_ref().expect("loaded");
-        if request.release_unconfirmed != original.op_id {
-            restore(state, ctx);
-            return Err(Error::Busy(t!(send::PREVIOUS_UNCONFIRMED).into()));
-        }
+    if let Some(previous) = load(ctx, &key)
+        && request.release_unconfirmed != previous.request.as_ref().expect("loaded").op_id
+    {
+        restore(state, ctx);
+        return Err(Error::Busy(t!(send::PREVIOUS_UNCONFIRMED).into()));
     }
     let pending = app::PendingAgentSend {
         request: Some(request.clone()),
@@ -123,6 +144,7 @@ pub(super) fn prepare(
             .map(|c| c.draft.clone()),
         draft_id: draft_id.to_owned(),
         dismissed_token: String::new(),
+        turn_anchor: state.chat.as_ref().and_then(super::admitted::anchor),
     };
     ctx.cache
         .put_durable(key.clone(), &pending)
@@ -225,6 +247,7 @@ pub(super) fn restore(state: &mut State, ctx: &Ctx) {
         };
         if let Some(chat) = &mut state.chat {
             chat.pending_draft_id = pending.draft_id.clone();
+            chat.pending_turn_anchor.clone_from(&pending.turn_anchor);
             chat.unconfirmed = notice;
         }
         if let Some(draft) = &pending.draft {

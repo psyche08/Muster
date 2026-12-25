@@ -35,8 +35,9 @@ navigation, because resuming a session can change the mapping. An
 ambiguous, archived, malformed or oversized entry gives no route.
 
 `native_sidebar::exact_session_route` builds the routes and accepts only a
-canonical UUID. The route goes once to the bundle of the running,
-signature-verified process (`/usr/bin/open -a`, 2 s deadline). A dispatched
+canonical UUID. On macOS a route to an existing session goes once to
+the running, signature-verified PID via a noninteractive Apple event
+with a two-second dispatch budget and a sole-window guard. A dispatched
 route is not proof that the session opened: the executor must then verify
 the exact session surface before it attaches or writes. An uncertain dispatch
 is never retried. The order in which the executor tries a visible session,

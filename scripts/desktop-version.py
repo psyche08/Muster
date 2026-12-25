@@ -62,7 +62,13 @@ def product_number(history, distance, step):
     return 120 + distance + step
 
 
+# Release notes for build 360 were merged separately without an app build.
+RECORD_26_12_25 = "43158d9b833ece7627cc608aaf8a1931897bb540"
+
+
 def build_number(history, distance, step):
+    if RECORD_26_12_25 in history:
+        return 360 + history.index(RECORD_26_12_25) + step
     # Build 344 was installed for validation before the 26.12.13 integration.
     if PRE_26_12_13 in history:
         since = history.index(PRE_26_12_13) + step

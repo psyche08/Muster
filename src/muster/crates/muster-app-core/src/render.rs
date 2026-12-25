@@ -517,7 +517,10 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             loading: chat.loading,
             load_error: chat.load_error.clone(),
             sent_draft_id: chat.sent_draft_id.clone(),
-            unconfirmed: chat.unconfirmed.clone(),
+            unconfirmed: chat.unconfirmed.clone().filter(|notice| {
+                notice.token != crate::update::admitted::op_of(&chat.pending_draft_id)
+                    || !crate::update::admitted::advanced(chat, chat.pending_turn_anchor.as_deref())
+            }),
             draft: Some(chat.draft.clone()),
             attachment_bytes_limit: if attachments {
                 muster_proto::attachments::MAX_BYTES as u64

@@ -444,6 +444,17 @@ pub(crate) fn display_prompt(raw: &str) -> std::borrow::Cow<'_, str> {
 }
 
 impl Hooks for CodexHooks {
+    // The rollout can record the actual submitted prompt separately from
+    // a model-facing response_item with injected context. Receipt only:
+    // never add a duplicate message to the visible transcript.
+    fn queued_text(&self, record: &Value) -> Option<String> {
+        let payload = &record["payload"];
+        if record["type"] == "event_msg" && payload["type"] == "user_message" {
+            return payload["message"].as_str().map(str::to_owned);
+        }
+        None
+    }
+
     fn compaction(&self, record: &Value) -> Option<bool> {
         if record["type"] == "compacted" {
             return Some(true);

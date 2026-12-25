@@ -139,8 +139,7 @@ enum Ready<S, C> {
     Visible(S),
     Exact(String),
     Sidebar(Sidebar<C>),
-    /// A complete list that cannot name the session's row, an id route,
-    /// and whether the bound window was then the app's only one.
+    /// A native id route and whether it uniquely named the bound window.
     Route(String, bool),
 }
 
@@ -209,22 +208,25 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
                 if !host.sidebar_only() {
                     return Ok(Some(Ready::Exact(route)));
                 }
-                // UUID mapping is required even when the title only locates a row.
-                // Launch Services may activate a provider despite its background flag.
+                // A PID-addressed event can only name our window if it is
+                // the sole destination. Never rely on a generated row title
+                // in that case, even if the catalog considers it unique.
+                if host.dispatches_routes() && host.sole_window() {
+                    return Ok(Some(Ready::Route(route, true)));
+                }
             } else if host.requires_exact_route() {
                 return Err(Error::Unavailable(crate::display!(
                     agent_errors::LOCAL_SESSION_UUID_MAPPING_MISSING_AMBIGUOUS
                 )));
             }
             let sidebar = host.sidebar()?;
-            // Only for a row no title can find, never after a title
-            // search that found nothing: that session is not listed.
+            // Multiple windows: only an in-window locator can be used.
             if sidebar.navigation > 0
                 && sidebar.unnameable()
                 && host.dispatches_routes()
                 && let Some(route) = host.exact_route()
             {
-                return Ok(Some(Ready::Route(route, host.sole_window())));
+                return Ok(Some(Ready::Route(route, false)));
             }
             Ok((sidebar.navigation > 0).then_some(Ready::Sidebar(sidebar)))
         },
@@ -982,24 +984,27 @@ mod tests {
         assert_eq!(h.presses.load(SeqCst), 0);
     }
     #[tokio::test]
-    async fn the_id_route_is_never_taken_when_a_title_can_find_the_row() {
-        // A usable title whose row is listed: the row is pressed.
+    async fn sole_window_uses_uuid_even_for_an_available_or_stale_title() {
+        for no_rows in [false, true] {
+            let h = Fixture {
+                untitled: false,
+                no_rows,
+                pages: 0,
+                ..unnameable(1)
+            };
+            assert_eq!(select(&h, budget()).await.unwrap().0, "verified-target");
+            assert_eq!(h.dispatches.load(SeqCst), 1);
+            assert_eq!(h.presses.load(SeqCst) + h.reads.load(SeqCst), 0);
+        }
         let h = Fixture {
             untitled: false,
             no_rows: false,
             pages: 0,
-            ..unnameable(1)
+            ..unnameable(2)
         };
         assert_eq!(select(&h, budget()).await.unwrap().0, "verified-target");
+        assert_eq!(h.dispatches.load(SeqCst), 0);
         assert_eq!(h.presses.load(SeqCst), 1);
-        // A usable title that finds no row: not listed, and no route.
-        let h = Fixture {
-            untitled: false,
-            ..unnameable(1)
-        };
-        let text = refusal(select(&h, budget()).await);
-        assert!(text.contains("did not expose this session"), "{text}");
-        assert_eq!(h.dispatches.load(SeqCst) + h.sole_reads.load(SeqCst), 0);
         // No id to route by: the list's refusal, whatever the windows.
         let h = Fixture {
             exact: false,

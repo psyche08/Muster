@@ -1600,6 +1600,8 @@ message PendingAgentSend {
   string draft_id = 3;
   // Consumed by the next explicit send; not evidence of delivery.
   string dismissed_token = 4;
+  // Last known prompt before dispatch. Absent on older records.
+  optional string turn_anchor = 5;
 }
 
 // --------------------------------------------------------------- menu bar

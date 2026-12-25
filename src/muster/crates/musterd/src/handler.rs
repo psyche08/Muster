@@ -1433,8 +1433,8 @@ impl Drop for Interrupted<'_> {
 pub(crate) const INTERRUPTED_NOT_STARTED: &str =
     "operation interrupted before any provider submission";
 
-/// Who prepared a report: only the same caller may submit it.
-fn report_caller(ctx: &Context) -> String {
+/// Partition local state by authenticated caller, never by a request field.
+fn caller_key(ctx: &Context) -> String {
     match ctx.principal {
         Principal::Remote(peer) => hex::encode(peer.0),
         _ => "local".into(),
@@ -1483,7 +1483,7 @@ async fn report_prepare(
     }
     crate::report::prepare(
         daemon,
-        report_caller(ctx),
+        caller_key(ctx),
         sessions,
         &request.description,
         request.logs,
@@ -1694,15 +1694,15 @@ async fn dispatch(
         }
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
         Req::Ax(r) => Resp::Ax(Box::pin(crate::ax_agent::ax(daemon, r)).await?),
-        Req::Llm(r) => Resp::Llm(Box::pin(crate::llm::request(daemon, r)).await?),
+        Req::Llm(r) => Resp::Llm(Box::pin(crate::llm::request(daemon, r, caller_key(ctx))).await?),
         Req::AxAgent(r) => Resp::AxAgent(Box::pin(crate::ax_agent::request(daemon, r)).await?),
         Req::DirectoryList(r) => Resp::DirectoryList(crate::directories::list(r).await?),
         Req::ReportPrepare(r) => {
             Resp::ReportPrepared(Box::pin(report_prepare(daemon, ctx, r)).await?)
         }
-        Req::ReportSubmit(r) => Resp::ReportFiled(
-            Box::pin(crate::report::submit(daemon, report_caller(ctx), &r)).await?,
-        ),
+        Req::ReportSubmit(r) => {
+            Resp::ReportFiled(Box::pin(crate::report::submit(daemon, caller_key(ctx), &r)).await?)
+        }
         Req::VoiceInput(r) => Resp::VoiceInput(Box::pin(crate::voice::request(daemon, r)).await?),
         Req::Transcribe(r) => {
             Resp::Transcript(Box::pin(crate::voice::transcribe(daemon, r)).await?)

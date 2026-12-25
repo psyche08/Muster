@@ -219,6 +219,22 @@ waits for the normal delivery receipt. The local viewer shows each
 original Chinese paragraph above the corresponding sent English when it
 can match the user turn. These pairs are in memory only.
 
+The host caches successful translation results separately under
+`translations.sqlite.enc`. It resolves the original session file from
+its own catalog. The key includes the caller, provider, session, file,
+direction, settings revision, term corrections and hashes of the original
+and masked inputs. Initial drafts use a project scope until creation.
+Retries can reuse a reviewed translation even when submission failed.
+Manual retranslation requests a fresh result. Changing settings invalidates
+previous results. Disabling translation removes viewer context and stops
+lookups. The encrypted host cache survives restarts.
+
+SQLite keeps up to 2,048 entries and 4 MiB of translation text in memory.
+Muster atomically replaces an AES-256-GCM encrypted database image with a
+fresh nonce. The random key stays in the host gateway Keychain item.
+An unavailable key disables persistence. Authentication failure discards
+the cache. The provider's files remain unmodified.
+
 Fenced and indented code, recognizable command lines, tools, reasoning,
 attachments, side chats and approvals stay out of translation. Inline
 code is replaced by placeholders and restored locally. Use fences or

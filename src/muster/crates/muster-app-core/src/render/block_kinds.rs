@@ -121,6 +121,7 @@ fn admitted() -> Vec<AdmittedSend> {
         op_id: op.into(),
         text: "Synthetic prompt".into(), // i18n: synthetic corpus
         prior_messages: 0,
+        turn_anchor: None,
         prior_queued: 0,
         sending: false,
         queued: false,

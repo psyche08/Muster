@@ -90,6 +90,8 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
 /// credentials. Only the public configuration crosses the RPC boundary.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Settings {
+    #[serde(default)]
+    cache_key: Option<[u8; 32]>,
     config: LlmConfig,
     keys: HashMap<String, String>,
 }
@@ -139,7 +141,11 @@ impl Settings {
             keys.insert(g.id.clone(), key.to_owned());
         }
         config.revision = hex::encode(rand::random::<[u8; 16]>());
-        Ok(Self { config, keys })
+        Ok(Self {
+            config,
+            keys,
+            cache_key: Some(rand::random()),
+        })
     }
 
     fn ax(&self) -> Result<Option<(Config, String)>, Error> {
@@ -267,7 +273,14 @@ fn services(config: &LlmConfig) -> LlmReply {
     }
 }
 
-pub(super) async fn request(daemon: &Arc<Daemon>, r: LlmRequest) -> Result<LlmReply, Error> {
+mod cache;
+pub(super) use cache::Cache;
+
+pub(super) async fn request(
+    daemon: &Arc<Daemon>,
+    r: LlmRequest,
+    caller: String,
+) -> Result<LlmReply, Error> {
     let action = Action::try_from(r.action).map_err(|_| invalid())?;
     if matches!(action, Action::Save | Action::Clear) {
         let config = tokio::spawn(change(daemon.clone(), r, action == Action::Clear))
@@ -280,7 +293,24 @@ pub(super) async fn request(daemon: &Arc<Daemon>, r: LlmRequest) -> Result<LlmRe
     }
     let settings = {
         let _guard = daemon.ax_agent.settings.lock().await;
-        read().await?
+        let mut settings = read().await?;
+        // Upgrade an existing Keychain item only on actual translation use.
+        // A failed migration leaves the service usable without persistence.
+        if settings.cache_key.is_none()
+            && !settings.config.revision.is_empty()
+            && settings.config.revision == r.revision
+            && cache::eligible(&r)
+        {
+            settings.cache_key = Some(rand::random());
+            let encoded = serde_json::to_string(&settings).map_err(|_| invalid())?;
+            if !matches!(
+                tokio::task::spawn_blocking(move || write(Some(&encoded))).await,
+                Ok(Ok(()))
+            ) {
+                settings.cache_key = None;
+            }
+        }
+        settings
     };
     if action == Action::Services {
         return Ok(services(&settings.config));
@@ -290,6 +320,31 @@ pub(super) async fn request(daemon: &Arc<Daemon>, r: LlmRequest) -> Result<LlmRe
             config: Some(Box::new(settings.config)),
             ..Default::default()
         });
+    }
+    if cache::eligible(&r)
+        && r.revision == settings.config.revision
+        && let Some(secret) = settings.cache_key
+    {
+        let source = if r.translation_session.is_empty() {
+            Some(std::path::PathBuf::new())
+        } else {
+            let agent = daemon.agent.clone();
+            let id = r.translation_session.clone();
+            let provider = r.provider.clone();
+            tokio::task::spawn_blocking(move || agent?.translation_source(&id, &provider))
+                .await
+                .ok()
+                .flatten()
+        };
+        if let Some(source) = source {
+            let key = cache::identity(&r, &caller, &source);
+            let path = daemon.config.dir.join("translations.sqlite.enc");
+            let fresh = r.refresh_translation;
+            return daemon
+                .translation_cache
+                .translate(path, secret, key, fresh, run(&settings, r))
+                .await;
+        }
     }
     run(&settings, r).await
 }
@@ -543,12 +598,27 @@ mod tests {
                 socket.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}",reply.len()).as_bytes()).await.unwrap();
             }
         });
-        assert!(run(&s, r.clone()).await.is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("retry.sqlite.enc");
+        let secret = s.cache_key.unwrap();
+        let key = cache::identity(&r, "viewer", std::path::Path::new("session.jsonl"));
+        let attempt = || async {
+            Cache::default()
+                .translate(path.clone(), secret, key, false, run(&s, r.clone()))
+                .await
+        };
+        assert!(attempt().await.is_err());
+        assert!(!path.exists());
         assert_eq!(
-            run(&s, r).await.unwrap().text,
+            attempt().await.unwrap().text,
             "Module test. Please write a poem."
         );
         server.await.unwrap();
+        // The endpoint is closed. An identical retry can only use the reviewed result.
+        assert_eq!(
+            attempt().await.unwrap().text,
+            "Module test. Please write a poem."
+        );
     }
 
     // Inspect the actual HTTP requests without spending a credential or

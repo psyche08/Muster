@@ -69,6 +69,7 @@ pub struct Chat {
     pub response_error: String,
     pub response_unknown: bool,
     pub pending_draft_id: String,
+    pub pending_turn_anchor: Option<String>,
     pub sent_draft_id: String,
     /// Suppress repeat informational notices until the send route changes.
     pub ipc_fallback_notice: String,
@@ -128,6 +129,7 @@ pub struct AdmittedSend {
     /// repeated prompt is accounted for by its own later record, never by an
     /// older identical message that was already there.
     pub prior_messages: usize,
+    pub turn_anchor: Option<String>,
     pub prior_queued: usize,
     /// Still being dispatched; no outcome has come back yet.
     pub sending: bool,

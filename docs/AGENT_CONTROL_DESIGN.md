@@ -155,8 +155,9 @@ URLs or ids. At most 16 entries of 512 KiB, one a minute.
 
 **One window.** An operation on an existing session binds to one window:
 the focused window, else the main window, else the first in `AXWindows`,
-never a minimized one. It navigates only inside that window and never opens
-an application-wide URL. With `bound_window` (both apps) the window that
+never a minimized one. Explicit operations can address a canonical
+session URL to the verified process when the bound window is the sole
+session window. Inspect requests stay within the window's controls. With `bound_window` (both apps) the window that
 shows the session is the binding. A read-only inspection may also use a
 window whose document or URL already matches, even when minimized.
 
@@ -165,8 +166,11 @@ readiness, a total budget, one dispatch, an input-generation check right
 before the press, and a fresh proof of the destination after it:
 
 1. A verified visible session is used as it is.
-2. Else a known native route: a Codex thread id, or a Claude desktop id
-   that the registry maps uniquely.
+2. For a sole window and explicit operation, prefer a Codex thread UUID
+   or uniquely mapped Claude desktop UUID. Recheck the mapping and window,
+   record the dispatch for restoration and send one noninteractive GURL
+   event directly to the running PID. Check the sole window again through
+   verification and recovery. A new window or changed owner stops the write.
 3. Else a guarded press on the session's row in the app's own sidebar,
    in the bound window, without Launch Services or global input. Hidden
    rows are revealed with the profile's "Show more" control (at most five

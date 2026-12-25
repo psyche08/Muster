@@ -384,6 +384,28 @@ mod tests {
         assert!(receipt.confirmed());
     }
     #[test]
+    fn codex_rollout_confirms_the_actual_translated_prompt_only() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let event = |kind: &str, text: &str| {
+            serde_json::json!({
+                "type":"event_msg","payload":{"type":kind, "message":text}
+            })
+        };
+        let english = "Check the module";
+        writeln!(file, "{}", event("user_message", english)).unwrap();
+        let mut receipt = Receipt::new(file.path(), crate::codex::PROVIDER, english).unwrap();
+        for (kind, text) in [
+            ("user_message", "检查模块"),
+            ("agent_message", english),
+            ("user_message", "Check the module again"),
+        ] {
+            writeln!(file, "{}", event(kind, text)).unwrap();
+            assert!(!receipt.confirmed());
+        }
+        writeln!(file, "{}", event("user_message", english)).unwrap();
+        assert!(receipt.confirmed());
+    }
+    #[test]
     fn receipt_requires_a_new_complete_user_record() {
         for provider in [crate::claude::PROVIDER, crate::codex::PROVIDER] {
             let mut file = tempfile::NamedTempFile::new().unwrap();
