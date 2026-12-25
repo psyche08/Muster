@@ -1054,8 +1054,43 @@ struct WorkingGroup: View {
 
 struct WorkStep: View {
     let child: Muster_App_ChatBlock
+    @Environment(\.transcriptDisclosurePath) private var path
+    var disclosure = TranscriptDisclosure()
+
     var body: some View {
-        if child.kind == "activity" { ActivityGroup(block: child) }
+        let group = child.stepGroup
+        if group.id.isEmpty {
+            content
+        } else {
+            let open = disclosure.binding("merge", id: group.id, defaultValue: group.expanded)
+            if !group.title.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Button { open.wrappedValue.toggle() } label: {
+                        HStack(spacing: 8) {
+                            Label(group.title, systemImage: "square.stack.3d.up")
+                            Spacer(minLength: 0)
+                            Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.right")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).chatFont(.toolRow).foregroundStyle(.secondary)
+                    .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
+                    if open.wrappedValue { content.padding(.leading, 12) }
+                }
+            } else if open.wrappedValue {
+                content.padding(.leading, 12)
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if child.kind == "activity" && child.hasStepGroup {
+            ForEach(child.activityRows, id: \.id) { row in
+                ToolActivityRow(row: row).environment(\.transcriptDisclosurePath, path + [child.id])
+            }
+        }
+        else if child.kind == "activity" { ActivityGroup(block: child) }
         else if child.kind == "reasoning" { ReasoningRow(block: child) }
         else if child.kind == "notice" { Text(child.title).chatFont(.caption).foregroundStyle(.secondary) }
         else { TranslatedMessage(block: child) }

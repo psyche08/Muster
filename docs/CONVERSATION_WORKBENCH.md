@@ -54,9 +54,27 @@ following local preferences, regardless of the conversation theme.
 
 Each of the seven controls offers **Direct** (content only), **Expanded**
 (a heading with visible content) and **Collapsed** (a heading to open).
-Adjacent calls of one type share a group. A change of type, prose or
-reasoning ends the group. A collapsed search group shows the count once.
-Cards and required actions keep their dedicated controls.
+
+**Merge messages** controls which adjacent steps share a heading. Each
+choice is local to this viewer. The defaults keep reasoning and assistant
+updates separate and combine consecutive calls of the same type.
+
+| Choice | How it appears |
+|---|---|
+| Keep separate | Apply the message type's display style to each step. |
+| Same type | Combine consecutive calls of this tool type under one heading. Direct shows the rows without a heading. |
+| Group A, B or C | Two or more consecutive steps assigned to the same letter share one heading with their count. A single step keeps its own display style. |
+
+For example, assign reasoning and commands to Group A, searches and
+file reads to Group B. A command, reasoning and another command share
+one heading. A search starts a new run. Expanding a lettered group
+shows the steps in order with their translations and individual tool
+details. **Open merged groups by default** sets its initial state.
+**Show all steps** opens all groups.
+
+Only intermediate assistant updates are eligible. A turn boundary,
+prompt, final answer, required action, provider card or notice ends
+the run. The grouping affects display only.
 
 | Source | Reasoning | Answer |
 |---|---|---|

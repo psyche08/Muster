@@ -733,11 +733,23 @@ final class MacConversationTests: XCTestCase {
                 switch b.kind {
                 case "working" where !b.children.isEmpty:
                     toggle([root.id, b.completed ? "worked" : "working", b.id], "work") {
-                        for child in b.children {
-                            if c.disclosures.recyclesSteps(b.children.count) { read(.step(b.id, child.id)) }
-                            visit(child)
+                        for (index, child) in b.children.enumerated() {
+                            let group = child.stepGroup
+                            if !group.id.isEmpty && group.title.isEmpty { continue }
+                            let split = c.disclosures.recyclesSteps(b.children.count)
+                            if split { read(.step(b.id, child.id)) }
+                            if !group.id.isEmpty {
+                                toggle([root.id, "merge", group.id], "merge") {
+                                    for member in b.children[index...].prefix(while: { $0.stepGroup.id == group.id }) {
+                                        if split { read(.step(b.id, member.id)) }
+                                        visit(member)
+                                    }
+                                }
+                            } else { visit(child) }
                         }
                     }
+                case "activity" where b.hasStepGroup:
+                    for row in b.activityRows { toggle([root.id, b.id, "tool", row.id], "tool") }
                 case "activity" where b.presentation != .direct:
                     toggle([root.id, "activity", b.id], "activity") {
                         for row in b.activityRows where row.category != "reasoning" {
@@ -759,6 +771,44 @@ final class MacConversationTests: XCTestCase {
             check()
             visit(root)
             print("Replay row \(i + 1)/\(page.timeline.count) checks=\(checks) toggles=\(counts) repairs=\(c.recoveryCount)")
+        }
+    }
+
+    func testMergedStepsShareOneHeaderAndRetainTheirContentInLongWork() throws {
+        let c = MacConversationController()
+        var page = chat(0..<2)
+        let steps = chat(100..<140).timeline.enumerated().map { index, block in
+            var member = block
+            member.kind = index.isMultiple(of: 2) ? "reasoning" : "message"
+            member.presentation = .direct
+            member.stepGroup = .with {
+                $0.id = "group-a"
+                if index == 0 { $0.title = "Steps · 40" }
+            }
+            return member
+        }
+        page.timeline[1] = .with {
+            $0.kind = "working"; $0.id = "work"; $0.title = "Worked"
+            $0.children = steps; $0.completed = true; $0.defaultExpanded = true
+        }
+        update(c, page)
+        let window = show(c)
+        defer { window.close() }
+        let first = MacConversationController.Row.step("work", steps[0].id)
+        let last = MacConversationController.Row.step("work", steps[39].id)
+        let choice = c.disclosures.choice(["work", "merge", "group-a"])
+        XCTAssertNotNil(c.path(for: first))
+        XCTAssertNil(c.path(for: last))
+        for _ in 0..<2 {
+            choice.override = true
+            settle()
+            XCTAssertNotNil(c.path(for: last))
+            assertViewportCovered(c, "open merged steps")
+            choice.override = false
+            settle()
+            XCTAssertNotNil(c.path(for: first))
+            XCTAssertNil(c.path(for: last))
+            assertViewportCovered(c, "close merged steps")
         }
     }
 

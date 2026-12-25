@@ -1050,6 +1050,26 @@ struct SettingsView: View {
         }
     }
 
+    private func mergeBinding<Value>(_ field: WritableKeyPath<Muster_App_WorkDisplay.Merging, Value>) -> Binding<Value> {
+        Binding(get: { vm.workDisplay.rows.merging[keyPath: field] }, set: { value in
+            var rows = vm.workDisplay.rows
+            rows.merging[keyPath: field] = value
+            core.send(.setWorkDisplay(.with { $0.rows = rows }))
+        })
+    }
+
+    private func mergeStyle(_ label: LocalizedStringKey,
+                            _ field: WritableKeyPath<Muster_App_WorkDisplay.Merging, Muster_App_WorkDisplay.Merge>,
+                            tool: Bool = false) -> some View {
+        Picker(label, selection: mergeBinding(field)) {
+            Text("Keep separate").tag(Muster_App_WorkDisplay.Merge.separate)
+            if tool { Text("Same type").tag(Muster_App_WorkDisplay.Merge.sameType) }
+            Text("Group A").tag(Muster_App_WorkDisplay.Merge.groupA)
+            Text("Group B").tag(Muster_App_WorkDisplay.Merge.groupB)
+            Text("Group C").tag(Muster_App_WorkDisplay.Merge.groupC)
+        }
+    }
+
     @ViewBuilder
     private var appearanceSettings: some View {
         Section {
@@ -1077,6 +1097,21 @@ struct SettingsView: View {
                 Text("Message display")
             } footer: {
                 Text("Direct shows the content without a heading. Expanded and Collapsed add a heading you can click. Choose By message type to open turns with these defaults.")
+            }
+        }
+        if vm.workDisplay.rows.hasMerging {
+            Section {
+                mergeStyle("Reasoning", \.reasoning)
+                mergeStyle("Assistant updates", \.updates)
+                mergeStyle("Commands", \.commands, tool: true)
+                mergeStyle("Searches", \.searches, tool: true)
+                mergeStyle("File reads", \.reads, tool: true)
+                mergeStyle("Other tool calls", \.tools, tool: true)
+                Toggle("Open merged groups by default", isOn: mergeBinding(\.expanded))
+            } header: {
+                Text("Merge messages")
+            } footer: {
+                Text("Assign types to the same letter to share a heading. Only consecutive steps in one turn merge. Prompts, final answers and approvals stay separate.")
             }
         }
         #if os(iOS)

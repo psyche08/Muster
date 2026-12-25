@@ -1403,6 +1403,14 @@ message ChatBlock {
   string translation_error = 44;
   bool translation_pending = 46; // ask the core for older prose when displayed
   WorkDisplay.Presentation presentation = 45; // local presentation only
+  // Ordered members of a single disclosure. Inside Working only the first
+  // member has a title. A top-level group already has a Working header.
+  message StepGroup {
+    string id = 1;
+    string title = 2;
+    bool expanded = 3;
+  }
+  StepGroup step_group = 47;
 }
 
 // A running turn's clock and tokens, decided by Shared Rust (ADR 0010). The
@@ -2259,6 +2267,22 @@ message WorkDisplay {
     EXPANDED = 2;
     COLLAPSED = 3;
   }
+  enum Merge {
+    SEPARATE = 0;
+    SAME_TYPE = 1;
+    GROUP_A = 2;
+    GROUP_B = 3;
+    GROUP_C = 4;
+  }
+  message Merging {
+    Merge reasoning = 1;
+    Merge updates = 2;
+    Merge commands = 3;
+    Merge searches = 4;
+    Merge reads = 5;
+    Merge tools = 6;
+    bool expanded = 7;
+  }
   message Rows {
     Presentation prompts = 1;
     Presentation replies = 2;
@@ -2267,6 +2291,7 @@ message WorkDisplay {
     Presentation searches = 5;
     Presentation reads = 6;
     Presentation tools = 7;
+    Merging merging = 8;
   }
   Rows rows = 3;
 }

@@ -198,7 +198,9 @@ replaces".
   service routes and the glossary together so one Save applies the full
   configuration ([ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation)).
 - General holds the relay address. Route old Network links to General.
-  Appearance holds conversation styling, message types and layout.
+  Appearance holds conversation styling, message types, merge choices and
+  layout. The viewer uses the group membership supplied by Shared Rust
+  ([ADR 0010](0010-conversation-view.md)).
   Displays only appears for supported monitors. Give AX Agent a separate
   page and keep its model route in LLM API.
 - General starts with the app card: version and short commit from the
@@ -310,6 +312,9 @@ replaces".
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-25. Put Merge messages alongside the message display choices.
+  Verify localized controls, retained preferences and Mac disclosure layout.
 
 - 2026-12-25. Separate appearance, monitor controls and AX Agent so each
   can be reached independently. Test navigation and keyboard handling in

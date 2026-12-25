@@ -40,6 +40,34 @@ async fn work_display_edits_are_durable_independent_and_validated() {
         );
     }
     assert_eq!(state.work_display.rows, Some(rows));
+    // A pre-merge preference keeps its row styles and gains the legacy
+    // grouping defaults. Malformed merge edits never reset other styles.
+    let mut legacy = state.work_display;
+    legacy.rows.as_mut().unwrap().merging = None;
+    ctx.cache.put_durable(WORK_DISPLAY.into(), &legacy).unwrap();
+    assert_eq!(read_work_display(&ctx), state.work_display);
+    let mut merging = default_merging();
+    merging.set_commands(app::work_display::Merge::GroupB);
+    merging.set_reasoning(app::work_display::Merge::GroupB);
+    merging.expanded = true;
+    rows.merging = Some(merging);
+    for value in [
+        merging.reasoning,
+        app::work_display::Merge::SameType as i32,
+        99,
+    ] {
+        let mut next = rows;
+        next.merging.as_mut().unwrap().reasoning = value;
+        set_work_display(
+            &mut state,
+            &ctx,
+            app::SetWorkDisplay {
+                rows: Some(next),
+                ..Default::default()
+            },
+        );
+    }
+    assert_eq!(state.work_display.rows, Some(rows));
     assert_eq!(state.work_display.working(), ShowAll);
     assert_eq!(state.work_display.worked(), FinalOnly);
     assert_eq!(read_work_display(&ctx), state.work_display);

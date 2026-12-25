@@ -4,7 +4,7 @@ use super::*;
 use muster_proto::{
     app::{
         WorkDisplay,
-        work_display::{Presentation, Rows, Style},
+        work_display::{Merge, Merging, Presentation, Rows, Style},
     },
     v1::AgentWorkSpan,
 };
@@ -176,12 +176,110 @@ fn activity_mode(rows: Rows, category: &str) -> Presentation {
     }
 }
 
+fn activity_merge(merge: Merging, category: &str) -> Merge {
+    match category {
+        "shell" => merge.commands(),
+        "search" => merge.searches(),
+        "read" => merge.reads(),
+        _ => merge.tools(),
+    }
+}
+
+fn target(block: &ChatBlock, merge: Merging, in_work: bool) -> Option<Merge> {
+    let key = match block.kind.as_str() {
+        "activity" => activity_merge(merge, &block.activity_rows.first()?.category),
+        "reasoning" => merge.reasoning(),
+        "message" => {
+            let m = block.message.as_ref()?;
+            if m.role != "assistant"
+                || m.kind != "text"
+                || !m.questions.is_empty()
+                || m.phase == "final_answer"
+                || (!in_work && m.phase != "commentary")
+            {
+                return None;
+            }
+            merge.updates()
+        }
+        _ => return None,
+    };
+    matches!(key, Merge::GroupA | Merge::GroupB | Merge::GroupC).then_some(key)
+}
+
+// Keep work children flat so long runs remain individually recyclable.
+// CLI steps have no enclosing work block, so reuse the ordinary top-level
+// disclosure. Compact previews have already been computed from the originals.
+fn merge_steps(blocks: &mut Vec<ChatBlock>, display: WorkDisplay, merge: Merging, in_work: bool) {
+    use muster_proto::app::chat_block::StepGroup;
+    let mut input = std::mem::take(blocks).into_iter().peekable();
+    while let Some(mut first) = input.next() {
+        if first.kind == "working" {
+            merge_steps(&mut first.children, display, merge, true);
+        }
+        let Some(key) = target(&first, merge, in_work) else {
+            blocks.push(first);
+            continue;
+        };
+        let completed = first.completed;
+        let matches =
+            |b: &ChatBlock| b.completed == completed && target(b, merge, in_work) == Some(key);
+        if !input.peek().is_some_and(matches) {
+            blocks.push(first);
+            continue;
+        }
+        let id = format!("merge:{}:{}", key as i32, first.id);
+        let mut steps = vec![first];
+        while let Some(next) = input.next_if(matches) {
+            steps.push(next);
+        }
+        let count = steps.len();
+        let group = match key {
+            Merge::GroupA => "A",
+            Merge::GroupB => "B",
+            Merge::GroupC => "C",
+            _ => unreachable!("only named groups are merge targets"),
+        };
+        let title = t!(timeline::MERGED_STEPS, group = group, count = count);
+        let style = if completed {
+            display.worked()
+        } else {
+            display.working()
+        };
+        let expanded = merge.expanded || style == Style::ShowAll;
+        for (index, step) in steps.iter_mut().enumerate() {
+            step.step_group = Some(StepGroup {
+                id: if in_work { id.clone() } else { String::new() },
+                title: if in_work && index == 0 {
+                    title.clone()
+                } else {
+                    String::new()
+                },
+                expanded,
+            });
+            present(step, Presentation::Direct);
+        }
+        if in_work {
+            blocks.extend(steps);
+        } else {
+            blocks.push(ChatBlock {
+                id,
+                title,
+                kind: "working".into(),
+                children: steps,
+                completed,
+                default_expanded: expanded,
+                ..Default::default()
+            });
+        }
+    }
+}
+
 // Providers have already identified their public reasoning and matched tool
 // results. Split only the projection, never move a result between calls.
-fn present_rows(blocks: &mut Vec<ChatBlock>, rows: Rows) {
+fn present_rows(blocks: &mut Vec<ChatBlock>, rows: Rows, merge: Merging) {
     for mut b in std::mem::take(blocks) {
         match b.kind.as_str() {
-            "working" => present_rows(&mut b.children, rows),
+            "working" => present_rows(&mut b.children, rows, merge),
             "reasoning" => present(&mut b, rows.reasoning()),
             "message" => match b.message.as_ref().map(|m| m.role.as_str()) {
                 Some("user") => present(&mut b, rows.prompts()),
@@ -199,7 +297,9 @@ fn present_rows(blocks: &mut Vec<ChatBlock>, rows: Rows) {
         let mut previous = None;
         for row in b.activity_rows {
             let mode = activity_mode(rows, &row.category);
-            if previous.as_ref() != Some(&row.category) {
+            if previous.as_ref() != Some(&row.category)
+                || activity_merge(merge, &row.category) != Merge::SameType
+            {
                 blocks.push(ChatBlock {
                     id: if previous.is_none() {
                         b.id.clone()
@@ -231,7 +331,14 @@ fn present_rows(blocks: &mut Vec<ChatBlock>, rows: Rows) {
             blocks[index].activity.push(m);
         }
         for group in &mut blocks[begin..] {
-            group.title = activity_summary(&group.activity).0;
+            let row = &group.activity_rows[0];
+            group.title = if activity_merge(merge, &row.category) == Merge::Separate
+                && !row.title.is_empty()
+            {
+                row.title.clone()
+            } else {
+                activity_summary(&group.activity).0
+            };
         }
     }
 }
@@ -242,10 +349,9 @@ pub(crate) fn apply_display(
     messages: &[AgentMessage],
     _provider: &str,
 ) {
-    present_rows(
-        blocks,
-        display.rows.unwrap_or_else(crate::update::default_rows),
-    );
+    let rows = display.rows.unwrap_or_else(crate::update::default_rows);
+    let merge = rows.merging.unwrap_or_else(crate::update::default_merging);
+    present_rows(blocks, rows, merge);
     let spans: std::collections::HashMap<_, _> = messages
         .iter()
         .filter_map(|m| {
@@ -324,6 +430,19 @@ pub(crate) fn apply_display(
         }
         blocks.push(b);
     }
+    if [
+        merge.commands(),
+        merge.searches(),
+        merge.reads(),
+        merge.tools(),
+        merge.reasoning(),
+        merge.updates(),
+    ]
+    .iter()
+    .any(|key| matches!(key, Merge::GroupA | Merge::GroupB | Merge::GroupC))
+    {
+        merge_steps(blocks, display, merge, false);
+    }
 }
 
 #[cfg(test)]
@@ -358,6 +477,127 @@ mod tests {
         );
         blocks
     }
+    fn grouping() -> WorkDisplay {
+        let mut prefs = crate::update::default_work_display();
+        let m = prefs.rows.as_mut().unwrap().merging.as_mut().unwrap();
+        m.set_commands(Merge::GroupA);
+        m.set_reasoning(Merge::GroupA);
+        m.set_searches(Merge::GroupB);
+        m.set_reads(Merge::GroupB);
+        m.set_tools(Merge::Separate);
+        prefs
+    }
+
+    #[test]
+    fn adjacent_named_groups_preserve_record_ids_results_and_boundaries() {
+        let thought = AgentMessage {
+            id: "hint".into(),
+            kind: "text".into(),
+            phase: "reasoning".into(),
+            role: "assistant".into(),
+            text: "Inspect the current file".into(),
+            ..Default::default()
+        };
+        let named = |id: &str, name: &str| AgentMessage {
+            tool_name: name.into(),
+            ..tool(id, "completed")
+        };
+        let result = |id: &str| AgentMessage {
+            id: format!("out-{id}"),
+            kind: "tool_result".into(),
+            role: "tool".into(),
+            text: format!("result-{id}"),
+            ..tool(id, "completed")
+        };
+        let records = vec![
+            tool("a", "completed"),
+            thought,
+            tool("b", "completed"),
+            named("c", "web_search"),
+            named("d", "read_file"),
+            result("d"),
+            result("c"),
+            result("b"),
+            named("e", "other"),
+            named("f", "other"),
+        ];
+        for provider in ["codex", "claude", "deepseek", "codex-cli", "claude-cli"] {
+            let cli = provider.ends_with("-cli");
+            let mut v = for_session(&records, false, cli);
+            apply_display(&mut v, grouping(), &records, provider);
+            let (a, b, rest) = if cli {
+                assert_eq!(v.len(), 4);
+                assert!(v[0].kind == "working" && !v[0].default_expanded);
+                (&v[0].children[..], &v[1].children[..], &v[2..])
+            } else {
+                let steps = &v[0].children;
+                assert_eq!(steps.len(), 7);
+                let header = steps[0].step_group.as_ref().unwrap();
+                assert!(!header.title.is_empty() && !header.expanded);
+                assert_eq!(header.id, steps[2].step_group.as_ref().unwrap().id);
+                assert_ne!(header.id, steps[3].step_group.as_ref().unwrap().id);
+                assert!(steps[1].step_group.as_ref().unwrap().title.is_empty());
+                (&steps[..3], &steps[3..5], &steps[5..])
+            };
+            assert_eq!(a[1].message.as_ref().unwrap().id, "hint");
+            assert_eq!(a[2].activity_rows[0].output, "result-b");
+            assert_eq!(b[0].activity_rows[0].output, "result-c");
+            assert_eq!(b[1].activity_rows[0].output, "result-d");
+            assert_eq!(rest.len(), 2);
+            assert!(
+                rest.iter()
+                    .all(|r| r.step_group.is_none() && r.activity_rows.len() == 1)
+            );
+        }
+    }
+
+    #[test]
+    fn merging_updates_never_swallows_answers_questions_or_phase_changes() {
+        let update = |id: &str, phase: &str| ChatBlock {
+            id: id.into(),
+            kind: "message".into(),
+            message: Some(AgentMessage {
+                id: id.into(),
+                kind: "text".into(),
+                role: "assistant".into(),
+                text: id.into(),
+                phase: phase.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut prefs = grouping();
+        let m = prefs.rows.as_mut().unwrap().merging.as_mut().unwrap();
+        m.set_updates(Merge::GroupC);
+        m.expanded = true;
+        let mut question = update("question", "commentary");
+        question
+            .message
+            .as_mut()
+            .unwrap()
+            .questions
+            .push(Default::default());
+        let mut v = vec![
+            update("a", "commentary"),
+            update("b", "commentary"),
+            question,
+            update("c", "commentary"),
+            update("final", "final_answer"),
+            update("d", "commentary"),
+            ChatBlock {
+                completed: true,
+                ..update("e", "commentary")
+            },
+        ];
+        apply_display(&mut v, prefs, &[], "codex-cli");
+        assert_eq!(v.len(), 6);
+        assert_eq!(v[0].children.len(), 2);
+        assert!(v[0].default_expanded);
+        assert_eq!(v[1].id, "question");
+        assert_eq!(v[3].id, "final");
+        assert!(v[1..].iter().all(|b| b.kind == "message"));
+    }
+
     #[test]
     fn recorded_reasoning_is_inline_between_collapsed_commands_for_every_provider() {
         let thought = |id: &str| ChatBlock {

@@ -130,8 +130,9 @@ displays, integrations and file protection. Each maps to a Rust settings
 section. On Mac only, [LLM API](CONVERSATION_WORKBENCH.md#llm-api-gateways)
 groups expandable profiles, independent service routes, voice input (ASR)
 and the translation glossary on one page. General contains the relay address.
-Appearance holds conversation preferences. Displays contains only monitor
-controls. AX agent holds its endpoint, optional recovery images and
+Appearance holds conversation preferences, including the
+[Merge messages](CONVERSATION_WORKBENCH.md#which-steps-appear) choices
+for six types of work steps. Displays contains only monitor controls. AX agent holds its endpoint, optional recovery images and
 application restrictions. Integrations holds Multica.
 This configures sessions hosted by this Mac. A controller uses the session
 host's services. The phone has no gateway settings page.

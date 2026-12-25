@@ -9,7 +9,7 @@ final class TranscriptDisclosures {
         var override: Bool? { didSet { if oldValue != override { changed?() } } }
     }
     // The macOS collection can mount long, expanded groups one step at a time.
-    var stepLayoutChanged: ((String) -> Void)?
+    var stepLayoutChanged: ((String, String?) -> Void)?
     func recyclesSteps(_ count: Int) -> Bool { stepLayoutChanged != nil && count > 12 }
     private var choices: [[String]: Choice] = [:]
 

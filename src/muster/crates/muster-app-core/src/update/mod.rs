@@ -526,6 +526,27 @@ fn effect(state: &mut State, ctx: &Ctx, kind: EffectKind, ef: app::effect::Ef) -
 
 const WORK_DISPLAY: &str = "conversation-work-display";
 
+pub(crate) fn default_merging() -> app::work_display::Merging {
+    use app::work_display::Merge::SameType;
+    app::work_display::Merging {
+        commands: SameType as i32,
+        searches: SameType as i32,
+        reads: SameType as i32,
+        tools: SameType as i32,
+        ..Default::default()
+    }
+}
+
+fn valid_merging(m: &app::work_display::Merging) -> bool {
+    use app::work_display::Merge;
+    [m.commands, m.searches, m.reads, m.tools]
+        .into_iter()
+        .all(|v| Merge::try_from(v).is_ok())
+        && [m.reasoning, m.updates]
+            .into_iter()
+            .all(|v| Merge::try_from(v).is_ok_and(|v| v != Merge::SameType))
+}
+
 pub(crate) fn default_rows() -> app::work_display::Rows {
     use app::work_display::Presentation::*;
     app::work_display::Rows {
@@ -536,6 +557,7 @@ pub(crate) fn default_rows() -> app::work_display::Rows {
         searches: Collapsed as i32,
         reads: Expanded as i32,
         tools: Collapsed as i32,
+        merging: Some(default_merging()),
     }
 }
 
@@ -585,16 +607,25 @@ fn read_work_display(ctx: &Ctx) -> app::WorkDisplay {
             *value = default;
         }
     }
-    display.rows = display.rows.filter(valid_rows).or(defaults.rows);
+    let mut rows = display.rows.filter(valid_rows).unwrap_or_else(default_rows);
+    rows.merging = Some(
+        rows.merging
+            .filter(valid_merging)
+            .unwrap_or_else(default_merging),
+    );
+    display.rows = Some(rows);
     display
 }
 
 fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
     let mut next = state.work_display;
-    if let Some(rows) = edit.rows {
-        if !valid_rows(&rows) {
+    if let Some(mut rows) = edit.rows {
+        if !valid_rows(&rows) || rows.merging.as_ref().is_some_and(|m| !valid_merging(m)) {
             return;
         }
+        rows.merging = rows
+            .merging
+            .or_else(|| next.rows.and_then(|saved| saved.merging));
         next.rows = Some(rows);
     } else {
         let Ok(style) = app::work_display::Style::try_from(edit.style) else {

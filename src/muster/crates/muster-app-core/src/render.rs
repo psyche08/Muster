@@ -952,16 +952,18 @@ mod tests {
             chat.messages.len(),
             "supply one history window"
         );
-        let mode = app::work_display::Style::CollapseCommands as i32;
-        let timeline = session_timeline(
-            &chat,
-            &[],
-            app::WorkDisplay {
-                rows: None,
-                working: mode,
-                worked: mode,
-            },
-        );
+        let mut display = crate::update::default_work_display();
+        if std::env::var_os("MUSTER_REPLAY_MERGE").is_some() {
+            use app::work_display::Merge;
+            let merging = display.rows.as_mut().unwrap().merging.as_mut().unwrap();
+            merging.set_commands(Merge::GroupA);
+            merging.set_reasoning(Merge::GroupA);
+            merging.set_searches(Merge::GroupB);
+            merging.set_reads(Merge::GroupB);
+            merging.set_updates(Merge::GroupC);
+            merging.set_tools(Merge::GroupC);
+        }
+        let timeline = session_timeline(&chat, &[], display);
         let page = app::ChatView {
             timeline,
             message_count: chat.messages.len() as u32,

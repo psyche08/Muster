@@ -143,3 +143,7 @@ zh-Hans = "加载步骤查看结果"
 [work_steps]
 en = "Steps · {count}"
 zh-Hans = "{count} 个步骤"
+
+[merged_steps]
+en = "Group {group} · {count} steps"
+zh-Hans = "{group} 组 · {count} 个步骤"

@@ -57,8 +57,17 @@ message is [ADR 0015](0015-terminals.md).
   Expanded and Collapsed specify its initial state. Default to direct user
   prose, assistant prose and recorded reasoning across Codex, Claude and
   DSH. Keep reads expanded. Collapse searches, shell commands and other
-  calls separately so repeated searches occupy one line. Split adjacent
-  categories only after pairing results. Keep the provider in the
+  calls separately by default so repeated searches occupy one line.
+  Store an independent local merge preference for reasoning, intermediate
+  assistant updates, commands, searches, reads and other tools. Keep each
+  step separate, group consecutive calls by type, or assign the same
+  letter to types that share a disclosure. Three letters allow three
+  independent pairs. Apply grouping only after pairing results and
+  computing compact previews. A single step keeps its presentation.
+  Preserve prompt, answer, turn, interaction, card and notice boundaries.
+  Keep native work children flat with stable member IDs, a shared disclosure
+  ID and a heading on the first member. A CLI run uses a top-level work
+  heading. Keep tool details, translations and the original order intact. Keep the provider in the
   projected timeline cache key. Show all steps opens work, reasoning
   and tool groups. Final output only omits intermediate work, tool rows
   and usage footers. Keep user prompts, final replies, interactions,
@@ -540,6 +549,10 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Let readers choose consecutive step groups while preserving
+  the existing defaults for older preferences. Verify boundaries, result
+  pairing, persistence, scrolling and disclosure changes in Rust and Mac tests.
 
 - 2026-12-25. Include recorded reasoning and DSH in bilingual rendering.
   Recover visible history beyond the live scan by message ID. Test the

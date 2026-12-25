@@ -6893,7 +6893,34 @@ public nonisolated struct Muster_App_ChatBlock: @unchecked Sendable {
     set {_uniqueStorage()._presentation = newValue}
   }
 
+  public var stepGroup: Muster_App_ChatBlock.StepGroup {
+    get {_storage._stepGroup ?? Muster_App_ChatBlock.StepGroup()}
+    set {_uniqueStorage()._stepGroup = newValue}
+  }
+  /// Returns true if `stepGroup` has been explicitly set.
+  public var hasStepGroup: Bool {_storage._stepGroup != nil}
+  /// Clears the value of `stepGroup`. Subsequent reads from it will return its default value.
+  public mutating func clearStepGroup() {_uniqueStorage()._stepGroup = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// Ordered members of a single disclosure. Inside Working only the first
+  /// member has a title. A top-level group already has a Working header.
+  public nonisolated struct StepGroup: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    public var id: String = String()
+
+    public var title: String = String()
+
+    public var expanded: Bool = false
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
+  }
 
   public init() {}
 
@@ -9549,6 +9576,76 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
 
   }
 
+  public nonisolated enum Merge: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case separate // = 0
+    case sameType // = 1
+    case groupA // = 2
+    case groupB // = 3
+    case groupC // = 4
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .separate
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .separate
+      case 1: self = .sameType
+      case 2: self = .groupA
+      case 3: self = .groupB
+      case 4: self = .groupC
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .separate: return 0
+      case .sameType: return 1
+      case .groupA: return 2
+      case .groupB: return 3
+      case .groupC: return 4
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_WorkDisplay.Merge] = [
+      .separate,
+      .sameType,
+      .groupA,
+      .groupB,
+      .groupC,
+    ]
+
+  }
+
+  public nonisolated struct Merging: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    public var reasoning: Muster_App_WorkDisplay.Merge = .separate
+
+    public var updates: Muster_App_WorkDisplay.Merge = .separate
+
+    public var commands: Muster_App_WorkDisplay.Merge = .separate
+
+    public var searches: Muster_App_WorkDisplay.Merge = .separate
+
+    public var reads: Muster_App_WorkDisplay.Merge = .separate
+
+    public var tools: Muster_App_WorkDisplay.Merge = .separate
+
+    public var expanded: Bool = false
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
+  }
+
   public nonisolated struct Rows: Sendable {
     // SwiftProtobuf.Message conformance is added in an extension below. See the
     // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -9568,9 +9665,20 @@ public nonisolated struct Muster_App_WorkDisplay: Sendable {
 
     public var tools: Muster_App_WorkDisplay.Presentation = .unspecified
 
+    public var merging: Muster_App_WorkDisplay.Merging {
+      get {_merging ?? Muster_App_WorkDisplay.Merging()}
+      set {_merging = newValue}
+    }
+    /// Returns true if `merging` has been explicitly set.
+    public var hasMerging: Bool {self._merging != nil}
+    /// Clears the value of `merging`. Subsequent reads from it will return its default value.
+    public mutating func clearMerging() {self._merging = nil}
+
     public var unknownFields = SwiftProtobuf.UnknownStorage()
 
     public init() {}
+
+    fileprivate var _merging: Muster_App_WorkDisplay.Merging? = nil
   }
 
   public init() {}
@@ -19253,7 +19361,7 @@ nonisolated extension Muster_App_QueuedMessagesView: SwiftProtobuf.Message, Swif
 
 nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatBlock"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}message\0\u{1}activity\0\u{1}completed\0\u{3}activity_rows\0\u{1}children\0\u{1}title\0\u{3}default_expanded\0\u{1}diffs\0\u{1}parts\0\u{1}details\0\u{3}details_error\0\u{1}progress\0\u{3}step_preview\0\u{3}changes_only\0\u{2}\u{18}tone\0\u{1}english\0\u{3}can_speak\0\u{3}can_adjust\0\u{3}translation_error\0\u{1}presentation\0\u{3}translation_pending\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}message\0\u{1}activity\0\u{1}completed\0\u{3}activity_rows\0\u{1}children\0\u{1}title\0\u{3}default_expanded\0\u{1}diffs\0\u{1}parts\0\u{1}details\0\u{3}details_error\0\u{1}progress\0\u{3}step_preview\0\u{3}changes_only\0\u{2}\u{18}tone\0\u{1}english\0\u{3}can_speak\0\u{3}can_adjust\0\u{3}translation_error\0\u{1}presentation\0\u{3}translation_pending\0\u{3}step_group\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -19279,6 +19387,7 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
     var _translationError: String = String()
     var _translationPending: Bool = false
     var _presentation: Muster_App_WorkDisplay.Presentation = .unspecified
+    var _stepGroup: Muster_App_ChatBlock.StepGroup? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -19312,6 +19421,7 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
       _translationError = source._translationError
       _translationPending = source._translationPending
       _presentation = source._presentation
+      _stepGroup = source._stepGroup
     }
   }
 
@@ -19353,6 +19463,7 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
         case 44: try { try decoder.decodeSingularStringField(value: &_storage._translationError) }()
         case 45: try { try decoder.decodeSingularEnumField(value: &_storage._presentation) }()
         case 46: try { try decoder.decodeSingularBoolField(value: &_storage._translationPending) }()
+        case 47: try { try decoder.decodeSingularMessageField(value: &_storage._stepGroup) }()
         default: break
         }
       }
@@ -19434,6 +19545,9 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
       if _storage._translationPending != false {
         try visitor.visitSingularBoolField(value: _storage._translationPending, fieldNumber: 46)
       }
+      try { if let v = _storage._stepGroup {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 47)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -19466,10 +19580,51 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._translationError != rhs_storage._translationError {return false}
         if _storage._translationPending != rhs_storage._translationPending {return false}
         if _storage._presentation != rhs_storage._presentation {return false}
+        if _storage._stepGroup != rhs_storage._stepGroup {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_ChatBlock.StepGroup: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = Muster_App_ChatBlock.protoMessageName + ".StepGroup"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}expanded\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.expanded) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
+    }
+    if self.expanded != false {
+      try visitor.visitSingularBoolField(value: self.expanded, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_ChatBlock.StepGroup, rhs: Muster_App_ChatBlock.StepGroup) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.expanded != rhs.expanded {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23893,9 +24048,73 @@ nonisolated extension Muster_App_WorkDisplay.Presentation: SwiftProtobuf._ProtoN
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0UNSPECIFIED\0\u{1}DIRECT\0\u{1}EXPANDED\0\u{1}COLLAPSED\0")
 }
 
+nonisolated extension Muster_App_WorkDisplay.Merge: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SEPARATE\0\u{1}SAME_TYPE\0\u{1}GROUP_A\0\u{1}GROUP_B\0\u{1}GROUP_C\0")
+}
+
+nonisolated extension Muster_App_WorkDisplay.Merging: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = Muster_App_WorkDisplay.protoMessageName + ".Merging"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}reasoning\0\u{1}updates\0\u{1}commands\0\u{1}searches\0\u{1}reads\0\u{1}tools\0\u{1}expanded\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.reasoning) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.updates) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.commands) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.searches) }()
+      case 5: try { try decoder.decodeSingularEnumField(value: &self.reads) }()
+      case 6: try { try decoder.decodeSingularEnumField(value: &self.tools) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.expanded) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.reasoning != .separate {
+      try visitor.visitSingularEnumField(value: self.reasoning, fieldNumber: 1)
+    }
+    if self.updates != .separate {
+      try visitor.visitSingularEnumField(value: self.updates, fieldNumber: 2)
+    }
+    if self.commands != .separate {
+      try visitor.visitSingularEnumField(value: self.commands, fieldNumber: 3)
+    }
+    if self.searches != .separate {
+      try visitor.visitSingularEnumField(value: self.searches, fieldNumber: 4)
+    }
+    if self.reads != .separate {
+      try visitor.visitSingularEnumField(value: self.reads, fieldNumber: 5)
+    }
+    if self.tools != .separate {
+      try visitor.visitSingularEnumField(value: self.tools, fieldNumber: 6)
+    }
+    if self.expanded != false {
+      try visitor.visitSingularBoolField(value: self.expanded, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_WorkDisplay.Merging, rhs: Muster_App_WorkDisplay.Merging) -> Bool {
+    if lhs.reasoning != rhs.reasoning {return false}
+    if lhs.updates != rhs.updates {return false}
+    if lhs.commands != rhs.commands {return false}
+    if lhs.searches != rhs.searches {return false}
+    if lhs.reads != rhs.reads {return false}
+    if lhs.tools != rhs.tools {return false}
+    if lhs.expanded != rhs.expanded {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_App_WorkDisplay.Rows: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = Muster_App_WorkDisplay.protoMessageName + ".Rows"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}prompts\0\u{1}replies\0\u{1}reasoning\0\u{1}commands\0\u{1}searches\0\u{1}reads\0\u{1}tools\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}prompts\0\u{1}replies\0\u{1}reasoning\0\u{1}commands\0\u{1}searches\0\u{1}reads\0\u{1}tools\0\u{1}merging\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23910,12 +24129,17 @@ nonisolated extension Muster_App_WorkDisplay.Rows: SwiftProtobuf.Message, SwiftP
       case 5: try { try decoder.decodeSingularEnumField(value: &self.searches) }()
       case 6: try { try decoder.decodeSingularEnumField(value: &self.reads) }()
       case 7: try { try decoder.decodeSingularEnumField(value: &self.tools) }()
+      case 8: try { try decoder.decodeSingularMessageField(value: &self._merging) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if self.prompts != .unspecified {
       try visitor.visitSingularEnumField(value: self.prompts, fieldNumber: 1)
     }
@@ -23937,6 +24161,9 @@ nonisolated extension Muster_App_WorkDisplay.Rows: SwiftProtobuf.Message, SwiftP
     if self.tools != .unspecified {
       try visitor.visitSingularEnumField(value: self.tools, fieldNumber: 7)
     }
+    try { if let v = self._merging {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -23948,6 +24175,7 @@ nonisolated extension Muster_App_WorkDisplay.Rows: SwiftProtobuf.Message, SwiftP
     if lhs.searches != rhs.searches {return false}
     if lhs.reads != rhs.reads {return false}
     if lhs.tools != rhs.tools {return false}
+    if lhs._merging != rhs._merging {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

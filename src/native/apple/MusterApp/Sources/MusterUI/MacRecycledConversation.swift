@@ -80,12 +80,12 @@ final class MacConversationController: NSViewController {
     var onEarlier: (() -> Void)?
 
     override func loadView() {
-        disclosures.stepLayoutChanged = { [weak self] group in
+        disclosures.stepLayoutChanged = { [weak self] group, step in
             guard let self, let chat = self.previousChat, let content = self.content else { return }
             self.update(chat: chat, showsInteractions: self.source.indexPath(for: .interactions) != nil,
                 spacing: self.spacing, columnWidth: self.columnWidth, appearance: self.appearance,
                 jump: self.lastJump, hold: self.lastHold, header: self.header,
-                interactions: AnyView(EmptyView()), toggledGroup: group, content: content)
+                interactions: AnyView(EmptyView()), toggledGroup: step.map { .step(group, $0) } ?? .block(group), content: content)
         }
         let layout = NSCollectionViewCompositionalLayout { [weak self] _, environment in
             let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(100))
@@ -240,7 +240,7 @@ final class MacConversationController: NSViewController {
 
     func update(chat: Muster_App_ChatView, showsInteractions: Bool, spacing: CGFloat, columnWidth: CGFloat,
                 appearance: String, jump: Int, hold: Int = 0, header: AnyView, interactions: AnyView,
-                toggledGroup: String? = nil, content: @escaping (Muster_App_ChatBlock) -> AnyView) {
+                toggledGroup: Row? = nil, content: @escaping (Muster_App_ChatBlock) -> AnyView) {
         _ = view
         if hold != lastHold { following = false; lastHold = hold; captureAnchor() }
         // Captured before applying a new projection. Only an active gesture
@@ -249,11 +249,11 @@ final class MacConversationController: NSViewController {
         if !following && (anchors.isEmpty || !collection.scrolling) { captureAnchor() }
         // Opening hundreds of steps must keep the clicked header on screen.
         // A following sibling would move by the full inserted height.
-        if let id = toggledGroup, let path = source.indexPath(for: .block(id)),
+        if let row = toggledGroup, let path = source.indexPath(for: row),
            let frame = collection.layoutAttributesForItem(at: path)?.frame,
            frame.intersects(scroll.contentView.bounds) {
             following = false
-            anchors = [Anchor(row: .block(id), offset: max(0, frame.minY - scroll.contentView.bounds.minY))]
+            anchors = [Anchor(row: row, offset: max(0, frame.minY - scroll.contentView.bounds.minY))]
         }
         let restyle = self.appearance != appearance || self.columnWidth != columnWidth
         self.appearance = appearance; self.columnWidth = columnWidth; self.spacing = spacing
@@ -267,9 +267,20 @@ final class MacConversationController: NSViewController {
             rows.append(.block(b.id))
             guard b.kind == "working", disclosures.recyclesSteps(b.children.count) else { continue }
             let choice = disclosures.choice([b.id, b.completed ? "worked" : "working", b.id])
-            choice.changed = { [weak disclosures, id = b.id] in disclosures?.stepLayoutChanged?(id) }
+            choice.changed = { [weak disclosures, id = b.id] in disclosures?.stepLayoutChanged?(id, nil) }
             if choice.override ?? b.defaultExpanded {
                 for step in b.children {
+                    let group = step.stepGroup
+                    if !group.id.isEmpty {
+                        let merged = disclosures.choice([b.id, "merge", group.id])
+                        if !group.title.isEmpty {
+                            merged.changed = { [weak disclosures, parent = b.id, id = step.id] in
+                                disclosures?.stepLayoutChanged?(parent, id)
+                            }
+                        } else if !(merged.override ?? group.expanded) {
+                            continue
+                        }
+                    }
                     let row = Row.step(b.id, step.id)
                     steps[row] = step
                     rows.append(row)
