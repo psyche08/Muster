@@ -148,6 +148,77 @@ final class MacConversationTests: XCTestCase {
             "The former item must not detach the new owner's intrinsic-size callback")
     }
 
+    func testKeyboardFindsAndPagesTheSessionList() throws {
+        let list = List(0..<100, id: \.self) { Text("Session \($0)") }
+            .background(ConversationKeys(target: .catalog))
+        let host = NSHostingController(rootView: list)
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 320, height: 400))
+        window.orderFront(nil)
+        defer { window.close() }
+        settle()
+        func find(_ root: NSView) -> ConversationKeys.Monitor? {
+            if let monitor = root as? ConversationKeys.Monitor { return monitor }
+            return root.subviews.compactMap(find).first
+        }
+        let scroll = try XCTUnwrap(find(host.view)?.scrollTarget())
+        let initial = scroll.contentView.bounds.minY
+        ConversationKeys.page(scroll, down: true)
+        settle()
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, initial + 100)
+        ConversationKeys.page(scroll, down: false)
+        settle()
+        XCTAssertEqual(scroll.contentView.bounds.minY, initial, accuracy: 2)
+    }
+
+    func testApprovalIsInsertedAfterTheLastMessageAndCanBeRemoved() throws {
+        let c = MacConversationController()
+        var value = chat(0..<40)
+        update(c, value)
+        let window = show(c)
+        defer { window.close() }
+        let question = Muster_V1_PendingInteraction.with {
+            $0.id = "test-approval"
+            $0.kind = "approval"
+            $0.prompt = "Allow Claude to run this command?\nSession only: Bash(wc *)\nwc -l example.rs"
+            $0.actions = [.with { $0.id = "deny"; $0.label = "Deny" },
+                          .with { $0.id = "always"; $0.label = "Always allow" }]
+        }
+        value.interactions = [question]
+        let card = InteractionCard(interaction: question, submitting: false, error: "", outcomeUnknown: false) { _, _ in
+            XCTFail("Displaying an approval must not respond")
+        }
+        c.update(chat: value, showsInteractions: true, spacing: 14, columnWidth: 760,
+            appearance: "test", jump: 0, header: AnyView(EmptyView()),
+            interactions: AnyView(card), content: { AnyView(ConversationBlock(block: $0)) })
+        settle()
+        let index = try XCTUnwrap(c.path(for: .interactions))
+        let frame = try XCTUnwrap(c.collection.layoutAttributesForItem(at: index)).frame
+        XCTAssertTrue(frame.intersects(c.scroll.contentView.bounds))
+        XCTAssertGreaterThan(frame.height, 100)
+        XCTAssertTrue(c.interactionHost.window === window)
+        value.interactions = []
+        update(c, value)
+        XCTAssertNil(c.path(for: .interactions))
+    }
+
+    func testKeyboardPageMovesAndHoldsReaderPosition() {
+        let c = MacConversationController()
+        update(c, chat(0..<80))
+        let window = show(c)
+        defer { window.close() }
+        let bottom = c.scroll.contentView.bounds.minY
+        ConversationKeys.page(c.scroll, down: false)
+        settle()
+        let previous = c.scroll.contentView.bounds.minY
+        XCTAssertLessThan(previous, bottom - 200)
+        XCTAssertFalse(c.collection.visibleItems().isEmpty)
+        ConversationKeys.page(c.scroll, down: true)
+        settle()
+        XCTAssertGreaterThan(c.scroll.contentView.bounds.minY, previous + 200)
+    }
+
     func testLongTableScrollKeepsStableGeometry() throws {
         let c = MacConversationController(); var value = chat(0..<40)
         value.timeline[20].message.text = "| Item | Description | Result |\n| --- | --- | --- |\n" +

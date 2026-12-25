@@ -264,7 +264,7 @@ voice and queues the utterances. A new request replaces playback. Missing
 voices fail locally. An explicit TTS gateway keeps its existing behavior
 and never falls back to a second provider on error.
 
-Shared Rust gives each open Codex or Claude conversation an independent
+Shared Rust gives each open Codex, Claude or DSH conversation an independent
 in-memory translation history scoped to its history key, device, provider
 and session. Translation is opt-in because user and assistant prose, recent
 translation pairs and terminology go to the selected service. On Send,
@@ -276,7 +276,11 @@ non-Chinese drafts unchanged. The reply direction has a separate
 `TRANSLATE_TO_CHINESE` operation so the English request of an older
 viewer cannot be mistaken for a Chinese translation. Detect the source
 language and translate assistant prose into Simplified Chinese. Leave
-Chinese-only paragraphs alone.
+Chinese-only paragraphs alone. Include provider-recorded reasoning prose
+under the same rules. Exclude questions, tools and decisions. A visible
+row outside the bounded live scan can request translation by ID. Resolve
+it against loaded source records in the selected session, deduplicate
+work and use the same host cache. Keep turn actions on final answers.
 
 Pair each paragraph with its translation underneath. Keep the original
 local Chinese draft above the actual English user message when it can
@@ -300,7 +304,7 @@ visible during editing. On iOS the conversation actions menu owns the
 toggle, including when the composer is read-only. Mobile model and
 effort choices stay in the composer to avoid a duplicate menu entry.
 Shared Rust stores a local preference per network, device, provider and
-session. A configured translator defaults on for Codex and Claude desktop
+session. A configured translator defaults on for Codex, Claude and DSH desktop
 sessions. Their native CLI sessions require explicit opt-in because their
 transcripts were previously excluded. A disabled switch drops pending
 translation results, local translated rows and context. The switch remains
@@ -536,6 +540,10 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-25. Include recorded reasoning and DSH in bilingual rendering.
+  Recover visible history beyond the live scan by message ID. Test the
+  original, translation, controls and duplicate requests for all three providers.
 
 - 2026-12-25. Separate reasoning from tools to keep it readable and fold
   repeated searches. Add local row preferences, table comparisons, a single

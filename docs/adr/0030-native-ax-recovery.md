@@ -32,6 +32,16 @@ the process, console, input and operation across the wait. Never switch
 Spaces or activate the app. Stop for lost permission, a lock, dialogs
 or minimized windows. Keep the original binding once established.
 
+Only after local opt-in may a foreground Codex or Claude failure attach
+one in-memory JPEG to that advisory request. Require existing screen
+capture permission, a live uncovered console, a stable signed foreground
+process and a unique visible window matching the inspected title. Skip
+incomplete AX snapshots, secure fields and dialogs. Bound capture time,
+edge length and bytes. Never request a display image or persist frames.
+Treat all visible content as untrusted evidence. The same limited tool
+parser and single-turn budget apply. A missing image leaves text recovery
+available.
+
 ## Alternatives and consequences
 
 Waiting for the final error loses the live grant. Replaying an RPC can
@@ -76,6 +86,10 @@ operation and no replay. Check creation, session operations and gateway
 outcomes separately on a paired installation.
 
 ## Amendments
+
+- 2026-12-25. Allow an optional window image to diagnose a failed native
+  step. Verify provider and stage restrictions and the image envelope in
+  unit tests. Live capture requires opt-in and Screen Recording access.
 
 - 2026-12-23 — Repeated advisor timeouts prevented even reading the
   project list. Keep the same deadline and restrict the local Form

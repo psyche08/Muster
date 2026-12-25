@@ -29,7 +29,7 @@ DeepSeek conversation styles. The choice is a local display preference: it
 selects no agent or model, sends no intent and keeps the draft. Every Apple
 session surface takes its type from `ChatFont` in `ChatStyle.swift`. macOS
 uses Codex desktop's default sizes and line heights; iOS maps each role to a
-Dynamic Type style. The same menu, Settings › Displays and the iOS "…"
+Dynamic Type style. The same menu, Settings › Appearance and the iOS "…"
 menu switch messages between rendered text and raw selectable source
 (`conversationRendering`).
 
@@ -41,7 +41,7 @@ render the blocks and own only disclosure choices and the viewport.
 
 ### Which steps appear
 
-On Apple platforms, **Settings → Displays** has two turn controls.
+On Apple platforms, **Settings → Appearance** has two turn controls.
 **Working** applies while the turn runs and **Worked** after it finishes.
 Both default to **By message type**. This opens the turn and applies the
 following local preferences, regardless of the conversation theme.
@@ -176,7 +176,7 @@ by an input method is never sent, and Command+Return still sends.
 
 ### Working and Worked
 
-Apple Settings → Displays, Android Display settings and HarmonyOS
+Apple Settings → Appearance, Android Display settings and HarmonyOS
 General settings offer two local choices. Working
 applies to work in progress. Worked applies once a turn finishes, even
 when another turn in the same conversation is running. The choices apply
@@ -217,7 +217,7 @@ only for the same profile and root. A final `/v1` is optional.
 | Service | Request | When it runs |
 | --- | --- | --- |
 | AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
-| Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in an enabled Codex or Claude session |
+| Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in an enabled Codex, Claude or DSH session |
 | ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
 | TTS | Apple system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
 
@@ -237,20 +237,20 @@ device recognizer in Voice input and set Language to `zh`.
 iPhone and iPad have no LLM API editor. Voice input keeps the system
 recognizer and language choice. A previous phone gateway is ignored.
 When controlling a different Mac, the viewer uses that Mac's configured
-translation and speech routes for Codex and Claude. The host checks Agent
+translation and speech routes for Codex, Claude and DSH. The host checks Agent
 control for the selected provider before returning service availability
 or running a request. It never shares gateway names, keys, models or the
 glossary. Configure the host directly to make persistent changes.
 Remote term corrections stay in the session's recent translation examples.
 
 The API key is write-only. Roots must use HTTPS or loopback HTTP. A gateway sees the data needed by its
-selected services. AX app permissions remain in Integrations. The standalone
+selected services. Manage AX app permissions in AX agent. The standalone
 voice and AX tests exercise those standalone settings.
 
 Use **Auto-translate** in New session. In a conversation, open the
 upper-right **…** menu on iPhone or use the switch beside **Read
 suggestion** on Mac. The Mac switch stays available while typing. A
-configured translation route enables it by default for Codex and Claude desktop
+configured translation route enables it by default for Codex, Claude and DSH desktop
 sessions. Codex CLI and Claude Code CLI start with it off. Each choice is
 saved on the viewer for that session. Turning it off cancels pending draft
 translation, clears the in-memory translations and leaves original messages
@@ -319,7 +319,10 @@ Chinese-only paragraphs and unchanged text appear once. Raw mode keeps
 the provider source. The viewer considers up to 16 distinct assistant
 prose records, starting with the live turn and filling remaining slots
 from the open page, newest first. This includes prose in loaded work
-groups. Translation never requests missing steps. Starting a new prompt does not cancel
+groups and recorded reasoning shown by the provider. When older rows
+appear or expand, the viewer asks for any missing translation by ID and
+uses the same queue and encrypted cache. The resident display cache holds
+up to 256 pairs or 8 MiB per session. Translation never requests missing steps. Starting a new prompt does not cancel
 the previous answer. A manual request for another answer while busy takes
 the next slot if that answer is still on the open page. One snapshot is
 translated at a time per session. While a response grows, intermediate

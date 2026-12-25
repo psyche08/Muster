@@ -46,6 +46,9 @@ struct AgentsView: View {
                 CatalogSessionGroup(core: core, section: section, shown: shown, searching: !agents.query.isEmpty)
             }
         }
+        #if os(macOS)
+        .background(ConversationKeys(target: .catalog))
+        #endif
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 DeviceTabs(picker: picker, selected: agents.deviceID, select: { core.openAgents(device: $0) }, details: { core.selectDevice($0) })
@@ -660,6 +663,9 @@ struct ChatView: View {
                     })
                 }, jumpToLatest: latestRequest, holdPosition: earlierRequest, atLatest: $atLatest,
                 loadEarlier: { earlierRequest += 1; core.agentLoadEarlier() })
+                #if os(macOS)
+                .background(ConversationKeys(target: .transcript))
+                #endif
                 .overlay(alignment: .bottom) {
                     if !atLatest || chat.hasNewer_p {
                         Button { core.agentLoadEarlier(latest: true); latestRequest += 1 } label: {

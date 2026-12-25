@@ -207,9 +207,13 @@ replaces". Each add-on's README is its fact document.
   the real credential, forwards without following redirects and streams the
   reply. At most 32 sessions; a new key, base URL or auth style ends them
   all. (was 0534)
-- The Mac Integrations page has an "AX agent" section; Rust owns its state
+- The Mac has an AX agent page. Rust owns its state
   (`AxAgentStatus`), Swift renders it, and the app core refuses `SESSION` and
   `END_SESSION` from the shell ([ADR 0018](0018-mac-app.md)). (was 0534)
+
+- A local, default-off image setting applies only to native recovery
+  ([ADR 0030](0030-native-ax-recovery.md)). It grants no screenshot tool,
+  additional applications or image access to the add-on or remote peers.
 
 ### 6. The ax-agent add-on
 
@@ -457,6 +461,10 @@ setting. The decisions:
 | [0534](archive/0534-an-ax-agent-addon-with-background-ax-commands.md) | An AX agent addon, driving owner-chosen apps through background `muster ax` commands | In force: §4–§6; its amendment of the Accessibility control rule is carried in ADR 0006 |
 
 ## Amendments
+
+- 2026-12-25. Move AX settings to their own page. Keep image consent for
+  native recovery separate from add-on permissions. Test its default and
+  persistence with the isolated settings store.
 
 - 2026-12-24. Make the list optional so eligible apps can be used without
   setup. Verify mode changes, legacy lists, fixed refusals and recovery

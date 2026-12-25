@@ -107,12 +107,13 @@ replaces".
   separate from unrelated toolbar controls, so the sample is not used up
   before the controls that matter. (was 0026)
 
-### 4. No look at a failed native send
+### 4. Native send failures
 
-- Muster sends neither a picture of an app window nor a failure's text to an
-  LLM. A failed native send reaches the phone as the daemon reported it,
-  with nothing appended.
-- Failure screenshot analysis (was 0116) was removed on 2026-12-21; see
+- A failed native send reaches the phone as the daemon reported it.
+  The diagnostics service never forwards the report to a model.
+- The optional single-window input to [native recovery](0030-native-ax-recovery.md)
+  stays out of diagnostics, remote replies and log uploads.
+- Standalone failure screenshot analysis (was 0116) was removed on 2026-12-21; see
   Amendments. Its fields stay reserved: `Request.vision` and
   `Response.vision` (74) in `muster.proto`, `Intent.vision` (93) and
   `ViewModel.vision` (37) in `app.proto`.
@@ -349,6 +350,9 @@ by [docs/RELEASES.md](../RELEASES.md), is the source of the release
 prerequisites in §5.
 
 ## Amendments
+
+- 2026-12-25. Distinguish native recovery images from the retired service.
+  Check the AX request envelope and retain startup cleanup of old settings.
 
 - 2026-12-25. Diagnose empty, detached, overlapping and displaced
   conversation rows locally. Verify with a hidden-host regression test

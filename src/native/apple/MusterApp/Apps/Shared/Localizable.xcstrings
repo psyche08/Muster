@@ -1,6 +1,38 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Include window image on AX errors" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include window image on AX errors"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX 操作出错时附上窗口截图"
+          }
+        }
+      }
+    },
+    "When a foreground operation fails, the AX gateway may receive an image of the Codex or Claude window, including visible conversation content. Requires Screen Recording access." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When a foreground operation fails, the AX gateway may receive an image of the Codex or Claude window, including visible conversation content. Requires Screen Recording access."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前台操作失败时，AX 网关可能会收到 Codex 或 Claude 的窗口截图，其中包括可见的对话内容。需要开启屏幕录制权限。"
+          }
+        }
+      }
+    },
     "Enable microphone" : {
       "localizations" : {
         "en" : {

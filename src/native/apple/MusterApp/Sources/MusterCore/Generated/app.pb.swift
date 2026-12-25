@@ -1006,6 +1006,8 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
   case integrations // = 8
   case fileProtection // = 9
   case llmApi // = 10
+  case appearance // = 11
+  case axAgent // = 12
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -1025,6 +1027,8 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     case 8: self = .integrations
     case 9: self = .fileProtection
     case 10: self = .llmApi
+    case 11: self = .appearance
+    case 12: self = .axAgent
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -1042,6 +1046,8 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     case .integrations: return 8
     case .fileProtection: return 9
     case .llmApi: return 10
+    case .appearance: return 11
+    case .axAgent: return 12
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -1059,6 +1065,8 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     .integrations,
     .fileProtection,
     .llmApi,
+    .appearance,
+    .axAgent,
   ]
 
 }
@@ -6873,6 +6881,12 @@ public nonisolated struct Muster_App_ChatBlock: @unchecked Sendable {
     set {_uniqueStorage()._translationError = newValue}
   }
 
+  /// ask the core for older prose when displayed
+  public var translationPending: Bool {
+    get {_storage._translationPending}
+    set {_uniqueStorage()._translationPending = newValue}
+  }
+
   /// local presentation only
   public var presentation: Muster_App_WorkDisplay.Presentation {
     get {_storage._presentation}
@@ -9688,6 +9702,7 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
     case speak // = 1
     case retry // = 2
     case setEnabled // = 3
+    case visible // = 4
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -9700,6 +9715,7 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
       case 1: self = .speak
       case 2: self = .retry
       case 3: self = .setEnabled
+      case 4: self = .visible
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -9710,6 +9726,7 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
       case .speak: return 1
       case .retry: return 2
       case .setEnabled: return 3
+      case .visible: return 4
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -9720,6 +9737,7 @@ public nonisolated struct Muster_App_TranslationAction: Sendable {
       .speak,
       .retry,
       .setEnabled,
+      .visible,
     ]
 
   }
@@ -9808,7 +9826,7 @@ nonisolated extension Muster_App_DisplayBlock: SwiftProtobuf._ProtoNameProviding
 }
 
 nonisolated extension Muster_App_SettingsSection: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SETTINGS_SECTION_UNSPECIFIED\0\u{1}SETTINGS_SECTION_GENERAL\0\u{1}SETTINGS_SECTION_MEMBERS\0\u{1}SETTINGS_SECTION_ACCESS\0\u{1}SETTINGS_SECTION_NETWORK\0\u{1}SETTINGS_SECTION_THIS_DEVICE\0\u{1}SETTINGS_SECTION_SHARED_MACS\0\u{1}SETTINGS_SECTION_DISPLAYS\0\u{1}SETTINGS_SECTION_INTEGRATIONS\0\u{1}SETTINGS_SECTION_FILE_PROTECTION\0\u{1}SETTINGS_SECTION_LLM_API\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SETTINGS_SECTION_UNSPECIFIED\0\u{1}SETTINGS_SECTION_GENERAL\0\u{1}SETTINGS_SECTION_MEMBERS\0\u{1}SETTINGS_SECTION_ACCESS\0\u{1}SETTINGS_SECTION_NETWORK\0\u{1}SETTINGS_SECTION_THIS_DEVICE\0\u{1}SETTINGS_SECTION_SHARED_MACS\0\u{1}SETTINGS_SECTION_DISPLAYS\0\u{1}SETTINGS_SECTION_INTEGRATIONS\0\u{1}SETTINGS_SECTION_FILE_PROTECTION\0\u{1}SETTINGS_SECTION_LLM_API\0\u{1}SETTINGS_SECTION_APPEARANCE\0\u{1}SETTINGS_SECTION_AX_AGENT\0")
 }
 
 nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -19235,7 +19253,7 @@ nonisolated extension Muster_App_QueuedMessagesView: SwiftProtobuf.Message, Swif
 
 nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatBlock"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}message\0\u{1}activity\0\u{1}completed\0\u{3}activity_rows\0\u{1}children\0\u{1}title\0\u{3}default_expanded\0\u{1}diffs\0\u{1}parts\0\u{1}details\0\u{3}details_error\0\u{1}progress\0\u{3}step_preview\0\u{3}changes_only\0\u{2}\u{18}tone\0\u{1}english\0\u{3}can_speak\0\u{3}can_adjust\0\u{3}translation_error\0\u{1}presentation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}message\0\u{1}activity\0\u{1}completed\0\u{3}activity_rows\0\u{1}children\0\u{1}title\0\u{3}default_expanded\0\u{1}diffs\0\u{1}parts\0\u{1}details\0\u{3}details_error\0\u{1}progress\0\u{3}step_preview\0\u{3}changes_only\0\u{2}\u{18}tone\0\u{1}english\0\u{3}can_speak\0\u{3}can_adjust\0\u{3}translation_error\0\u{1}presentation\0\u{3}translation_pending\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -19259,6 +19277,7 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
     var _canSpeak: Bool = false
     var _canAdjust: Bool = false
     var _translationError: String = String()
+    var _translationPending: Bool = false
     var _presentation: Muster_App_WorkDisplay.Presentation = .unspecified
 
       // This property is used as the initial default value for new instances of the type.
@@ -19291,6 +19310,7 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
       _canSpeak = source._canSpeak
       _canAdjust = source._canAdjust
       _translationError = source._translationError
+      _translationPending = source._translationPending
       _presentation = source._presentation
     }
   }
@@ -19332,6 +19352,7 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
         case 43: try { try decoder.decodeSingularBoolField(value: &_storage._canAdjust) }()
         case 44: try { try decoder.decodeSingularStringField(value: &_storage._translationError) }()
         case 45: try { try decoder.decodeSingularEnumField(value: &_storage._presentation) }()
+        case 46: try { try decoder.decodeSingularBoolField(value: &_storage._translationPending) }()
         default: break
         }
       }
@@ -19410,6 +19431,9 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
       if _storage._presentation != .unspecified {
         try visitor.visitSingularEnumField(value: _storage._presentation, fieldNumber: 45)
       }
+      if _storage._translationPending != false {
+        try visitor.visitSingularBoolField(value: _storage._translationPending, fieldNumber: 46)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -19440,6 +19464,7 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._canSpeak != rhs_storage._canSpeak {return false}
         if _storage._canAdjust != rhs_storage._canAdjust {return false}
         if _storage._translationError != rhs_storage._translationError {return false}
+        if _storage._translationPending != rhs_storage._translationPending {return false}
         if _storage._presentation != rhs_storage._presentation {return false}
         return true
       }
@@ -24178,5 +24203,5 @@ nonisolated extension Muster_App_TranslationAction: SwiftProtobuf.Message, Swift
 }
 
 nonisolated extension Muster_App_TranslationAction.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ADD_TERM\0\u{1}SPEAK\0\u{1}RETRY\0\u{1}SET_ENABLED\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ADD_TERM\0\u{1}SPEAK\0\u{1}RETRY\0\u{1}SET_ENABLED\0\u{1}VISIBLE\0")
 }

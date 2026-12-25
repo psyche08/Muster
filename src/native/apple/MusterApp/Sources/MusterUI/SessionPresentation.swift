@@ -14,8 +14,22 @@ struct ReasoningRow: View {
 
     var body: some View {
         if block.presentation == .direct {
-            ChatMarkdown(text: block.message.text)
+            content
         } else if style == .deepseek { deepseekBody } else { standardBody }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if block.parts.isEmpty {
+                ChatMarkdown(text: block.message.text)
+            } else {
+                ConversationText(text: block.message.text, parts: block.parts, isUser: false)
+            }
+            if !block.translationError.isEmpty {
+                Text(block.translationError).foregroundStyle(.red).chatFont(.caption)
+            }
+        }
+        .modifier(TranslationCatchUp(block: block))
     }
 
     /// DSH's thinking row: the same quiet process row, the reasoning indented
@@ -28,7 +42,7 @@ struct ReasoningRow: View {
             .buttonStyle(.plain)
             .accessibilityValue(expansion.wrappedValue ? "Expanded" : "Collapsed")
             if expansion.wrappedValue {
-                ChatMarkdown(text: block.message.text)
+                content
                     .padding(.leading, DeepSeekChat.bodyIndent).padding(.vertical, 4)
             }
         }
@@ -36,7 +50,7 @@ struct ReasoningRow: View {
 
     private var standardBody: some View {
         DisclosureGroup(isExpanded: expansion) {
-            ChatMarkdown(text: block.message.text)
+            content
                 .padding(.leading, 12).padding(.top, 8)
                 .overlay(alignment: .leading) {
                     Rectangle().fill(Color.secondary.opacity(0.2)).frame(width: 2)

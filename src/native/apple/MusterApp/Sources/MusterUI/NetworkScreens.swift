@@ -637,6 +637,8 @@ struct SettingsView: View {
             case .sharing: sharingSettings
             case .device: deviceSettings
             case .sharedMacs: sharedMacsSettings
+            case .appearance: appearanceSettings
+            case .axAgent: AxAgentSettings(core: core, status: vm.axAgent)
             case .displays: displaysSettings
             case .integrations: integrationsSettings
             case .fileProtection: FileProtectionSettings(core: core, view: vm.fileGuard)
@@ -1049,7 +1051,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private var displaysSettings: some View {
+    private var appearanceSettings: some View {
         Section {
             ConversationStylePicker()
             ConversationRenderingPicker()
@@ -1086,6 +1088,10 @@ struct SettingsView: View {
             Text("上下布局将内容与输入区分开；左右分栏需要足够宽度，窄屏自动使用单页。iPhone 的自动模式使用单页。")
         }
         #endif
+    }
+
+    @ViewBuilder
+    private var displaysSettings: some View {
         #if os(macOS)
         if vm.monitors.supported {
             DisplaysSettings(monitors: vm.monitors, actions: actions)
@@ -1097,9 +1103,6 @@ struct SettingsView: View {
     private var integrationsSettings: some View {
         if vm.multica.supported && !vm.embedded {
             MulticaSettings(core: core, status: vm.multica)
-        }
-        if AxAgentSettings.shows(vm) {
-            AxAgentSettings(core: core, status: vm.axAgent)
         }
     }
 

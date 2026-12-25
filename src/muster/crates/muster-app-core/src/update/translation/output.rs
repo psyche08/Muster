@@ -32,7 +32,34 @@ fn recent(messages: &[v1::AgentMessage]) -> impl Iterator<Item = &v1::AgentMessa
         .take(TAIL)
 }
 
+pub(super) fn loaded(chat: &Chat) -> impl Iterator<Item = &v1::AgentMessage> {
+    chat.visible_messages().iter().rev().flat_map(|m| {
+        let records = match chat.work.get(&m.id) {
+            Some(crate::state::Work::Loaded { records, .. })
+                if m.kind == muster_proto::outline::KIND =>
+            {
+                records.as_slice()
+            }
+            _ => std::slice::from_ref(m),
+        };
+        records.iter().rev()
+    })
+}
+
+#[cfg(test)]
+impl Live {
+    pub(super) fn queued_ids(&self) -> Vec<&str> {
+        self.queued.iter().map(|(id, _)| id.as_str()).collect()
+    }
+}
+
 impl Session {
+    pub(super) fn enqueue_visible(&mut self, message: &str, source: &str) {
+        if self.live.queued.len() < TAIL * 4 {
+            self.enqueue(message, source);
+        }
+    }
+
     pub(super) fn request_refresh(&mut self, message: &str) {
         self.live.queued.retain(|(id, _)| id != message);
         if !self.live.requested.iter().any(|id| id == message) {
@@ -71,7 +98,7 @@ impl Session {
             return;
         }
         self.live.queued.retain(|(id, _)| id != message);
-        if self.live.queued.len() == TAIL {
+        if self.live.queued.len() >= TAIL * 4 {
             self.live.queued.pop_front();
         }
         self.live.queued.push_back((message.into(), source.into()));
@@ -159,22 +186,12 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
                 // Completed history can hold an outline stub in place of the
                 // actual messages. Include already loaded prose, without
                 // fetching any additional work for the translator.
-                let page = chat.visible_messages().iter().rev().flat_map(|m| {
-                    let records = match chat.work.get(&m.id) {
-                        Some(crate::state::Work::Loaded { records, .. })
-                            if m.kind == muster_proto::outline::KIND =>
-                        {
-                            records.as_slice()
-                        }
-                        _ => std::slice::from_ref(m),
-                    };
-                    records.iter().rev().filter(|m| prose(m))
-                });
+                let page = loaded(chat).filter(|m| prose(m));
                 let mut seen = std::collections::HashSet::new();
                 for m in live.chain(page).filter(|m| seen.insert(&m.id)).take(TAIL) {
                     // Catch-up must never evict a live event waiting for its
                     // first RPC. Still update snapshots already in the queue.
-                    if s.live.queued.len() == TAIL
+                    if s.live.queued.len() >= TAIL
                         && !s.live.queued.iter().any(|(id, _)| id == &m.id)
                         && !s.active.as_ref().is_some_and(|a| a.message == m.id)
                     {

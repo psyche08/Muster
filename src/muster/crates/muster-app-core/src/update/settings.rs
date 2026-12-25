@@ -21,6 +21,10 @@ pub(super) fn open(state: &mut State, ctx: &Ctx, open: app::OpenSettings) {
         SettingsSection::LlmApi if !state.translation.view.supported => {
             SettingsSection::Unspecified
         }
+        SettingsSection::AxAgent if state.embedded || !state.ax_agent.supported => {
+            SettingsSection::Unspecified
+        }
+        SettingsSection::Displays if !super::monitors::shown(state) => SettingsSection::Unspecified,
         SettingsSection::SharedMacs if !super::desk::shown(state) => SettingsSection::Unspecified,
         // Older launchers link to the former relay-only page.
         SettingsSection::Network => SettingsSection::General,

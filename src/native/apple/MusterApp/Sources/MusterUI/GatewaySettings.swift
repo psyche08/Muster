@@ -274,6 +274,20 @@ private struct TurnActionIcon: View {
     }
 }
 
+struct TranslationCatchUp: ViewModifier {
+    let block: Muster_App_ChatBlock
+    @Environment(\.translationAction) private var dispatch
+    @Environment(\.conversationRendering) private var rendering
+
+    func body(content: Content) -> some View {
+        content.onChange(of: block.translationPending && rendering == .rendered ? block.message.id : "", initial: true) { _, id in
+            if !id.isEmpty {
+                dispatch(.with { $0.action = .visible; $0.messageID = id })
+            }
+        }
+    }
+}
+
 struct TranslatedMessage: View {
     let block: Muster_App_ChatBlock
     @Environment(\.translationAction) private var dispatch
@@ -284,11 +298,13 @@ struct TranslatedMessage: View {
         if block.presentation == .collapsed || block.presentation == .expanded {
             DisclosureGroup(isExpanded: disclosure.binding("message", id: block.id, defaultValue: block.defaultExpanded)) {
                 MessageBubble(message: block.message, parts: block.parts)
+                    .modifier(TranslationCatchUp(block: block))
             } label: {
                 Text(block.message.text).lineLimit(1).chatFont(.secondary).foregroundStyle(.secondary)
             }
         } else {
             MessageBubble(message: block.message, parts: block.parts)
+                .modifier(TranslationCatchUp(block: block))
         }
         if !block.translationError.isEmpty {
             Text(block.translationError).foregroundStyle(.red).chatFont(.caption)

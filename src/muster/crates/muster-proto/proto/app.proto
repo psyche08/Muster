@@ -1401,6 +1401,7 @@ message ChatBlock {
   bool can_speak = 42;
   bool can_adjust = 43;
   string translation_error = 44;
+  bool translation_pending = 46; // ask the core for older prose when displayed
   WorkDisplay.Presentation presentation = 45; // local presentation only
 }
 
@@ -2158,6 +2159,8 @@ enum SettingsSection {
   SETTINGS_SECTION_INTEGRATIONS = 8;
   SETTINGS_SECTION_FILE_PROTECTION = 9;
   SETTINGS_SECTION_LLM_API = 10;
+  SETTINGS_SECTION_APPEARANCE = 11;
+  SETTINGS_SECTION_AX_AGENT = 12;
 }
 
 // A one-shot request to show a Settings page (ViewModel.settings_section).
@@ -2287,7 +2290,7 @@ message GatewayView {
   bool supported = 4;
 }
 message TranslationAction {
-  enum Action { ADD_TERM = 0; SPEAK = 1; RETRY = 2; SET_ENABLED = 3; }
+  enum Action { ADD_TERM = 0; SPEAK = 1; RETRY = 2; SET_ENABLED = 3; VISIBLE = 4; }
   bool enabled = 7;
   Action action = 1;
   string device = 2;

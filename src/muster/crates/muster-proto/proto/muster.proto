@@ -2457,6 +2457,7 @@ message AxAgentRequest {
     END_SESSION = 7; // end the session of session_token
     USE_GATEWAY = 8; // the endpoint of `gateway`; the model and apps stay
     SET_ALLOWLIST = 9; // only changes allowlist_enabled
+    SET_RECOVERY_IMAGES = 10; // local owner only, independent of the endpoint
   }
   Action action = 1;
   // SAVE sets only the fields it carries; an absent one keeps its stored
@@ -2484,6 +2485,7 @@ message AxAgentRequest {
   // app's own fill sends it; a button press does not.
   bool if_unset = 10;
   optional bool allowlist_enabled = 11;
+  optional bool recovery_images = 12;
 }
 // A local Anthropic-compatible gateway running on this Mac: CatBoss or
 // Magpie, found through the gateway.json file it writes while it serves.
@@ -2528,6 +2530,7 @@ message AxAgentStatus {
   // settings are readable.
   repeated AxAgentGateway gateways = 12;
   optional bool allowlist_enabled = 13; // absent on older hosts
+  optional bool recovery_images = 14; // absent on older hosts
 }
 
 // Voice input (ADR 0010): the device's own speech recognizer or

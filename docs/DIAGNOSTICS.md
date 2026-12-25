@@ -147,11 +147,13 @@ system's certificate verifier (`rustls-platform-verifier`), so an issuer the
 Mac trusts locally works. Relay, device identity, DoH and update clients keep
 their own trust. Redirects are off.
 
-## No look at a failed native send
+## Native failure images
 
-Failure screenshot analysis was removed on 2026-12-21
-([ADR 0022](adr/0022-diagnostics.md) §4). A failed native send reaches the
-phone as the daemon reported it; nothing is sent to an LLM. At each start
+The old screenshot analysis service was removed on 2026-12-21
+([ADR 0022](adr/0022-diagnostics.md) §4). Optional window images now
+belong to the [native AX recovery request](AGENT_CONTROL_DESIGN.md#native-ax-agent-recovery).
+They are excluded from diagnostic logs and reports to other devices.
+At each start
 musterd deletes what the feature left: the store key `vision.config` and, on
 macOS, the login-keychain item `dev.linsheng.musterd.vision` / `api-key`.
 Code: `crates/musterd/src/retired.rs`.

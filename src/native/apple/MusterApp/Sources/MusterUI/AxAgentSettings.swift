@@ -1,4 +1,4 @@
-// Settings › Integrations › AX agent (archived ADR 0534 D5).
+// Settings › AX agent (archived ADR 0534 D5).
 #if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
@@ -208,6 +208,23 @@ struct AxAgentSettings: View {
             if !status.busy { draft.load(status) }
             // The typed app is on the list now: the add went through.
             if status.apps.contains(trimmed(newApp)) { newApp = "" }
+        }
+        if status.hasRecoveryImages {
+            Section {
+                Toggle("Include window image on AX errors", isOn: Binding(
+                    get: { status.recoveryImages },
+                    set: { enabled in
+                        core.axAgent(.with {
+                            $0.action = .setRecoveryImages
+                            $0.recoveryImages = enabled
+                        })
+                    }
+                ))
+                .disabled(status.busy || !readable)
+                .accessibilityIdentifier("ax-agent-recovery-images")
+            } footer: {
+                Text("When a foreground operation fails, the AX gateway may receive an image of the Codex or Claude window, including visible conversation content. Requires Screen Recording access.")
+            }
         }
         Section {
             if status.hasAllowlistEnabled {

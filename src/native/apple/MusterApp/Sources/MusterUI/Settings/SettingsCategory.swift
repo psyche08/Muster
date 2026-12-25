@@ -7,7 +7,9 @@ import SwiftUI
 /// holds. `sharing` is "Access to this device".
 enum SettingsCategory: CaseIterable, Hashable {
     case general
+    case appearance
     case llmApi
+    case axAgent
     case members
     case sharing
     case device
@@ -20,7 +22,9 @@ enum SettingsCategory: CaseIterable, Hashable {
     var section: Muster_App_SettingsSection {
         switch self {
         case .general: .general
+        case .appearance: .appearance
         case .llmApi: .llmApi
+        case .axAgent: .axAgent
         case .members: .members
         case .sharing: .access
         case .device: .thisDevice
@@ -41,7 +45,9 @@ enum SettingsCategory: CaseIterable, Hashable {
     var title: String {
         switch self {
         case .general: String(localized: "General")
+        case .appearance: String(localized: "Appearance")
         case .llmApi: String(localized: "LLM API")
+        case .axAgent: String(localized: "AX agent")
         case .members: String(localized: "Member permissions")
         case .sharing: String(localized: "Access to this device")
         case .device: String(localized: "This device")
@@ -55,7 +61,9 @@ enum SettingsCategory: CaseIterable, Hashable {
     var icon: String {
         switch self {
         case .general: "gearshape.fill"
+        case .appearance: "paintpalette.fill"
         case .llmApi: "cpu.fill"
+        case .axAgent: "accessibility"
         case .members: "person.2.fill"
         case .sharing: "lock.shield.fill"
         case .device: "desktopcomputer"
@@ -69,7 +77,9 @@ enum SettingsCategory: CaseIterable, Hashable {
     var tint: Color {
         switch self {
         case .general: .gray
+        case .appearance: .indigo
         case .llmApi: .teal
+        case .axAgent: .blue
         case .members: .blue
         case .sharing: .green
         case .device: .orange
@@ -80,16 +90,16 @@ enum SettingsCategory: CaseIterable, Hashable {
         }
     }
 
-    /// Displays includes conversation preferences even on devices without monitors.
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
             case .llmApi: vm.gateway.supported
             case .sharing: vm.localDeviceHasServices
             case .sharedMacs: vm.desk.supported
-            case .displays: vm.hasWorkDisplay || vm.monitors.supported
-            case .integrations:
-                (vm.multica.supported && !vm.embedded) || AxAgentSettings.shows(vm)
+            case .appearance: vm.hasWorkDisplay
+            case .displays: vm.monitors.supported
+            case .axAgent: AxAgentSettings.shows(vm)
+            case .integrations: vm.multica.supported && !vm.embedded
             case .fileProtection: FileProtectionSettings.shows(vm)
             case .general, .members, .device: true
             }

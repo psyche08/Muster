@@ -138,18 +138,20 @@ async fn unsupported_section_falls_back_to_unspecified() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = fixtures::context(dir.path()).await;
 
-    // A phone has conversation display settings but no Shared Macs.
+    // Appearance is independent of physical monitor support.
     let mut phone = State::new(true, Some("phone".into()));
     phone.screen = Screen::Agents;
     open_section(&mut phone, &ctx, SettingsSection::SharedMacs);
     assert_eq!(target(&phone), (SettingsSection::Unspecified, 1));
     open_section(&mut phone, &ctx, SettingsSection::Displays);
-    assert_eq!(target(&phone), (SettingsSection::Displays, 2));
+    assert_eq!(target(&phone), (SettingsSection::Unspecified, 2));
     open_section(&mut phone, &ctx, SettingsSection::General);
     assert_eq!(target(&phone), (SettingsSection::General, 3));
     assert_eq!(phone.screen, Screen::Settings);
 
-    // Monitor availability does not govern conversation settings.
+    open_section(&mut phone, &ctx, SettingsSection::Appearance);
+    assert_eq!(target(&phone), (SettingsSection::Appearance, 4));
+    // A Mac without monitor control has no Displays page.
     let mut state = fixtures::desktop();
     open_section(&mut state, &ctx, SettingsSection::Displays);
     assert_eq!(target(&state), (SettingsSection::Displays, 1));
@@ -161,7 +163,7 @@ async fn unsupported_section_falls_back_to_unspecified() {
     };
     crate::update::msg(&mut state, &ctx, ended);
     open_section(&mut state, &ctx, SettingsSection::Displays);
-    assert_eq!(target(&state), (SettingsSection::Displays, 2));
+    assert_eq!(target(&state), (SettingsSection::Unspecified, 2));
     open_section(&mut state, &ctx, SettingsSection::SharedMacs);
     assert_eq!(target(&state), (SettingsSection::SharedMacs, 3));
 }

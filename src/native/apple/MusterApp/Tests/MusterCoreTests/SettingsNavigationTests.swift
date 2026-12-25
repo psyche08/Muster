@@ -14,7 +14,7 @@ final class SettingsNavigationTests: XCTestCase {
     func testSharedMacsAndDisplaysSitAfterThisDeviceAndBeforeIntegrations() {
         let order = SettingsCategory.allCases
         XCTAssertEqual(order, [
-            .general, .llmApi, .members, .sharing, .device,
+            .general, .appearance, .llmApi, .axAgent, .members, .sharing, .device,
             .sharedMacs, .displays, .integrations, .fileProtection,
         ])
     }
@@ -117,7 +117,8 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.displays))
 
         vm.workDisplay = .init()
-        XCTAssertTrue(SettingsCategory.visible(vm).contains(.displays))
+        XCTAssertTrue(SettingsCategory.visible(vm).contains(.appearance))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.displays))
         vm.clearWorkDisplay()
         vm.monitors = Muster_App_MonitorsView.with { $0.supported = true }
         let visible = SettingsCategory.visible(vm)
@@ -128,9 +129,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertLessThan(visible.firstIndex(of: .displays)!, visible.firstIndex(of: .fileProtection) ?? visible.count)
     }
 
-    /// archived ADR 0534 D5: the AX agent alone is enough for Integrations on a Mac
-    /// desktop, never in an embedded (phone) core or on iOS.
-    func testIntegrationsShowsWhenOnlyTheAXAgentIsSupported() {
+    func testAXAgentHasItsOwnPage() {
         var vm = ViewModel()
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
         XCTAssertFalse(AxAgentSettings.shows(vm))
@@ -139,7 +138,8 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(vm.multica.supported)
         #if os(macOS)
         XCTAssertTrue(AxAgentSettings.shows(vm))
-        XCTAssertTrue(SettingsCategory.visible(vm).contains(.integrations))
+        XCTAssertTrue(SettingsCategory.visible(vm).contains(.axAgent))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
         #else
         XCTAssertFalse(AxAgentSettings.shows(vm))
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))

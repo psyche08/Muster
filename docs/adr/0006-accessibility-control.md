@@ -326,7 +326,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   enabled buttons and projects its request text. The interaction id binds
   to the content and the elements. The card is read again before an answer.
   A named permission card takes priority over a pending question
-  (was 0099).
+  (was 0099). Claude also uses a command heading without a named card.
+  Require its exact question and the smallest group containing both
+  uniquely matched decisions and request text. Exclude button captions
+  from that text and offer only enabled, directly exposed decisions.
+  This fallback cannot infer a one-time choice from a persistent grant.
 - **Retained while locked.** The last complete Claude permission card stays
   visible while the screen is locked and the same process runs. It never
   authorizes input. A waiting card gets one read-only inspection through
@@ -490,6 +494,10 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-25. Recognize the heading-only Claude command panel to keep
+  its scope and command visible. Verify exact buttons, disabled controls,
+  split menus, ambiguous groups and changed requests in native approval tests.
 
 - 2026-12-25. Prefer the UUID in a single bound window because generated titles
   drift or disappear. Verify the navigation fixtures for stale titles,

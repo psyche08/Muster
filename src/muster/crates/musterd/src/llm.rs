@@ -268,7 +268,7 @@ pub(super) fn remote_use(r: &LlmRequest) -> bool {
         && r.keys.is_empty()
         && matches!(
             r.provider.as_str(),
-            "codex" | "claude" | "codex-cli" | "claude-cli"
+            "codex" | "claude" | "codex-cli" | "claude-cli" | "deepseek"
         )
         && matches!(
             Action::try_from(r.action),

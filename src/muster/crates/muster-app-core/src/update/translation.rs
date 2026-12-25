@@ -304,11 +304,14 @@ pub(super) fn asr(state: &State) -> Option<String> {
 }
 
 fn requested(provider: &str, choice: Option<bool>) -> bool {
-    choice.unwrap_or(matches!(provider, "codex" | "claude"))
+    choice.unwrap_or(matches!(provider, "codex" | "claude" | "deepseek"))
 }
 
 fn supported(provider: &str) -> bool {
-    matches!(provider, "codex" | "claude" | "codex-cli" | "claude-cli")
+    matches!(
+        provider,
+        "codex" | "claude" | "codex-cli" | "claude-cli" | "deepseek"
+    )
 }
 
 fn eligible(chat: &Chat) -> bool {
@@ -664,7 +667,6 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
 fn prose(m: &v1::AgentMessage) -> bool {
     m.role == "assistant"
         && matches!(m.kind.as_str(), "" | "text")
-        && m.phase != "reasoning"
         && m.questions.is_empty()
         && !m.id.is_empty()
         && !m.text.trim().is_empty()
@@ -954,7 +956,14 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 pair,
                 error,
             });
-            s.rows.truncate(32);
+            // Keep long turns readable as later reasoning arrives. Bound the
+            // resident pairs by bytes too, independently of the disk cache.
+            let mut bytes = 0;
+            s.rows.truncate(256);
+            s.rows.retain(|row| {
+                bytes += row.pair.source.len() + row.pair.chinese.len();
+                bytes <= 8 * 1024 * 1024
+            });
             state.translation.revision += 1;
         }
         Job::Speak { session, token } => {
@@ -1060,7 +1069,10 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
             });
             // Keep original paragraph boundaries stable across arrival,
             // failure and retry. Never rebuild the source from translated text.
-            if session.is_some() && (row.is_some() || needs_chinese(&m.text)) {
+            block.translation_pending = session.is_some()
+                && row.is_none_or(|r| r.pair.source != m.text)
+                && needs_chinese(&m.text);
+            if session.is_some() && (row.is_some() || block.translation_pending) {
                 prose::pair(&mut block.parts, row.map_or("", |r| &r.pair.chinese));
             }
             if let Some(row) = row.filter(|r| r.pair.source == m.text) {
@@ -1089,7 +1101,7 @@ fn turn_actions(blocks: &mut [app::ChatBlock], translate: bool, speak: bool) {
             || !block.completed
             || block.kind != "message"
             || !prose(message)
-            || message.phase == "commentary"
+            || matches!(message.phase.as_str(), "commentary" | "reasoning")
         {
             continue;
         }
@@ -1157,10 +1169,24 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
         save_choice(state, ctx, &id, a.enabled);
         return;
     }
+    // Older history and newly opened work can lie outside the bounded live
+    // scan. Resolve the ID to the original visible record, never viewer text.
+    if a.action == Intent::Visible as i32 {
+        if enabled(state, chat)
+            && state.foreground
+            && state.screen == Screen::Chat
+            && let Some(m) = output::loaded(chat).find(|m| m.id == a.message_id && prose(m))
+        {
+            let s = state.translation.session(&id, &host);
+            s.live.session.clone_from(&chat.session.id);
+            s.enqueue_visible(&m.id, &m.text);
+        }
+        return;
+    }
     let message = chat
         .visible_messages()
         .iter()
-        .find(|m| m.id == a.message_id && prose(m));
+        .find(|m| m.id == a.message_id && prose(m) && m.phase != "reasoning");
     match Intent::try_from(a.action) {
         Ok(Intent::AddTerm) if enabled(state, chat) => {
             let reply = !a.message_id.is_empty();
@@ -1917,6 +1943,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn visible_older_reasoning_uses_original_record_and_has_no_turn_actions() {
+        use app::translation_action::Action as Intent;
+        for provider in ["codex", "claude", "deepseek"] {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+            configure_test(&mut state);
+            let chat = state.chat.as_mut().unwrap();
+            chat.session.provider = provider.into();
+            let thought = v1::AgentMessage {
+                id: "older".into(),
+                role: "assistant".into(),
+                kind: "text".into(),
+                phase: "reasoning".into(),
+                text: "Inspecting the module.".into(),
+                ..Default::default()
+            };
+            chat.messages = vec![thought.clone()];
+            chat.messages.extend((0..40).map(|i| v1::AgentMessage {
+                id: format!("later-{i}"),
+                text: "已检查".into(),
+                ..thought.clone()
+            }));
+            let session = identity(chat);
+            let visible = app::TranslationAction {
+                device: chat.device.clone(),
+                session: chat.session.id.clone(),
+                message_id: thought.id.clone(),
+                action: Intent::Visible as i32,
+                ..Default::default()
+            };
+            observe(&mut state, &ctx);
+            let block = || app::ChatBlock {
+                kind: "reasoning".into(),
+                completed: true,
+                parts: muster_terminal::commands::parts(&thought, true),
+                message: Some(thought.clone()),
+                ..Default::default()
+            };
+            let mut pending = [block()];
+            annotate(&state, state.chat.as_ref().unwrap(), &mut pending);
+            assert!(pending[0].translation_pending);
+            assert!(state.translation.sessions[0].active.is_none());
+            action(
+                &mut state,
+                &ctx,
+                app::TranslationAction {
+                    message_id: "not-loaded".into(),
+                    ..visible.clone()
+                },
+            );
+            assert!(state.translation.sessions[0].live.queued_ids().is_empty());
+            action(&mut state, &ctx, visible.clone());
+            action(&mut state, &ctx, visible);
+            assert_eq!(state.translation.sessions[0].live.queued_ids(), ["older"]);
+            observe(&mut state, &ctx);
+            let active = state.translation.sessions[0].active.as_ref().unwrap();
+            assert_eq!(active.source, thought.text);
+            let token = active.token.clone();
+            finish(
+                &mut state,
+                &ctx,
+                Job::Output { session, token },
+                Ok(LlmReply {
+                    text: "正在检查模块。".into(),
+                    ..Default::default()
+                }),
+            );
+            let mut translated = [block()];
+            annotate(&state, state.chat.as_ref().unwrap(), &mut translated);
+            let b = &translated[0];
+            assert_eq!(b.parts[0].chinese, "正在检查模块。");
+            assert_eq!(b.message.as_ref(), Some(&thought));
+            assert!(!b.translation_pending && !b.can_speak && !b.can_adjust);
+        }
+    }
+
+    #[tokio::test]
     async fn loaded_work_catches_up_only_displayable_prose() {
         let dir = tempfile::tempdir().unwrap();
         let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
@@ -1960,8 +2063,9 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .message,
-            "prose"
+            "thinking"
         );
+        assert_eq!(state.translation.sessions[0].live.queued_ids(), ["prose"]);
     }
 
     #[tokio::test]

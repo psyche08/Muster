@@ -190,7 +190,7 @@ fn read(daemon: &Daemon) -> Result<Config, Unreadable> {
 
 /// The stored settings, for an action that needs them: settings that
 /// cannot be read refuse it before it does anything.
-fn stored(daemon: &Daemon) -> Result<Config, Error> {
+pub(super) fn stored(daemon: &Daemon) -> Result<Config, Error> {
     read(daemon).map_err(|unreadable| {
         Error::Unavailable(keyed_with(
             k::ax::SETTINGS_UNREADABLE,
@@ -758,6 +758,7 @@ pub async fn request(
         | Action::Allow
         | Action::Remove
         | Action::UseGateway
+        | Action::SetRecoveryImages
         | Action::SetAllowlist => {
             let daemon = daemon.clone();
             let change = tokio::spawn(async move {
@@ -802,6 +803,15 @@ async fn change(
                 return Ok(display!(ax::SETTINGS_RESET));
             }
             Ok(display!(ax::KEY_REMOVED))
+        }
+        Action::SetRecoveryImages => {
+            let mut config = stored(daemon)?;
+            config.recovery_images = r.recovery_images.ok_or_else(|| {
+                // i18n: diagnostic detail for a malformed local request
+                Error::Invalid("missing AX image mode".into())
+            })?;
+            save_config(daemon, &config)?;
+            Ok(display!(ax::SAVED))
         }
         Action::SetAllowlist => {
             let mut config = stored(daemon)?;
@@ -1781,6 +1791,21 @@ mod tests {
         .unwrap();
         assert_eq!(allowed.apps, [APP]);
         assert_eq!(allowed.allowlist_enabled, Some(false));
+        assert_eq!(allowed.recovery_images, Some(false));
+        for enabled in [true, false] {
+            let status = request_for_test(
+                &daemon,
+                v1::AxAgentRequest {
+                    recovery_images: Some(enabled),
+                    ..settings(Action::SetRecoveryImages)
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(status.recovery_images, Some(enabled));
+            assert_eq!(status.apps, [APP]);
+            assert_eq!(status.allowlist_enabled, Some(false));
+        }
         for enabled in [true, false] {
             let status = request_for_test(
                 &daemon,
