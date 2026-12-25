@@ -890,6 +890,43 @@ final class MacConversationTests: XCTestCase {
         XCTAssertEqual(value.timeline[0].parts[0].text, source)
     }
 
+    func testTableComparisonReservesHeightForEveryWrappedRow() throws {
+        let c = MacConversationController()
+        var value = chat(0..<1)
+        let source = "| Issue | Fix |\n| --- | --- |\n| Translations | Included |\n| Screenshots | Optional |\n| Keyboard | Paste |"
+        value.timeline[0].message.text = source
+        value.timeline[0].parts = [.with { $0.kind = "markdown"; $0.text = source }]
+        value.timeline[0].presentation = .direct
+        update(c, value)
+        let window = show(c); defer { window.close() }
+        let rows = [
+            ["问题", "修复"],
+            ["缺少翻译", "已记录的推理内容此前被排除。Codex、Claude 和 DSH 现在都会翻译，包括展开时较早的消息。"],
+            ["AX 截图", "新增可选窗口截图，通过已配置的 AX 网关用于错误分析。默认禁用。"],
+            ["键盘", "添加 Page Up/Down、直接 Cmd+V 图片粘贴，以及支持选择的 Home/End。"]
+        ]
+        // Each row needs at least the height of its description at the column width.
+        let minimum = rows.reduce(CGFloat.zero) { height, row in
+            height + NSHostingView(rootView: Text(verbatim: row[1]).chatFont(.body)
+                .fixedSize(horizontal: false, vertical: true).frame(width: 300)).fittingSize.height
+        }
+        func height() throws -> CGFloat {
+            try XCTUnwrap(c.collection.layoutAttributesForItem(at: IndexPath(item: 1, section: 0))).frame.height
+        }
+        for width in [730.0, 330.0] {
+            window.setContentSize(NSSize(width: width, height: 600)); settle()
+            let original = try height()
+            value.timeline[0].parts[0].comparison = rows.map { row in .with { $0.cells = row } }
+            value.translationRevision += 1
+            update(c, value)
+            XCTAssertGreaterThanOrEqual(try height() - original, minimum, "Wrapped translation at width \(width)")
+            value.timeline[0].parts[0].comparison = []
+            value.translationRevision += 1
+            update(c, value)
+            XCTAssertEqual(try height(), original, accuracy: 3)
+        }
+    }
+
     func testTranslationBurstMaintainsTheReadingRowAndVisibleHosts() throws {
         let c = MacConversationController()
         var value = chat(0..<80)

@@ -55,10 +55,11 @@ private struct TableComparison: View {
                 ForEach(rows.indices, id: \.self) { i in
                     GridRow {
                         ForEach(rows[i].cells.indices, id: \.self) { j in
-                            Text(verbatim: rows[i].cells[j])
-                                .fontWeight(i == 0 ? .semibold : .regular)
-                                .frame(maxWidth: 300, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
+                            ComparisonCellLayout(maxWidth: 300) {
+                                Text(verbatim: rows[i].cells[j])
+                                    .fontWeight(i == 0 ? .semibold : .regular)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                     if i == 0 { Divider().gridCellUnsizedAxes(.horizontal) }
@@ -68,6 +69,25 @@ private struct TableComparison: View {
         }
         .padding(.leading, 10)
         .overlay(alignment: .leading) { Capsule().fill(.tint).frame(width: 2) }
+    }
+}
+
+/// A horizontally scrolling Grid asks for ideal sizes without proposing a width.
+/// Measure long cells at their wrapping width before the grid chooses row heights.
+private struct ComparisonCellLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        let ideal = text.sizeThatFits(.unspecified)
+        guard ideal.width > maxWidth else { return ideal }
+        let wrapped = text.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+        return CGSize(width: maxWidth, height: wrapped.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 
