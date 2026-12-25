@@ -50,6 +50,19 @@ class FindingView:
 
 
 @dataclass(frozen=True)
+class RefutedFinding:
+    """A finding of an earlier round that the reviewers refuted; never published."""
+
+    project: str
+    file: str
+    line: int | None
+    title: str
+    evidence: str
+    round: int
+    head_sha: str
+
+
+@dataclass(frozen=True)
 class CommentView:
     project: str
     pr: int
@@ -99,6 +112,7 @@ class RoundContext:
     scopes: dict[str, ProjectScope]
     open_findings: list[FindingView]
     dismissed_findings: list[FindingView]
+    refuted_findings: list[RefutedFinding]
     comments: list[CommentView]
     memories: list[Memory]
     integrations: list[str]

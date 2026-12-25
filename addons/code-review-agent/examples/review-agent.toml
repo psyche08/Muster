@@ -36,7 +36,7 @@ inject_limit = 12
 
 [review]
 resume_sessions = true       # continue the review's agent session across rounds
-max_rounds = 10
+max_rounds = 20
 publish = ["file"]           # add "github" to post each round as a PR comment via `gh`
 trigger_command = "/review"  # a PR comment containing this starts a new round
 max_files_in_prompt = 300

@@ -16,7 +16,8 @@ contains it.
 - **One session per PR**: every round on a PR, and every question you ask
   about it, continues the same agent session. Later rounds review the commits
   added since the last round, re-check every open finding, read new comments
-  and your messages, and never repeat a finding a person dismissed.
+  and your messages, and never repeat a finding a person dismissed. What the
+  reviewers refuted is remembered too, so it is not found and refuted again.
 - **Two reviewers**: with `engines = ["claude", "codex"]`, Claude and Codex
   review the same change in parallel, each challenges the other's findings
   against the code, refuted findings are dropped, and Claude merges the rest.
@@ -329,6 +330,8 @@ review-agent emit <type> --payload '<json>' | --payload @event.json | < event.js
 | `requirement.review` | `requirement` | Runs a round on every open PR of the requirement, each in its own session. |
 | `review.run` | `project` + `pr`, or `requirement` | Runs a round on demand. |
 | `pr.closed` | `project`, `pr`, optional `merged` | Closes the PR's review. For a merged PR, major findings fixed during the review become pattern memories and its design decision a decision memory. |
+| `maintenance.close` | none | Closes the reviews of PRs that are merged or declined and frees their space ([housekeeping](#housekeeping)). No model call. |
+| `maintenance.memory` | none | Merges and archives memories with one step of the lead reviewer. |
 
 Exit codes: `0` done or skipped, `1` failed, `2` usage or configuration
 error, `3` deferred (budget exhausted, or another worker holds the review).
@@ -360,7 +363,8 @@ sandbox steps without the model.
    working directory stable and incremental build outputs warm.
 3. The prompt is rebuilt from the database: scope (first round, incremental
    since the last reviewed head, or a full re-review after a force push), open
-   findings to re-check, dismissed findings, comments and operator messages
+   findings to re-check, dismissed findings, the newest 50 findings that
+   earlier rounds refuted with the evidence, comments and operator messages
    since the last round, relevant memories, the latest review of the
    requirement's other PRs, and earlier PRs that changed the same files. PR
    text, comments and agent-written memories are wrapped as untrusted data.
@@ -385,6 +389,11 @@ sandbox steps without the model.
    with `publish = ["file", "github"]` it is also posted to the PR with `gh`,
    and with `"mcode"` the findings go to an MCode PR (see
    [PRs on MCode](#prs-on-mcode)).
+
+A PR gets at most `max_rounds` completed rounds (20 by default). The first
+push after that is answered with one comment on the PR, if the publisher of
+its host is on: no more automatic reviews, the last reviewed commit and what
+is still open. Raising the limit resumes the reviews.
 
 Every round keeps its prompt, tool-call transcripts (`verify-<n>.jsonl` for
 each check), activity log, CLI stderr and sandbox logs in
@@ -938,6 +947,42 @@ untrusted PR content, its own suggestions stay `pending` until approved with
 `review-agent memory approve <id>` (`memory.agent_writes = "auto"` skips
 this; `"off"` disables agent memories). With a knowledge repository, merging
 the proposal PR is the approval, and its content is the `repo` source.
+
+## Housekeeping
+
+```toml
+[schedule]
+close_prs = ["12:00", "18:00", "22:00"]     # every day, local time
+tidy_memory = ["2026-12-25 00:00"]          # once; "HH:MM" repeats daily
+```
+
+The running app queues each entry as an event when its time comes. After it
+was not running, only the latest missed slot is made up for, and a one-time
+entry only within 24 hours. Both can also be started by hand:
+`review-agent emit maintenance.close -p '{}'`.
+
+`close_prs` is for hosts that send no `pr.closed` event. It asks MCode, or
+GitHub through `gh`, for the state of every PR with an open review or a
+checkout. A merged or declined one is handled like `pr.closed`, and its
+checkouts are removed. The database, reports and `.review-logs` stay. A
+checkout with uncommitted changes, and a fix checkout with a commit that was
+never pushed, are kept and named in the result.
+
+Only the Claude app can archive its own sessions, and Muster's archive action
+depends on what the app's window shows. So the desktop sessions that belong
+only to closed PRs and are not archived yet are written to
+`<state_dir>/closed-sessions.json` (`session_id`, `title`, `pr`). A scheduled
+task in the Claude app can archive them with the app's session tool.
+
+`tidy_memory` gives the lead reviewer every active and pending memory: on the
+Agent SDK, or in a desktop session when the budget is used up. The code
+applies its answer within limits. Pending entries of one scope can be merged
+into a new pending one, so nothing becomes active without a person's
+approval. An active entry is archived only when another active one covers it.
+Entries written by people or handled in the knowledge repository are not
+touched. Nothing is deleted, the database is copied to `backups/` first, and
+`reports/memory/` lists every change, what was refused and what the owner
+should decide.
 
 ## Security model
 

@@ -190,7 +190,8 @@ def session_name(req: AgentRequest) -> str:
     """
     chinese = "中文" in req.language
     kind = {"fix": "修复" if chinese else "fix",
-            "verify": "核查" if chinese else "finding check"}.get(req.stage, "评审" if chinese else "review")
+            "verify": "核查" if chinese else "finding check",
+            "tidy": "知识整理" if chinese else "memory"}.get(req.stage, "评审" if chinese else "review")
     return f"{req.subject} {kind}" if req.subject else ""
 
 
@@ -468,7 +469,7 @@ def _out_of_money(result: AgentResult) -> bool:
 
 
 # The first step of a task; the others go on with what an earlier step did.
-STARTS = ("review", "answer", "thread", "fix", "verify")
+STARTS = ("review", "answer", "thread", "fix", "verify", "tidy")
 
 
 class FallbackRunner:

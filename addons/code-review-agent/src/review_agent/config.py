@@ -6,6 +6,7 @@ import os
 import re
 import tomllib
 from dataclasses import dataclass, field, replace
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -107,7 +108,7 @@ class MemoryConfig:
 @dataclass(frozen=True)
 class ReviewConfig:
     resume_sessions: bool = True
-    max_rounds: int = 10
+    max_rounds: int = 20
     publish: tuple[str, ...] = ("file",)
     trigger_command: str = "/review"
     max_files_in_prompt: int = 300
@@ -354,6 +355,9 @@ class DesktopConfig:
     # Where Claude Code keeps the desktop app's session records. Each turn's
     # tool calls, opened files and tokens are copied from there.
     transcripts: str = "~/.claude/projects"
+    # The app's own list of its Code sessions, only read: which sessions of
+    # closed PRs are not archived yet.
+    app_sessions: str = "~/Library/Application Support/Claude/claude-code-sessions"
     # A desktop turn that has not finished after this long is interrupted and
     # fails the step.
     turn_timeout_s: int = 3600
@@ -366,6 +370,28 @@ class DesktopConfig:
     # A task's session that was archived is taken out of the archive, which the
     # app does within seconds; after this long the step opens a new session.
     unarchive_wait_s: int = 60
+
+
+@dataclass(frozen=True)
+class ScheduleConfig:
+    """When the app does its housekeeping (maintenance.py), in local time.
+
+    Each entry is "HH:MM" for every day or "YYYY-MM-DD HH:MM" for once.
+    """
+
+    # Close the reviews of merged and declined PRs and remove their checkouts.
+    close_prs: tuple[str, ...] = ()
+    # Merge and archive memories, one step of the lead reviewer.
+    tidy_memory: tuple[str, ...] = ()
+
+
+def slot_time(entry: str) -> tuple[date | None, int, int]:
+    """A schedule entry's day (None: every day), hour and minute."""
+    if re.fullmatch(r"\d{2}:\d{2}", entry):
+        at = datetime.strptime(entry, "%H:%M")
+        return None, at.hour, at.minute
+    at = datetime.strptime(entry, "%Y-%m-%d %H:%M")
+    return at.date(), at.hour, at.minute
 
 
 @dataclass(frozen=True)
@@ -387,6 +413,7 @@ class Config:
     mcode: McodeConfig = field(default_factory=McodeConfig)
     meters: dict[str, MeterConfig] = field(default_factory=dict)
     desktop: DesktopConfig = field(default_factory=DesktopConfig)
+    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
 
     def project(self, name: str) -> ProjectConfig:
         try:
@@ -578,9 +605,17 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
                           "busy_retry_s must be positive")
     if desktop.enabled and not desktop.grant:
         raise ConfigError("[desktop] enabled needs grant, the name of Muster's dispatch grant")
+    schedule = _build(ScheduleConfig, _tuples(section("schedule"), "close_prs", "tidy_memory"), "schedule")
+    for entry in (*schedule.close_prs, *schedule.tidy_memory):
+        try:
+            slot_time(entry)
+        except ValueError:
+            raise ConfigError(f'[schedule] {entry!r} must be "HH:MM" or "YYYY-MM-DD HH:MM"') from None
+
     state_dir = _resolve_path(raw.get("state_dir", DEFAULT_STATE_DIR), base_dir)
     desktop = replace(desktop, transcripts=str(_resolve_path(desktop.transcripts, base_dir)),
                       muster=str(_resolve_path(desktop.muster, base_dir)),
+                      app_sessions=str(_resolve_path(desktop.app_sessions, base_dir)),
                       directory=str(_resolve_path(desktop.directory, base_dir) if desktop.directory
                                     else state_dir / "workspaces"))
     model = replace(model, home=str(_resolve_path(model.home, base_dir) if model.home else state_dir / "claude"))
@@ -603,6 +638,7 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         mcode=mcode,
         meters=meters,
         desktop=desktop,
+        schedule=schedule,
     )
 
 

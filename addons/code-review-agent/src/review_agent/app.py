@@ -44,6 +44,7 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__, knowledge, knowledge_repo
 from .activity import read_activity
 from . import budget as budget_mod
+from . import maintenance
 from .config import Config
 from .memory import MemoryStore
 from .orchestrator import EventError, Orchestrator, Outcome, parse_review_key
@@ -112,6 +113,7 @@ class App:
         try:
             while not self.stop.is_set():
                 try:
+                    maintenance.queue_due(orch, self.cfg.schedule)
                     asyncio.run(orch.drain(on_outcome=handled))
                 except Exception as exc:  # noqa: BLE001 - keep serving; the event records the failure
                     print(f"review-agent app: worker error: {exc}", file=sys.stderr)
