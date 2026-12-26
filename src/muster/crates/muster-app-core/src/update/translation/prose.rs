@@ -145,6 +145,30 @@ struct Line<'a> {
 
 pub(super) const MARKER: &str = "MUSTER_LITERAL_";
 
+// A product name, version or acronym in a Chinese sentence doesn't change
+// its language. Kana and Hangul distinguish Japanese and Korean using Han.
+// Ignore literal markers even when they're the only letters in a fragment.
+pub(super) fn needs_translation(text: &str, draft: bool) -> bool {
+    let mut chinese = false;
+    let mut other = false;
+    for c in text.split(MARKER).flat_map(str::chars) {
+        if is_han(c) {
+            chinese = true;
+        } else if matches!(c, '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fa}' | '\u{ac00}'..='\u{d7a3}')
+        {
+            return !draft;
+        } else if c.is_alphabetic() {
+            other = true;
+        }
+    }
+    if draft { chinese } else { other && !chinese }
+}
+
+fn code_len(rest: &str) -> usize {
+    let n = rest.bytes().take_while(|b| *b == b'`').count();
+    rest[n..].find(&rest[..n]).map_or(rest.len(), |j| j + 2 * n)
+}
+
 impl<'a> Line<'a> {
     fn new(raw: &'a str, skip: bool) -> Self {
         let mut line = Self {
@@ -164,13 +188,12 @@ impl<'a> Line<'a> {
             }
             line.masked.push_str(&rest[..i]);
             rest = &rest[i..];
-            let n = rest.bytes().take_while(|b| *b == b'`').count();
-            let end = if n == 0 {
+            let end = if rest.starts_with('`') {
+                code_len(rest)
+            } else {
                 rest.bytes()
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
                     .count()
-            } else {
-                rest[n..].find(&rest[..n]).map_or(rest.len(), |j| j + 2 * n)
             };
             line.masked
                 .push_str(&format!("{MARKER}{}", line.literals.len()));
@@ -181,14 +204,42 @@ impl<'a> Line<'a> {
         line
     }
 
-    fn needed(&self, draft: bool) -> bool {
-        if draft {
-            han(&self.masked)
-        } else {
-            self.masked
-                .split(MARKER)
-                .any(|s| s.chars().any(|c| c.is_alphabetic() && !is_han(c)))
+    // Keep monolingual lines intact. Split mixed lines at sentence boundaries
+    // outside code, so skipped text retains its spacing and line endings.
+    fn append(lines: &mut Vec<Self>, mut raw: &'a str, skip: bool) {
+        let original_len = raw.len();
+        if !skip && han(raw) && raw.chars().any(|c| c.is_alphabetic() && !is_han(c)) {
+            let mut rest = raw;
+            while let Some(i) = rest.find(['`', '。', '！', '？', '；', '.', '!', '?', ';']) {
+                rest = &rest[i..];
+                if rest.starts_with('`') {
+                    rest = &rest[code_len(rest)..];
+                    continue;
+                }
+                let mark = rest.chars().next().unwrap();
+                rest = &rest[mark.len_utf8()..];
+                if mark.is_ascii()
+                    && !rest.starts_with(char::is_whitespace)
+                    && !rest.starts_with(is_han)
+                {
+                    continue;
+                }
+                if rest.trim_start().is_empty() {
+                    break;
+                }
+                let sentence = &raw[..raw.len() - rest.len()];
+                lines.push(Self::new(sentence, command(sentence)));
+                raw = rest;
+            }
         }
+        lines.push(Self::new(
+            raw,
+            skip || (raw.len() != original_len && command(raw)),
+        ));
+    }
+
+    fn needed(&self, draft: bool) -> bool {
+        needs_translation(&self.masked, draft)
     }
 
     fn restore(&self, text: &str, output: &mut String) -> Option<()> {
@@ -222,12 +273,12 @@ fn lines(source: &str, draft: bool) -> impl Iterator<Item = Line<'_>> {
                     lines.push(Line::new(&raw[start..cell.start], true));
                 }
                 let text = &raw[cell.clone()];
-                lines.push(Line::new(text, command(text)));
+                Line::append(&mut lines, text, command(text));
                 start = cell.end;
             }
         }
         if start < raw.len() {
-            lines.push(Line::new(&raw[start..], start > 0 || row.skip));
+            Line::append(&mut lines, &raw[start..], start > 0 || row.skip);
         }
         lines
     })
@@ -249,6 +300,14 @@ pub(super) fn restore(source: &str, translated: &str, draft: bool) -> Option<Str
     let mut result = String::new();
     let mut answers = translated.lines();
     for line in lines(source, draft) {
+        // English sentences need a space where a Chinese full stop used to
+        // separate adjacent sentences without one.
+        if draft
+            && result.ends_with(['.', '!', '?', ';'])
+            && line.raw.starts_with(char::is_alphanumeric)
+        {
+            result.push(' ');
+        }
         if line.needed(draft) {
             line.restore(answers.next()?, &mut result)?;
         } else {
@@ -261,7 +320,7 @@ pub(super) fn restore(source: &str, translated: &str, draft: bool) -> Option<Str
 // Only split existing Markdown. Never send translated text to command discovery.
 // Keep the full comparison for raw mode, including literal source fences.
 pub(super) fn display(parts: &mut Vec<MessagePart>, chinese: &str, only: bool) {
-    pair(parts, chinese);
+    pair(parts, chinese, only);
     if !chinese.is_empty()
         && parts
             .iter()
@@ -272,7 +331,7 @@ pub(super) fn display(parts: &mut Vec<MessagePart>, chinese: &str, only: bool) {
     }
 }
 
-pub(super) fn pair(parts: &mut Vec<MessagePart>, chinese: &str) {
+fn pair(parts: &mut Vec<MessagePart>, chinese: &str, only: bool) {
     fn markdown() -> MessagePart {
         MessagePart {
             kind: "markdown".into(),
@@ -339,7 +398,10 @@ pub(super) fn pair(parts: &mut Vec<MessagePart>, chinese: &str) {
                 result.push(std::mem::replace(&mut paragraph, markdown()));
             }
             paragraph.text.push_str(raw);
-            if !other.is_empty() {
+            // Adjacent lines can share a Markdown paragraph. Comparison
+            // already shows its Chinese lines in the original. Replacement
+            // needs the full paragraph, including those unchanged lines.
+            if !other.is_empty() && (only || raw.trim() != other.trim() || !han(raw)) {
                 paragraph.chinese.push_str(other);
                 paragraph.chinese.push('\n');
             }
@@ -367,6 +429,81 @@ mod tests {
     use muster_proto::v1::AgentMessage;
 
     #[test]
+    fn target_language_prose_stays_local_even_with_technical_names() {
+        for source in [
+            "已在 macOS 和 iOS 上验证了 Muster 26.12.26。",
+            "Muster 的 API 已连接，支持 Codex / Claude / DSH。",
+            "请检查 [安装文档](https://example.invalid/docs) 和 `git status`。",
+            "### 已完成\n- M1Max、M4Pro 的测试已通过 ✅",
+            "這是繁體中文，已啟用 USB。",
+            "| 项目 | 结果 |\n|---|---|\n| iOS 版本 | 测试通过 |",
+        ] {
+            assert!(!needed(source, false), "{source}");
+            assert!(masked(source, false).is_empty());
+            assert_eq!(restore(source, "", false).as_deref(), Some(source));
+            assert!(needed(source, true) || source.starts_with('|'));
+        }
+        assert!(needed("設定を確認しました。", false));
+        assert!(needed("All checks passed.", false));
+        assert!(!needed("All checks passed. See `中文`.", true));
+    }
+
+    #[test]
+    fn only_mismatched_sentences_and_cells_enter_the_request() {
+        let source = "Muster 已通过。One step left.\r\nRun `a。b` now. 已完成 QA。\n\n| 状态 | Next |\n|---|---|\n| API 正常 | Check again |";
+        assert_eq!(
+            masked(source, false),
+            "One step left.\nRun MUSTER_LITERAL_0 now.\nNext\nCheck again"
+        );
+        let result = restore(
+            source,
+            "还剩一步。\n请运行 MUSTER_LITERAL_0。\n下一步\n再次检查",
+            false,
+        );
+        assert_eq!(
+            result.as_deref(),
+            Some(
+                "Muster 已通过。还剩一步。\r\n请运行 `a。b`。 已完成 QA。\n\n| 状态 | 下一步 |\n|---|---|\n| API 正常 | 再次检查 |"
+            )
+        );
+        let draft = "Keep this sentence. 请检查 `foo`。\nAlready in English.";
+        assert_eq!(masked(draft, true), "请检查 MUSTER_LITERAL_0。");
+        assert_eq!(
+            restore(draft, "Check MUSTER_LITERAL_0.", true).unwrap(),
+            "Keep this sentence. Check `foo`.\nAlready in English."
+        );
+        assert_eq!(
+            restore("请检查。Keep this.", "Please check.", true).unwrap(),
+            "Please check. Keep this."
+        );
+    }
+
+    #[test]
+    fn comparison_omits_unchanged_chinese_lines_while_replacement_keeps_them() {
+        let source = "Muster 已完成。\nAll checks passed.";
+        let translated = "Muster 已完成。\n检查全部通过。";
+        for only in [false, true] {
+            let mut parts = vec![MessagePart {
+                kind: "markdown".into(),
+                text: source.into(),
+                ..Default::default()
+            }];
+            display(&mut parts, translated, only);
+            assert_eq!(parts.len(), 1);
+            assert_eq!(parts[0].text, source);
+            assert_eq!(parts[0].raw_translation, translated);
+            assert_eq!(
+                parts[0].chinese,
+                if only {
+                    translated
+                } else {
+                    "检查全部通过。"
+                }
+            );
+        }
+    }
+
+    #[test]
     fn only_prose_is_translated_and_commands_keep_their_handles() {
         let source = "First paragraph.\nStill first.\n\nSecond paragraph.\n```sh\necho 'secret'\n```\nRun `git status` now.\n$ cargo test\n已完成。";
         assert_eq!(
@@ -389,7 +526,7 @@ mod tests {
         let mut parts = muster_terminal::commands::parts(&message, true);
         let code = parts[1].clone();
         assert!(!code.command_id.is_empty());
-        pair(&mut parts, &chinese);
+        pair(&mut parts, &chinese, false);
         assert_eq!(parts[0].text, "First paragraph.\nStill first.\n\n");
         assert_eq!(parts[0].chinese, "第一段。\n还是第一段。");
         assert_eq!(parts[1].chinese, "第二段。");
@@ -432,10 +569,11 @@ mod tests {
         };
         let mut pending = muster_terminal::commands::parts(&message, false);
         let mut translated = pending.clone();
-        pair(&mut pending, "");
+        pair(&mut pending, "", false);
         pair(
             &mut translated,
             &restore(text, "第一段。\n甲\n乙\n最后一行。", false).unwrap(),
+            false,
         );
         assert_eq!(pending.len(), 3);
         assert_eq!(pending[1].text.lines().count(), 4);
@@ -461,7 +599,7 @@ mod tests {
             text: source.into(),
             ..Default::default()
         }];
-        pair(&mut parts, &chinese);
+        pair(&mut parts, &chinese, false);
         assert_eq!(parts[0].comparison[1].cells, ["系统", "`a|b`", "左右"]);
         assert_eq!(parts[0].comparison[2].cells, ["总计", "25", "git status"]);
         assert_eq!(parts[1].chinese, "后文");

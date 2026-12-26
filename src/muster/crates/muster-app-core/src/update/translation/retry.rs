@@ -163,6 +163,33 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn only_foreign_sentences_reach_the_gateway_in_a_long_mixed_reply() {
+        let source = (0..500)
+            .map(|i| format!("已在 macOS 上验证 Muster 的 API 和 `step_{i}`。Check {i}.\r\n"))
+            .collect::<String>();
+        assert!(source.len() > 32 * 1024);
+        let result = run(
+            Control::default(),
+            LlmRequest {
+                text: source.clone(),
+                ..output()
+            },
+            |request| {
+                assert!(
+                    request
+                        .text
+                        .lines()
+                        .eq((0..500).map(|i| format!("Check {i}.")))
+                );
+                ready(reply(&request.text.replace("Check", "检查")))
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.text, source.replace("Check", "检查"));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn temporary_failure_and_missing_literal_retry_then_restore_the_original() {
         let mut count = 0;
         let start = Instant::now();

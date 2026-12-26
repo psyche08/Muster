@@ -309,8 +309,13 @@ stale draft results after navigation, draft or configuration changes. Send
 non-Chinese drafts unchanged. The reply direction has a separate
 `TRANSLATE_TO_CHINESE` operation so the English request of an older
 viewer cannot be mistaken for a Chinese translation. Detect the source
-language and translate assistant prose into Simplified Chinese. Leave
-Chinese-only paragraphs alone. Include provider-recorded reasoning prose
+language and translate assistant prose into Simplified Chinese. Shared
+Rust selects prose before either engine is called. Check mixed lines
+and table cells at sentence boundaries outside inline code. Treat Han
+prose with embedded Latin names as Chinese, while kana and Hangul
+distinguish Japanese and Korean. Skip sentences already in the target
+language. Drop superseded work when a streaming update makes the
+sentence ineligible. Include provider-recorded reasoning prose
 under the same rules. Exclude questions, tools and decisions. A visible
 row outside the bounded live scan can request translation by ID. Resolve
 it against loaded source records in the selected session, deduplicate
@@ -583,6 +588,12 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-26. Apply the same source-language check before queueing,
+  selecting gateway segments and requesting on-device translation.
+  Embedded Latin names had caused Chinese sentences to be translated
+  again. Cover mixed drafts, streaming prefixes, retries, table cells,
+  long replies and both comparison modes in the shared-core tests.
 
 - 2026-12-25. Add an explicit on-device translation path and independent
   language display preference. Preserve the gateway cache boundary and

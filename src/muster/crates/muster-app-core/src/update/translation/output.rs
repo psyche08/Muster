@@ -55,6 +55,20 @@ impl Live {
 }
 
 impl Session {
+    // Streaming may turn a foreign-looking prefix into a Chinese sentence.
+    // Drop older work before it can retry, annotate or enter the history.
+    fn skip_output(&mut self, message: &str, source: &str) -> bool {
+        if needs_chinese(source) {
+            return false;
+        }
+        self.dequeue(message);
+        if self.active.as_ref().is_some_and(|a| a.message == message) {
+            self.active = None;
+        }
+        self.rows.retain(|row| row.id != message);
+        true
+    }
+
     pub(super) fn enqueue_visible(&mut self, message: &str, source: &str) {
         if self
             .active
@@ -64,7 +78,7 @@ impl Session {
                 .rows
                 .iter()
                 .any(|r| r.id == message && r.pair.source == source)
-            || !needs_chinese(source)
+            || self.skip_output(message, source)
         {
             return;
         }
@@ -105,17 +119,17 @@ impl Session {
                 active.stale.cancel();
             }
         }
-        if self.live.requested.iter().any(|id| id == message)
-            || self
-                .rows
-                .iter()
-                .any(|r| r.id == message && r.pair.source == source)
+        if self
+            .rows
+            .iter()
+            .any(|r| r.id == message && r.pair.source == source)
             || self
                 .live
                 .queued
                 .iter()
                 .any(|(id, s)| id == message && s == source)
-            || !needs_chinese(source)
+            || self.skip_output(message, source)
+            || self.live.requested.iter().any(|id| id == message)
         {
             return;
         }

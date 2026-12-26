@@ -19,12 +19,7 @@ fn spans(text: &str, draft: bool) -> Vec<Range<usize>> {
                 .split_once(prose::MARKER)
                 .map_or((rest, None), |(a, b)| (a, Some(b)));
             let prose = piece.trim_matches(|c: char| !c.is_alphanumeric());
-            let needed = if draft {
-                han(prose)
-            } else {
-                prose.chars().any(|c| c.is_alphabetic() && !is_han(c))
-            };
-            if needed {
+            if prose::needs_translation(prose, draft) {
                 let start = prose.as_ptr() as usize - text.as_ptr() as usize;
                 ranges.push(start..start + prose.len());
             }
@@ -132,6 +127,24 @@ mod tests {
                 assert!(result.is_err());
             }
         }
+    }
+
+    #[test]
+    fn system_translation_skips_target_language_sentences_in_both_directions() {
+        let source = "Muster 已支持 iOS。Check `status` now.\n\nAPI 已就绪。";
+        for (draft, expected) in [
+            (false, vec!["Check", "now"]),
+            (true, vec!["Muster 已支持 iOS", "API 已就绪"]),
+        ] {
+            let masked = prose::masked(source, draft);
+            let pieces: Vec<_> = spans(&masked, draft)
+                .into_iter()
+                .map(|r| &masked[r])
+                .collect();
+            assert_eq!(pieces, expected);
+        }
+        assert!(spans("已检查 macOS。", false).is_empty());
+        assert!(spans("Already in English.", true).is_empty());
     }
 
     #[test]

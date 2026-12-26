@@ -1175,27 +1175,25 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
                 }
                 continue;
             }
-            if !prose(m) {
+            let Some(s) = session.filter(|_| prose(m)) else {
+                continue;
+            };
+            let row = s
+                .rows
+                .iter()
+                .find(|r| r.id == m.id && m.text.starts_with(&r.pair.source));
+            let complete = row.is_some_and(|r| r.pair.source == m.text);
+            if !complete && !needs_chinese(&m.text) {
                 continue;
             }
-            let row = session.and_then(|s| {
-                s.rows
-                    .iter()
-                    .find(|r| r.id == m.id && m.text.starts_with(&r.pair.source))
-            });
             // Keep original paragraph boundaries stable across arrival,
             // failure and retry. Never rebuild the source from translated text.
-            block.translation_pending = session.is_some()
-                && row.is_none_or(|r| r.pair.source != m.text)
-                && needs_chinese(&m.text);
-            if session.is_some() && (row.is_some() || block.translation_pending) {
-                let complete = row.is_some_and(|r| r.pair.source == m.text);
-                prose::display(
-                    &mut block.parts,
-                    row.map_or("", |r| &r.pair.chinese),
-                    only && complete,
-                );
-            }
+            block.translation_pending = !complete;
+            prose::display(
+                &mut block.parts,
+                row.map_or("", |r| &r.pair.chinese),
+                only && complete,
+            );
             if let Some(row) = row.filter(|r| r.pair.source == m.text) {
                 block.translation_error = row.error.clone();
             }
@@ -2315,6 +2313,81 @@ mod tests {
         observe(&mut state, &ctx);
         assert!(!cancel.is_cancelled());
         assert!(state.translation.sessions[0].active.is_some());
+    }
+
+    #[tokio::test]
+    async fn chinese_output_drops_foreign_prefixes_and_bypasses_automatic_and_manual_work() {
+        use app::translation_action::Action as Intent;
+        for provider in ["codex", "claude", "deepseek"] {
+            for on_device in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+                configure_test(&mut state);
+                state.translation.preferences.on_device = on_device;
+                let chat = state.chat.as_mut().unwrap();
+                chat.session.provider = provider.into();
+                let mut reply = v1::AgentMessage {
+                    id: "answer".into(),
+                    role: "assistant".into(),
+                    kind: "text".into(),
+                    text: "Muster".into(),
+                    ..Default::default()
+                };
+                let mut thought = v1::AgentMessage {
+                    id: "step".into(),
+                    phase: "reasoning".into(),
+                    text: "Checking".into(),
+                    ..reply.clone()
+                };
+                let mut a = app::TranslationAction {
+                    device: chat.device.clone(),
+                    session: chat.session.id.clone(),
+                    message_id: reply.id.clone(),
+                    ..Default::default()
+                };
+                chat.messages = vec![thought.clone(), reply.clone()];
+                let id = identity(chat);
+                observe(&mut state, &ctx);
+                let s = &state.translation.sessions[0];
+                let active = s.active.as_ref().unwrap();
+                let cancel = active._guard.token().clone();
+                let token = active.token.clone();
+                assert_eq!(s.live.queued_ids(), ["step"]);
+
+                reply.text = "Muster 已支持 iOS 和 macOS。".into();
+                thought.text = "已检查 API。".into();
+                state.chat.as_mut().unwrap().messages = vec![thought, reply.clone()];
+                observe(&mut state, &ctx);
+                assert!(cancel.is_cancelled());
+                finish(
+                    &mut state,
+                    &ctx,
+                    Job::Output { session: id, token },
+                    answer(),
+                );
+                for intent in [Intent::Visible, Intent::Retry] {
+                    a.action = intent as i32;
+                    action(&mut state, &ctx, a.clone());
+                    observe(&mut state, &ctx);
+                }
+                let s = &state.translation.sessions[0];
+                assert!(s.active.is_none() && s.live.queued_ids().is_empty());
+                assert!(s.rows.is_empty() && s.history.is_empty());
+                let mut blocks = [app::ChatBlock {
+                    kind: "message".into(),
+                    completed: true,
+                    parts: muster_terminal::commands::parts(&reply, false),
+                    message: Some(reply.clone()),
+                    ..Default::default()
+                }];
+                annotate(&state, state.chat.as_ref().unwrap(), &mut blocks);
+                let b = &blocks[0];
+                assert!(!b.translation_pending && !b.can_adjust && !b.can_edit_terms);
+                assert!(b.translation_error.is_empty());
+                assert_eq!(b.parts[0].text, reply.text);
+                assert!(b.parts[0].chinese.is_empty() && b.parts[0].raw_translation.is_empty());
+            }
+        }
     }
 
     #[tokio::test]

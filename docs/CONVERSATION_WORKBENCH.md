@@ -377,8 +377,16 @@ tail read on handover. A disconnected follow stops until reopening the
 session. Disabling translation, changing the route, losing access or
 quitting ends the follow. A suspended phone catches up on return.
 
-The viewer detects the language of assistant prose and translates it into Simplified Chinese, including
-ASCII English. Each original paragraph appears above its translation.
+The viewer checks each prose line and table cell before requesting a
+translation. A Chinese sentence with an English product name, acronym
+or version stays in Chinese. In a mixed line such as “已完成。One step
+left.” only “One step left.” goes to the translator. The same rule applies
+to reasoning and manual retries. English sentences in a Chinese draft
+stay in English. Both engines use this selection before making a request.
+
+Each original paragraph appears above its translation. In comparison
+mode an unchanged Chinese line in a mixed paragraph appears only in the
+original. Translation only retains that line in the complete paragraph.
 For Markdown pipe tables, the original stays intact. A Chinese comparison
 grid below it preserves column order, numbers, commands and inline code.
 A pending, incomplete or unchanged comparison leaves only the original.
