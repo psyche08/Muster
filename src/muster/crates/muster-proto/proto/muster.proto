@@ -2410,7 +2410,8 @@ message AxSnapshot {
   // The captured window's title.
   string window = 4;
   repeated AxNode nodes = 5;
-  // False when the walk stopped at the node or time limit.
+  // False when the walk stopped at the node or time limit, or part of the
+  // window could not be read.
   bool complete = 6;
 }
 message AxOutcome {

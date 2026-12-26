@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import plistlib
+import re
 import signal
 import statistics
 import subprocess
@@ -74,6 +75,29 @@ class LogFile:
         return [json.loads(line) for line in lines if line.endswith("}")]
 
 
+class Foreground(threading.Thread):
+    """Which process macOS has in front, asked of Launch Services ten times a
+    second. The driver cannot tell: AppKit's answer in a process without a run
+    loop never changes."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.seen, self.stopped = {}, threading.Event()
+
+    @staticmethod
+    def pid():
+        front = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
+        info = subprocess.run(["lsappinfo", "info", "-only", "pid", front], capture_output=True,
+                              text=True).stdout
+        found = re.search(r'pid"?\s*=\s*(\d+)', info)
+        return int(found[1]) if found else None
+
+    def run(self):
+        while not self.stopped.wait(0.1):
+            pid = self.pid()
+            self.seen[pid] = self.seen.get(pid, 0) + 1
+
+
 class Fixture:
     """One running fixture app and the events it reported."""
 
@@ -83,9 +107,8 @@ class Fixture:
         environment = {}
         if kind == "native":
             self.source = LogFile(self.scratch / "events.jsonl")
-            app, arguments = options.native, []
+            app, arguments = options.native, [self.marker]
             environment = {"AX_FIXTURE_LOG": str(self.source.path), "AX_FIXTURE_ROWS": str(rows)}
-            self.executable = "AXFixture"
         else:
             self.source = Sink()
             url = f"{self.source.url}?rows={rows}"
@@ -101,34 +124,40 @@ class Fixture:
                 ]
         info = plistlib.loads((pathlib.Path(app) / "Contents/Info.plist").read_bytes())
         self.version = info.get("CFBundleShortVersionString", "")
-        executable = str(pathlib.Path(app) / "Contents/MacOS" / info["CFBundleExecutable"])
+        self.executable = str(pathlib.Path(app) / "Contents/MacOS" / info["CFBundleExecutable"])
         command = ["open", "-g", "-n"]
         for name, value in environment.items():
             command += ["--env", f"{name}={value}"]
-        before = self.pids(executable)
-        subprocess.run([*command, app, *(["--args", *arguments] if arguments else [])], check=True)
+        subprocess.run([*command, app, "--args", *arguments], check=True)
         deadline = time.monotonic() + 30
         self.pid = None
         while time.monotonic() < deadline and not (self.pid and self.source.read()):
-            started = self.pids(executable) - before
-            self.pid = min(started) if started else None
+            self.pid = self.find()
             time.sleep(0.1)
         if not self.pid or not self.source.read():
             self.quit()
             raise RuntimeError(f"the {kind} fixture did not start")
 
-    @staticmethod
-    def pids(executable):
-        listing = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
-        rows = (line.strip().split(None, 1) for line in listing.splitlines())
-        return {int(row[0]) for row in rows if len(row) == 2 and row[1] == executable}
+    def find(self):
+        """The main process that was started with this run's own directory."""
+        listing = subprocess.run(["ps", "-axww", "-o", "pid=,args="], capture_output=True, text=True)
+        for line in listing.stdout.splitlines():
+            pid, _, arguments = line.strip().partition(" ")
+            if arguments.startswith(self.executable + " ") and self.marker in arguments:
+                return int(pid)
+        return None
+
+    def signal(self, number):
+        """Only to the process this run started, looked up again each time."""
+        if self.pid is None or self.find() != self.pid:
+            return False
+        os.kill(self.pid, number)
+        return True
 
     def quit(self):
-        if self.pid:
-            try:
-                os.kill(self.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+        self.pid = self.pid or self.find()
+        if self.signal(signal.SIGTERM) and not self.wait(lambda: self.find() is None, 5):
+            self.signal(signal.SIGKILL)
 
     def state(self):
         events = self.source.read()
@@ -168,8 +197,14 @@ class Driver:
         return self.ask(op="act", index=node["index"], act=act, text=text)
 
     def close(self):
-        self.process.stdin.close()
-        self.process.wait(10)
+        try:
+            self.process.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
 
 
 def label(node):
@@ -189,7 +224,7 @@ def find(nodes, role, *names):
 class Run:
     def __init__(self, fixture, driver):
         self.fixture, self.driver, self.cases = fixture, driver, []
-        self.took_foreground = False
+        self.foreground = Foreground()
 
     def case(self, name, passed, **detail):
         self.cases.append({"case": name, "passed": bool(passed), **detail})
@@ -200,7 +235,6 @@ class Run:
         while True:
             reads += 1
             reply = self.driver.capture()
-            self.took_foreground |= reply["took_foreground"]
             nodes = reply.get("nodes", [])
             if until is None or until(nodes) or time.monotonic() - started > seconds:
                 elapsed = round((time.monotonic() - started) * 1000)
@@ -208,9 +242,7 @@ class Run:
                                "count": reply.get("count", 0), "error": reply.get("error")}
 
     def act(self, node, act, text=""):
-        reply = self.driver.act(node, act, text)
-        self.took_foreground |= reply["took_foreground"]
-        return reply
+        return self.driver.act(node, act, text)
 
     def fields(self, nodes):
         if self.fixture.kind == "native":
@@ -232,8 +264,8 @@ class Run:
     def all(self):
         fixture = self.fixture
         # A fresh driver process and a fresh app: the first read is cold.
+        self.foreground.start()
         first = self.driver.capture()
-        self.took_foreground |= first["took_foreground"]
         found = find(first.get("nodes", []), "AXButton", "Increment") is not None
         self.case("tree: first read finds the button", found, ms=round(first["us"] / 1000),
                   count=first.get("count", 0), complete=first.get("complete"),
@@ -245,8 +277,12 @@ class Run:
             return
         if fixture.kind != "native":
             self.case("tree: inside an iframe", find(nodes, "AXButton", "Inner"))
-            nodes, read = self.tree(lambda n: find(n, "AXButton", "Late"))
-            self.case("tree: content added later", find(nodes, "AXButton", "Late"), **read)
+            early = find(nodes, "AXButton", "Late")
+            self.act(find(nodes, "AXButton", "Load more"), "press")
+            fixture.wait(lambda: fixture.count("click", "load") == 1)
+            nodes, read = self.tree()
+            self.case("tree: new contents are in the next read",
+                      not early and find(nodes, "AXButton", "Late"), **read)
         self.secure(nodes)
         self.press(nodes)
         self.focus_and_type(nodes)
@@ -254,10 +290,20 @@ class Run:
         self.keys()
         self.stale()
         if fixture.kind == "native":
-            updates = fixture.state().get("menuUpdates")
-            self.case("read: a closed menu's delegate never ran", updates == 0, updates=updates)
+            time.sleep(0.3)
+            reads = fixture.state().get("menuReads")
+            self.case("read: a closed menu is not asked for its items", reads == 0, reads=reads)
+            self.slow()
         self.blocked()
-        self.case("background: never took the foreground", not self.took_foreground)
+        time.sleep(0.5)
+        self.foreground.stopped.set()
+        self.foreground.join()
+        front = self.foreground.seen
+        self.case("background: never took the foreground",
+                  fixture.pid not in front and None not in front and sum(front.values()) > 20
+                  and not any(e["state"].get("active") for e in fixture.source.read()),
+                  samples=sum(front.values()), fixture=front.get(fixture.pid, 0),
+                  unknown=front.get(None, 0))
 
     def secure(self, nodes):
         field = self.fields(nodes)["secret"]
@@ -337,12 +383,32 @@ class Run:
                   reply=reply, fixture_value=fixture.state().get("slider"))
 
     def blocked(self):
-        """An app that stopped answering costs a bounded wait, and nothing after."""
-        os.kill(self.fixture.pid, signal.SIGSTOP)
+        """An app that stopped answering costs a bounded wait, and a write to
+        it is never reported as not made when it was."""
+        fixture = self.fixture
+        nodes, _ = self.tree()
+        button = find(nodes, "AXButton", "Increment")
+        clicks = fixture.count("click", "increment")
+        for act, node, text in (("press", button, ""), ("set", self.fields(nodes)["name"], "late")):
+            fixture.signal(signal.SIGSTOP)
+            try:
+                reply = self.act(node, act, text)
+            finally:
+                fixture.signal(signal.SIGCONT)
+            time.sleep(1)
+            if act == "press":
+                landed = fixture.count("click", "increment") - clicks
+            else:
+                landed = int(fixture.state().get("name") == text)
+            status = reply.get("status")
+            self.case(f"blocked app: a {act} is made at most once and reported so",
+                      landed <= 1 and (status == "unknown" or status == "not_done" and not landed),
+                      landed=landed, reply=reply)
+        fixture.signal(signal.SIGSTOP)
         try:
             reply = self.driver.capture(budget_ms=5000)
         finally:
-            os.kill(self.fixture.pid, signal.SIGCONT)
+            fixture.signal(signal.SIGCONT)
         seconds = reply["us"] / 1e6
         self.case("blocked app: refused within three seconds", not reply["ok"] and seconds < 3,
                   ms=round(seconds * 1000), error=reply.get("error"), count=reply.get("count"))
@@ -367,8 +433,9 @@ class Run:
         self.case("key: backspace edits the focused field once",
                   landed and len(fixture.state()["name"]) == 2, keydowns=after - before, reply=reply,
                   fixture_value=fixture.state().get("name"))
-        # What was claimed must match what happened: applied means it landed.
-        self.case("key: the outcome is honest", reply.get("status") != "applied" or landed,
+        # What was claimed must match what happened, either way.
+        honest = {"applied": landed, "not_done": not landed and after == before, "unknown": True}
+        self.case("key: the outcome is honest", honest.get(reply.get("status"), False),
                   reply=reply, landed=landed)
 
     def stale(self):
@@ -382,6 +449,22 @@ class Run:
         same = again.get("ok") and label(again["node"]) == "Replace"
         self.case("stale: a control just replaced is noticed", clicked and not same, clicked=clicked,
                   reply=reply, read=again)
+        reply = self.act(button, "press")
+        time.sleep(0.5)
+        self.case("stale: a press on it does not reach the new one",
+                  self.fixture.count("click", "replaced") == 0, reply=reply)
+
+    def slow(self):
+        """One element that takes over a second must not hide the others."""
+        nodes, _ = self.tree()
+        self.act(find(nodes, "AXButton", "Make slow"), "press")
+        self.fixture.wait(lambda: self.fixture.count("click", "slow") == 1)
+        reply = self.driver.capture()
+        nodes = reply.get("nodes", [])
+        self.case("slow element: the rest of the window is still read",
+                  find(nodes, "AXButton", "Open 39") and reply.get("complete") is False,
+                  ms=round(reply["us"] / 1000), count=reply.get("count"),
+                  complete=reply.get("complete"), error=reply.get("error"))
 
 
 def percentile(values, fraction):
@@ -391,10 +474,11 @@ def percentile(values, fraction):
 def performance(options, kind, backends, scratch):
     """Warm full reads of a large window, the backends taking turns."""
     fixture = Fixture(kind, options, options.rows, scratch)
-    drivers = {name: Driver(options.driver, name, fixture.pid) for name in backends}
+    drivers = {}
     samples = {name: [] for name in backends}
     counts = {}
     try:
+        drivers.update((name, Driver(options.driver, name, fixture.pid)) for name in backends)
         last = f"Open {options.rows - 1}"
         for name, driver in drivers.items():
             Run(fixture, driver).tree(lambda nodes: find(nodes, "AXButton", last), 10)
@@ -405,9 +489,9 @@ def performance(options, kind, backends, scratch):
                 samples[name].append(reply["us"] / 1000)
                 counts[name] = (reply.get("count"), reply.get("complete"))
     finally:
+        fixture.quit()
         for driver in drivers.values():
             driver.close()
-        fixture.quit()
     return {
         name: {
             "samples": len(values), "nodes": counts[name][0], "complete": counts[name][1],
@@ -416,6 +500,32 @@ def performance(options, kind, backends, scratch):
         }
         for name, values in samples.items()
     }
+
+
+def one(kind, backend, options, scratch, report):
+    """All cases on a new app with a new driver process."""
+    fixture = Fixture(kind, options, 40, scratch)
+    run = driver = None
+    try:
+        report["apps"][kind] = fixture.version
+        driver = Driver(options.driver, backend, fixture.pid)
+        run = Run(fixture, driver)
+        run.all()
+    except Exception as error:  # the next round still runs
+        if run is None:
+            raise
+        run.case("the run finished", False, error=repr(error))
+    finally:
+        fixture.quit()
+        if run:
+            run.foreground.stopped.set()
+        if driver:
+            driver.close()
+    return run.cases
+
+
+def save(options, report):
+    pathlib.Path(options.out).write_text(json.dumps(report, ensure_ascii=False, indent=1))
 
 
 def main():
@@ -430,6 +540,10 @@ def main():
     parser.add_argument("--samples", type=int, default=20, help="warm reads per backend")
     parser.add_argument("--out", required=True, help="where the JSON evidence goes")
     options = parser.parse_args()
+    for name in ("driver", "native", "electron", "chromium"):
+        path = getattr(options, name)
+        if path:
+            setattr(options, name, str(pathlib.Path(path).resolve(strict=True)))
     backends = options.backends.split(",")
     kinds = [kind for kind in ("native", "electron", "chromium") if getattr(options, kind)]
     report = {"macos": subprocess.run(["sw_vers", "-productVersion"], capture_output=True,
@@ -438,23 +552,14 @@ def main():
         for kind in kinds:
             for turn in range(options.rounds):
                 for backend in backends if turn % 2 == 0 else backends[::-1]:
-                    fixture = Fixture(kind, options, 40, scratch)
-                    driver = Driver(options.driver, backend, fixture.pid)
-                    report["apps"][kind] = fixture.version
-                    run = Run(fixture, driver)
-                    try:
-                        run.all()
-                    except Exception as error:  # the next round still runs
-                        run.case("the run finished", False, error=repr(error))
-                    finally:
-                        driver.close()
-                        fixture.quit()
-                    for case in run.cases:
+                    run = one(kind, backend, options, scratch, report)
+                    for case in run:
                         report["cases"].append({"app": kind, "backend": backend, "round": turn, **case})
+                    save(options, report)
         if options.samples:
             report["performance"] = {k: performance(options, k, backends, scratch) for k in kinds}
         time.sleep(1)
-    pathlib.Path(options.out).write_text(json.dumps(report, ensure_ascii=False, indent=1))
+    save(options, report)
     table = {}
     for case in report["cases"]:
         key = (case["app"], case["case"])

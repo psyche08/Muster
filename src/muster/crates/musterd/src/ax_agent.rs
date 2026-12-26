@@ -65,8 +65,9 @@ struct Captured {
     /// What made `handles`; no other backend can act on them.
     backend: rules::Backend,
     at: Instant,
-    /// The input generation of the app when it was read, moved on past
-    /// the agent's own writes.
+    /// The input generation of the app when it was read. No write of the
+    /// agent's moves it, a key included (measured in archived ADR 0528), so
+    /// a later one is always the owner's.
     generation: u64,
 }
 
@@ -128,18 +129,6 @@ impl State {
             backend: captured.backend,
             generation: captured.generation,
         })
-    }
-
-    fn moved_on(&self, id: u64, generation: u64) {
-        if let Some(captured) = self
-            .captures
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .find(|c| c.id == id)
-        {
-            captured.generation = generation;
-        }
     }
 }
 
@@ -597,7 +586,7 @@ async fn write(
         Begin::Repeat(outcome) => return Ok(outcome),
         Begin::Different => return Err(Error::Conflict(display!(ax::OP_REUSED, op = op_id))),
     }
-    let outcome = attempt(state, &os, console, reference, &op_id, &act, target_node).await;
+    let outcome = attempt(&os, console, reference, &op_id, &act, target_node).await;
     state.ops.lock().unwrap().finish(&op_id, &outcome);
     log::info!(
         "AX agent: op={op_id} {} app={} status={} took_foreground={}",
@@ -616,7 +605,6 @@ async fn write(
 }
 
 async fn attempt(
-    state: &State,
     os: &Arc<dyn Os>,
     console: &(dyn Fn() -> Console + Sync),
     reference: Ref,
@@ -668,16 +656,20 @@ async fn attempt(
                 app = target.bundle
             ));
         }
+        // The checks above ask the app, which may take seconds to answer; the
+        // owner may have started typing into this element meanwhile.
+        if os.input_generation(target.pid) != target.generation {
+            return Err(display!(ax::OWNER_USED_APP, app = target.bundle));
+        }
         let before = os.frontmost();
         started.store(true, std::sync::atomic::Ordering::SeqCst);
         let acted = os.act(target.pid, &target.handle, &act);
         let after = os.frontmost();
-        let generation = os.input_generation(target.pid);
         let took_foreground = after == Some(target.pid) && before != Some(target.pid);
-        Ok((acted, took_foreground, generation))
+        Ok((acted, took_foreground))
     })
     .await;
-    let (acted, took_foreground, generation) = match checked {
+    let (acted, took_foreground) = match checked {
         Ok(Ok(done)) => done,
         Ok(Err(text)) => return rejected(text),
         Err(_) if acting.load(std::sync::atomic::Ordering::SeqCst) => {
@@ -687,7 +679,6 @@ async fn attempt(
     };
     let mut outcome = match acted {
         Acted::Applied { value } => {
-            state.moved_on(reference.capture, generation);
             let message = match (&act, &value) {
                 (Act::SetValue(_), None) => display!(ax::VALUE_UNREAD),
                 (Act::SetValue(text), Some(value)) if value != text => {
@@ -1154,6 +1145,9 @@ mod tests {
         watched: Mutex<Vec<(u32, Duration)>>,
         captured: Mutex<Vec<u32>>,
         backend: Mutex<rules::Backend>,
+        /// The owner types while the app answers a read, or a write.
+        typed_in_read: AtomicBool,
+        typed_in_act: AtomicBool,
     }
 
     impl Default for FakeOs {
@@ -1204,6 +1198,8 @@ mod tests {
                 watched: Mutex::default(),
                 captured: Mutex::default(),
                 backend: Mutex::new(rules::Backend::Cua),
+                typed_in_read: AtomicBool::new(false),
+                typed_in_act: AtomicBool::new(false),
             }
         }
     }
@@ -1260,6 +1256,9 @@ mod tests {
             })
         }
         fn read(&self, element: &Handle) -> Result<Node, String> {
+            if self.typed_in_read.load(Ordering::SeqCst) {
+                self.generation.fetch_add(1, Ordering::SeqCst);
+            }
             let index = *element.downcast_ref::<usize>().unwrap();
             self.nodes
                 .lock()
@@ -1273,6 +1272,9 @@ mod tests {
         }
         fn act(&self, pid: u32, _element: &Handle, act: &Act) -> Acted {
             self.acted.lock().unwrap().push(act.clone());
+            if self.typed_in_act.load(Ordering::SeqCst) {
+                self.generation.fetch_add(1, Ordering::SeqCst);
+            }
             if self.take_foreground.load(Ordering::SeqCst) {
                 *self.front.lock().unwrap() = Some(pid);
             }
@@ -1567,6 +1569,42 @@ mod tests {
         .unwrap();
         assert_eq!(status(&reply), Status::Rejected);
         assert!(os.acted.lock().unwrap().is_empty());
+    }
+
+    /// The app may take seconds to answer the checks before a write.
+    #[tokio::test]
+    async fn the_owners_input_during_the_checks_stops_the_write() {
+        let state = fresh();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        os.typed_in_read.store(true, Ordering::SeqCst);
+        let press = write(v1::ax_request::Verb::Press, "c1.1", "a");
+        let reply = run(&state, &os, press, open()).await.unwrap();
+        assert_eq!(status(&reply), Status::Rejected);
+        assert!(os.acted.lock().unwrap().is_empty());
+    }
+
+    /// A write's own time, in which its value settles, hides no input of
+    /// the owner's.
+    #[tokio::test]
+    async fn the_owners_input_during_a_write_stops_the_next_one() {
+        for verb in [v1::ax_request::Verb::Press, v1::ax_request::Verb::Key] {
+            let state = fresh();
+            let os = Arc::new(FakeOs::default());
+            snapshot(&state, &os).await;
+            os.typed_in_act.store(true, Ordering::SeqCst);
+            let mut first = write(verb, "c1.2", "a");
+            if verb == v1::ax_request::Verb::Key {
+                first.key = "tab".into();
+            } else {
+                first.r#ref = "c1.1".into();
+            }
+            let reply = run(&state, &os, first, open()).await.unwrap();
+            assert_eq!(status(&reply), Status::Applied);
+            let second = write(v1::ax_request::Verb::Press, "c1.1", "b");
+            let reply = run(&state, &os, second, open()).await.unwrap();
+            assert_eq!(status(&reply), Status::Rejected, "{verb:?}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

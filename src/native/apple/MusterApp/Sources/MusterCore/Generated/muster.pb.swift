@@ -9915,7 +9915,8 @@ public nonisolated struct Muster_V1_AxSnapshot: Sendable {
 
   public var nodes: [Muster_V1_AxNode] = []
 
-  /// False when the walk stopped at the node or time limit.
+  /// False when the walk stopped at the node or time limit, or part of the
+  /// window could not be read.
   public var complete: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()

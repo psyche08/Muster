@@ -20,6 +20,7 @@
     <output id="count" aria-label="Count">0</output>
     <button id="disabled" disabled>Disabled</button>
     <button id="replace">Replace</button>
+    <button id="load">Load more</button>
     <label><input id="check" type="checkbox"> Subscribe</label>
     <label>Volume <input id="slider" type="range" min="0" max="100" value="10"></label>
     <label>Quantity <input id="number" type="number" value="1"></label>
@@ -62,11 +63,18 @@
     report("click", "increment");
   });
   document.getElementById("disabled").addEventListener("click", () => report("click", "disabled"));
-  // Replaces itself with a control of another name: a kept reference must
-  // then be refused, not pressed.
+  // Another control takes its place: a kept reference must not reach it.
   document.getElementById("replace").addEventListener("click", (e) => {
+    const next = document.createElement("button");
+    next.textContent = "Replaced";
+    next.addEventListener("click", () => report("click", "replaced"));
+    e.target.replaceWith(next);
     report("click", "replace");
-    e.target.outerHTML = '<button id="replaced">Replaced</button>';
+  });
+  // Contents that were not there when the page was first read.
+  document.getElementById("load").addEventListener("click", () => {
+    document.getElementById("late").innerHTML = "<button>Late</button>";
+    report("click", "load");
   });
   for (const id of ["name", "notes", "secret", "editor", "check", "slider", "number", "color"]) {
     const element = document.getElementById(id);
@@ -81,7 +89,6 @@
     row.innerHTML = `<span>Row ${i}</span> <button>Open ${i}</button>`;
     list.appendChild(row);
   }
-  setTimeout(() => { document.getElementById("late").innerHTML = "<button>Late</button>"; }, 1500);
   report("ready", "page");
   // Focus and value changes that fire no event in a background window.
   setInterval(() => report("state", "page"), 250);

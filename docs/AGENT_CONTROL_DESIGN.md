@@ -497,6 +497,7 @@ All are local and read-only unless noted.
 | `muster debug ax-sessions <pid\|App>` | The app's web areas, with title and URL |
 | `muster debug ax-question <session>` | Question form matching, selection and Submit availability, and a `miss` summary for each unmatched question; no question or answer text |
 | `muster debug key-route [auto\|accessibility\|process\|status]` | The key route and Post Event access; sets the route when given one |
+| `muster debug ax-backend [auto\|native\|cua\|status]` | Which code reads and acts for `muster ax` ([ADR 0024](adr/0024-add-ons.md) §4) and how many snapshots fell back to the native one; sets it when given one. It does not change how the profiled apps are driven |
 
 While the screen is locked, including under a Locked Use cover, AX returns
 the application element in place of windows for every app, so window reads

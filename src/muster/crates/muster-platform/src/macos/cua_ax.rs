@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use muster_agent::ax_agent::{Act, Acted, Backend, Capture, Handle, Node, Os, RunningApp};
-use muster_cua_ax::{Attributes, CaptureError, Delivered, Element, Window};
+use muster_cua_ax::{Attributes, CaptureError, Delivered, Element, NotSent, Window};
 
 use super::ax::DELIVERY_TIMEOUT;
 use super::ax_agent::{MacAxAgent, VALUE_ROLES, acted};
@@ -95,9 +95,8 @@ impl Os for CuaAxBackend {
             Act::Press => pressed(element.press(DELIVERY_TIMEOUT)),
             Act::Focus => done(element.focus(DELIVERY_TIMEOUT)),
             Act::SetValue(text) => match element.set_value(text, DELIVERY_TIMEOUT) {
-                // i18n: diagnostic detail inside an operation error
-                None => Acted::NotDone("this control takes a number".into()),
-                Some(delivered) => match done(delivered) {
+                Err(why) => Acted::NotDone(not_sent(why).into()),
+                Ok(delivered) => match done(delivered) {
                     Acted::Applied { .. } => Acted::Applied {
                         value: element.settled_value(text),
                     },
@@ -122,6 +121,15 @@ impl Os for CuaAxBackend {
 
     fn frontmost(&self) -> Option<u32> {
         MacAxAgent.frontmost()
+    }
+}
+
+fn not_sent(why: NotSent) -> &'static str {
+    // i18n: diagnostic detail inside an operation error
+    match why {
+        NotSent::Secure => "it holds secure text",
+        NotSent::NeedsNumber => "this control takes a number",
+        NotSent::Unread => "what it holds could not be read",
     }
 }
 

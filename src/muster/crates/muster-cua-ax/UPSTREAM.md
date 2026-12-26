@@ -11,7 +11,7 @@ bundle.
 - `upstream.patch` holds every change Muster made to them.
 - `scripts/check-cua-upstream.sh` takes the patch off the files here and
   compares the result with the digests, so an edit that is not in the patch
-  fails.
+  fails. `cargo test -p muster-cua-ax` runs it.
 
 ## Changes
 
@@ -20,6 +20,7 @@ bundle.
 | `batch.rs` | `Focused` joins the attributes; `value`, `Reply` and `copy_multiple` are visible to `facade` | A snapshot shows the focused element, and asks for 11 attributes instead of upstream's 18 |
 | `bindings.rs` | Strings are read as UTF-16, with U+FFFD for an unpaired surrogate; an action list may hold something that is not a string | CFString's UTF-8 conversion panics on text an app cut inside a surrogate pair |
 | `enablement.rs` | `is_chromium_family` is visible to `facade` | An app upstream does not know as Chromium is asked for its web content as the native backend asks |
+| `enablement.rs` | `page_may_come` and its test | A window without a page is called incomplete only while a page may still come |
 
 `menu_reads.rs` and `responsiveness.rs` are unchanged. `src/shim.rs` is reduced
 from upstream's `apps` and `browser::platform`; `src/ax/mod.rs` and
@@ -30,8 +31,8 @@ from upstream's `apps` and `browser::platform`; `src/ax/mod.rs` and
 Only the Accessibility core is here. The rest of the driver (its MCP server,
 recording, screenshots, pointer and keyboard input, window raising, the agent
 cursor and the Swift packages) is not: Muster has its own agent, permission
-and scheduling layers, and the AX agent works in the background only. Taking
-the whole crate as a dependency was tried and rejected in ADR 0024.
+and scheduling layers, and the AX agent works in the background only. ADR 0024
+says why the whole crate is not a dependency.
 
 The upstream files keep code for callers Muster does not have. `src/ax/mod.rs`
 makes every window raise in them fail before it reaches an app, and nothing
@@ -39,7 +40,9 @@ outside `src/ax` can name them: the crate exports `facade` only.
 
 ## Updating
 
-1. Check out the new upstream commit and read what changed in the five files.
+1. Run `scripts/check-cua-upstream.sh`: an unrecorded edit would be lost
+   below. Check out the new upstream commit and read what changed in the five
+   files.
 2. Copy them over, apply `upstream.patch`, and resolve what no longer applies.
 3. Write both files again:
 

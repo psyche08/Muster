@@ -17,11 +17,11 @@ use core_foundation::string::CFString;
 use super::batch::{copy_multiple, NodeAttr, NodeAttributes, Reply};
 use super::bindings::{
     ax_value_of, bool_of, copy_action_names_checked, copy_children_checked, element_of,
-    element_screen_rect, elements_of, is_absent_action_names_error, is_absent_value_error,
+    elements_of, finite_screen_rect, frame_of, is_absent_action_names_error, is_absent_value_error,
     is_attribute_settable_checked, kAXErrorAttributeUnsupported, kAXErrorCannotComplete,
-    kAXErrorInvalidUIElement, kAXErrorSuccess, number_of, perform_action, read_attr,
-    set_bool_attr_true, set_number_attr, set_string_attr, string_of, stringish_of, url_of, AXError,
-    AXUIElementRef, Ax,
+    kAXErrorFailure, kAXErrorInvalidUIElement, kAXErrorSuccess, number_of, perform_action,
+    read_attr, set_bool_attr_true, set_number_attr, set_string_attr, string_of, stringish_of,
+    url_of, AXError, AXUIElementRef, Ax,
 };
 use super::enablement;
 use super::menu_reads::{is_native_menu_subtree_root, may_read_children};
@@ -43,6 +43,12 @@ const WALK_RESERVE: Duration = Duration::from_millis(1500);
 /// How long an app upstream does not know as Chromium gets to build a tree
 /// after it took `AXManualAccessibility`.
 const TREE_SETTLE: Duration = Duration::from_millis(300);
+/// How many elements that do not answer a capture waits for while the app
+/// itself does, and how long the app gets to show that it does.
+const SLOW_ELEMENTS: u32 = 3;
+const APP_CHECK: Duration = Duration::from_millis(250);
+/// How long the last look at a control before its value is written waits.
+const WRITE_CHECK: Duration = Duration::from_millis(250);
 /// The longest one request for a covered page's pending changes waits.
 const FLUSH_WAIT: Duration = Duration::from_millis(500);
 /// How long a written value gets to read back, and how often it is read.
@@ -144,6 +150,23 @@ pub struct Delivered {
     pub elapsed: Duration,
 }
 
+/// Why a value was not written. Nothing reached the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotSent {
+    /// It is secure text now.
+    Secure,
+    /// The control holds a number and the text is not a finite one.
+    NeedsNumber,
+    /// What the control holds could not be read.
+    Unread,
+}
+
+/// What an element holds as its value.
+enum Held {
+    Secure,
+    Open(Option<CFType>),
+}
+
 /// Why a node has no attributes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Unread {
@@ -188,11 +211,7 @@ impl Slots {
     /// The error a batched reply carries in place of `attribute`, unless it
     /// only says there is none.
     fn failure(&self, attribute: NodeAttr) -> Option<AXError> {
-        const AX_VALUE_AX_ERROR: i32 = 5;
-        let value = self.value(attribute)?;
-        // SAFETY: a live CF value; the kind is checked before it is copied.
-        let error: AXError = unsafe { ax_value_of(&value, AX_VALUE_AX_ERROR) }?;
-        (error != kAXErrorSuccess && !is_absent_value_error(error)).then_some(error)
+        failure_in(&self.value(attribute)?)
     }
 
     fn stop(&self) -> Option<AxIpcStop> {
@@ -201,6 +220,15 @@ impl Slots {
             Self::Single(attributes) => attributes.ipc_stop(),
         }
     }
+}
+
+/// The error a value in a batched reply stands for, unless it only says the
+/// element has none.
+fn failure_in(value: &CFType) -> Option<AXError> {
+    const AX_VALUE_AX_ERROR: i32 = 5;
+    // SAFETY: a live CF value; the kind is checked before it is copied.
+    let error: AXError = unsafe { ax_value_of(value, AX_VALUE_AX_ERROR) }?;
+    (error != kAXErrorSuccess && !is_absent_value_error(error)).then_some(error)
 }
 
 /// A string, number, boolean or URL as text.
@@ -288,6 +316,8 @@ struct Read {
     children: Vec<Ax>,
     in_menu: bool,
     web: bool,
+    /// Whether the app said what it is, so that it is not secure text.
+    known: bool,
     /// Something about the node or its children could not be read.
     partial: bool,
 }
@@ -315,25 +345,36 @@ fn read_node(
     let slots = match request.with(|names| unsafe { copy_multiple(**element, names) }) {
         Reply::Values(values) => Slots::Batch(values),
         Reply::Unanswered(error) => return Err(unread(error, started, applied, deadline)),
-        Reply::Refused => {
-            // Gone, or an app that takes no batches: its role tells.
-            attribute(element, "AXRole", deadline)?;
-            Slots::Single(NodeAttributes::Single {
-                element: **element,
-                deadline: Some(deadline),
-                stop: Default::default(),
-            })
-        }
+        Reply::Refused => Slots::Single(NodeAttributes::Single {
+            element: **element,
+            deadline: Some(deadline),
+            stop: Default::default(),
+        }),
     };
-    if let Some(error) = slots.failure(NodeAttr::Role) {
-        return Err(unread(error, started, applied, deadline));
-    }
-    let role = slots.text(NodeAttr::Role);
-    let subrole = slots.text(NodeAttr::Subrole);
-    let secure = role == SECURE || subrole == SECURE;
+    // Without its subrole a node may be secure text: its value is left out,
+    // and so is what a text field holds inside.
+    let kind = |attr: NodeAttr| -> Result<String, Unread> {
+        let value = match &slots {
+            Slots::Batch(_) => match slots.failure(attr) {
+                Some(error) => return Err(unread(error, started, applied, deadline)),
+                None => slots.value(attr),
+            },
+            // An app that takes no batches, or an element that is gone.
+            Slots::Single(_) => attribute(element, attr.name(), deadline)?,
+        };
+        Ok(value.as_ref().and_then(text_of).unwrap_or_default())
+    };
+    let role = kind(NodeAttr::Role)?;
+    let (subrole, known) = match kind(NodeAttr::Subrole) {
+        Ok(subrole) => (subrole, true),
+        Err(Unread::Failed(_)) => (String::new(), false),
+        Err(stopped) => return Err(stopped),
+    };
+    let secure = is_secure(&role, &subrole);
+    let takes_text = value_roles.contains(&role.as_str());
     let web = pending.web || role == WEB_AREA;
     let in_menu = !web && (pending.in_menu || is_native_menu_subtree_root(&role));
-    let mut partial = false;
+    let mut partial = !known;
     // SAFETY: `ask` passes the live element it was given.
     let actions = match ask(
         element,
@@ -342,14 +383,14 @@ fn read_node(
         |raw| unsafe { copy_action_names_checked(raw) },
     ) {
         Ok(actions) => actions.unwrap_or_default(),
-        Err(Unread::Failed(_)) => {
-            partial = true;
-            Vec::new()
-        }
+        // AppKit answers so for a custom element without actions; the
+        // element itself was read.
+        Err(Unread::Failed(_)) => Vec::new(),
         Err(stopped) => return Err(stopped),
     };
     let value_settable = !secure
-        && value_roles.contains(&role.as_str())
+        && known
+        && takes_text
         && match ask(element, deadline, is_absent_value_error, |raw| unsafe {
             is_attribute_settable_checked(raw, "AXValue")
         }) {
@@ -364,7 +405,7 @@ fn read_node(
         title: slots.text(NodeAttr::Title),
         description: slots.text(NodeAttr::Description),
         // Secure text is never kept, even in memory.
-        value: if secure {
+        value: if secure || !known {
             String::new()
         } else {
             slots.text(NodeAttr::Value)
@@ -383,7 +424,7 @@ fn read_node(
         return Err(Unread::Stopped(stop));
     }
     // What a secure field holds inside is its text in another form.
-    let children = if !with_children || secure {
+    let children = if !with_children || secure || (!known && takes_text) {
         Vec::new()
     } else if batched && matches!(slots, Slots::Batch(_)) {
         partial |= slots.failure(NodeAttr::Children).is_some();
@@ -409,6 +450,7 @@ fn read_node(
         children,
         in_menu,
         web,
+        known,
         partial,
     })
 }
@@ -416,11 +458,12 @@ fn read_node(
 /// Upstream's rule for reading below a menu: its item is selected, or the
 /// menu itself is on screen.
 fn menu_is_open(element: &Ax, node: &Attributes, deadline: Instant) -> Result<bool, Unread> {
-    let on_screen = node.role == "AXMenu" && {
-        bound(element, deadline)?;
-        // SAFETY: `element` is live.
-        unsafe { element_screen_rect(**element) }.is_some()
-    };
+    let on_screen = node.role == "AXMenu"
+        && match frame(element, deadline) {
+            Ok(frame) => frame.is_some(),
+            Err(Unread::Gone | Unread::Failed(_)) => false,
+            Err(stopped) => return Err(stopped),
+        };
     Ok(may_read_children(
         &node.role,
         Some(node.selected),
@@ -469,9 +512,13 @@ fn refresh_page(pid: i32, page: &Ax, window: &Ax, deadline: Instant) -> Result<(
 
 /// `[x, y, width, height]` on the screen, unless it is empty.
 fn frame(element: &Ax, deadline: Instant) -> Result<Option<[f64; 4]>, Unread> {
-    bound(element, deadline)?;
-    // SAFETY: `element` is live.
-    Ok(unsafe { element_screen_rect(**element) })
+    let Some(position) = attribute(element, "AXPosition", deadline)? else {
+        return Ok(None);
+    };
+    let size = attribute(element, "AXSize", deadline)?;
+    // SAFETY: live CF values; their types are checked first.
+    let frame = unsafe { frame_of(&position, || size) };
+    Ok(frame.and_then(|[x, y, width, height]| finite_screen_rect(x, y, width, height)))
 }
 
 /// The part of `a` inside `b`, as `[left, top, right, bottom]`.
@@ -544,6 +591,78 @@ fn ask_for_web_content(pid: i32, app: &Ax, deadline: Instant) -> Result<(), Unre
     Ok(())
 }
 
+/// Whether the app itself still answers.
+fn answers(app: &Ax, deadline: Instant) -> bool {
+    !matches!(
+        attribute(app, "AXRole", deadline),
+        Err(Unread::Stopped(_) | Unread::Gone)
+    )
+}
+
+/// The most of a page a walk met.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Page {
+    None,
+    /// A document without contents.
+    Empty,
+    Read,
+}
+
+/// One walk through a window.
+struct Walk {
+    stack: Vec<Pending>,
+    seen: HashSet<Ax>,
+    nodes: Vec<(u32, Attributes, Element)>,
+    complete: bool,
+    page: Page,
+}
+
+impl Walk {
+    fn from(window: &Ax) -> Self {
+        Self {
+            stack: vec![Pending {
+                element: window.clone(),
+                depth: 0,
+                in_menu: false,
+                web: false,
+            }],
+            seen: HashSet::new(),
+            nodes: Vec::new(),
+            complete: true,
+            page: Page::None,
+        }
+    }
+
+    fn add(&mut self, pid: i32, pending: Pending, read: Read) {
+        self.complete &= !read.partial;
+        if read.attributes.role == WEB_AREA {
+            self.page = self.page.max(if read.children.is_empty() {
+                Page::Empty
+            } else {
+                Page::Read
+            });
+        }
+        let depth = pending.depth;
+        if depth < MAX_DEPTH {
+            let children = read.children.into_iter().rev().map(|element| Pending {
+                element,
+                depth: depth + 1,
+                in_menu: read.in_menu,
+                web: read.web,
+            });
+            self.stack.extend(children);
+        } else if !read.children.is_empty() {
+            self.complete = false;
+        }
+        let element = Element {
+            ax: pending.element,
+            pid,
+            web: read.web,
+        };
+        self.nodes.push((depth, read.attributes, element));
+    }
+}
+
 /// The focused window of `pid` (else its main, else its first), at most
 /// `max_nodes` elements within `budget`. It raises and activates nothing.
 pub fn capture(
@@ -554,10 +673,9 @@ pub fn capture(
 ) -> Result<Window, CaptureError> {
     let deadline = Instant::now() + budget;
     let stopped = |why| match why {
-        Unread::Stopped(AxIpcStop::AppUnresponsive) => CaptureError::Unresponsive,
-        Unread::Stopped(AxIpcStop::Timeout) | Unread::Gone | Unread::Failed(_) => {
-            CaptureError::Unreadable
-        }
+        // Out of time or blocked: another backend would only wait again.
+        Unread::Stopped(_) => CaptureError::Unresponsive,
+        Unread::Gone | Unread::Failed(_) => CaptureError::Unreadable,
     };
     let pid = i32::try_from(pid).map_err(|_| CaptureError::NoWindow)?;
     let app = Ax::app(pid).ok_or(CaptureError::NoWindow)?;
@@ -567,7 +685,6 @@ pub fn capture(
         .map_err(stopped)?
         .ok_or(CaptureError::NoWindow)?;
     ask_for_web_content(pid, &app, deadline).map_err(stopped)?;
-    let mut complete = true;
     let has_pages = enablement::chromium_web_process(pid);
     let title = attribute(&window, "AXTitle", deadline)
         .ok()
@@ -575,84 +692,77 @@ pub fn capture(
         .as_ref()
         .and_then(text_of)
         .unwrap_or_default();
-    let mut nodes = Vec::new();
-    let mut seen = HashSet::new();
-    let mut saw_page = false;
+    let mut walk = Walk::from(&window);
+    let mut restarted = false;
+    let mut slow = 0;
     let mut last = Unread::Failed(kAXErrorSuccess);
-    let mut stack = vec![Pending {
-        element: window.clone(),
-        depth: 0,
-        in_menu: false,
-        web: false,
-    }];
-    while let Some(pending) = stack.pop() {
-        if nodes.len() >= max_nodes || Instant::now() >= deadline {
-            complete = false;
+    while let Some(pending) = walk.stack.pop() {
+        if walk.nodes.len() >= max_nodes || Instant::now() >= deadline {
+            walk.complete = false;
             break;
         }
-        if !seen.insert(pending.element.clone()) {
+        if !walk.seen.insert(pending.element.clone()) {
             continue;
         }
         let mut read = read_node(&pending, value_roles, true, deadline);
-        let page = has_pages && matches!(&read, Ok(read) if read.attributes.role == WEB_AREA);
-        if page {
+        if has_pages && matches!(&read, Ok(read) if read.attributes.role == WEB_AREA) {
             let until = (Instant::now() + FLUSH_WAIT).min(deadline);
-            read = match refresh_page(pid, &pending.element, &window, until) {
-                Ok(()) => read_node(&pending, value_roles, true, deadline),
-                Err(why @ Unread::Stopped(AxIpcStop::AppUnresponsive)) => Err(why),
+            match refresh_page(pid, &pending.element, &window, until) {
+                Ok(()) => read = read_node(&pending, value_roles, true, deadline),
+                Err(why @ Unread::Stopped(AxIpcStop::AppUnresponsive)) => read = Err(why),
                 // What was read may be from before the page's last changes.
-                Err(_) => {
-                    complete = false;
-                    read
+                Err(_) => walk.complete = false,
+            }
+            // The changes replaced the page itself, and the list this one
+            // came from is older than they are.
+            if matches!(read, Err(Unread::Gone)) {
+                if restarted {
+                    walk.complete = false;
+                } else {
+                    restarted = true;
+                    walk = Walk::from(&window);
                 }
-            };
+                continue;
+            }
         }
-        let read = match read {
-            Ok(read) => read,
+        match read {
+            Ok(read) => walk.add(pid, pending, read),
             // It vanished mid-walk: left out.
-            Err(Unread::Gone) => continue,
+            Err(Unread::Gone) => {}
             // It takes its subtree with it, so the capture is not whole.
             Err(why @ Unread::Failed(_)) => {
                 last = why;
-                complete = false;
-                continue;
+                walk.complete = false;
             }
-            // Asking a blocked app again would wait again, node by node.
+            // Asking a blocked app again would wait again, node by node. But
+            // one element may be slow alone: a page's own process answers
+            // for it, and the window around it is still there to read.
             Err(why @ Unread::Stopped(_)) => {
                 last = why;
-                complete = false;
-                break;
+                walk.complete = false;
+                slow += 1;
+                let alone = why == Unread::Stopped(AxIpcStop::AppUnresponsive)
+                    && !walk.nodes.is_empty()
+                    && slow < SLOW_ELEMENTS
+                    && answers(&app, (Instant::now() + APP_CHECK).min(deadline));
+                if !alone {
+                    break;
+                }
             }
-        };
-        complete &= !read.partial;
-        saw_page |= read.attributes.role == WEB_AREA && !read.children.is_empty();
-        let depth = pending.depth;
-        if depth < MAX_DEPTH {
-            stack.extend(read.children.into_iter().rev().map(|element| Pending {
-                element,
-                depth: depth + 1,
-                in_menu: read.in_menu,
-                web: read.web,
-            }));
-        } else if !read.children.is_empty() {
-            complete = false;
         }
-        nodes.push((
-            depth,
-            read.attributes,
-            Element {
-                ax: pending.element,
-                pid,
-                web: read.web,
-            },
-        ));
     }
+    let Walk {
+        nodes,
+        mut complete,
+        page,
+        ..
+    } = walk;
     if nodes.is_empty() {
         return Err(stopped(last));
     }
-    if saw_page {
+    if page == Page::Read {
         enablement::web_content_seen(pid);
-    } else if enablement::web_content_pending(pid) {
+    } else if enablement::page_may_come(pid, page == Page::Empty) {
         complete = false;
     }
     Ok(Window {
@@ -673,12 +783,12 @@ impl Element {
             web: self.web,
         };
         read_node(&pending, value_roles, false, Instant::now() + READ_TIMEOUT)
-            .map(|read| read.attributes)
             .map_err(|why| match why {
                 Unread::Gone => kAXErrorInvalidUIElement,
                 Unread::Failed(error) => error,
                 Unread::Stopped(_) => kAXErrorCannotComplete,
             })
+            .and_then(|read| read.known.then_some(read.attributes).ok_or(kAXErrorFailure))
     }
 
     /// Whether this is the element its app would send a key to.
@@ -704,25 +814,25 @@ impl Element {
         })
     }
 
-    /// `AXValue`, once: a number where an AppKit control holds one (a slider
-    /// refuses text), text everywhere else. `None` when the control holds a
-    /// number and `text` is not a finite one; nothing was sent.
-    pub fn set_value(&self, text: &str, timeout: Duration) -> Option<Delivered> {
-        let now = attribute(&self.ax, "AXValue", Instant::now() + READ_TIMEOUT);
-        let holds_number = now.is_ok_and(|now| now.as_ref().and_then(number_of).is_some());
-        // A page takes text only: a number empties its field.
-        let as_text = self.web && (text.is_empty() || finite(text).is_some());
-        if !holds_number || as_text {
+    /// `AXValue`, once, in the form the control takes (see [`form`]).
+    pub fn set_value(&self, text: &str, timeout: Duration) -> Result<Delivered, NotSent> {
+        let held = self
+            .held(Instant::now() + WRITE_CHECK)
+            .map_err(|_| NotSent::Unread)?;
+        let Held::Open(now) = held else {
+            return Err(NotSent::Secure);
+        };
+        let holds_number = now.as_ref().and_then(number_of).is_some();
+        match form(text, holds_number, self.web)? {
             // SAFETY: `deliver` passes this element, which is live.
-            return Some(self.deliver(timeout, |raw| unsafe {
+            Form::Text => Ok(self.deliver(timeout, |raw| unsafe {
                 set_string_attr(raw, "AXValue", text)
-            }));
+            })),
+            // SAFETY: as above.
+            Form::Number(number) => Ok(self.deliver(timeout, |raw| unsafe {
+                set_number_attr(raw, "AXValue", number)
+            })),
         }
-        let number = finite(text)?;
-        // SAFETY: as above.
-        Some(self.deliver(timeout, |raw| unsafe {
-            set_number_attr(raw, "AXValue", number)
-        }))
     }
 
     /// The value as text once it reads as `written`, or as it stands after a
@@ -742,29 +852,49 @@ impl Element {
         }
     }
 
-    /// The value now; none for secure text.
+    /// The value now; none for secure text or one that could not be read.
     fn value(&self) -> Option<String> {
-        let deadline = Instant::now() + READ_TIMEOUT;
-        bound(&self.ax, deadline).ok()?;
-        // SAFETY: this element is live, and the reply owns its values.
+        match self.held(Instant::now() + READ_TIMEOUT).ok()? {
+            Held::Open(value) => value.as_ref().and_then(text_of),
+            Held::Secure => None,
+        }
+    }
+
+    /// The value, read together with what says whether it is secure text.
+    /// Where that cannot be told, this fails.
+    fn held(&self, deadline: Instant) -> Result<Held, Unread> {
+        let applied = bound(&self.ax, deadline)?;
+        let started = Instant::now();
+        // SAFETY: this element is live.
         let values = match SECRECY.with(|names| unsafe { copy_multiple(*self.ax, names) }) {
             Reply::Values(values) => Some(values),
             Reply::Refused => None,
-            Reply::Unanswered(_) => return None,
+            Reply::Unanswered(error) => return Err(unread(error, started, applied, deadline)),
         };
-        let slot = |index: usize| match &values {
-            Some(values) => {
-                let value = *values.get(index as isize)?;
-                // SAFETY: as above.
-                (!value.is_null()).then(|| unsafe { CFType::wrap_under_get_rule(value) })
+        let slot = |index: usize| -> Result<Option<CFType>, Unread> {
+            let Some(values) = &values else {
+                return attribute(&self.ax, SECRET[index].name(), deadline);
+            };
+            let Some(value) = values.get(index as isize).filter(|value| !value.is_null()) else {
+                return Ok(None);
+            };
+            // SAFETY: the reply owns its values and outlives the borrow.
+            let value = unsafe { CFType::wrap_under_get_rule(*value) };
+            match failure_in(&value) {
+                Some(error) => Err(unread(error, started, applied, deadline)),
+                None => Ok(Some(value)),
             }
-            None => attribute(&self.ax, SECRET[index].name(), deadline).ok()?,
         };
-        let secure = |index| slot(index).as_ref().and_then(string_of).as_deref() == Some(SECURE);
-        if secure(0) || secure(1) {
-            return None;
+        let kind = |index| {
+            Ok(slot(index)?
+                .as_ref()
+                .and_then(string_of)
+                .unwrap_or_default())
+        };
+        if is_secure(&kind(0)?, &kind(1)?) {
+            return Ok(Held::Secure);
         }
-        slot(2).as_ref().and_then(text_of)
+        slot(2).map(Held::Open)
     }
 
     /// Asks the document this element is in for its pending changes (see
@@ -814,6 +944,30 @@ impl Element {
     }
 }
 
+fn is_secure(role: &str, subrole: &str) -> bool {
+    role == SECURE || subrole == SECURE
+}
+
+/// How a value is written.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Form {
+    Text,
+    Number(f64),
+}
+
+/// An AppKit control that holds a number takes one and refuses text. A page
+/// takes text only, a number empties its field; but words are kept from a
+/// control of either kind that holds a number.
+fn form(text: &str, holds_number: bool, web: bool) -> Result<Form, NotSent> {
+    match finite(text) {
+        _ if !holds_number => Ok(Form::Text),
+        Some(number) if !web => Ok(Form::Number(number)),
+        Some(_) => Ok(Form::Text),
+        None if web && text.is_empty() => Ok(Form::Text),
+        None => Err(NotSent::NeedsNumber),
+    }
+}
+
 fn finite(text: &str) -> Option<f64> {
     text.trim().parse().ok().filter(|n: &f64| n.is_finite())
 }
@@ -839,6 +993,47 @@ mod tests {
         for text in ["", "loud", "NaN", "inf", "-infinity", "1e999", "1,5"] {
             assert_eq!(finite(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_value_is_written_in_the_form_its_control_takes() {
+        use NotSent::NeedsNumber;
+        for (text, holds_number, web, expected) in [
+            ("loud", false, false, Ok(Form::Text)),
+            ("42", false, false, Ok(Form::Text)),
+            ("", false, true, Ok(Form::Text)),
+            ("42", true, false, Ok(Form::Number(42.0))),
+            ("42", true, true, Ok(Form::Text)),
+            ("", true, true, Ok(Form::Text)),
+            ("", true, false, Err(NeedsNumber)),
+            ("loud", true, false, Err(NeedsNumber)),
+            ("loud", true, true, Err(NeedsNumber)),
+            ("NaN", true, false, Err(NeedsNumber)),
+        ] {
+            assert_eq!(form(text, holds_number, web), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn secure_text_is_known_by_role_or_subrole() {
+        assert!(is_secure("AXTextField", SECURE));
+        assert!(is_secure(SECURE, ""));
+        assert!(!is_secure("AXTextField", ""));
+    }
+
+    /// An element of a process that is not there: whether it is secure
+    /// cannot be told, so nothing is read from it or sent to it.
+    #[test]
+    fn an_element_that_cannot_be_read_is_not_written() {
+        let element = Element {
+            ax: Ax::app(i32::MAX).unwrap(),
+            pid: i32::MAX,
+            web: false,
+        };
+        let sent = element.set_value("text", Duration::from_millis(200));
+        assert_eq!(sent, Err(NotSent::Unread));
+        assert_eq!(element.settled_value("text"), None);
+        assert!(element.read(&[]).is_err());
     }
 
     /// No Accessibility permission needed: this process has no window, and

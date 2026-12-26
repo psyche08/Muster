@@ -6,9 +6,48 @@ import AppKit
 let log = FileHandle(forWritingAtPath: ProcessInfo.processInfo.environment["AX_FIXTURE_LOG"]!)!
 let rows = Int(ProcessInfo.processInfo.environment["AX_FIXTURE_ROWS"] ?? "") ?? 40
 
-final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTextViewDelegate,
-  NSMenuDelegate
-{
+/// A menu button whose closed menu is in the tree, as AppKit exposes some.
+/// Reading a closed `NSMenu`'s children makes the app fill the menu, on its
+/// main thread; this counts such reads.
+final class ClosedMenu: NSAccessibilityElement {
+  static var reads = 0
+  override func accessibilityRole() -> NSAccessibility.Role? { .menu }
+  override func accessibilityFrame() -> NSRect { .zero }
+  override func accessibilityChildren() -> [Any]? {
+    ClosedMenu.reads += 1
+    return []
+  }
+}
+
+final class MenuButton: NSView {
+  let menuElement = ClosedMenu()
+  override var intrinsicContentSize: NSSize { NSSize(width: 80, height: 20) }
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .menuButton }
+  override func accessibilityLabel() -> String? { "More" }
+  override func accessibilityChildren() -> [Any]? {
+    menuElement.setAccessibilityParent(self)
+    return [menuElement]
+  }
+}
+
+/// Takes over a second to list its children, once after each arming.
+final class SlowView: NSView {
+  var armed = false
+  override var intrinsicContentSize: NSSize { NSSize(width: 80, height: 20) }
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .group }
+  override func accessibilityLabel() -> String? { "Slow" }
+  override func accessibilityChildren() -> [Any]? {
+    if armed {
+      armed = false
+      usleep(1_150_000)
+    }
+    return []
+  }
+}
+
+final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTextViewDelegate {
   var window: NSWindow!
   let name = NSTextField(), notes = NSTextView(), secret = NSSecureTextField()
   let count = NSTextField(labelWithString: "0")
@@ -16,9 +55,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
   let slider = NSSlider(value: 10, minValue: 0, maxValue: 100, target: nil, action: nil)
   let color = NSPopUpButton()
   var replace: NSButton!
-  // Each `menuNeedsUpdate` is the app running code because its closed menu
-  // was read, or because someone opened it.
-  var clicks = 0, sequence = 0, menuUpdates = 0
+  let slow = SlowView()
+  var clicks = 0, sequence = 0
 
   func report(_ kind: String, _ target: String, _ extra: [String: Any] = [:]) {
     sequence += 1
@@ -30,7 +68,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
       "count": clicks, "name": name.stringValue, "notes": notes.string,
       "secret": secret.stringValue, "check": check.state == .on,
       "slider": slider.doubleValue, "color": color.titleOfSelectedItem ?? "",
-      "menuUpdates": menuUpdates, "focus": focus, "hasFocus": window.isKeyWindow,
+      "menuReads": ClosedMenu.reads, "focus": focus, "hasFocus": window.isKeyWindow,
       "active": NSApp.isActive,
     ]
     var event: [String: Any] = ["sequence": sequence, "kind": kind, "target": target, "state": state]
@@ -69,7 +107,6 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
     color.addItems(withTitles: ["Red", "Green", "Blue"])
     color.target = self
     color.action = #selector(picked)
-    color.menu?.delegate = self
     let disabled = button("Disabled", #selector(increment))
     disabled.isEnabled = false
     replace = button("Replace", #selector(replaced))
@@ -92,7 +129,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
     list.frame = NSRect(origin: .zero, size: list.fittingSize)
     listScroll.documentView = list
     for view in [button("Increment", #selector(increment)), count, disabled, replace!, check, name,
-      secret, scroll, slider, color, listScroll]
+      secret, scroll, slider, color, MenuButton(), button("Make slow", #selector(armed)), slow,
+      listScroll]
     {
       stack.addArrangedSubview(view)
     }
@@ -109,7 +147,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
       report("keydown", "window", ["keyCode": Int(event.keyCode)])
       return event
     }
-    report("ready", "window")
+    report("ready", "window", ["pid": Int(ProcessInfo.processInfo.processIdentifier)])
     // Focus and value changes that call no delegate in a background window.
     Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [self] _ in
       report("state", "window")
@@ -125,12 +163,21 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
   @objc func checked() { report("change", "check") }
   @objc func slid() { report("change", "slider") }
   @objc func picked() { report("change", "color") }
-  func menuNeedsUpdate(_: NSMenu) { menuUpdates += 1 }
-  @objc func replaced() {
-    report("click", "replace")
-    replace.title = "Replaced"
-    replace.setAccessibilityLabel("Replaced")
+  @objc func armed() {
+    slow.armed = true
+    report("click", "slow")
   }
+  /// Another control takes its place: a kept reference must not reach it.
+  @objc func replaced() {
+    let stack = window.contentView as! NSStackView
+    let index = stack.arrangedSubviews.firstIndex(of: replace)!
+    let next = button("Replaced", #selector(pressedReplacement))
+    replace.removeFromSuperview()
+    stack.insertArrangedSubview(next, at: index)
+    replace = next
+    report("click", "replace")
+  }
+  @objc func pressedReplacement() { report("click", "replaced") }
   func controlTextDidChange(_ note: Notification) {
     report("input", (note.object as? NSView)?.identifier?.rawValue ?? "")
   }

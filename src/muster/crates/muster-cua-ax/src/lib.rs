@@ -16,5 +16,5 @@ mod shim;
 use shim::{apps, browser, input, permissions, windows};
 
 pub use ax::facade::{
-    capture, Attributes, CaptureError, Delivered, Element, Status, Window, READ_TIMEOUT,
+    capture, Attributes, CaptureError, Delivered, Element, NotSent, Status, Window, READ_TIMEOUT,
 };

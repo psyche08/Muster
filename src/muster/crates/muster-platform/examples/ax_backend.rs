@@ -35,7 +35,6 @@ fn main() {
         let pid = command["pid"].as_u64().unwrap_or_default() as u32;
         let index = command["index"].as_u64().unwrap_or_default() as usize;
         let handle: Option<Handle> = kept.as_ref().and_then(|c| c.handles.get(index)).cloned();
-        let front = os.frontmost();
         let started = Instant::now();
         let mut reply = match (command["op"].as_str().unwrap_or_default(), handle) {
             ("capture", _) => {
@@ -88,7 +87,6 @@ fn main() {
         if reply.get("us").is_none() {
             reply["us"] = json!(started.elapsed().as_micros() as u64);
         }
-        reply["took_foreground"] = json!(front != Some(pid) && os.frontmost() == Some(pid));
         writeln!(out, "{reply}")
             .and_then(|()| out.flush())
             .expect("stdout");

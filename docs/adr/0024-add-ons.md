@@ -128,9 +128,33 @@ replaces". Each add-on's README is its fact document.
   in the background through `AXUIElementPostKeyboardEvent` is `unknown`.
   (was 0534)
 - No coordinate clicks, pointer events, activation, `AXRaise`, menus, hotkey
-  chords, clipboard or screenshots. A snapshot sets `AXManualAccessibility`
-  once per process so Chromium and Electron apps expose their contents.
-  (was 0534)
+  chords, clipboard or screenshots. (was 0534)
+- Two backends implement `muster_agent::ax_agent::Os` on macOS, in the
+  daemon's process. The Cua one, `muster-platform::macos::cua_ax` over the
+  crate `muster-cua-ax`, uses Cua Driver's Accessibility code. The native one,
+  `muster-platform::macos::ax_agent`, uses Muster's own. Everything in this
+  section holds for both: musterd's checks run around either, and neither can
+  relax them. (2026-12-26)
+  - `muster debug ax-backend [auto|native|cua|status]` (LocalOnly) picks one.
+    The choice is kept in the daemon's store and read for every request, so
+    it needs no restart. `auto`, the default, is Cua. A stored value that
+    cannot be read counts as `auto`.
+  - A reference belongs to the backend that read it. After a switch it is
+    refused as stale before its op id is spent.
+  - If the Cua backend cannot read a window the app does have, or panics,
+    the same snapshot is taken by the native one within what is left of the
+    time. A write never falls back: it might act twice. An app that has no
+    window or stopped answering is an error in both. The status line counts
+    the fallbacks and gives the last reason.
+- A snapshot asks an app for its web contents once per process. Both backends
+  set `AXManualAccessibility`. Where a Chromium browser refuses it, as Chrome
+  does, the Cua backend sets `AXEnhancedUserInterface`, and only for an app
+  recognized as Chromium. The first snapshot waits up to 3 s for the page.
+  (was 0534, amended 2026-12-26)
+- The Cua backend asks a Chromium document for its pending changes, by an
+  Accessibility hit test inside it, before it reads it. A covered or hidden
+  window otherwise answers with the page from before the last action.
+  (2026-12-26)
 - Admission lives in `muster_agent::ax_agent`:
   - an optional app list separate from `LocalPolicy.ax_allowlist`. With
     `allowlist_enabled` off (default), all otherwise eligible apps pass.
@@ -395,6 +419,18 @@ setting. The decisions:
   (2026-12-23)
 - The local backend as the default: a new configuration would run PR code
   on the host without saying so. (was 0508)
+- Cua Driver's MCP server or its daemon beside musterd: a second process with
+  Accessibility, its own permission prompts and its own idea of which app may
+  be driven. (2026-12-26)
+- Cua Driver's crates as a dependency: `platform-macos` brings screen
+  capture, clipboard, pointer and private window-server code that this agent
+  must never use, about 235,000 lines with what it depends on, and keeps the
+  functions needed here private to itself. Five files of its Accessibility
+  core are vendored instead, with their patch and digests
+  (`src/muster/crates/muster-cua-ax/UPSTREAM.md`). (2026-12-26)
+- Cua Driver's own tree walk: it renders text for a model, leaves out nodes
+  it finds uninteresting, reads the menu bar and does not treat secure text
+  apart. The walk is Muster's, on Cua's reads. (2026-12-26)
 
 ## Consequences
 
@@ -415,7 +451,8 @@ setting. The decisions:
 - Any same-user process can call `muster ax` and mint a gateway token, as
   with every LocalOnly request. (was 0534)
 - A snapshot leaves Chromium and Electron apps building their accessibility
-  tree until they quit. A key to an app in the background is often
+  tree until they quit. With the Cua backend this includes Chrome, which
+  kept its pages to itself before. A key to an app in the background is often
   `unknown`. The AX agent is macOS only; other platforms answer Unavailable.
   (was 0534)
 - The review agent's credit ledger is an estimate; the provider's billing is
@@ -439,6 +476,12 @@ setting. The decisions:
   `pytest` in `addons/ax-agent` with a fake `muster` CLI.
 - Code review agent: `ruff`, `pytest`, and `swift test` in `macos/`, in
   `addons/code-review-agent`.
+- AX backends: `cargo test -p muster-cua-ax` (upstream's own tests
+  included), `muster-platform` `cua_ax` and `ax_agent` tests, `musterd`
+  `ax_backend` tests, `src/muster/scripts/check-cua-upstream.sh`, and
+  `tests/harness/ax_backend`, which compares both backends in AppKit,
+  Electron and Chromium apps against what the apps recorded. Last results:
+  [AX-BACKEND-2026-12-26](../validation/AX-BACKEND-2026-12-26.md).
 - Open: the AX agent against installed Muster with a real model and
   Accessibility; the review agent's Docker backend and a live catch-up
   turn; the web window from a phone WebView.

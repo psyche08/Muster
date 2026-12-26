@@ -138,3 +138,76 @@
      crate::browser::platform::is_chromium(
          &crate::apps::get_app_name_for_pid(pid).unwrap_or_default(),
          &crate::apps::bundle_id_for_pid(pid).unwrap_or_default(),
+@@ -623,6 +624,35 @@
+                 cached.wait = Wait::Complete;
+             }
+         }
++    }
++}
++
++/// Muster: whether a window that showed no page contents may show some
++/// later. A Chromium app may hold no page at all, or never build one, so
++/// after upstream's last wait only a document that stood empty counts.
++pub(super) fn page_may_come(pid: i32, empty_document: bool) -> bool {
++    let cached = ENABLEMENT_STATE
++        .lock()
++        .ok()
++        .and_then(|state| state.get(&pid).copied());
++    may_come(cached.as_ref(), process_start_stamp(pid), empty_document)
++        && is_chromium_family(pid)
++}
++
++fn may_come(
++    cached: Option<&ProcessEnablement>,
++    observed: Option<ProcessStartStamp>,
++    empty_document: bool,
++) -> bool {
++    match cached.filter(|cached| Some(cached.stamp) == observed) {
++        None => empty_document,
++        Some(cached) => match cached.wait {
++            Wait::Complete | Wait::NotNeeded => false,
++            Wait::TimedOut { attempts, .. } => {
++                empty_document || attempts < MATERIALIZE_MAX_ATTEMPTS
++            }
++            Wait::Refused { .. } => empty_document,
++        },
+     }
+ }
+ 
+@@ -1147,6 +1177,36 @@
+         let mut state = ENABLEMENT_STATE.lock().unwrap();
+         assert_eq!(state.remove(&pid).unwrap().wait, Wait::Complete);
+         state.extend(previous.map(|previous| (pid, previous)));
++    }
++
++    // Muster: a window without a page is not called incomplete for ever.
++    #[test]
++    fn a_missing_page_may_come_only_while_the_app_is_waited_for() {
++        let stamp = (1, 2);
++        let with = |wait| ProcessEnablement { stamp, wait };
++        let timed_out = |attempts| {
++            with(Wait::TimedOut {
++                attempts,
++                attempted_at: Instant::now(),
++            })
++        };
++        let refused = with(Wait::Refused {
++            prior_timeouts: 0,
++            attempted_at: Instant::now(),
++        });
++        for (cached, no_document, empty_document) in [
++            (with(Wait::Complete), false, false),
++            (with(Wait::NotNeeded), false, false),
++            (timed_out(1), true, true),
++            (timed_out(MATERIALIZE_MAX_ATTEMPTS), false, true),
++            (refused, false, true),
++        ] {
++            assert_eq!(may_come(Some(&cached), Some(stamp), false), no_document);
++            assert_eq!(may_come(Some(&cached), Some(stamp), true), empty_document);
++        }
++        // Another process under the same pid, or one never asked.
++        assert!(!may_come(Some(&timed_out(1)), Some((3, 4)), false));
++        assert!(may_come(None, Some(stamp), true));
+     }
+ 
+     #[test]
