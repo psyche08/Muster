@@ -118,7 +118,8 @@ scratch file in the background:
 
 ## Automated checks
 
-- `cargo test --workspace`: 3,532 passed, 0 failed, 46 ignored. It ran with an empty `HOME`: the test
+- `cargo test --workspace`: 3,532 passed, 0 failed, 46 ignored. It ran with an
+  empty `HOME`: the test
   `desktop_invites_phone_and_each_device_owns_its_policy` reads the owner's
   model gateway from the login keychain, as it did before this change, and
   otherwise waits for macOS to ask the owner.
@@ -126,12 +127,16 @@ scratch file in the background:
   the layer, translation, public-content and decision-record checks: clean.
 - `scripts/check-cua-upstream.sh`: the vendored files are upstream's plus the
   recorded patch.
-- `cargo check` for `aarch64-apple-ios` and `x86_64-pc-windows-gnu`: builds. For
-  Linux only `muster-cua-ax`, which is empty there; the other crates need a C
-  cross compiler this Mac does not have.
-- Release builds of `musterd`, `muster` and the driver: both backends are in
-  each.
-- GitHub Actions is switched off for the repository, so CI did not run.
+- `cargo check` for `aarch64-apple-ios` and `x86_64-pc-windows-gnu`: builds.
+- Linux (aarch64, natively): the same clippy run is clean, and
+  `cargo test --workspace` has 3,196 passed, 0 failed, 18 ignored.
+- Release builds of `musterd`, `muster` and the driver; the first and last
+  hold both backends.
+- The Mac app, unsigned: it compiles and links, and the bundle has this
+  `musterd` and Cua's license. The build was stopped at the remote desktop
+  engines, which this change does not touch, so no complete app was made.
+- Windows and the `ax-agent` add-on's own tests run in the pull request's CI,
+  not here.
 
 ## Independent review
 
