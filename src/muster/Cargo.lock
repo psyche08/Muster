@@ -2352,6 +2352,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-cua-ax"
+version = "0.1.0"
+dependencies = [
+ "core-foundation",
+ "libc",
+]
+
+[[package]]
 name = "muster-desk"
 version = "0.1.0"
 dependencies = [
@@ -2519,6 +2527,7 @@ dependencies = [
  "log",
  "muster-agent",
  "muster-core",
+ "muster-cua-ax",
  "muster-desk",
  "muster-linux-tpm",
  "muster-monitors",

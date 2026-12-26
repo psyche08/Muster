@@ -9,9 +9,12 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use muster_agent::ax_agent::{self as rules, Act, Acted, Capture, Handle, Node, Os, RunningApp};
+use muster_agent::ax_agent::{
+    self as rules, Act, Acted, Backend, Capture, Handle, Node, Os, RunningApp,
+};
 use muster_agent::ax_engine::failure::{self, Class};
 use muster_agent::local_input::Owner;
+use muster_agent::native_key::Key;
 
 use super::ax::{self, AXError, DELIVERY_TIMEOUT, Element};
 
@@ -53,7 +56,7 @@ const ATTRIBUTES: [&str; 11] = [
 const CHILDREN: usize = 10;
 
 /// Roles whose value a person types or picks.
-const VALUE_ROLES: [&str; 6] = [
+pub(super) const VALUE_ROLES: [&str; 6] = [
     "AXTextField",
     "AXTextArea",
     "AXComboBox",
@@ -78,6 +81,38 @@ static MANUAL: Mutex<Option<HashSet<(u32, u64)>>> = Mutex::new(None);
 const NOT_SUPPORTED: [AXError; 2] = [-25205, -25206];
 
 pub struct MacAxAgent;
+
+/// The adapter that reads and writes through `backend`.
+pub fn backend(backend: Backend) -> Arc<dyn Os> {
+    match backend {
+        Backend::Native => Arc::new(MacAxAgent),
+        Backend::Cua => Arc::new(super::cua_ax::CuaAxBackend),
+    }
+}
+
+/// What one delivering call did. It waited up to [`DELIVERY_TIMEOUT`], as
+/// long as the provider controllers' do, and what an error means is Shared
+/// Rust's to say (archived ADR 0414 D1).
+pub(super) fn acted(code: AXError, elapsed: Duration) -> Acted {
+    // i18n: diagnostic detail inside an operation error
+    let why = || format!("Accessibility error {code}");
+    match failure::classify_status("ax_agent", code, elapsed, DELIVERY_TIMEOUT, true) {
+        None => Acted::Applied { value: None },
+        Some(failure) if failure.class == Class::UnknownOutcome => Acted::Unknown(why()),
+        Some(_) => Acted::NotDone(why()),
+    }
+}
+
+impl MacAxAgent {
+    /// One key to the app itself, by the route ADR 0006 sets.
+    pub(super) fn key(&self, pid: u32, key: Key) -> Acted {
+        match super::app_keys::send(&Element::application(pid), key) {
+            Ok(route) => rules::key_sent(route, self.frontmost() == Some(pid)),
+            Err(failure) if failure.nothing_sent() => Acted::NotDone(failure.to_string()),
+            Err(failure) => Acted::Unknown(failure.to_string()),
+        }
+    }
+}
 
 impl Os for MacAxAgent {
     fn apps(&self) -> Vec<RunningApp> {
@@ -202,18 +237,8 @@ impl Os for MacAxAgent {
             Ok(element) => element,
             Err(why) => return Acted::NotDone(why),
         };
-        // Delivering calls wait as long as the provider controllers' do,
-        // and what an error means is Shared Rust's to say (archived ADR 0414 D1).
-        let done = |(status, elapsed): (Result<(), AXError>, Duration)| match status {
-            Ok(()) => Acted::Applied { value: None },
-            Err(code) => {
-                // i18n: diagnostic detail inside an operation error
-                let why = format!("Accessibility error {code}");
-                match failure::classify_status("ax_agent", code, elapsed, DELIVERY_TIMEOUT, true) {
-                    Some(failure) if failure.class == Class::UnknownOutcome => Acted::Unknown(why),
-                    _ => Acted::NotDone(why),
-                }
-            }
+        let done = |(status, elapsed): (Result<(), AXError>, Duration)| {
+            acted(status.err().unwrap_or(0), elapsed)
         };
         match act {
             Act::Press => {
@@ -229,11 +254,7 @@ impl Os for MacAxAgent {
                     other => other,
                 }
             }
-            Act::Key(key) => match super::app_keys::send(&Element::application(pid), *key) {
-                Ok(route) => rules::key_sent(route, self.frontmost() == Some(pid)),
-                Err(failure) if failure.nothing_sent() => Acted::NotDone(failure.to_string()),
-                Err(failure) => Acted::Unknown(failure.to_string()),
-            },
+            Act::Key(key) => self.key(pid, *key),
         }
     }
 

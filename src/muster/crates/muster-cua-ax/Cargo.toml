@@ -1,0 +1,16 @@
+[package]
+name = "muster-cua-ax"
+version = "0.1.0"
+# The upstream files are written for the 2021 edition.
+edition = "2021"
+rust-version.workspace = true
+license = "MIT AND Apache-2.0"
+publish.workspace = true
+description = "The Accessibility core of Cua Driver (MIT), kept in process for the AX agent's Cua backend (ADR 0024)"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+core-foundation = "0.10"
+
+[lints]
+workspace = true

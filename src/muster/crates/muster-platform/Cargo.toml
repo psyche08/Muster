@@ -53,6 +53,8 @@ rand.workspace = true
 muster-linux-tpm = { path = "../muster-linux-tpm" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The AX agent's Cua backend (ADR 0024).
+muster-cua-ax = { path = "../muster-cua-ax" }
 block2 = "0.6.2"
 core-foundation = "0.10"
 core-foundation-sys = "0.8"

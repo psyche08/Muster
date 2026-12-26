@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- AX backend fixture page. Every effect is reported to the harness's own
+     loopback sink, so a case is judged by what the page received and not by
+     what Accessibility reads back. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AX fixture</title>
+<style>
+  body { font: 14px system-ui; margin: 16px; }
+  section { margin-bottom: 12px; }
+  #rows { height: 160px; overflow: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AX fixture</h1>
+  <section aria-label="Controls">
+    <button id="increment">Increment</button>
+    <output id="count" aria-label="Count">0</output>
+    <button id="disabled" disabled>Disabled</button>
+    <button id="replace">Replace</button>
+    <label><input id="check" type="checkbox"> Subscribe</label>
+    <label>Volume <input id="slider" type="range" min="0" max="100" value="10"></label>
+    <label>Quantity <input id="number" type="number" value="1"></label>
+    <label>Color <select id="color"><option>Red</option><option>Green</option><option>Blue</option></select></label>
+  </section>
+  <section aria-label="Fields">
+    <label>Name <input id="name" type="text" placeholder="Your name"></label>
+    <label>Notes <textarea id="notes"></textarea></label>
+    <label>Password <input id="secret" type="password" value="hunter2-fixture"></label>
+    <div id="editor" contenteditable="true" role="textbox" aria-label="Editor" aria-multiline="true"></div>
+  </section>
+  <iframe id="frame" title="Frame" srcdoc="<button id='inner' onclick='parent.report(&quot;click&quot;,&quot;inner&quot;)'>Inner</button>"></iframe>
+  <section id="late" aria-label="Late"></section>
+  <section id="rows" aria-label="Rows"></section>
+</main>
+<script>
+  const rows = Number(new URLSearchParams(location.search).get("rows") || 40);
+  let sequence = 0, count = 0;
+  function state() {
+    return {
+      count,
+      name: document.getElementById("name").value,
+      notes: document.getElementById("notes").value,
+      secret: document.getElementById("secret").value,
+      editor: document.getElementById("editor").innerText,
+      check: document.getElementById("check").checked,
+      slider: Number(document.getElementById("slider").value),
+      number: document.getElementById("number").value,
+      color: document.getElementById("color").value,
+      focus: document.activeElement ? document.activeElement.id : "",
+      hasFocus: document.hasFocus(),
+    };
+  }
+  window.report = (kind, target, extra) => {
+    const body = JSON.stringify({ sequence: ++sequence, kind, target, ...extra, state: state() });
+    navigator.sendBeacon ? navigator.sendBeacon("/event", body) : fetch("/event", { method: "POST", body });
+  };
+  document.getElementById("increment").addEventListener("click", () => {
+    document.getElementById("count").textContent = String(++count);
+    report("click", "increment");
+  });
+  document.getElementById("disabled").addEventListener("click", () => report("click", "disabled"));
+  // Replaces itself with a control of another name: a kept reference must
+  // then be refused, not pressed.
+  document.getElementById("replace").addEventListener("click", (e) => {
+    report("click", "replace");
+    e.target.outerHTML = '<button id="replaced">Replaced</button>';
+  });
+  for (const id of ["name", "notes", "secret", "editor", "check", "slider", "number", "color"]) {
+    const element = document.getElementById(id);
+    for (const kind of ["input", "change", "focus", "blur"]) {
+      element.addEventListener(kind, () => report(kind, id));
+    }
+  }
+  document.addEventListener("keydown", (e) => report("keydown", e.target.id || "body", { key: e.key, trusted: e.isTrusted }));
+  const list = document.getElementById("rows");
+  for (let i = 0; i < rows; i++) {
+    const row = document.createElement("div");
+    row.innerHTML = `<span>Row ${i}</span> <button>Open ${i}</button>`;
+    list.appendChild(row);
+  }
+  setTimeout(() => { document.getElementById("late").innerHTML = "<button>Late</button>"; }, 1500);
+  report("ready", "page");
+  // Focus and value changes that fire no event in a background window.
+  setInterval(() => report("state", "page"), 250);
+</script>
+</body>
+</html>

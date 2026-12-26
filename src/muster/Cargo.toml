@@ -3,6 +3,7 @@
 resolver = "3"
 members = [
     "crates/muster-core",
+    "crates/muster-cua-ax",
     "crates/muster-local",
     "crates/muster-windows-tpm",
     "crates/muster-linux-tpm",

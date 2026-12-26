@@ -62,6 +62,8 @@ struct Captured {
     nodes: Vec<Node>,
     secure: Vec<bool>,
     handles: Vec<Handle>,
+    /// What made `handles`; no other backend can act on them.
+    backend: rules::Backend,
     at: Instant,
     /// The input generation of the app when it was read, moved on past
     /// the agent's own writes.
@@ -123,6 +125,7 @@ impl State {
             node: captured.nodes.get(index)?.clone(),
             secure: captured.secure.get(index).copied().unwrap_or(true),
             handle: captured.handles.get(index)?.clone(),
+            backend: captured.backend,
             generation: captured.generation,
         })
     }
@@ -146,6 +149,7 @@ struct Target {
     node: Node,
     secure: bool,
     handle: Handle,
+    backend: rules::Backend,
     generation: u64,
 }
 
@@ -242,10 +246,10 @@ fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
 
 /// One background AX command of the local owner.
 pub async fn ax(daemon: &Arc<Daemon>, r: v1::AxRequest) -> Result<v1::AxReply, Error> {
-    let os = daemon
-        .platform()
-        .ax_agent()
-        .ok_or_else(|| Error::Unavailable(display!(ax::MACOS_ONLY)))?;
+    let os = |daemon: &Daemon| {
+        crate::ax_backend::os(daemon).ok_or_else(|| Error::Unavailable(display!(ax::MACOS_ONLY)))
+    };
+    let reader = os(daemon)?;
     let act = Act::of(&r)?;
     let Some(act) = act else {
         let console = || Console {
@@ -253,7 +257,15 @@ pub async fn ax(daemon: &Arc<Daemon>, r: v1::AxRequest) -> Result<v1::AxReply, E
             covered: daemon.covered(),
             busy: daemon.locked_use.writes.clone().try_read_owned().is_err(),
         };
-        return handle(&daemon.ax_agent, os, &stored(daemon)?, &console, r, None).await;
+        return handle(
+            &daemon.ax_agent,
+            reader,
+            &stored(daemon)?,
+            &console,
+            r,
+            None,
+        )
+        .await;
     };
     // A repeat is answered at once, before it waits for a turn or the
     // console: it never acts, so nothing may refuse it (SECURITY.md I4).
@@ -283,9 +295,11 @@ pub async fn ax(daemon: &Arc<Daemon>, r: v1::AxRequest) -> Result<v1::AxReply, E
                     .try_read_owned()
                     .map_err(|_| Error::Conflict(display!(ax::CONSOLE_BUSY)))?;
                 let _held = Held(work, Some(guard));
-                // The list as it is now, after the wait: an app removed
-                // meanwhile is not driven.
+                // The list and the backend as they are now, after the wait:
+                // an app removed meanwhile is not driven, and an element of
+                // a backend switched away from is stale.
                 let config = stored(&daemon)?;
+                let os = os(&daemon)?;
                 let console = || Console {
                     locked: daemon.platform().locked(),
                     covered: daemon.covered(),
@@ -399,7 +413,8 @@ pub(crate) async fn handle(
         complete: capture.complete,
     };
     log::info!(
-        "AX agent: snapshot app={bundle} pid={pid} capture=c{id} nodes={} complete={}",
+        "AX agent: snapshot app={bundle} pid={pid} capture=c{id} backend={} nodes={} complete={}",
+        os.backend().name(),
         capture.nodes.len(),
         capture.complete
     );
@@ -410,6 +425,7 @@ pub(crate) async fn handle(
         secure: rules::secure_flags(&capture.nodes),
         nodes: capture.nodes,
         handles: capture.handles,
+        backend: os.backend(),
         at: Instant::now(),
         generation,
     });
@@ -562,6 +578,9 @@ async fn write(
         .find(reference.capture, reference.index as usize)
         .ok_or_else(stale)?;
     if !r.app.is_empty() && r.app != target_node.bundle {
+        return Err(stale());
+    }
+    if os.backend() != target_node.backend {
         return Err(stale());
     }
     // The list or the app may have changed since the snapshot.
@@ -1134,6 +1153,7 @@ mod tests {
         front: Mutex<Option<u32>>,
         watched: Mutex<Vec<(u32, Duration)>>,
         captured: Mutex<Vec<u32>>,
+        backend: Mutex<rules::Backend>,
     }
 
     impl Default for FakeOs {
@@ -1183,11 +1203,15 @@ mod tests {
                 front: Mutex::new(Some(1)),
                 watched: Mutex::default(),
                 captured: Mutex::default(),
+                backend: Mutex::new(rules::Backend::Cua),
             }
         }
     }
 
     impl Os for FakeOs {
+        fn backend(&self) -> rules::Backend {
+            *self.backend.lock().unwrap()
+        }
         fn apps(&self) -> Vec<RunningApp> {
             vec![
                 RunningApp {
@@ -1601,6 +1625,28 @@ mod tests {
             .is_err()
         );
         assert!(os.acted.lock().unwrap().is_empty());
+    }
+
+    /// After a switch an element of the other backend is stale, not acted
+    /// on, and its op id is not spent.
+    #[tokio::test]
+    async fn an_element_of_another_backend_is_stale() {
+        let state = fresh();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        *os.backend.lock().unwrap() = rules::Backend::Native;
+        let press = || write(v1::ax_request::Verb::Press, "c1.1", "a");
+        let refused = run(&state, &os, press(), open()).await;
+        assert!(matches!(refused, Err(Error::Conflict(_))));
+        assert!(os.acted.lock().unwrap().is_empty());
+        *os.backend.lock().unwrap() = rules::Backend::Cua;
+        let reply = run(&state, &os, press(), open()).await.unwrap();
+        assert_eq!(status(&reply), Status::Applied);
+        // The outcome of a write already made is answered after a switch.
+        *os.backend.lock().unwrap() = rules::Backend::Native;
+        let again = run(&state, &os, press(), open()).await.unwrap();
+        assert!(again.outcome.unwrap().repeated);
+        assert_eq!(os.acted.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

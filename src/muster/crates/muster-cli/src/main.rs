@@ -342,7 +342,7 @@ enum Command {
     },
     /// Ask macOS for Accessibility (drives the Claude desktop app); prints the state
     Accessibility,
-    /// A platform diagnostic: ax-dump [pid|App], ax-windows "<pid|App> [x,y]", ax-sessions [pid|App], ax-chat [Claude|ChatGPT], ax-code (Windows), ax-chat-mode "<Claude|ChatGPT> <chat|code>", procs <suffix>, locked-use, lock, lock-field, unlock-probe, unlock-key-probe, idle-compact [on|off|status], orca-start [on|off|status], key-route [auto|accessibility|process|status]
+    /// A platform diagnostic: ax-dump [pid|App], ax-windows "<pid|App> [x,y]", ax-sessions [pid|App], ax-chat [Claude|ChatGPT], ax-code (Windows), ax-chat-mode "<Claude|ChatGPT> <chat|code>", procs <suffix>, locked-use, lock, lock-field, unlock-probe, unlock-key-probe, idle-compact [on|off|status], orca-start [on|off|status], key-route [auto|accessibility|process|status], ax-backend [auto|native|cua|status]
     Debug {
         what: String,
         #[arg(default_value = "")]

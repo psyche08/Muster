@@ -156,6 +156,13 @@ impl Platform for MacPlatform {
         Some(std::sync::Arc::new(super::ax_agent::MacAxAgent))
     }
 
+    fn ax_backend(
+        &self,
+        backend: muster_agent::ax_agent::Backend,
+    ) -> Option<std::sync::Arc<dyn muster_agent::ax_agent::Os>> {
+        Some(super::ax_agent::backend(backend))
+    }
+
     fn locked(&self) -> bool {
         match session_state() {
             Some(state) => state.screen_locked || !state.login_done,

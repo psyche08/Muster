@@ -1863,6 +1863,7 @@ async fn dispatch(
                 "idle-compact" => crate::idle_compact::debug(daemon, &r.arg)?,
                 "orca-start" => crate::orca_start::debug(daemon, &r.arg)?,
                 "key-route" => crate::key_route::debug(daemon, &r.arg)?,
+                "ax-backend" => crate::ax_backend::debug(daemon, &r.arg)?,
                 // The DDC requests this musterd sent lately (ADR 0017).
                 "monitors-ddc-log" => {
                     let monitors = daemon.monitors().ok_or_else(|| {
