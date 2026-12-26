@@ -39,18 +39,104 @@ Shared Rust projects the transcript into timeline blocks: user messages, a
 turn's work, the final Markdown answer, cards and turn summaries. Shells
 render the blocks and own only disclosure choices and the viewport.
 
-- **Turns.** Each completed turn's work is one collapsed group. Expanding a
+### Which steps appear
+
+On Apple platforms, **Settings → Appearance** has two turn controls.
+**Working** applies while the turn runs and **Worked** after it finishes.
+Both default to **By message type**. This opens the turn and applies the
+following local preferences, regardless of the conversation theme.
+
+| Message type | Initial presentation |
+|---|---|
+| User messages, assistant messages, recorded reasoning | Direct |
+| Commands, searches, other tool calls | Collapsed |
+| File reads | Expanded |
+
+Each of the seven controls offers **Direct** (content only), **Expanded**
+(a heading with visible content) and **Collapsed** (a heading to open).
+
+**Merge messages** controls which adjacent steps share a heading. Each
+choice is local to this viewer. The defaults keep reasoning and assistant
+updates separate and combine consecutive calls of the same type.
+
+| Choice | How it appears |
+|---|---|
+| Keep separate | Apply the message type's display style to each step. |
+| Same type | Combine consecutive calls of this tool type under one heading. Direct shows the rows without a heading. |
+| Named group | Two or more consecutive steps assigned to the same group share one heading. A single step keeps its own display style. |
+
+For example, assign reasoning and commands to Group A, searches and
+file reads to Group B. A command, reasoning and another command share
+one heading. A search starts a new run. Expanding a named group
+shows the steps in order with their translations and individual tool
+details. Each group can start expanded, collapsed or follow **Open merged groups by default**.
+**Show all steps** opens all groups.
+
+Only intermediate assistant updates are eligible. A turn boundary,
+prompt, final answer, required action, provider card or notice ends
+the run. The grouping affects display only.
+
+#### Editing group headings
+
+Open **Settings → Appearance → Group headings**. Choose an existing
+group or use **Add group**. The three original groups retain their
+assignments. You can have up to six groups, one for each eligible type.
+The group name appears in each message type's picker. Renaming a group
+preserves its assignments. Deleting it sets its members to **Keep separate**.
+
+Leave the heading format empty for the localized name and count. Choose
+**Name only** for a fixed label, type any literal heading or insert
+variables. The preview uses a completed group with one reasoning step,
+two commands and a search. Save applies the format to existing and new
+conversations on this device.
+
+| Format | Result for the preview with a group named Review |
+|---|---|
+| `{name}` | Review |
+| `{types} · {count}` | Reasoning · Commands · Searches · 4 |
+| `{if commands > 1}{commands} commands{else}{name}{end}` | 2 commands |
+| `{if completed}Done{else}Running{end} · {count}` | Done · 4 |
+
+Use `{reasoning}`, `{updates}`, `{commands}`, `{searches}`, `{reads}` and
+`{tools}` for individual counts. Paired results belong to the original
+call. `{types}` lists the types present in this order, using the viewer's
+language. `{completed}` is 1 for a completed group and 0 otherwise.
+A condition accepts a nonzero count or a comparison with a nonnegative
+integer using `==`, `!=`, `<`, `<=`, `>` or `>=`. The else branch is optional.
+If a branch produces no text, the group name remains visible.
+Double braces produce literal braces. Use up to 48 characters for a
+name, 512 for a single-line format and eight levels of nested conditions.
+The formatter has no access to message bodies or commands.
+
+| Source | Reasoning | Answer |
+|---|---|---|
+| Codex desktop and CLI | Show recorded summaries between tools, in source order. | Commentary stays in place. Final prose stays outside work. |
+| Claude desktop and CLI | Show each displayable thinking block in place. | Preserve question, plan and wrap-up cards. |
+| DeepSeek Harness (DSH) | Show each recorded reasoning block separately. | A tool-free assistant step supplies final text. Render the turn boundary separately. |
+
+Only matched call IDs attach an output to a tool. The viewer preserves the
+order of calls even when results arrive in reverse order. **Show all**
+opens reasoning and tool groups. **Final output only** hides work, diffs
+and usage footers. The compact modes show the latest step or step list
+while running, a summary or changes and checks after completion, or issues
+in either phase. User prompts, interactions and final answers remain in
+the reading flow. Changing the presentation never rewrites the session.
+
+### History and work groups
+
+- **Turns.** Work groups follow the selected display mode. Expanding a
   group whose records are not loaded fetches them on demand, from memory,
   then the disk cache, then the host; a span over 2,000 records loads its
-  newest 2,000 and says how many steps it leaves out. The running turn is
-  never collapsed.
+  newest 2,000 and says how many steps it leaves out. On macOS, an expanded
+  group with more than 12 children uses separately recycled steps. The
+  clicked header stays on screen while those rows are inserted or removed.
 - **Window.** Opening a session shows its latest ten turns. Load earlier and
   Load newer add ten turns at a time, at most 200 records a step. A browsed
   window holds at most 1,000 records; the end the reader moved away from is
   dropped. The latest button and an authoritative reset return to the tail.
 - **Work rows.** Recorded reasoning and tool rows show in a turn's work.
-  Reasoning, changed-file summaries and activity groups containing shell
-  commands start collapsed. Tap the command count to see the rows.
+  Changed-file summaries keep their own disclosure. Direct reasoning
+  remains visible between separate groups of tool calls.
   A tool row's title is
   the provider's description, else a short excerpt of its command, path or
   query.
@@ -78,7 +164,9 @@ render the blocks and own only disclosure choices and the viewport.
 - **Apple lists.** iOS and macOS recycle rows in collection views that host
   the same SwiftUI blocks. Scrolling within 160 pt of the top asks for one
   earlier page per gesture. The reader's row and its offset are kept when
-  history arrives, rows resize or replies stream.
+  history arrives, rows resize or replies stream. On Mac, the list
+  checks partly visible rows when scrolling stops and requests missing
+  views without loading history.
 - **Desktop chat history.** A desktop chat that the daemon has not yet
   observed reports unavailable history, not an empty conversation.
 
@@ -138,7 +226,7 @@ by an input method is never sent, and Command+Return still sends.
 
 ### Working and Worked
 
-Apple Settings → General → Appearance, Android Display settings and HarmonyOS
+Apple Settings → Appearance, Android Display settings and HarmonyOS
 General settings offer two local choices. Working
 applies to work in progress. Worked applies once a turn finishes, even
 when another turn in the same conversation is running. The choices apply
@@ -146,13 +234,13 @@ to both desktop and CLI conversations and survive a restart.
 
 | Choice | What appears |
 | --- | --- |
-| Latest step only (Working default) | The latest tool or process update. Expand for earlier steps. |
-| One-line summary (Worked default) | Recorded duration, operation counts and command outcomes where available. Expand for details. |
+| Latest step only (Working) | The latest tool or process update. Expand for earlier steps. |
+| One-line summary (Worked) | Recorded duration, operation counts and command outcomes where available. Expand for details. |
 | Issues only / Issue history | Failed or interrupted tools with their group. Waiting for permission and other notices remain visible. |
 | Step list (Working) | Compact step titles with recorded statuses. |
 | Changes and checks (Worked) | File changes, command results and issues, without token footers. A completed command does not establish how many tests passed. |
 | Show all steps | Work, reasoning and tool groups start open. Individual arguments and output remain available on demand. |
-| Collapse commands | Working and Worked open by default, including older turns that load details on display. A command count replaces its rows until expanded. Read and search groups without commands remain open. |
+| By message type (formerly Collapse commands) | Working and Worked open by default. Older turns request details when they come into view. Each message type uses its own preference. |
 | Final output only | Prompts and final replies remain, along with active status, notices and required actions. Intermediate work, changes and token footers are hidden. |
 
 The two choices have six options each. Previously saved preferences survive.
@@ -163,52 +251,79 @@ independently.
 
 ### LLM API gateways
 
-In Settings → LLM API on the Mac hosting the session, add named API roots and keys
-under API gateways. In Service models choose a gateway and enter a model
-ID separately for each service. Edit the translation glossary on the same
-page, then select Save.
-Several services can select the same profile. Default keeps the existing
-AX or voice settings and leaves translation off. Default TTS uses system
-voices on iOS and is off on macOS. Select Default
-before removing a profile in use. A blank key retains the saved credential
+In Settings → Agent on the Mac hosting the session, add named API roots and keys
+under API gateways. Expand a profile to edit it. Choose routes and models
+independently for AX, translation, voice input (ASR) and read aloud (TTS).
+The translation section also holds the glossary. Save gateway settings applies the form.
+The voice service picker lists the device recognizer, standalone presets
+and named gateways. A local voice edit saves before any gateway switch.
+If a gateway save fails, check the separate voice status before retrying.
+For AX choose Custom endpoint to use the standalone connection. Save endpoint
+updates that connection independently. Test connection probes its saved URL.
+Save gateway settings activates a route change for new sessions.
+Default translation is off.
+Read aloud uses system voices on Mac, iPhone and iPad unless the host has
+a TTS route. Change all services using a profile before removing it.
+A blank key retains the saved credential
 only for the same profile and root. A final `/v1` is optional.
 
 | Service | Request | When it runs |
 | --- | --- | --- |
 | AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
-| Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in the foreground Codex or Claude conversation |
+| Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in an enabled Codex, Claude or DSH session |
 | ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
-| TTS | iOS system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
+| TTS | Apple system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
 
-On iPhone and iPad, Default reads Chinese in Mandarin and switches to
+For DeepSeek speech, select a gateway at `https://api.deepseek.com` with
+an optional trailing `/v1`. Leave the ASR and TTS models blank. The host uses
+[ASR](https://api-docs.deepseek.com/zh-cn/api/asr/) at `/v1/tools/asr`
+with the recording as the only multipart field and
+[TTS](https://api-docs.deepseek.com/zh-cn/api/tts/) at `/v1/tools/tts`
+with WAV audio. Set Voice ID to `stella` (default) or `tide`. The existing
+6 MiB audio limit applies. Other gateways retain the routes in the table.
+
+On Mac, iPhone and iPad, System voice reads Chinese in Mandarin and switches to
 an English voice for English words, including within a single reply. The
 system needs the corresponding voices. For Mandarin dictation, select the
-device recognizer in Voice input and set Language to `zh`. Leave the ASR
-gateway on Default to use that setting.
+device recognizer in Voice input and set Language to `zh`.
 
 iPhone and iPad have no LLM API editor. Voice input keeps the system
 recognizer and language choice. A previous phone gateway is ignored.
 When controlling a different Mac, the viewer uses that Mac's configured
-translation and speech routes for Codex and Claude. The host checks Agent
+translation and speech routes for Codex, Claude and DSH. The host checks Agent
 control for the selected provider before returning service availability
 or running a request. It never shares gateway names, keys, models or the
 glossary. Configure the host directly to make persistent changes.
 Remote term corrections stay in the session's recent translation examples.
 
 The API key is write-only. Roots must use HTTPS or loopback HTTP. A gateway sees the data needed by its
-selected services. AX app permissions remain in Integrations. The standalone
+selected services. Manage AX app permissions in AX agent. The standalone
 voice and AX tests exercise those standalone settings.
+
+In **Settings → Appearance → Translation**, choose the remote gateway or
+Apple on-device translation. The default gateway uses the host's encrypted
+cache. Apple translation works on iOS 18 and macOS 15 or later. The system
+can ask to download English and Simplified Chinese. This mode sends no
+translation requests to a gateway and saves no translations to disk.
+It skips gateway glossary and model review. A failed translation leaves
+the original draft in the composer.
+
+Choose **Chinese–English comparison** to keep both versions or
+**Translation only** to show translated replies and the actual submitted
+user message. Missing translations leave the original visible. Switching
+display modes reuses the current translation. Switching engines clears
+active translations and pending requests.
 
 Use **Auto-translate** in New session. In a conversation, open the
 upper-right **…** menu on iPhone or use the switch beside **Read
 suggestion** on Mac. The Mac switch stays available while typing. A
-configured translation route enables it by default for Codex and Claude desktop
+configured translation route enables it by default for Codex, Claude and DSH desktop
 sessions. Codex CLI and Claude Code CLI start with it off. Each choice is
 saved on the viewer for that session. Turning it off cancels pending draft
 translation, clears the in-memory translations and leaves original messages
 visible. Requests already received by the gateway cannot be withdrawn.
 
-The translation agent keeps up to six small source/translation pairs per
+The gateway translator keeps up to six small source/translation pairs per
 conversation, across up to 32 recent conversations in memory. A settings
 change or restart clears this context. The device glossary uses one
 `Chinese = English` entry per line. Select a Chinese term in a draft to
@@ -235,7 +350,7 @@ fresh nonce. The random key stays in the host gateway Keychain item.
 An unavailable key disables persistence. Authentication failure discards
 the cache. The provider's files remain unmodified.
 
-Fenced and indented code, recognizable command lines, tools, reasoning,
+Fenced and indented code, recognizable command lines, tools,
 attachments, side chats and approvals stay out of translation. Inline
 code is replaced by placeholders and restored locally. Use fences or
 backticks for unusual commands and code fragments.
@@ -252,19 +367,42 @@ two seconds. The wait doubles to at most one minute. Each draft or reply
 snapshot has one ten-minute limit, including requests and waiting. Explicit
 errors such as invalid credentials, refusal or failed review stop the wait.
 Only translation repeats. Sending and creating a conversation still happen
-once after a successful draft check. Leaving the conversation stops automatic
-reply retries. A newer snapshot supersedes retries for older text.
+once after a successful draft check. A newer snapshot supersedes retries for older text.
 
-On opening or following the latest turn, the viewer detects the language
-of assistant prose and translates it into Simplified Chinese, including
+The viewer forwards assistant prose for translation as it arrives, even
+when the reader scrolls back, collapses the work or backgrounds a Mac
+window. On desktop, it also follows up to four recent enabled sessions
+after switching away. Only those sessions are watched, with a bounded
+tail read on handover. A disconnected follow stops until reopening the
+session. Disabling translation, changing the route, losing access or
+quitting ends the follow. A suspended phone catches up on return.
+
+The viewer detects the language of assistant prose and translates it into Simplified Chinese, including
 ASCII English. Each original paragraph appears above its translation.
-Chinese-only paragraphs and unchanged text appear once. Raw mode keeps
-the provider source. The viewer considers the last 16 prose records. One snapshot is
+For Markdown pipe tables, the original stays intact. A Chinese comparison
+grid below it preserves column order, numbers, commands and inline code.
+A pending, incomplete or unchanged comparison leaves only the original.
+Chinese-only paragraphs and unchanged text appear once. Rendered mode
+formats translated prose as Markdown and formats inline text in table
+cells. Raw mode preserves whole messages with their Markdown source.
+The viewer considers up to 64 distinct assistant
+prose records, starting with the live turn and filling remaining slots
+from the open page, newest first. This includes prose in loaded work
+groups and recorded reasoning shown by the provider. When older rows
+appear or expand, the viewer asks for any missing translation by ID and
+prioritizes these IDs even when the event queue is full. The viewer holds
+up to 256 pairs or 8 MiB per session. Translation never requests missing steps. Starting a new prompt does not cancel
+the previous answer. A manual request for another answer while busy takes
+the next slot if that answer is still on the open page. One snapshot is
 translated at a time per session. While a response grows, intermediate
 updates coalesce and a translated prefix stays visible. Original text
-remains available on failure. Translate to Chinese requests a fresh
-translation of an individual reply, including older pages. Translations
-are plain display text. They cannot supply executable message parts.
+remains available on failure. Each completed turn shows a single compact
+action row under its final answer. Use the translation icon to request a
+fresh Chinese translation, the speaker to read the answer aloud, or More
+actions to adjust a term. Hover or use an accessibility reader for labels.
+The available actions depend on configured services. Interim steps keep
+their translations without repeated controls. Translations cannot open
+links or supply executable message parts.
 
 ### Voice input
 
@@ -274,12 +412,12 @@ and iOS the default provider recognizes speech on the device
 microphone and then Speech Recognition before it records. The locale is the
 configured one, else Simplified Chinese for a Chinese system and English
 otherwise. DeepSeek, OpenAI and a custom OpenAI-compatible endpoint are
-available on every platform. Their requests use HTTPS, or HTTP to loopback,
+available on the Mac. Their requests use HTTPS, or HTTP to loopback,
 and carry at most 6 MiB of audio. The key is write-only and stays in the
 transcribing device's keychain. Voice settings are local only, so a remote
 member can neither read them nor spend the key. The transcript is appended
-to the draft of the chat that recorded it. Settings › General › Voice input
-configures it.
+to the draft of the chat that recorded it. Use Settings › Agent › Voice input (ASR)
+on Mac or Settings › General › Voice input (ASR) on iPhone and iPad.
 
 ## Command workbench
 

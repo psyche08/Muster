@@ -148,6 +148,77 @@ final class MacConversationTests: XCTestCase {
             "The former item must not detach the new owner's intrinsic-size callback")
     }
 
+    func testKeyboardFindsAndPagesTheSessionList() throws {
+        let list = List(0..<100, id: \.self) { Text("Session \($0)") }
+            .background(ConversationKeys(target: .catalog))
+        let host = NSHostingController(rootView: list)
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 320, height: 400))
+        window.orderFront(nil)
+        defer { window.close() }
+        settle()
+        func find(_ root: NSView) -> ConversationKeys.Monitor? {
+            if let monitor = root as? ConversationKeys.Monitor { return monitor }
+            return root.subviews.compactMap(find).first
+        }
+        let scroll = try XCTUnwrap(find(host.view)?.scrollTarget())
+        let initial = scroll.contentView.bounds.minY
+        ConversationKeys.page(scroll, down: true)
+        settle()
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, initial + 100)
+        ConversationKeys.page(scroll, down: false)
+        settle()
+        XCTAssertEqual(scroll.contentView.bounds.minY, initial, accuracy: 2)
+    }
+
+    func testApprovalIsInsertedAfterTheLastMessageAndCanBeRemoved() throws {
+        let c = MacConversationController()
+        var value = chat(0..<40)
+        update(c, value)
+        let window = show(c)
+        defer { window.close() }
+        let question = Muster_V1_PendingInteraction.with {
+            $0.id = "test-approval"
+            $0.kind = "approval"
+            $0.prompt = "Allow Claude to run this command?\nSession only: Bash(wc *)\nwc -l example.rs"
+            $0.actions = [.with { $0.id = "deny"; $0.label = "Deny" },
+                          .with { $0.id = "always"; $0.label = "Always allow" }]
+        }
+        value.interactions = [question]
+        let card = InteractionCard(interaction: question, submitting: false, error: "", outcomeUnknown: false) { _, _ in
+            XCTFail("Displaying an approval must not respond")
+        }
+        c.update(chat: value, showsInteractions: true, spacing: 14, columnWidth: 760,
+            appearance: "test", jump: 0, header: AnyView(EmptyView()),
+            interactions: AnyView(card), content: { AnyView(ConversationBlock(block: $0)) })
+        settle()
+        let index = try XCTUnwrap(c.path(for: .interactions))
+        let frame = try XCTUnwrap(c.collection.layoutAttributesForItem(at: index)).frame
+        XCTAssertTrue(frame.intersects(c.scroll.contentView.bounds))
+        XCTAssertGreaterThan(frame.height, 100)
+        XCTAssertTrue(c.interactionHost.window === window)
+        value.interactions = []
+        update(c, value)
+        XCTAssertNil(c.path(for: .interactions))
+    }
+
+    func testKeyboardPageMovesAndHoldsReaderPosition() {
+        let c = MacConversationController()
+        update(c, chat(0..<80))
+        let window = show(c)
+        defer { window.close() }
+        let bottom = c.scroll.contentView.bounds.minY
+        ConversationKeys.page(c.scroll, down: false)
+        settle()
+        let previous = c.scroll.contentView.bounds.minY
+        XCTAssertLessThan(previous, bottom - 200)
+        XCTAssertFalse(c.collection.visibleItems().isEmpty)
+        ConversationKeys.page(c.scroll, down: true)
+        settle()
+        XCTAssertGreaterThan(c.scroll.contentView.bounds.minY, previous + 200)
+    }
+
     func testLongTableScrollKeepsStableGeometry() throws {
         let c = MacConversationController(); var value = chat(0..<40)
         value.timeline[20].message.text = "| Item | Description | Result |\n| --- | --- | --- |\n" +
@@ -323,7 +394,8 @@ final class MacConversationTests: XCTestCase {
         for attributes in placed {
             guard let path = attributes.indexPath else { continue }
             guard let item = c.collection.item(at: path) else {
-                XCTFail("row \(path.item) placed but not realized at \(step)", file: file, line: line); continue
+                XCTFail("row \(path.item) placed but not realized at \(step), frame=\(attributes.frame) viewport=\(visible) intersection=\(attributes.frame.intersection(visible)) fault=\(String(describing: c.layoutFault()))", file: file, line: line)
+                continue
             }
             XCTAssertFalse(item.view.isHidden, "row \(path.item) hidden at \(step)", file: file, line: line)
             XCTAssertGreaterThan(item.view.alphaValue, 0.5, "row \(path.item) transparent at \(step)", file: file, line: line)
@@ -542,6 +614,387 @@ final class MacConversationTests: XCTestCase {
         settle(); c.collection.endScrolling(); settle()
         XCTAssertEqual(fields(c.interactionHost).first?.stringValue, "Unsent synthetic answer")
     }
+    /// The optional fixture is produced by the Shared Rust projection test.
+    /// Mount real AppKit rows, changing the same store as the disclosure bindings.
+    func testLocalTranscriptDisclosureReplay() throws {
+        guard let dir = ProcessInfo.processInfo.environment["MUSTER_TRANSCRIPT_REPLAY"] else {
+            throw XCTSkip("No private transcript supplied")
+        }
+        let url = URL(fileURLWithPath: dir).appendingPathComponent("timeline.pb")
+        let page = try Muster_App_ChatView(serializedBytes: Data(contentsOf: url))
+        XCTAssertFalse(page.timeline.isEmpty)
+        let c = MacConversationController()
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 780),
+                         styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.ignoresMouseEvents = true
+        w.contentViewController = c
+        w.setContentSize(NSSize(width: 900, height: 780))
+        // Opaque cover. A transparent window can suppress AppKit layout.
+        let cover = NSView(frame: c.view.bounds)
+        cover.wantsLayer = true
+        cover.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        c.view.superview?.addSubview(cover, positioned: .above, relativeTo: c.view)
+        update(c, page, settleAfter: false)
+        w.orderBack(nil)
+        defer { w.close() }
+        settle()
+        XCTAssertGreaterThan(c.scroll.contentView.bounds.width, 200)
+        XCTAssertFalse(c.collection.indexPathsForVisibleItems().isEmpty)
+        continueAfterFailure = false
+        var counts = [String: Int]()
+        var checks = 0
+        func pump(_ interval: TimeInterval = 0.015) {
+            RunLoop.main.run(until: Date().addingTimeInterval(interval))
+            c.collection.layoutSubtreeIfNeeded()
+        }
+        for (i, root) in page.timeline.enumerated() {
+            let row = MacConversationController.Row.block(root.id)
+            var current = row
+            func visible() -> Bool {
+                guard let path = c.path(for: current), let item = c.collection.item(at: path) else { return false }
+                return item.view.frame.intersects(c.scroll.contentView.bounds)
+            }
+            func read(_ target: MacConversationController.Row) {
+                current = target
+                guard let path = c.path(for: target) else { return XCTFail("row missing \(i)") }
+                // Like a reader, scroll again if a self-sizing row replaced
+                // an estimate and pushed the intended control out of view.
+                for attempt in 0..<3 where !visible() {
+                    c.collection.beginScrolling()
+                    if attempt > 0, let rect = c.collection.layoutAttributesForItem(at: path)?.frame {
+                        let clip = c.scroll.contentView
+                        let maximum = max(0, c.collection.frame.height - clip.bounds.height)
+                        clip.scroll(to: NSPoint(x: 0, y: min(maximum, max(0, rect.midY - clip.bounds.height / 2))))
+                        c.scroll.reflectScrolledClipView(clip)
+                    } else {
+                        c.collection.scrollToItems(at: [path], scrollPosition: .top)
+                    }
+                    pump(0.035)
+                    c.collection.endScrolling()
+                    pump()
+                    assertViewportCovered(c, "scroll to \(i)")
+                }
+                if !visible() { pump(0.08) }
+                XCTAssertTrue(visible(), "target not mounted \(i) item=\(path.item) y=\(c.scroll.contentView.bounds.minY) target=\(c.collection.layoutAttributesForItem(at: path)?.frame.minY ?? -1)")
+            }
+            func height() -> CGFloat {
+                guard let path = c.path(for: current) else { return 0 }
+                return c.collection.layoutAttributesForItem(at: path)?.size.height ?? 0
+            }
+            func check() {
+                checks += 1
+                if c.layoutFault() != nil { pump(0.15) }
+                if let path = c.path(for: current), let host = c.collection.item(at: path)?.view.subviews.first,
+                   abs(height() - host.fittingSize.height) > 3 { pump(0.15) }
+                assertViewportCovered(c, "row \(i), operation \(checks)")
+                if let path = c.path(for: current), let host = c.collection.item(at: path)?.view.subviews.first {
+                    XCTAssertEqual(height(), host.fittingSize.height, accuracy: 3, "row \(i), operation \(checks)")
+                }
+            }
+            func toggle(_ key: [String], _ kind: String, nested: () -> Void = {}) {
+                let target = current
+                let choice = c.disclosures.choice(key)
+                let saved = choice.override
+                let split = kind == "work" && c.disclosures.recyclesSteps(root.children.count)
+                let first = MacConversationController.Row.step(root.id, root.children.first?.id ?? "")
+                func set(_ open: Bool) {
+                    choice.override = open
+                    pump(0.006)
+                    if !visible() { read(target) }
+                }
+                if kind != "tool" {
+                    set(false)
+                    pump(0.04)
+                }
+                if let path = c.path(for: target), let host = c.collection.item(at: path)?.view.subviews.first,
+                   abs(height() - host.fittingSize.height) > 3 { pump(0.15) }
+                let closed = height()
+                set(true)
+                if split { XCTAssertNotNil(c.path(for: first)) }
+                else {
+                    if height() <= closed + 1 { pump(0.12) }
+                    XCTAssertGreaterThan(height(), closed + 1, "row \(i), \(kind) did not open")
+                }
+                check()
+                nested()
+                read(target)
+                set(false)
+                if split { XCTAssertNil(c.path(for: first)) }
+                if abs(height() - closed) > 3 { pump(0.1) }
+                XCTAssertEqual(height(), closed, accuracy: 3, "row \(i), \(kind) did not close")
+                check()
+                counts[kind, default: 0] += 1
+                if checks % 100 < 2 { print("Replay checks=\(checks) toggles=\(counts)") }
+                choice.override = saved
+                if saved != false && kind != "tool" { pump() }
+            }
+            func visit(_ b: Muster_App_ChatBlock) {
+                switch b.kind {
+                case "working" where !b.children.isEmpty:
+                    toggle([root.id, b.completed ? "worked" : "working", b.id], "work") {
+                        for (index, child) in b.children.enumerated() {
+                            let group = child.stepGroup
+                            if !group.id.isEmpty && group.title.isEmpty { continue }
+                            let split = c.disclosures.recyclesSteps(b.children.count)
+                            if split { read(.step(b.id, child.id)) }
+                            if !group.id.isEmpty {
+                                toggle([root.id, "merge", group.id], "merge") {
+                                    for member in b.children[index...].prefix(while: { $0.stepGroup.id == group.id }) {
+                                        if split { read(.step(b.id, member.id)) }
+                                        visit(member)
+                                    }
+                                }
+                            } else { visit(child) }
+                        }
+                    }
+                case "activity" where b.hasStepGroup:
+                    for row in b.activityRows { toggle([root.id, b.id, "tool", row.id], "tool") }
+                case "activity" where b.presentation != .direct:
+                    toggle([root.id, "activity", b.id], "activity") {
+                        for row in b.activityRows where row.category != "reasoning" {
+                            toggle([root.id, b.id, "tool", row.id], "tool")
+                        }
+                    }
+                case "message" where b.presentation == .expanded || b.presentation == .collapsed:
+                    toggle([root.id, "message", b.id], "message")
+                case "reasoning" where b.presentation != .direct:
+                    toggle([root.id, "reasoning", b.id], "reasoning")
+                case "compact_context":
+                    toggle([root.id, "context", b.message.id], "context")
+                case "summary" where b.message.usage.changesIncomplete || !b.message.usage.changes.isEmpty:
+                    toggle([root.id, "changes", b.message.id], "changes")
+                default: break
+                }
+            }
+            read(row)
+            check()
+            visit(root)
+            print("Replay row \(i + 1)/\(page.timeline.count) checks=\(checks) toggles=\(counts) repairs=\(c.recoveryCount)")
+        }
+    }
+
+    func testMergedStepsShareOneHeaderAndRetainTheirContentInLongWork() throws {
+        let c = MacConversationController()
+        var page = chat(0..<2)
+        let steps = chat(100..<140).timeline.enumerated().map { index, block in
+            var member = block
+            member.kind = index.isMultiple(of: 2) ? "reasoning" : "message"
+            member.presentation = .direct
+            member.stepGroup = .with {
+                $0.id = "group-a"
+                if index == 0 { $0.title = "Steps · 40" }
+            }
+            return member
+        }
+        page.timeline[1] = .with {
+            $0.kind = "working"; $0.id = "work"; $0.title = "Worked"
+            $0.children = steps; $0.completed = true; $0.defaultExpanded = true
+        }
+        update(c, page)
+        let window = show(c)
+        defer { window.close() }
+        let first = MacConversationController.Row.step("work", steps[0].id)
+        let last = MacConversationController.Row.step("work", steps[39].id)
+        let choice = c.disclosures.choice(["work", "merge", "group-a"])
+        XCTAssertNotNil(c.path(for: first))
+        XCTAssertNil(c.path(for: last))
+        for _ in 0..<2 {
+            choice.override = true
+            settle()
+            XCTAssertNotNil(c.path(for: last))
+            assertViewportCovered(c, "open merged steps")
+            choice.override = false
+            settle()
+            XCTAssertNotNil(c.path(for: first))
+            XCTAssertNil(c.path(for: last))
+            assertViewportCovered(c, "close merged steps")
+        }
+    }
+
+    func testLongWorkDisclosureKeepsHeaderAndRecyclesItsChildren() throws {
+        var page = chat(0..<30)
+        let c = MacConversationController()
+        let children = chat(100..<300).timeline
+        page.timeline[12] = .with {
+            $0.id = "group"; $0.kind = "working"; $0.completed = true
+            $0.title = "Worked"; $0.children = children
+        }
+        update(c, page)
+        let w = show(c); defer { w.close() }
+        let path = try XCTUnwrap(c.path(for: .block("group")))
+        c.collection.beginScrolling()
+        c.collection.scrollToItems(at: [path], scrollPosition: .centeredVertically)
+        settle(); c.collection.endScrolling(); settle()
+        let choice = c.disclosures.choice(["group", "worked", "group"])
+        for open in [true, false, true] {
+            choice.override = open
+            settle()
+            let header = try XCTUnwrap(c.collection.item(at: path))
+            XCTAssertTrue(header.view.frame.intersects(c.scroll.contentView.bounds))
+            XCTAssertEqual(c.path(for: .step("group", children[0].id)) != nil, open)
+            XCTAssertLessThan(c.collection.visibleItems().count, 25)
+            XCTAssertNil(c.layoutFault())
+        }
+    }
+
+    func testBlankViewportIsDiagnosedAndRepairedWithoutPaging() throws {
+        let c = MacConversationController()
+        var earlier = 0
+        c.onEarlier = { earlier += 1 }
+        var value = chat(0..<40)
+        value.hasEarlier_p = true
+        update(c, value)
+        let w = show(c); defer { w.close() }
+        XCTAssertNil(c.layoutFault())
+        let count = c.recoveryCount
+        let visible = c.collection.indexPathsForVisibleItems()
+        XCTAssertFalse(visible.isEmpty)
+        for path in visible { c.collection.item(at: path)?.view.isHidden = true }
+        XCTAssertEqual(c.layoutFault(), .unmounted)
+        update(c, value)
+        XCTAssertNil(c.layoutFault())
+        XCTAssertEqual(c.recoveryCount, count + 1)
+        XCTAssertEqual(earlier, 0)
+        assertViewportCovered(c, "after one repair")
+    }
+
+    func testTableComparisonAndMessageStylesRemeasureWithoutEmptyRows() throws {
+        let c = MacConversationController()
+        var value = chat(0..<1)
+        let source = "| Item | Count |\n| --- | --- |\n| Completed | 42 |"
+        value.timeline[0].message.text = source
+        value.timeline[0].parts = [.with { $0.kind = "markdown"; $0.text = source }]
+        value.timeline[0].presentation = .direct
+        update(c, value)
+        let window = show(c); defer { window.close() }
+        func height() throws -> CGFloat {
+            XCTAssertNil(c.layoutFault())
+            return try XCTUnwrap(c.collection.layoutAttributesForItem(at: IndexPath(item: 1, section: 0))).frame.height
+        }
+        let original = try height()
+        value.timeline[0].parts[0].comparison = [.with { $0.cells = ["项目", "数量"] },
+                                                .with { $0.cells = ["已完成", "42"] }]
+        XCTAssertTrue(MessagePartDisplay.usesParts(value.timeline[0].parts, rendering: .rendered))
+        XCTAssertFalse(MessagePartDisplay.usesParts(value.timeline[0].parts, rendering: .raw))
+        value.translationRevision += 1
+        update(c, value)
+        let bilingual = try height()
+        XCTAssertGreaterThan(bilingual, original + 20)
+        value.timeline[0].presentation = .collapsed
+        update(c, value)
+        XCTAssertLessThan(try height(), bilingual)
+        c.disclosures.choice(["row-0", "message", "row-0"]).override = true
+        settle()
+        XCTAssertGreaterThan(try height(), bilingual)
+        XCTAssertEqual(value.timeline[0].parts[0].text, source)
+    }
+
+    func testTableComparisonReservesHeightForEveryWrappedRow() throws {
+        let c = MacConversationController()
+        var value = chat(0..<1)
+        let source = "| Issue | Fix |\n| --- | --- |\n| Translations | Included |\n| Screenshots | Optional |\n| Keyboard | Paste |"
+        value.timeline[0].message.text = source
+        value.timeline[0].parts = [.with { $0.kind = "markdown"; $0.text = source }]
+        value.timeline[0].presentation = .direct
+        update(c, value)
+        let window = show(c); defer { window.close() }
+        let rows = [
+            ["问题", "修复"],
+            ["缺少翻译", "已记录的推理内容此前被排除。Codex、Claude 和 DSH 现在都会翻译，包括展开时较早的消息。"],
+            ["AX 截图", "新增可选窗口截图，通过已配置的 AX 网关用于错误分析。默认禁用。"],
+            ["键盘", "添加 Page Up/Down、直接 Cmd+V 图片粘贴，以及支持选择的 Home/End。"]
+        ]
+        // Each row needs at least the height of its description at the column width.
+        let minimum = rows.reduce(CGFloat.zero) { height, row in
+            height + NSHostingView(rootView: Text(verbatim: row[1]).chatFont(.body)
+                .fixedSize(horizontal: false, vertical: true).frame(width: 300)).fittingSize.height
+        }
+        func height() throws -> CGFloat {
+            try XCTUnwrap(c.collection.layoutAttributesForItem(at: IndexPath(item: 1, section: 0))).frame.height
+        }
+        for width in [730.0, 330.0] {
+            window.setContentSize(NSSize(width: width, height: 600)); settle()
+            let original = try height()
+            value.timeline[0].parts[0].comparison = rows.map { row in .with { $0.cells = row } }
+            value.translationRevision += 1
+            update(c, value)
+            XCTAssertGreaterThanOrEqual(try height() - original, minimum, "Wrapped translation at width \(width)")
+            value.timeline[0].parts[0].comparison = []
+            value.translationRevision += 1
+            update(c, value)
+            XCTAssertEqual(try height(), original, accuracy: 3)
+        }
+    }
+
+    func testReasoningTranslationHonorsDisplayAndRenderingWithoutLosingTheSource() {
+        let source = "**Choosing group slots**"
+        let target = "**选择分组位置**"
+        func height(_ mode: ConversationRendering, only: Bool, translated: Bool) -> CGFloat {
+            let block = Muster_App_ChatBlock.with {
+                $0.kind = "reasoning"
+                $0.presentation = .direct
+                $0.message.text = source
+                $0.parts = [.with {
+                    $0.kind = "markdown"
+                    $0.text = source
+                    if translated {
+                        $0.chinese = target
+                        $0.rawTranslation = target
+                        $0.translationOnly = only
+                    }
+                }]
+            }
+            let host = NSHostingView(rootView: ReasoningRow(block: block)
+                .environment(\.conversationRendering, mode).frame(width: 340)
+                .fixedSize(horizontal: false, vertical: true))
+            return host.fittingSize.height
+        }
+        for mode in ConversationRendering.allCases {
+            let comparison = height(mode, only: false, translated: true)
+            let translated = height(mode, only: true, translated: true)
+            XCTAssertGreaterThan(translated, 0)
+            XCTAssertGreaterThan(comparison, translated + 10)
+            XCTAssertGreaterThan(height(mode, only: true, translated: false), 0)
+        }
+    }
+
+    func testTranslationBurstMaintainsTheReadingRowAndVisibleHosts() throws {
+        let c = MacConversationController()
+        var value = chat(0..<80)
+        for i in value.timeline.indices {
+            let paragraph = "Section \(i) with a **long** wrapping sentence and an inline `command`.\n\n"
+            value.timeline[i].message.text = String(repeating: paragraph, count: 3)
+            value.timeline[i].parts = (0..<3).map { _ in .with { $0.kind = "markdown"; $0.text = paragraph } }
+        }
+        update(c, value)
+        let window = show(c); defer { window.close() }
+        c.collection.beginScrolling()
+        let path = IndexPath(item: 40, section: 0)
+        c.collection.scrollToItems(at: [path], scrollPosition: .top)
+        settle(); c.collection.endScrolling(); settle()
+        func offset() throws -> CGFloat {
+            try XCTUnwrap(c.collection.layoutAttributesForItem(at: path)).frame.minY - c.scroll.contentView.bounds.minY
+        }
+        let before = try offset()
+        XCTAssertTrue((-1...32).contains(before), "reading row starts near the top")
+        for i in 36...43 {
+            for j in 0..<3 {
+                value.timeline[i].parts[j].chinese = String(repeating: "测试段落保留原文。", count: 6)
+            }
+            value.translationRevision += 1
+            update(c, value, settleAfter: false)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.035))
+            assertViewportCovered(c, "translation \(i)")
+            XCTAssertEqual(try offset(), before, accuracy: 3, "reading row after translation \(i)")
+        }
+        settle()
+        XCTAssertEqual(try offset(), before, accuracy: 3)
+        let item = try XCTUnwrap(c.collection.item(at: path))
+        let host = try XCTUnwrap(item.view.subviews.first)
+        XCTAssertEqual(item.view.frame.height, host.fittingSize.height, accuracy: 3)
+    }
+
     func testMultilineRowsFitTheirRenderedColumn() throws {
         let c = MacConversationController(); var value = chat(0..<8)
         for i in value.timeline.indices {

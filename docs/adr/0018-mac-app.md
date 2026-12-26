@@ -187,16 +187,25 @@ replaces".
 ### 7. Settings
 
 - Each native settings surface is grouped into categories: General,
-  LLM API on supported desktops, members, access to this device, network,
+  Appearance, Agent on supported desktops, members, access to this device,
   this device, shared Macs, displays, integrations and file protection. Signed member permissions sit
   under the named device; the receiving policy sits under this device. The
   editors use the existing Shared Rust intents and daemon authorization,
   keep unedited policy fields, and offer explicit removal of retained
   port grants. (was 0315)
-- LLM API is a dedicated Settings section immediately after General.
-  Shared Rust exposes it only on the Mac, never on a phone or tablet. Keep profiles,
-  service routes and the glossary together so one Save applies the full
-  configuration ([ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation)).
+- Agent follows Appearance. Shared Rust routes both previous LLM API and
+  AX Agent destinations to one section on supported desktops. Keep profiles,
+  service routes and the glossary together so Save gateway settings applies
+  the configuration ([ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation)).
+- General holds the relay address. Route old Network links to General.
+  Appearance holds conversation styling, message types, merge choices and
+  layout. The group editor previews the exact current draft before Save.
+  The viewer uses the group membership and headings supplied by Shared Rust
+  ([ADR 0010](0010-conversation-view.md)).
+  Displays only appears for supported monitors. Agent has a single AX
+  connection picker. Show custom endpoint credentials and testing only
+  for that choice. App restrictions and optional error images remain
+  independent of the selected gateway.
 - General starts with the app card: version and short commit from the
   device's own build report, with a copy button. When Rust says updates are
   supported, the update section follows
@@ -306,6 +315,24 @@ replaces".
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-25. Add editable group headings and per-group initial display
+  to Appearance. Verify renamed picker entries and preview round trips.
+
+- 2026-12-25. Merge both Agent settings destinations so an overridden
+  endpoint cannot appear as a second active configuration. Verify both
+  links, single-service support, embedded exclusion and editor visibility.
+
+- 2026-12-25. Put Merge messages alongside the message display choices.
+  Verify localized controls, retained preferences and Mac disclosure layout.
+
+- 2026-12-25. Separate appearance, monitor controls and AX Agent so each
+  can be reached independently. Test navigation and keyboard handling in
+  the viewer and native Mac tests.
+
+- 2026-12-25. Move relay configuration to General and group conversation
+  settings in Displays so monitor availability cannot hide them. Organize
+  gateway editing by service. Verify navigation and draft handling in tests.
 
 - 2026-12-25. Limit LLM API settings to the host desktop. The shared
   settings target and navigation tests cover unsupported mobile viewers.

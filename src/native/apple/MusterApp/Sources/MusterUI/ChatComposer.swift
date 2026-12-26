@@ -64,6 +64,9 @@ struct ChatComposer: View {
     @State private var photos: [PhotosPickerItem] = []
     #endif
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
+    #if os(macOS)
+    @FocusState private var editorFocused: Bool
+    #endif
     private var busy: Bool { chat.handoffBusy || chat.sending || chat.completing || importing }
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
     private var draftText: Binding<String> {
@@ -85,7 +88,7 @@ struct ChatComposer: View {
     }
 
     private var showsSuggestion: Bool { text.isEmpty && chat.canComplete }
-    private var showsTermAdjustment: Bool { chat.translationEnabled && !text.isEmpty }
+    private var showsTermAdjustment: Bool { chat.translationEnabled && !chat.autoTranslation.onDevice && !text.isEmpty }
 
     @ViewBuilder
     private var composerActions: some View {
@@ -261,7 +264,7 @@ struct ChatComposer: View {
         // moment voice input is ready, and a sheet whose presenter went away
         // could stay on screen with `voiceSetup` still set.
         .sheet(isPresented: $voiceSetup) {
-            VoiceSetupSheet(core: core, status: voiceInput, ready: chat.voice.available) {
+            VoiceSetupSheet(core: core, status: voiceInput, ready: chat.voice.available, gatewayASR: chat.voice.gatewayAsr) {
                 voiceSetup = false
             }
         }
@@ -558,6 +561,8 @@ struct ChatComposer: View {
                 .chatFont(style.composer).textFieldStyle(.plain).lineLimit((style == .claude ? 1 : 3)...8)
                 .frame(minHeight: style == .claude ? 28 : 60, alignment: .topLeading)
                 .disabled(busy).onSubmit(send)
+                .focused($editorFocused)
+                .background(ConversationKeys(target: .composer(focused: editorFocused, paste: acceptsAttachments && !busy ? addPaste : nil)))
                 .modifier(ComposerReturnKey(send: send))
                 .onKeyPress(.tab, phases: .down) { _ in acceptSuggestion() ? .handled : .ignored }
                 .onPasteCommand(of: [.image, .fileURL], perform: load)
@@ -713,14 +718,16 @@ struct ChatComposer: View {
 
     private func pasteImage() {
         #if os(macOS)
-        // Read only on this explicit user action; normal Cmd-V uses onPasteCommand.
-        guard let image = NSImage(pasteboard: .general), let tiff = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff), let data = bitmap.representation(using: .png, properties: [:]) else {
+        guard let data = ConversationKeys.image(on: .general) else {
             error = String(localized: "No image on the clipboard"); return
         }
         #else
         guard let data = UIPasteboard.general.image?.pngData() else { error = String(localized: "No image on the clipboard"); return }
         #endif
+        addPaste(data)
+    }
+
+    private func addPaste(_ data: Data) {
         do { try add(data, name: "Pasted image.png", type: .png) } catch { self.error = error.localizedDescription } // i18n: file name
     }
 }

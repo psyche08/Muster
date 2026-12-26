@@ -2723,6 +2723,11 @@ impl NativeAppController {
             action
         );
         trace.record(format_args!("draft_action={action:?}"));
+        let link_runs = self.profile.app.provider == "codex"
+            && action == DraftAction::Write
+            && expected.is_none();
+        let echoed_draft =
+            |value: &str| muster_agent::native_send::draft_echo(value, text, link_runs);
         trace.stage("draft_echo");
         // Setting AXValue can rebuild Electron's composer and send button.
         // Re-resolve only this verified session, then confirm the exact draft.
@@ -2754,7 +2759,8 @@ impl NativeAppController {
                 .composer
                 .as_ref()
                 .and_then(|node| node.string("AXValue"))
-                .is_some_and(|value| value.trim_end() == text.trim_end());
+                .as_deref()
+                .is_some_and(echoed_draft);
             if !cached_echo && started.elapsed() < muster_agent::native_send::ECHO_DEADLINE {
                 let queried = self.app.query_renderer(&fresh.web_area);
                 trace.record(format_args!("draft_renderer_query accepted={queried}"));
@@ -2766,9 +2772,7 @@ impl NativeAppController {
             }
             previous_composer = current.clone();
             let value = current.as_ref().and_then(|node| node.string("AXValue"));
-            let echoed = value
-                .as_deref()
-                .is_some_and(|v| v.trim_end() == text.trim_end());
+            let echoed = value.as_deref().is_some_and(echoed_draft);
             if !echoed {
                 let miss = if current.is_none() {
                     "no_composer"
@@ -2881,7 +2885,8 @@ impl NativeAppController {
             || !web_area.contains(send)
             || !composer
                 .string("AXValue")
-                .is_some_and(|v| v.trim_end() == text.trim_end())
+                .as_deref()
+                .is_some_and(echoed_draft)
         {
             return Err(Error::Conflict(
                 "draft or send control changed; not sent".into(),

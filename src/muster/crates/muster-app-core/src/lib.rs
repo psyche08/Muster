@@ -17,6 +17,7 @@ pub mod desktop_startup;
 pub mod desktop_update;
 mod drafts;
 mod locked_use_auth;
+mod merge_groups;
 #[cfg(target_os = "macos")]
 mod orca_history;
 mod render;

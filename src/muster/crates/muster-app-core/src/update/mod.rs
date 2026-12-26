@@ -210,6 +210,11 @@ pub enum Msg {
     AxAgent(Result<v1::AxAgentStatus, Error>, Option<v1::AxAgentStatus>),
     /// Time to ask the file protection extension again (ADR 0023).
     FileGuardPoll,
+    TranslationOutput(translation::output::Event),
+    DeviceTranslation(
+        app::DeviceTranslation,
+        tokio::sync::oneshot::Sender<app::EffectResult>,
+    ),
     Gateway(translation::Job, Result<v1::LlmReply, Error>),
     VoiceInput(Result<v1::VoiceInputStatus, Error>),
     Transcript {
@@ -525,11 +530,61 @@ fn effect(state: &mut State, ctx: &Ctx, kind: EffectKind, ef: app::effect::Ef) -
 
 const WORK_DISPLAY: &str = "conversation-work-display";
 
+pub(crate) fn default_merging() -> app::work_display::Merging {
+    use app::work_display::Merge::SameType;
+    app::work_display::Merging {
+        commands: SameType as i32,
+        searches: SameType as i32,
+        reads: SameType as i32,
+        tools: SameType as i32,
+        ..Default::default()
+    }
+}
+
+fn valid_merging(m: &app::work_display::Merging) -> bool {
+    use app::work_display::Merge;
+    [m.commands, m.searches, m.reads, m.tools]
+        .into_iter()
+        .all(|v| Merge::try_from(v).is_ok())
+        && [m.reasoning, m.updates]
+            .into_iter()
+            .all(|v| Merge::try_from(v).is_ok_and(|v| v != Merge::SameType))
+}
+
+pub(crate) fn default_rows() -> app::work_display::Rows {
+    use app::work_display::Presentation::*;
+    app::work_display::Rows {
+        prompts: Direct as i32,
+        replies: Direct as i32,
+        reasoning: Direct as i32,
+        commands: Collapsed as i32,
+        searches: Collapsed as i32,
+        reads: Expanded as i32,
+        tools: Collapsed as i32,
+        merging: Some(default_merging()),
+    }
+}
+
+fn valid_rows(r: &app::work_display::Rows) -> bool {
+    use app::work_display::Presentation::*;
+    [
+        r.prompts(),
+        r.replies(),
+        r.reasoning(),
+        r.commands(),
+        r.searches(),
+        r.reads(),
+        r.tools(),
+    ]
+    .iter()
+    .all(|v| matches!(v, Direct | Expanded | Collapsed))
+}
+
 pub(crate) fn default_work_display() -> app::WorkDisplay {
-    use app::work_display::Style::*;
     app::WorkDisplay {
-        working: LatestStep as i32,
-        worked: OneLine as i32,
+        rows: Some(default_rows()),
+        groups: crate::merge_groups::defaults(),
+        ..Default::default()
     }
 }
 
@@ -547,7 +602,7 @@ fn read_work_display(ctx: &Ctx) -> app::WorkDisplay {
     let mut display = ctx
         .cache
         .get::<app::WorkDisplay>(WORK_DISPLAY)
-        .unwrap_or(defaults);
+        .unwrap_or_else(default_work_display);
     for (completed, value, default) in [
         (true, &mut display.worked, defaults.worked),
         (false, &mut display.working, defaults.working),
@@ -557,21 +612,53 @@ fn read_work_display(ctx: &Ctx) -> app::WorkDisplay {
             *value = default;
         }
     }
+    let mut rows = display.rows.filter(valid_rows).unwrap_or_else(default_rows);
+    rows.merging = Some(
+        rows.merging
+            .filter(valid_merging)
+            .unwrap_or_else(default_merging),
+    );
+    display.rows = Some(rows);
+    crate::merge_groups::restore(&mut display);
     display
 }
 
 fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
-    let Ok(style) = app::work_display::Style::try_from(edit.style) else {
+    let mut next = state.work_display.clone();
+    if let Some(group) = edit.group {
+        let preview = crate::merge_groups::edit(&mut next, group);
+        if edit.preview || !preview.error.is_empty() {
+            state.group_preview = Some(preview);
+            return;
+        }
+        state.group_preview = None;
+    } else if edit.preview {
+        state.group_preview = None;
         return;
-    };
-    if !valid_work_style(edit.completed, style) {
-        return;
-    }
-    let mut next = state.work_display;
-    if edit.completed {
-        next.set_worked(style);
+    } else if let Some(mut rows) = edit.rows {
+        if !valid_rows(&rows)
+            || rows.merging.is_some_and(|m| {
+                !valid_merging(&m) || !crate::merge_groups::valid_targets(&next.groups, m)
+            })
+        {
+            return;
+        }
+        rows.merging = rows
+            .merging
+            .or_else(|| next.rows.and_then(|saved| saved.merging));
+        next.rows = Some(rows);
     } else {
-        next.set_working(style);
+        let Ok(style) = app::work_display::Style::try_from(edit.style) else {
+            return;
+        };
+        if !valid_work_style(edit.completed, style) {
+            return;
+        }
+        if edit.completed {
+            next.set_worked(style);
+        } else {
+            next.set_working(style);
+        }
     }
     if ctx.cache.put_durable(WORK_DISPLAY.into(), &next).is_err() {
         state.toast(t!(timeline::DISPLAY_NOT_SAVED), true);
@@ -581,6 +668,7 @@ fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
 
 pub fn init(state: &mut State, ctx: &Ctx) {
     state.work_display = read_work_display(ctx);
+    state.translation.preferences = ctx.cache.get(translation::PREFERENCES).unwrap_or_default();
     activate_network(state, ctx);
     load_basics(state, ctx);
     multica::request(state, ctx, v1::MulticaRequest::default());
@@ -656,6 +744,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         // Display only: every later render uses it (ADR 0018).
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
         It::GatewaySettings(edit) => translation::configure(state, ctx, Some(edit), None),
+        It::TranslationPreferences(prefs) => translation::preferences(state, ctx, prefs),
         It::TranslationAction(action) => translation::action(state, ctx, action),
         It::SetWorkDisplay(edit) => set_work_display(state, ctx, edit),
         It::VoiceInput(request) => voice::request(state, ctx, request),
@@ -1111,6 +1200,18 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             ax_agent::fill_from_gateway(state, ctx);
         }
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
+        Msg::DeviceTranslation(request, reply) => {
+            if !reply.is_closed() && state.translation.preferences.on_device {
+                let id = effect(
+                    state,
+                    ctx,
+                    EffectKind::Translation,
+                    app::effect::Ef::TranslateOnDevice(request),
+                );
+                state.translation.device_requests.insert(id, reply);
+            }
+        }
+        Msg::TranslationOutput(event) => translation::output::receive(state, event),
         Msg::Gateway(job, result) => translation::finish(state, ctx, job, result),
         Msg::VoiceInput(result) => voice::apply_result(state, result),
         Msg::Transcript {

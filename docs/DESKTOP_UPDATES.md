@@ -387,7 +387,10 @@ with first-parent integrations. The release record for build 360 and the
 following review add-on shipped no app binaries. The next app integration
 uses 361. The candidate label
 `26.12.25.fix` keeps numeric bundle version `26.12.25` and build 361.
-The private 26.12.26-fix.362 package uses 26.12.26 (362). A prerelease
+The private 26.12.26-fix.362 package uses 26.12.26 (362). The Mac
+candidates and the registered-device iOS OTA consumed builds through 370
+on a side branch. The stable 26.12.26 integration uses 371 and subsequent
+first-parent integrations advance from there. A prerelease
 on the same numeric version as the stable feed sorts below it, so the
 updater can replace a newer local build with an older stable build. Use
 a higher numeric version for local candidates with updates enabled.

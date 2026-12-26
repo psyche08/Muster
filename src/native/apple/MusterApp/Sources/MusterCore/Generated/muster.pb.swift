@@ -10114,6 +10114,15 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   /// Clears the value of `allowlistEnabled`. Subsequent reads from it will return its default value.
   public mutating func clearAllowlistEnabled() {self._allowlistEnabled = nil}
 
+  public var recoveryImages: Bool {
+    get {_recoveryImages ?? false}
+    set {_recoveryImages = newValue}
+  }
+  /// Returns true if `recoveryImages` has been explicitly set.
+  public var hasRecoveryImages: Bool {self._recoveryImages != nil}
+  /// Clears the value of `recoveryImages`. Subsequent reads from it will return its default value.
+  public mutating func clearRecoveryImages() {self._recoveryImages = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -10140,6 +10149,9 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
 
     /// only changes allowlist_enabled
     case setAllowlist // = 9
+
+    /// local owner only, independent of the endpoint
+    case setRecoveryImages // = 10
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -10158,6 +10170,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case 7: self = .endSession
       case 8: self = .useGateway
       case 9: self = .setAllowlist
+      case 10: self = .setRecoveryImages
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -10174,6 +10187,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case .endSession: return 7
       case .useGateway: return 8
       case .setAllowlist: return 9
+      case .setRecoveryImages: return 10
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -10190,6 +10204,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       .endSession,
       .useGateway,
       .setAllowlist,
+      .setRecoveryImages,
     ]
 
   }
@@ -10200,6 +10215,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   fileprivate var _model: String? = nil
   fileprivate var _auth: String? = nil
   fileprivate var _allowlistEnabled: Bool? = nil
+  fileprivate var _recoveryImages: Bool? = nil
 }
 
 /// A local Anthropic-compatible gateway running on this Mac: CatBoss or
@@ -10330,6 +10346,16 @@ public nonisolated struct Muster_V1_AxAgentStatus: @unchecked Sendable {
   public var hasAllowlistEnabled: Bool {_storage._allowlistEnabled != nil}
   /// Clears the value of `allowlistEnabled`. Subsequent reads from it will return its default value.
   public mutating func clearAllowlistEnabled() {_uniqueStorage()._allowlistEnabled = nil}
+
+  /// absent on older hosts
+  public var recoveryImages: Bool {
+    get {_storage._recoveryImages ?? false}
+    set {_uniqueStorage()._recoveryImages = newValue}
+  }
+  /// Returns true if `recoveryImages` has been explicitly set.
+  public var hasRecoveryImages: Bool {_storage._recoveryImages != nil}
+  /// Clears the value of `recoveryImages`. Subsequent reads from it will return its default value.
+  public mutating func clearRecoveryImages() {_uniqueStorage()._recoveryImages = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -26604,7 +26630,7 @@ nonisolated extension Muster_V1_AxReply: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{1}gateway\0\u{3}if_unset\0\u{3}allowlist_enabled\0\u{c}\u{7}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{1}gateway\0\u{3}if_unset\0\u{3}allowlist_enabled\0\u{3}recovery_images\0\u{c}\u{7}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -26622,6 +26648,7 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
       case 9: try { try decoder.decodeSingularStringField(value: &self.gateway) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.ifUnset) }()
       case 11: try { try decoder.decodeSingularBoolField(value: &self._allowlistEnabled) }()
+      case 12: try { try decoder.decodeSingularBoolField(value: &self._recoveryImages) }()
       default: break
       }
     }
@@ -26662,6 +26689,9 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     try { if let v = self._allowlistEnabled {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 11)
     } }()
+    try { if let v = self._recoveryImages {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 12)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -26676,13 +26706,14 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     if lhs.gateway != rhs.gateway {return false}
     if lhs.ifUnset != rhs.ifUnset {return false}
     if lhs._allowlistEnabled != rhs._allowlistEnabled {return false}
+    if lhs._recoveryImages != rhs._recoveryImages {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Muster_V1_AxAgentRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0\u{1}USE_GATEWAY\0\u{1}SET_ALLOWLIST\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0\u{1}USE_GATEWAY\0\u{1}SET_ALLOWLIST\0\u{1}SET_RECOVERY_IMAGES\0")
 }
 
 nonisolated extension Muster_V1_AxAgentGateway: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -26772,7 +26803,7 @@ nonisolated extension Muster_V1_AxAgentSession: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0\u{1}gateways\0\u{3}allowlist_enabled\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0\u{1}gateways\0\u{3}allowlist_enabled\0\u{3}recovery_images\0")
 
   fileprivate class _StorageClass {
     var _supported: Bool = false
@@ -26788,6 +26819,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
     var _settings: Muster_V1_AxAgentStatus.Settings = .readable
     var _gateways: [Muster_V1_AxAgentGateway] = []
     var _allowlistEnabled: Bool? = nil
+    var _recoveryImages: Bool? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -26811,6 +26843,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
       _settings = source._settings
       _gateways = source._gateways
       _allowlistEnabled = source._allowlistEnabled
+      _recoveryImages = source._recoveryImages
     }
   }
 
@@ -26842,6 +26875,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
         case 11: try { try decoder.decodeSingularEnumField(value: &_storage._settings) }()
         case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._gateways) }()
         case 13: try { try decoder.decodeSingularBoolField(value: &_storage._allowlistEnabled) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._recoveryImages) }()
         default: break
         }
       }
@@ -26893,6 +26927,9 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
       try { if let v = _storage._allowlistEnabled {
         try visitor.visitSingularBoolField(value: v, fieldNumber: 13)
       } }()
+      try { if let v = _storage._recoveryImages {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 14)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -26915,6 +26952,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
         if _storage._settings != rhs_storage._settings {return false}
         if _storage._gateways != rhs_storage._gateways {return false}
         if _storage._allowlistEnabled != rhs_storage._allowlistEnabled {return false}
+        if _storage._recoveryImages != rhs_storage._recoveryImages {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -1,4 +1,4 @@
-// Settings › Integrations › AX agent (archived ADR 0534 D5): the endpoint fields
+// Settings › Agent › AX Agent (archived ADR 0534 D5): the endpoint fields
 // follow musterd's answers, except those the owner is editing.
 #if canImport(SwiftUI)
 import MusterCore

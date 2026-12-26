@@ -1,7 +1,10 @@
 //! A translator belongs to one host/provider/conversation. Only the host
-//! gateway sees translation pairs. No history, credentials or translated
+//! gateway sees translation pairs. System translation stays on this device. No history, credentials or translated
 //! replies are written into provider records by the viewer.
+mod device;
+pub(super) mod output;
 mod prose;
+pub(super) const PREFERENCES: &str = "translation-preferences";
 mod retry;
 use super::*;
 use std::collections::VecDeque;
@@ -12,6 +15,9 @@ use v1::{LlmReply, LlmRequest, TranslationPair, llm_request::Action};
 pub(crate) struct Runtime {
     // Only the desktop settings editor ever receives a full configuration.
     pub view: app::GatewayView,
+    pub preferences: app::TranslationPreferences,
+    pub(super) device_requests:
+        std::collections::HashMap<u64, tokio::sync::oneshot::Sender<app::EffectResult>>,
     hosts: std::collections::HashMap<Host, Lookup>,
     sessions: VecDeque<Session>,
     pending: Option<Pending>,
@@ -30,6 +36,7 @@ struct Session {
     rows: VecDeque<Row>,
     drafts: VecDeque<DraftPair>,
     active: Option<Output>,
+    live: output::Live,
     term_revision: String,
 }
 
@@ -73,6 +80,7 @@ pub(crate) struct Host {
 struct Lookup {
     token: Option<String>,
     services: Option<v1::LlmServices>,
+    error: String,
 }
 
 impl Host {
@@ -96,7 +104,22 @@ impl Host {
         }
     }
 
+    // The device engine has no gateway or host revision dependency. Keep
+    // speech and transcription bound to their actual routes.
+    fn translation_revision(&self, state: &State) -> Option<String> {
+        if state.translation.preferences.on_device {
+            Some(String::new())
+        } else {
+            self.services(state)
+                .filter(|c| c.translation)
+                .map(|c| c.revision)
+        }
+    }
+
     fn busy(&self, state: &State) -> bool {
+        if state.translation.preferences.on_device {
+            return false;
+        }
         if self.local(state) {
             state.translation.view.busy
         } else {
@@ -117,6 +140,33 @@ impl Host {
     }
 }
 
+pub(super) fn preferences(state: &mut State, ctx: &Ctx, prefs: app::TranslationPreferences) {
+    if !cfg!(any(target_os = "macos", target_os = "ios")) || prefs == state.translation.preferences
+    {
+        return;
+    }
+    if ctx.cache.put_durable(PREFERENCES.into(), &prefs).is_err() {
+        state.toast(t!(voice::TRANSLATION_NOT_SAVED), true);
+    }
+    let runtime = &mut state.translation;
+    if runtime.preferences.on_device != prefs.on_device {
+        runtime.sessions.clear();
+        runtime.pending = None;
+        runtime.first_guard = None;
+        if runtime.first_token.take().is_some() {
+            state.agents.native_creating = false;
+        }
+    }
+    runtime.preferences = prefs;
+    runtime.revision += 1;
+    if !prefs.on_device
+        && let Some(host) = chat_host(state)
+        && host.services(state).is_none()
+    {
+        refresh(state, ctx, &host.device, &host.provider);
+    }
+}
+
 fn chat_host(state: &State) -> Option<Host> {
     let chat = state.chat.as_ref()?;
     Some(Host::new(state, &chat.device, &chat.session.provider))
@@ -129,6 +179,7 @@ pub(crate) enum Job {
     },
     Settings {
         term: Option<(String, String)>,
+        voice: Option<Box<Result<v1::VoiceInputStatus, Error>>>,
     },
     Prompt(String),
     First {
@@ -171,9 +222,22 @@ fn start(
     mut request: LlmRequest,
     control: Option<retry::Control>,
 ) {
+    if state.translation.preferences.on_device
+        && let Some(control) = control
+    {
+        let tx = ctx.tx.clone();
+        spawn(ctx, async move {
+            let result = retry::run(control, request, |request| {
+                device::translate(tx.clone(), request)
+            })
+            .await;
+            Msg::Gateway(job, result)
+        });
+        return;
+    }
     let backend = ctx.backend.clone();
     let local = state.self_id.clone();
-    if matches!(job, Job::Prompt(_) | Job::Output { .. }) {
+    if matches!(job, Job::Prompt(_)) {
         let Some(chat) = &state.chat else { return };
         request.translation_session = chat.session.id.clone();
     }
@@ -185,6 +249,7 @@ fn start(
         };
         let result = match control {
             Some(control) => retry::run(control, request, attempt).await,
+            None if matches!(job, Job::Services { .. }) => retry::probe(request, attempt).await,
             None => attempt(request).await,
         };
         Msg::Gateway(job, result)
@@ -230,18 +295,26 @@ pub(super) fn refresh(state: &mut State, ctx: &Ctx, device: &str, provider: &str
 pub(super) fn configure(
     state: &mut State,
     ctx: &Ctx,
-    edit: Option<app::GatewaySettings>,
+    mut edit: Option<app::GatewaySettings>,
     term: Option<(String, String)>,
 ) {
     if state.embedded || !cfg!(target_os = "macos") {
         return;
     }
+    let voice = edit
+        .as_mut()
+        .filter(|e| !e.clear && e.config.is_some())
+        .and_then(|e| e.voice.take())
+        .filter(|r| r.action == v1::voice_input_request::Action::Save as i32);
     let view = &mut state.translation.view;
-    if view.busy {
+    if view.busy || voice.is_some() && state.voice_input.busy {
         if edit.is_some() {
             state.toast(t!(voice::BUSY), true);
         }
         return;
+    }
+    if voice.is_some() {
+        state.voice_input.busy = true;
     }
     view.supported = true;
     view.busy = true;
@@ -257,7 +330,27 @@ pub(super) fn configure(
     };
     let client = ctx.backend.local().clone();
     spawn(ctx, async move {
-        Msg::Gateway(Job::Settings { term }, call(&client, request).await)
+        // Save a changed local recognizer before deselecting the gateway.
+        // A failed voice save must never activate an older service instead.
+        let voice = if let Some(r) = voice {
+            Some(Box::new(super::voice::call(&client, r).await.and_then(
+                |status| {
+                    if status.supported {
+                        Ok(status)
+                    } else {
+                        Err(unexpected())
+                    }
+                },
+            )))
+        } else {
+            None
+        };
+        let result = if voice.as_deref().is_some_and(Result::is_err) {
+            Err(unexpected())
+        } else {
+            call(&client, request).await
+        };
+        Msg::Gateway(Job::Settings { term, voice }, result)
     });
 }
 
@@ -273,11 +366,14 @@ pub(super) fn asr(state: &State) -> Option<String> {
 }
 
 fn requested(provider: &str, choice: Option<bool>) -> bool {
-    choice.unwrap_or(matches!(provider, "codex" | "claude"))
+    choice.unwrap_or(matches!(provider, "codex" | "claude" | "deepseek"))
 }
 
 fn supported(provider: &str) -> bool {
-    matches!(provider, "codex" | "claude" | "codex-cli" | "claude-cli")
+    matches!(
+        provider,
+        "codex" | "claude" | "codex-cli" | "claude-cli" | "deepseek"
+    )
 }
 
 fn eligible(chat: &Chat) -> bool {
@@ -293,12 +389,27 @@ pub(crate) fn switch(
     choice: Option<bool>,
 ) -> Option<app::AutoTranslation> {
     let host = Host::new(state, device, provider);
-    if !supported(provider) || !host.supported(state) {
+    let on_device = state.translation.preferences.on_device;
+    if !supported(provider) || (!on_device && !host.supported(state)) {
         return None;
     }
-    let available = host.services(state).is_some_and(|c| c.translation);
+    let available = host.translation_revision(state).is_some();
+    let error = if available || host.busy(state) {
+        String::new()
+    } else if host.local(state) {
+        state.translation.view.error.clone()
+    } else {
+        state
+            .translation
+            .hosts
+            .get(&host)
+            .map(|h| h.error.clone())
+            .unwrap_or_default()
+    };
     Some(app::AutoTranslation {
         available,
+        on_device,
+        error,
         // CLI transcripts were previously excluded. Only opt them in explicitly.
         enabled: available && requested(provider, choice),
         busy: host.busy(state),
@@ -365,9 +476,19 @@ pub(super) fn created(
     if let Some(choice) = choice {
         save_choice(state, ctx, &id, choice);
     }
+    let host = Host::new(state, device, provider);
+    if requested(provider, choice)
+        && host.translation_revision(state).is_some()
+        && !muster_agent::side_chat::is_child(session)
+    {
+        state.translation.session(&id, &host).live.session = session.to_owned();
+    }
     if let Some(pair) = pair {
-        let host = Host::new(state, device, provider);
-        state.translation.session(&id, &host).draft(None, pair);
+        let remember = !state.translation.preferences.on_device;
+        state
+            .translation
+            .session(&id, &host)
+            .draft(None, pair, remember);
     }
 }
 
@@ -390,7 +511,9 @@ pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeC
     )
     .is_some_and(|v| v.enabled);
     if input.auto_translation == Some(true) && !translate
-        || host.supported(state) && (host.busy(state) || host.services(state).is_none())
+        || !state.translation.preferences.on_device
+            && host.supported(state)
+            && (host.busy(state) || host.services(state).is_none())
     {
         state.agents.native_creating = false;
         if !host.busy(state) && host.services(state).is_none() {
@@ -402,7 +525,7 @@ pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeC
     if !translate {
         return false;
     }
-    let revision = host.services(state).unwrap().revision;
+    let revision = host.translation_revision(state).unwrap();
     let token = state.op_id();
     let network = state.network.as_ref().map(|n| n.network_id.clone());
     let control = retry::Control::default();
@@ -451,7 +574,7 @@ fn is_han(c: char) -> bool {
 }
 
 fn can_speak(c: &v1::LlmServices) -> bool {
-    cfg!(target_os = "ios") || c.tts
+    cfg!(any(target_os = "ios", target_os = "macos")) || c.tts
 }
 
 // Keep digits, separators and whitespace with their surrounding speech.
@@ -521,8 +644,10 @@ impl Session {
             ..Default::default()
         }
     }
-    fn draft(&mut self, after: Option<String>, pair: TranslationPair) {
-        self.remember(&pair);
+    fn draft(&mut self, after: Option<String>, pair: TranslationPair, remember: bool) {
+        if remember {
+            self.remember(&pair);
+        }
         self.drafts.push_front(DraftPair { after, pair });
         self.drafts.truncate(32);
     }
@@ -550,6 +675,7 @@ pub(super) fn admitted(state: &mut State, source: &str, english: &str) {
         .find(|m| m.role == "user")
         .map(|m| m.id.clone());
     let host = Host::new(state, &chat.device, &chat.session.provider);
+    let remember = !state.translation.preferences.on_device;
     state.translation.session(&identity(chat), &host).draft(
         after,
         TranslationPair {
@@ -557,6 +683,7 @@ pub(super) fn admitted(state: &mut State, source: &str, english: &str) {
             english: english.to_owned(),
             ..Default::default()
         },
+        remember,
     );
     state.translation.revision += 1;
 }
@@ -586,7 +713,9 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
     }
     let host = Host::new(state, &chat.device, &chat.session.provider);
     if chat.auto_translation == Some(true) && !enabled(state, chat)
-        || host.supported(state) && (host.busy(state) || host.services(state).is_none())
+        || !state.translation.preferences.on_device
+            && host.supported(state)
+            && (host.busy(state) || host.services(state).is_none())
     {
         if !host.busy(state) && host.services(state).is_none() {
             refresh(state, ctx, &host.device, &host.provider);
@@ -604,7 +733,7 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
         state.toast(error.shown(), true);
         return true;
     }
-    let revision = host.services(state).unwrap().revision;
+    let revision = host.translation_revision(state).unwrap();
     let token = state.op_id();
     let request = state.translation.session(&session, &host).request(
         Action::TranslateDraft,
@@ -627,25 +756,12 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
 fn prose(m: &v1::AgentMessage) -> bool {
     m.role == "assistant"
         && matches!(m.kind.as_str(), "" | "text")
-        && m.phase != "reasoning"
         && m.questions.is_empty()
         && !m.id.is_empty()
         && !m.text.trim().is_empty()
         && !muster_proto::outline::is_compact_context(m)
 }
 
-fn recent_prose(chat: &Chat) -> impl Iterator<Item = &v1::AgentMessage> {
-    chat.visible_messages()
-        .iter()
-        .rev()
-        .take_while(|m| !muster_proto::outline::starts_turn(*m))
-        .filter(|m| prose(m))
-        .take(16)
-}
-
-// Watch the last turn only. At most one output request per conversation;
-// coalesce updates while it runs, then immediately catch up to the newest
-// snapshot. Never walk older pages or upload tool rows.
 pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
     if state.translation.first_token.is_some()
         && (!state.foreground || !state.agents.native_creating)
@@ -654,61 +770,30 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
         state.translation.first_token = None;
         state.agents.native_creating = false;
     }
-    let current = state
-        .chat
-        .as_ref()
-        .filter(|_| state.foreground && state.screen == Screen::Chat);
-    let current_id = current.map(identity);
-    for session in &mut state.translation.sessions {
-        let Some(active) = &session.active else {
-            continue;
-        };
-        let Some(chat) = current.filter(|_| current_id.as_ref() == Some(&session.id)) else {
-            session.active = None;
-            continue;
-        };
-        if !active.manual
-            && (chat.history_browsing
-                || !recent_prose(chat).any(|m| m.id == active.message && m.text == active.source))
-        {
-            active.stale.cancel();
-        }
-    }
     if let Some(p) = &state.translation.pending
         && (!state.foreground || !p.current(state))
     {
         state.translation.pending = None;
     }
-    if state.screen != Screen::Chat
-        || !state.foreground
-        || chat_host(state).is_some_and(|h| h.busy(state))
-    {
-        return;
+    let mut cancelled = Vec::new();
+    state.translation.device_requests.retain(|id, reply| {
+        if reply.is_closed() {
+            state.effects.remove(id);
+            cancelled.push(*id);
+            false
+        } else {
+            true
+        }
+    });
+    for id in cancelled {
+        effect(
+            state,
+            ctx,
+            EffectKind::Other,
+            app::effect::Ef::CancelTranslation(id),
+        );
     }
-    let Some(chat) = state
-        .chat
-        .as_ref()
-        .filter(|c| enabled(state, c) && !c.history_browsing)
-    else {
-        return;
-    };
-    let Some(id) = current_id else { return };
-    let session = state.translation.sessions.iter().find(|s| s.id == id);
-    if session.is_some_and(|s| s.active.is_some()) {
-        return;
-    }
-    let Some(m) = recent_prose(chat).find(|m| {
-        !session.is_some_and(|s| {
-            s.rows
-                .iter()
-                .any(|row| row.id == m.id && row.pair.source == m.text)
-        }) && needs_chinese(&m.text)
-    }) else {
-        return;
-    };
-    let message = m.id.clone();
-    let source = m.text.clone();
-    dispatch_output(state, ctx, id, message, source, false);
+    output::observe(state, ctx);
 }
 
 fn dispatch_output(
@@ -723,16 +808,37 @@ fn dispatch_output(
         return;
     }
     let token = state.op_id();
-    let Some(host) = chat_host(state) else { return };
-    let Some(route) = host.services(state) else {
+    let (host, target) = if refresh {
+        let Some(chat) = &state.chat else { return };
+        let Some(host) = chat_host(state) else { return };
+        (host, chat.session.id.clone())
+    } else {
+        let Some(s) = state.translation.sessions.iter().find(|s| s.id == id) else {
+            return;
+        };
+        (s.host.clone(), s.live.session.clone())
+    };
+    let Some(revision) = host.translation_revision(state) else {
         return;
     };
-    let revision = route.revision;
-    let session = state.translation.session(&id, &host);
-    if session.active.is_some() {
+    let session = state
+        .translation
+        .sessions
+        .iter_mut()
+        .find(|s| s.id == id && s.host == host);
+    let session = match session {
+        Some(s) => s,
+        None if refresh => state.translation.session(&id, &host),
+        None => return,
+    };
+    if let Some(active) = &session.active {
+        if refresh && (active.message != message || active.source != source) {
+            session.request_refresh(&message);
+        }
         return;
     }
     if refresh {
+        session.dequeue(&message);
         session
             .rows
             .retain(|row| row.id != message || row.error.is_empty());
@@ -747,6 +853,7 @@ fn dispatch_output(
         _guard: control.guard(),
     });
     let mut request = session.request(Action::TranslateToChinese, revision, source);
+    request.translation_session = target;
     request.refresh_translation = refresh;
     if refresh {
         state.translation.revision += 1;
@@ -785,9 +892,10 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             }
             entry.token = None;
+            entry.error = result.as_ref().err().map(|e| e.shown()).unwrap_or_default();
             let next = result.ok().and_then(|r| r.services);
             if entry.services != next {
-                if entry.services.is_some() {
+                if entry.services.is_some() && !state.translation.preferences.on_device {
                     state.translation.sessions.retain(|s| s.host != host);
                     if current {
                         state.translation.pending = None;
@@ -798,12 +906,25 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 state.translation.revision += 1;
             }
         }
-        Job::Settings { term } => {
+        Job::Settings { term, voice } => {
+            if let Some(voice) = voice {
+                let failed = voice.is_err();
+                super::voice::apply_result(state, *voice);
+                if failed {
+                    state.translation.view.busy = false;
+                    state
+                        .translation
+                        .view
+                        .error
+                        .clone_from(&state.voice_input.message);
+                    return;
+                }
+            }
             let runtime = &mut state.translation;
             runtime.view.busy = false;
             match result {
                 Ok(reply) => {
-                    if reply.config != runtime.view.config {
+                    if reply.config != runtime.view.config && !runtime.preferences.on_device {
                         runtime.sessions.clear();
                         runtime.pending = None;
                         runtime.playing = None;
@@ -855,7 +976,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
             if !state.foreground
                 || host.busy(state)
                 || state.network.as_ref().map(|n| n.network_id.clone()) != network
-                || host.services(state).is_none_or(|c| c.revision != revision)
+                || host.translation_revision(state).as_ref() != Some(&revision)
             {
                 state.toast(t!(voice::TRANSLATION_STOPPED), true);
                 return;
@@ -933,13 +1054,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 chinese,
                 ..Default::default()
             };
-            if error.is_empty()
-                && state.chat.as_ref().is_some_and(|c| {
-                    identity(c) == session
-                        && c.visible_messages()
-                            .iter()
-                            .any(|m| m.id == message && m.text == pair.source)
-                })
+            if error.is_empty() && !stale.is_cancelled() && !state.translation.preferences.on_device
             {
                 s.remember(&pair);
             }
@@ -949,7 +1064,14 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 pair,
                 error,
             });
-            s.rows.truncate(32);
+            // Keep long turns readable as later reasoning arrives. Bound the
+            // resident pairs by bytes too, independently of the disk cache.
+            let mut bytes = 0;
+            s.rows.truncate(256);
+            s.rows.retain(|row| {
+                bytes += row.pair.source.len() + row.pair.chinese.len();
+                bytes <= 8 * 1024 * 1024
+            });
             state.translation.revision += 1;
         }
         Job::Speak { session, token } => {
@@ -979,9 +1101,11 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
 }
 
 pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]) {
-    let Some(c) = Host::new(state, &chat.device, &chat.session.provider).services(state) else {
+    let services = Host::new(state, &chat.device, &chat.session.provider).services(state);
+    if services.is_none() && !state.translation.preferences.on_device {
         return;
-    };
+    }
+    let c = services.unwrap_or_default();
     let translate = enabled(state, chat);
     let speak = can_speak(&c);
     if !translate && !speak {
@@ -1018,11 +1142,10 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
         blocks: &mut [app::ChatBlock],
         session: Option<&Session>,
         drafts: &std::collections::HashMap<&str, (&str, &str)>,
-        translate: bool,
-        speak: bool,
+        only: bool,
     ) {
         for block in blocks {
-            visit(&mut block.children, session, drafts, translate, speak);
+            visit(&mut block.children, session, drafts, only);
             for preview in &mut block.step_preview {
                 if let Some(part) = block
                     .children
@@ -1030,7 +1153,11 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
                     .find(|c| c.id == preview.id)
                     .and_then(|child| child.parts.iter().find(|p| !p.chinese.is_empty()))
                 {
-                    preview.title.push_str(" · ");
+                    if only {
+                        preview.title.clear();
+                    } else {
+                        preview.title.push_str(" · ");
+                    }
                     preview
                         .title
                         .push_str(&crate::timeline::compact_label(&part.chinese));
@@ -1040,33 +1167,80 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
                 continue;
             };
             if m.role == "user" {
-                if let Some(&(observed, source)) = drafts.get(m.id.as_str())
+                if !only
+                    && let Some(&(observed, source)) = drafts.get(m.id.as_str())
                     && observed == m.text
                 {
-                    prose::pair(&mut block.parts, source.trim());
+                    prose::display(&mut block.parts, source.trim(), false);
                 }
                 continue;
             }
             if !prose(m) {
                 continue;
             }
-            block.can_speak = speak;
-            block.can_adjust = translate && needs_chinese(&m.text);
-            if let Some(row) = session.and_then(|s| {
+            let row = session.and_then(|s| {
                 s.rows
                     .iter()
                     .find(|r| r.id == m.id && m.text.starts_with(&r.pair.source))
-            }) {
-                if !row.pair.chinese.is_empty() && row.pair.chinese != row.pair.source {
-                    prose::pair(&mut block.parts, &row.pair.chinese);
-                }
-                if row.pair.source == m.text {
-                    block.translation_error = row.error.clone();
-                }
+            });
+            // Keep original paragraph boundaries stable across arrival,
+            // failure and retry. Never rebuild the source from translated text.
+            block.translation_pending = session.is_some()
+                && row.is_none_or(|r| r.pair.source != m.text)
+                && needs_chinese(&m.text);
+            if session.is_some() && (row.is_some() || block.translation_pending) {
+                let complete = row.is_some_and(|r| r.pair.source == m.text);
+                prose::display(
+                    &mut block.parts,
+                    row.map_or("", |r| &r.pair.chinese),
+                    only && complete,
+                );
+            }
+            if let Some(row) = row.filter(|r| r.pair.source == m.text) {
+                block.translation_error = row.error.clone();
             }
         }
     }
-    visit(blocks, session, &drafts, translate, speak);
+    visit(
+        blocks,
+        session,
+        &drafts,
+        state.translation.preferences.translation_only,
+    );
+    turn_actions(
+        blocks,
+        translate,
+        speak,
+        !state.translation.preferences.on_device,
+    );
+}
+
+// Only the final top-level answer owns a turn's controls. In particular,
+// expanded work, intermediate CLI prose and an unfinished tail never do.
+fn turn_actions(blocks: &mut [app::ChatBlock], translate: bool, speak: bool, terms: bool) {
+    let mut assigned = false;
+    for block in blocks.iter_mut().rev() {
+        let Some(message) = block.message.as_ref() else {
+            continue;
+        };
+        if muster_proto::outline::starts_turn(message) || muster_proto::outline::ends_turn(message)
+        {
+            assigned = false;
+            continue;
+        }
+        if assigned
+            || !block.completed
+            || block.kind != "message"
+            || !prose(message)
+            || matches!(message.phase.as_str(), "commentary" | "reasoning")
+        {
+            continue;
+        }
+        block.can_speak = speak;
+        block.can_adjust = translate && needs_chinese(&message.text);
+        block.can_edit_terms = block.can_adjust && terms;
+        assigned = true;
+    }
 }
 
 fn upsert(glossary: &str, source: &str, target: &str, reply: bool) -> Option<String> {
@@ -1103,9 +1277,24 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
         return;
     };
     let host = Host::new(state, &chat.device, &chat.session.provider);
-    let Some(c) = host.services(state) else {
+    if a.action == Intent::Reconnect as i32 {
+        if !host.busy(state)
+            && !state.translation.preferences.on_device
+            && host.translation_revision(state).is_none()
+        {
+            if host.local(state) {
+                configure(state, ctx, None, None);
+            } else {
+                refresh(state, ctx, &host.device, &host.provider);
+            }
+        }
         return;
-    };
+    }
+    let services = host.services(state);
+    if services.is_none() && !state.translation.preferences.on_device {
+        return;
+    }
+    let c = services.unwrap_or_default();
     let id = identity(chat);
     if a.action == Intent::SetEnabled as i32 {
         if !chat_switch(state, chat).is_some_and(|v| v.available && !v.busy) {
@@ -1127,12 +1316,26 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
         save_choice(state, ctx, &id, a.enabled);
         return;
     }
+    // Older history and newly opened work can lie outside the bounded live
+    // scan. Resolve the ID to the original visible record, never viewer text.
+    if a.action == Intent::Visible as i32 {
+        if enabled(state, chat)
+            && state.foreground
+            && state.screen == Screen::Chat
+            && let Some(m) = output::loaded(chat).find(|m| m.id == a.message_id && prose(m))
+        {
+            let s = state.translation.session(&id, &host);
+            s.live.session.clone_from(&chat.session.id);
+            s.enqueue_visible(&m.id, &m.text);
+        }
+        return;
+    }
     let message = chat
         .visible_messages()
         .iter()
-        .find(|m| m.id == a.message_id && prose(m));
+        .find(|m| m.id == a.message_id && prose(m) && m.phase != "reasoning");
     match Intent::try_from(a.action) {
-        Ok(Intent::AddTerm) if enabled(state, chat) => {
+        Ok(Intent::AddTerm) if !state.translation.preferences.on_device && enabled(state, chat) => {
             let reply = !a.message_id.is_empty();
             let target = if reply { &a.chinese } else { &a.english };
             // A remote correction is an example in this conversation only.
@@ -1296,6 +1499,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_voice_edit_keeps_the_old_route_and_releases_both_editors() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let config = state.translation.view.config.as_mut().unwrap();
+        config.asr_gateway = "speech".into();
+        config.asr_model = "model".into();
+        state.voice_input.busy = true;
+        state.translation.view.busy = true;
+        finish(
+            &mut state,
+            &ctx,
+            Job::Settings {
+                term: None,
+                voice: Some(Box::new(Err(unexpected()))),
+            },
+            Err(unexpected()),
+        );
+        assert!(!state.voice_input.busy && !state.translation.view.busy);
+        assert!(!state.translation.view.error.is_empty());
+        assert_eq!(
+            state.translation.view.config.as_ref().unwrap().asr_gateway,
+            "speech"
+        );
+        assert!(super::super::voice::gateway_asr(&state));
+    }
+
+    #[tokio::test]
     async fn embedded_viewer_has_no_settings_and_uses_only_the_selected_host() {
         let dir = tempfile::tempdir().unwrap();
         let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
@@ -1315,6 +1546,7 @@ mod tests {
         state.translation.hosts.insert(
             a.clone(),
             Lookup {
+                error: String::new(),
                 token: Some("new".into()),
                 services: None,
             },
@@ -1590,6 +1822,452 @@ mod tests {
         assert!(state.translation.first_token.is_none());
     }
 
+    #[test]
+    fn one_action_row_per_finished_turn_keeps_work_and_streaming_prose_clear() {
+        let block = |role: &str, kind: &str, phase: &str| app::ChatBlock {
+            kind: "message".into(),
+            completed: true,
+            message: Some(v1::AgentMessage {
+                id: "row".into(),
+                role: role.into(),
+                kind: kind.into(),
+                phase: phase.into(),
+                text: "Test prose".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut rows = vec![
+            block("user", "text", ""),
+            block("assistant", "text", "commentary"),
+            block("assistant", "text", ""),
+            block("assistant", "text", "final_answer"),
+            block("system", "turn_summary", ""),
+            block("user", "text", ""),
+            app::ChatBlock {
+                kind: "working".into(),
+                children: vec![block("assistant", "text", "")],
+                ..Default::default()
+            },
+            block("assistant", "text", ""),
+            block("user", "text", ""),
+            app::ChatBlock {
+                completed: false,
+                ..block("assistant", "text", "final_answer")
+            },
+        ];
+        turn_actions(&mut rows, true, true, true);
+        assert_eq!(
+            rows.iter()
+                .enumerate()
+                .filter_map(|(i, b)| (b.can_speak || b.can_adjust).then_some(i))
+                .collect::<Vec<_>>(),
+            [3, 7]
+        );
+        assert!(rows[3].can_speak && rows[3].can_adjust);
+        assert!(!rows[6].children[0].can_speak);
+    }
+
+    #[tokio::test]
+    async fn detached_agent_stream_forwards_prose_to_its_own_translation_rpc() {
+        use tokio::sync::mpsc;
+        struct HostFixture(mpsc::UnboundedSender<LlmRequest>);
+        impl muster_rpc::Handler for HostFixture {
+            fn call(
+                &self,
+                _: muster_rpc::Context,
+                request: Req,
+                events: muster_rpc::EventSink,
+            ) -> muster_rpc::HandlerFuture<'_> {
+                Box::pin(async move {
+                    match request {
+                        Req::AgentWatch(w) => {
+                            assert_eq!(w.session, "session");
+                            let state = v1::agent_event::Ev::State(v1::AgentSession {
+                                id: w.session,
+                                provider: "claude".into(),
+                                ..Default::default()
+                            });
+                            let message = |kind: &str| {
+                                v1::agent_event::Ev::Message(v1::AgentMessage {
+                                    id: kind.into(),
+                                    role: "assistant".into(),
+                                    text: format!("Live {kind}"),
+                                    kind: kind.into(),
+                                    ..Default::default()
+                                })
+                            };
+                            for ev in [
+                                state,
+                                message("tool_call"),
+                                message("text"),
+                                message("text"),
+                            ] {
+                                events
+                                    .send(v1::event::Ev::AgentEvent(v1::AgentEvent {
+                                        ev: Some(ev),
+                                    }))
+                                    .await
+                                    .unwrap();
+                            }
+                            events.cancelled().cancelled().await;
+                            Resp::Ack(v1::Ack {})
+                        }
+                        Req::AgentMessages(r) => Resp::AgentMessages(v1::AgentMessagePage {
+                            session: r.session,
+                            ..Default::default()
+                        }),
+                        Req::Llm(r) => {
+                            self.0.send(r).unwrap();
+                            Resp::Llm(LlmReply {
+                                text: "实时内容".into(),
+                                ..Default::default()
+                            })
+                        }
+                        _ => Resp::Ack(v1::Ack {}),
+                    }
+                })
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, mut ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let path = dir.path().join("live.sock");
+        let listener = muster_local::Listener::bind(&path).unwrap();
+        let (sent, mut requests) = mpsc::unbounded_channel();
+        let handler = Arc::new(HostFixture(sent));
+        let accept = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(muster_rpc::serve(
+                    stream,
+                    muster_rpc::Principal::Local,
+                    handler.clone(),
+                ));
+            }
+        });
+        ctx.backend = Arc::new(
+            crate::backend::Backend::connect(
+                &crate::AppConfig {
+                    dir: dir.path().into(),
+                    mode: crate::Mode::Socket { path },
+                    allow_loopback: true,
+                },
+                ctx.shell.clone(),
+            )
+            .await
+            .unwrap(),
+        );
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        ctx.tx = tx;
+        observe(&mut state, &ctx);
+        state.chat = None;
+        state.screen = Screen::Agents;
+        observe(&mut state, &ctx);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(item) = rx.recv().await {
+                if let Loop::Msg(msg) = item {
+                    super::super::msg(&mut state, &ctx, *msg);
+                    observe(&mut state, &ctx);
+                    if !state.translation.sessions[0].rows.is_empty() {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let r = requests.try_recv().unwrap();
+        assert_eq!(r.action(), Action::TranslateToChinese);
+        assert_eq!(
+            (r.provider.as_str(), r.translation_session.as_str()),
+            ("claude", "session")
+        );
+        assert_eq!(r.text, "Live text");
+        assert_eq!(
+            state.translation.sessions[0].rows[0].pair.chinese,
+            "实时内容"
+        );
+        assert!(requests.try_recv().is_err());
+        state.cancel_all();
+        accept.abort();
+    }
+
+    #[tokio::test]
+    async fn live_events_survive_outline_compaction_background_and_navigation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.history_browsing = true;
+        let id = identity(chat);
+        let device = chat.device.clone();
+        let target = chat.session.id.clone();
+        let message = v1::AgentMessage {
+            id: "live".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            text: "Output before a view exists".into(),
+            ..Default::default()
+        };
+        state.foreground = false;
+        output::incoming(&mut state, &device, "other", &message);
+        assert!(state.translation.sessions.is_empty());
+        output::incoming(&mut state, &device, &target, &message);
+        // No visible message, even during the first dispatch.
+        observe(&mut state, &ctx);
+        let s = &state.translation.sessions[0];
+        assert_eq!(s.live.session, target);
+        let active = s.active.as_ref().unwrap();
+        assert_eq!(active.source, message.text);
+        let token = active.token.clone();
+        let cancel = active._guard.token().clone();
+        state.chat = None;
+        observe(&mut state, &ctx);
+        assert!(!cancel.is_cancelled());
+        finish(
+            &mut state,
+            &ctx,
+            Job::Output { session: id, token },
+            answer(),
+        );
+        assert_eq!(state.translation.sessions[0].rows[0].id, "live");
+        output::remove(&mut state, &device, &[target]);
+        assert!(state.translation.sessions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn earlier_answers_catch_up_and_a_manual_refresh_survives_a_busy_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        let record = |id: &str, role: &str| v1::AgentMessage {
+            id: id.into(),
+            role: role.into(),
+            kind: "text".into(),
+            text: format!("{id} paragraph.\n\nNext paragraph."),
+            ..Default::default()
+        };
+        chat.messages = vec![
+            record("one", "assistant"),
+            record("prompt", "user"),
+            record("two", "assistant"),
+            record("again", "user"),
+            record("latest", "assistant"),
+        ];
+        let request = app::TranslationAction {
+            device: chat.device.clone(),
+            session: chat.session.id.clone(),
+            message_id: "one".into(),
+            action: app::translation_action::Action::Retry as i32,
+            ..Default::default()
+        };
+        let session = identity(chat);
+        observe(&mut state, &ctx);
+        let first = state.translation.sessions[0].active.as_ref().unwrap();
+        assert_eq!(first.message, "latest");
+        let token = first.token.clone();
+        action(&mut state, &ctx, request.clone());
+        action(&mut state, &ctx, request);
+        finish(
+            &mut state,
+            &ctx,
+            Job::Output {
+                session: session.clone(),
+                token,
+            },
+            answer(),
+        );
+        observe(&mut state, &ctx);
+        let next = state.translation.sessions[0].active.as_ref().unwrap();
+        assert!(next.manual);
+        assert_eq!(next.message, "one");
+        let token = next.token.clone();
+        finish(&mut state, &ctx, Job::Output { session, token }, answer());
+        observe(&mut state, &ctx);
+        let last = state.translation.sessions[0].active.as_ref().unwrap();
+        assert_eq!(last.message, "two");
+        assert!(!last.manual);
+    }
+
+    #[tokio::test]
+    async fn visible_older_reasoning_uses_original_record_and_has_no_turn_actions() {
+        use app::translation_action::Action as Intent;
+        for provider in ["codex", "claude", "deepseek"] {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+            configure_test(&mut state);
+            let chat = state.chat.as_mut().unwrap();
+            chat.session.provider = provider.into();
+            let thought = v1::AgentMessage {
+                id: "older".into(),
+                role: "assistant".into(),
+                kind: "text".into(),
+                phase: "reasoning".into(),
+                text: "Inspecting the module.".into(),
+                ..Default::default()
+            };
+            chat.messages = vec![thought.clone()];
+            chat.messages.extend((0..100).map(|i| v1::AgentMessage {
+                id: format!("later-{i}"),
+                text: "已检查".into(),
+                ..thought.clone()
+            }));
+            let session = identity(chat);
+            let visible = app::TranslationAction {
+                device: chat.device.clone(),
+                session: chat.session.id.clone(),
+                message_id: thought.id.clone(),
+                action: Intent::Visible as i32,
+                ..Default::default()
+            };
+            observe(&mut state, &ctx);
+            let block = || app::ChatBlock {
+                kind: "reasoning".into(),
+                completed: true,
+                parts: muster_terminal::commands::parts(&thought, true),
+                message: Some(thought.clone()),
+                ..Default::default()
+            };
+            let mut pending = [block()];
+            annotate(&state, state.chat.as_ref().unwrap(), &mut pending);
+            assert!(pending[0].translation_pending);
+            assert!(state.translation.sessions[0].active.is_none());
+            action(
+                &mut state,
+                &ctx,
+                app::TranslationAction {
+                    message_id: "not-loaded".into(),
+                    ..visible.clone()
+                },
+            );
+            assert!(state.translation.sessions[0].live.queued_ids().is_empty());
+            action(&mut state, &ctx, visible.clone());
+            action(&mut state, &ctx, visible);
+            assert_eq!(state.translation.sessions[0].live.queued_ids(), ["older"]);
+            observe(&mut state, &ctx);
+            let active = state.translation.sessions[0].active.as_ref().unwrap();
+            assert_eq!(active.source, thought.text);
+            let token = active.token.clone();
+            finish(
+                &mut state,
+                &ctx,
+                Job::Output { session, token },
+                Ok(LlmReply {
+                    text: "正在检查模块。".into(),
+                    ..Default::default()
+                }),
+            );
+            let mut translated = [block()];
+            annotate(&state, state.chat.as_ref().unwrap(), &mut translated);
+            let b = &translated[0];
+            assert_eq!(b.parts[0].chinese, "正在检查模块。");
+            assert_eq!(b.message.as_ref(), Some(&thought));
+            assert!(!b.translation_pending && !b.can_speak && !b.can_adjust);
+        }
+    }
+
+    #[tokio::test]
+    async fn loaded_work_catches_up_only_displayable_prose() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.messages = vec![v1::AgentMessage {
+            id: "work".into(),
+            kind: muster_proto::outline::KIND.into(),
+            ..Default::default()
+        }];
+        let text = v1::AgentMessage {
+            id: "prose".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            text: "Checking a module.".into(),
+            ..Default::default()
+        };
+        chat.work.insert(
+            "work".into(),
+            crate::state::Work::Loaded {
+                records: vec![
+                    text.clone(),
+                    v1::AgentMessage {
+                        id: "thinking".into(),
+                        phase: "reasoning".into(),
+                        ..text.clone()
+                    },
+                    v1::AgentMessage {
+                        id: "command".into(),
+                        kind: "tool_call".into(),
+                        ..text
+                    },
+                ],
+                omitted: 0,
+            },
+        );
+        observe(&mut state, &ctx);
+        assert_eq!(
+            state.translation.sessions[0]
+                .active
+                .as_ref()
+                .unwrap()
+                .message,
+            "thinking"
+        );
+        assert_eq!(state.translation.sessions[0].live.queued_ids(), ["prose"]);
+    }
+
+    #[tokio::test]
+    async fn hidden_history_still_uses_the_live_tail_and_respects_opt_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.history_browsing = true;
+        chat.history_end = Some("old".into());
+        chat.messages = vec![
+            v1::AgentMessage {
+                id: "old".into(),
+                role: "assistant".into(),
+                text: "Old answer".into(),
+                ..Default::default()
+            },
+            v1::AgentMessage {
+                id: "new".into(),
+                role: "user".into(),
+                text: "Next question".into(),
+                ..Default::default()
+            },
+            v1::AgentMessage {
+                id: "tail".into(),
+                role: "assistant".into(),
+                text: "Fresh answer".into(),
+                ..Default::default()
+            },
+        ];
+        let device = chat.device.clone();
+        let target = chat.session.id.clone();
+        let m = chat.messages.last().unwrap().clone();
+        observe(&mut state, &ctx);
+        let active = state.translation.sessions[0].active.as_ref().unwrap();
+        assert_eq!(active.message, "tail");
+        let cancel = active._guard.token().clone();
+        action(
+            &mut state,
+            &ctx,
+            app::TranslationAction {
+                device: device.clone(),
+                session: target.clone(),
+                action: app::translation_action::Action::SetEnabled as i32,
+                enabled: false,
+                ..Default::default()
+            },
+        );
+        output::incoming(&mut state, &device, &target, &m);
+        observe(&mut state, &ctx);
+        assert!(cancel.is_cancelled());
+        assert!(state.translation.sessions.is_empty());
+    }
+
     #[tokio::test]
     async fn superseded_failures_skip_the_error_row_and_release_the_latest_snapshot() {
         let dir = tempfile::tempdir().unwrap();
@@ -1635,8 +2313,8 @@ mod tests {
         let cancel = active._guard.token().clone();
         state.foreground = false;
         observe(&mut state, &ctx);
-        assert!(cancel.is_cancelled());
-        assert!(state.translation.sessions[0].active.is_none());
+        assert!(!cancel.is_cancelled());
+        assert!(state.translation.sessions[0].active.is_some());
     }
 
     #[tokio::test]
@@ -1749,6 +2427,132 @@ mod tests {
         assert!(state.translation.sessions.iter().all(|s| s.id != other));
         state.chat.as_mut().unwrap().session.provider = "orca".into();
         assert!(!enabled(&state, state.chat.as_ref().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn embedded_system_translation_works_without_a_gateway_and_new_route_drops_old_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        state.embedded = true;
+        state.translation.view = Default::default();
+        let message = v1::AgentMessage {
+            id: "step".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            phase: "reasoning".into(),
+            text: "**Choosing group slots**".into(),
+            ..Default::default()
+        };
+        let chat = state.chat.as_mut().unwrap();
+        chat.session.provider = "codex".into();
+        chat.messages = vec![message.clone()];
+        let session = identity(chat);
+        let mut prefs = app::TranslationPreferences {
+            on_device: true,
+            translation_only: false,
+        };
+        preferences(&mut state, &ctx, prefs);
+        assert_eq!(
+            ctx.cache.get::<app::TranslationPreferences>(PREFERENCES),
+            Some(prefs)
+        );
+        assert!(enabled(&state, state.chat.as_ref().unwrap()));
+        observe(&mut state, &ctx);
+        let token = state.translation.sessions[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .token
+            .clone();
+        finish(
+            &mut state,
+            &ctx,
+            Job::Output { session, token },
+            Ok(LlmReply {
+                text: "**选择分组位置**".into(),
+                ..Default::default()
+            }),
+        );
+        let projected = |state: &State| {
+            let mut blocks = [app::ChatBlock {
+                parts: muster_terminal::commands::parts(&message, false),
+                message: Some(message.clone()),
+                ..Default::default()
+            }];
+            annotate(state, state.chat.as_ref().unwrap(), &mut blocks);
+            blocks[0].parts[0].clone()
+        };
+        assert_eq!(projected(&state).chinese, "**选择分组位置**");
+        assert!(!projected(&state).translation_only);
+        prefs.translation_only = true;
+        preferences(&mut state, &ctx, prefs);
+        assert!(projected(&state).translation_only);
+        assert_eq!(projected(&state).raw_translation, "**选择分组位置**");
+        assert_eq!(projected(&state).text, message.text);
+        assert!(state.translation.sessions[0].history.is_empty());
+        preferences(&mut state, &ctx, Default::default());
+        assert!(state.translation.sessions.is_empty());
+        assert!(projected(&state).chinese.is_empty());
+    }
+
+    #[tokio::test]
+    async fn visible_reasoning_gets_the_next_slot_even_when_the_live_queue_is_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.messages = (0..90)
+            .map(|i| v1::AgentMessage {
+                id: format!("step-{i}"),
+                role: "assistant".into(),
+                kind: "text".into(),
+                phase: "reasoning".into(),
+                text: format!("Choosing group slots {i}"),
+                ..Default::default()
+            })
+            .collect();
+        let chat = state.chat.as_ref().unwrap();
+        let id = identity(chat);
+        let visible = app::TranslationAction {
+            device: chat.device.clone(),
+            session: chat.session.id.clone(),
+            message_id: "step-0".into(),
+            action: app::translation_action::Action::Visible as i32,
+            ..Default::default()
+        };
+        observe(&mut state, &ctx);
+        let token = state.translation.sessions[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .token
+            .clone();
+        let event = v1::AgentMessage {
+            id: "latest".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            text: "Reviewing changes.".into(),
+            ..Default::default()
+        };
+        output::incoming(&mut state, &visible.device, &visible.session, &event);
+        assert_eq!(state.translation.sessions[0].live.queued_ids().len(), 64);
+        action(&mut state, &ctx, visible);
+        finish(
+            &mut state,
+            &ctx,
+            Job::Output { session: id, token },
+            answer(),
+        );
+        observe(&mut state, &ctx);
+        assert_eq!(
+            state.translation.sessions[0]
+                .active
+                .as_ref()
+                .unwrap()
+                .message,
+            "step-0"
+        );
     }
 
     #[test]

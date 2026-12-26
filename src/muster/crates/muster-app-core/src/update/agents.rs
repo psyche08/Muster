@@ -2043,6 +2043,7 @@ pub(super) fn remove_unavailable(state: &mut State, ctx: &Ctx, device: &str, ses
             true
         });
     }
+    translation::output::remove(state, device, sessions);
     retain(&mut state.agents.sessions, device, sessions);
     retain(&mut state.agents_search_sessions, device, sessions);
     state.agents_search_epoch = state.agents_search_epoch.wrapping_add(1);
@@ -2093,6 +2094,10 @@ pub(super) fn msg_agent_event(
     if let v1::agent_event::Ev::Unavailable(removed) = &event {
         remove_unavailable(state, ctx, &device, &removed.sessions);
         return;
+    }
+    // Capture the event before outline compaction can hide the prose.
+    if let v1::agent_event::Ev::Message(message) = &event {
+        translation::output::incoming(state, &device, &session, message);
     }
     let foreground = state.foreground;
     let Some(chat) = &mut state.chat else { return };

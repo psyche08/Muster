@@ -41,6 +41,13 @@ replaces".
 
 ### 2. Local logs
 
+- macOS reports settled transcript layout faults through unified logging.
+  Rate-limit the category to one warning per controller per ten seconds.
+  Record only the fault category, counts and viewport height. Layout
+  reconciliation works independently of logging. A private test replay
+  requires an explicitly supplied local fixture. No transcript or screen
+  capture goes into the diagnostic log or uploader.
+
 - musterd writes `musterd.log` and the macOS app writes `app.log`, both in
   `muster_paths::log_dir()`: `~/Library/Logs/Muster` on macOS, or
   `$MUSTER_DIR` when set, so a development app logs beside its development
@@ -100,12 +107,13 @@ replaces".
   separate from unrelated toolbar controls, so the sample is not used up
   before the controls that matter. (was 0026)
 
-### 4. No look at a failed native send
+### 4. Native send failures
 
-- Muster sends neither a picture of an app window nor a failure's text to an
-  LLM. A failed native send reaches the phone as the daemon reported it,
-  with nothing appended.
-- Failure screenshot analysis (was 0116) was removed on 2026-12-21; see
+- A failed native send reaches the phone as the daemon reported it.
+  The diagnostics service never forwards the report to a model.
+- The optional single-window input to [native recovery](0030-native-ax-recovery.md)
+  stays out of diagnostics, remote replies and log uploads.
+- Standalone failure screenshot analysis (was 0116) was removed on 2026-12-21; see
   Amendments. Its fields stay reserved: `Request.vision` and
   `Response.vision` (74) in `muster.proto`, `Intent.vision` (93) and
   `ViewModel.vision` (37) in `app.proto`.
@@ -342,6 +350,13 @@ by [docs/RELEASES.md](../RELEASES.md), is the source of the release
 prerequisites in §5.
 
 ## Amendments
+
+- 2026-12-25. Distinguish native recovery images from the retired service.
+  Check the AX request envelope and retain startup cleanup of old settings.
+
+- 2026-12-25. Diagnose empty, detached, overlapping and displaced
+  conversation rows locally. Verify with a hidden-host regression test
+  and a private offline transcript replay.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.

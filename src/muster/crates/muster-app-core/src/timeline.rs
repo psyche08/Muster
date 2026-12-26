@@ -595,7 +595,7 @@ fn tool_category(name: &str) -> &'static str {
         .as_str()
     {
         "read" | "read_file" => "read",
-        "grep" | "glob" | "search" | "web_search" => "search",
+        "grep" | "glob" | "search" | "web_search" | "websearch" | "web_search_call" => "search",
         _ => "tool",
     }
 }
@@ -1431,8 +1431,10 @@ mod tests {
                         WorkDisplay {
                             worked: worked as i32,
                             working: working as i32,
+                            ..Default::default()
                         },
                         &records,
+                        "claude",
                     );
                     activity_indicator(&mut view, "waiting_approval", "");
                     assert_eq!(view.last().unwrap().id, SESSION_ACTIVITY);

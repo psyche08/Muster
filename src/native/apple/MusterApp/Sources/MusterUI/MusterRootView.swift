@@ -2,6 +2,7 @@
 #if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
+import Translation
 
 public struct MusterRootView: View {
     @State private var pendingBrowserURL: URL?
@@ -67,6 +68,11 @@ public struct MusterRootView: View {
         .environment(\.conversationStyle, conversationStyle)
         .environment(\.conversationRendering, conversationRendering)
         .modifier(SessionLanguage())
+        .background {
+            if #available(iOS 18, macOS 15, *), let task = model.translations.first {
+                SystemTranslationTask(task: task, model: model).id(task.id)
+            }
+        }
         .onOpenURL { url in
             guard url.scheme == "muster", url.host == "browser" else { return }
             pendingBrowserURL = url
@@ -383,6 +389,36 @@ struct InviteInputSheet: View {
             }
         }
         .groupedForm()
+    }
+}
+// Mount on the app root, independent of transcript row recycling. A session
+// belongs to its translationTask and is never stored or reused outside it.
+@available(iOS 18, macOS 15, *)
+private struct SystemTranslationTask: View {
+    let task: MusterModel.TranslationTask
+    let model: MusterModel
+
+    var body: some View {
+        let english = Locale.Language(identifier: "en")
+        let chinese = Locale.Language(identifier: "zh-Hans")
+        let request = task.request
+        return Color.clear
+            .allowsHitTesting(false)
+            .translationTask(source: request.toEnglish ? chinese : english,
+                             target: request.toEnglish ? english : chinese) { session in
+                do {
+                    var result = request
+                    let batch = request.segments.enumerated().map {
+                        TranslationSession.Request(sourceText: $0.element, clientIdentifier: String($0.offset))
+                    }
+                    let responses = try await session.translations(from: batch)
+                    result.segments = responses.map(\.targetText)
+                    try Task.checkCancellation()
+                    model.finishTranslation(task.id, result: result)
+                } catch {
+                    model.finishTranslation(task.id, result: nil)
+                }
+            }
     }
 }
 #endif

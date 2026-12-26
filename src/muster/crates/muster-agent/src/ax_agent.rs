@@ -133,6 +133,8 @@ pub struct Config {
     /// Legacy records with a populated list keep their restriction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowlist_enabled: Option<bool>,
+    /// Explicit local opt-in for bounded native recovery screenshots.
+    pub recovery_images: bool,
 }
 
 impl Config {
@@ -177,6 +179,7 @@ impl Config {
             },
             apps: self.apps.clone(),
             allowlist_enabled: self.allowlist_enabled,
+            recovery_images: self.recovery_images,
         };
         next.endpoint()?;
         Ok(next)
@@ -247,6 +250,7 @@ impl Config {
             model: self.model.clone(),
             auth: self.auth.name().to_owned(),
             key_stored,
+            recovery_images: Some(self.recovery_images),
             allowlist_enabled: Some(self.restricted()),
             apps: self.apps.clone(),
             message,
@@ -1142,6 +1146,7 @@ mod tests {
             auth: Auth::Bearer,
             apps: vec!["com.apple.TextEdit".into()],
             allowlist_enabled: Some(true),
+            recovery_images: true,
         };
         let saved = config
             .saved(&v1::AxAgentRequest {

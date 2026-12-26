@@ -1,7 +1,9 @@
 //! Only prose crosses the translation gateway. Restore literals locally
 //! before sending a draft or pairing a reply with its original paragraphs.
 use super::{han, is_han};
-use muster_proto::app::MessagePart;
+use muster_proto::app::{MessagePart, message_part::ComparisonRow};
+
+mod table;
 
 fn command(s: &str) -> bool {
     let s = s.trim_start();
@@ -131,7 +133,7 @@ impl Protected {
         let skip =
             self.continuation || line.starts_with("    ") || line.starts_with('\t') || command(s);
         self.continuation = skip && s.ends_with('\\');
-        skip || s.is_empty() || (s.starts_with('|') && s.ends_with('|'))
+        skip || s.is_empty()
     }
 }
 
@@ -141,7 +143,7 @@ struct Line<'a> {
     literals: Vec<&'a str>,
 }
 
-const MARKER: &str = "MUSTER_LITERAL_";
+pub(super) const MARKER: &str = "MUSTER_LITERAL_";
 
 impl<'a> Line<'a> {
     fn new(raw: &'a str, skip: bool) -> Self {
@@ -209,19 +211,34 @@ impl<'a> Line<'a> {
     }
 }
 
-fn lines(source: &str) -> impl Iterator<Item = Line<'_>> {
-    let mut protected = Protected::default();
-    source
-        .split_inclusive('\n')
-        .map(move |s| Line::new(s, protected.skip(s)))
+fn lines(source: &str, draft: bool) -> impl Iterator<Item = Line<'_>> {
+    table::rows(source, !draft).flat_map(|row| {
+        let raw = row.raw;
+        let mut lines = Vec::new();
+        let mut start = 0;
+        if let table::Kind::Header(cells) | table::Kind::Body(cells) = row.kind {
+            for cell in cells {
+                if cell.start > start {
+                    lines.push(Line::new(&raw[start..cell.start], true));
+                }
+                let text = &raw[cell.clone()];
+                lines.push(Line::new(text, command(text)));
+                start = cell.end;
+            }
+        }
+        if start < raw.len() {
+            lines.push(Line::new(&raw[start..], start > 0 || row.skip));
+        }
+        lines
+    })
 }
 
 pub(super) fn needed(text: &str, draft: bool) -> bool {
-    (!draft || han(text)) && lines(text).any(|l| l.needed(draft))
+    (!draft || han(text)) && lines(text, draft).any(|l| l.needed(draft))
 }
 
 pub(super) fn masked(text: &str, draft: bool) -> String {
-    lines(text)
+    lines(text, draft)
         .filter(|l| l.needed(draft))
         .map(|l| l.masked)
         .collect::<Vec<_>>()
@@ -231,7 +248,7 @@ pub(super) fn masked(text: &str, draft: bool) -> String {
 pub(super) fn restore(source: &str, translated: &str, draft: bool) -> Option<String> {
     let mut result = String::new();
     let mut answers = translated.lines();
-    for line in lines(source) {
+    for line in lines(source, draft) {
         if line.needed(draft) {
             line.restore(answers.next()?, &mut result)?;
         } else {
@@ -241,8 +258,20 @@ pub(super) fn restore(source: &str, translated: &str, draft: bool) -> Option<Str
     answers.next().is_none().then_some(result)
 }
 
-// Only split existing Markdown. Fences already have their original command
-// handles, and a translation is never passed to a Markdown or command parser.
+// Only split existing Markdown. Never send translated text to command discovery.
+// Keep the full comparison for raw mode, including literal source fences.
+pub(super) fn display(parts: &mut Vec<MessagePart>, chinese: &str, only: bool) {
+    pair(parts, chinese);
+    if !chinese.is_empty()
+        && parts
+            .iter()
+            .any(|p| !p.chinese.is_empty() || !p.comparison.is_empty())
+    {
+        parts[0].raw_translation = chinese.into();
+        parts[0].translation_only = only;
+    }
+}
+
 pub(super) fn pair(parts: &mut Vec<MessagePart>, chinese: &str) {
     fn markdown() -> MessagePart {
         MessagePart {
@@ -258,10 +287,41 @@ pub(super) fn pair(parts: &mut Vec<MessagePart>, chinese: &str) {
             result.push(part);
             continue;
         }
-        let mut protected = Protected::default();
         let mut paragraph = markdown();
-        for raw in part.text.split_inclusive('\n') {
+        let mut table_ended = false;
+        let mut rows = table::rows(&part.text, true).peekable();
+        while let Some(row) = rows.next() {
+            if matches!(row.kind, table::Kind::Header(_)) {
+                if !paragraph.text.is_empty() {
+                    result.push(std::mem::replace(&mut paragraph, markdown()));
+                }
+                let mut table = markdown();
+                let mut changed = false;
+                let mut valid = true;
+                for line in std::iter::once(row).chain(std::iter::from_fn(|| {
+                    rows.next_if(|r| matches!(r.kind, table::Kind::Divider | table::Kind::Body(_)))
+                })) {
+                    let other = translations.next().unwrap_or_default();
+                    table.text.push_str(line.raw);
+                    if let table::Kind::Body(src) | table::Kind::Header(src) = line.kind {
+                        let cells = table::cells(other);
+                        valid &= cells.len() == src.len();
+                        changed |= line.raw.trim() != other.trim();
+                        table.comparison.push(ComparisonRow {
+                            cells: cells.into_iter().map(|c| other[c].to_owned()).collect(),
+                        });
+                    }
+                }
+                if !valid || !changed {
+                    table.comparison.clear();
+                }
+                paragraph = table;
+                table_ended = true;
+                continue;
+            }
+            let raw = row.raw;
             let other = translations.next().unwrap_or_default();
+            let after_table = std::mem::take(&mut table_ended);
             if raw.trim().is_empty() {
                 if !paragraph.text.is_empty() {
                     paragraph.text.push_str(raw);
@@ -269,13 +329,13 @@ pub(super) fn pair(parts: &mut Vec<MessagePart>, chinese: &str) {
                 }
                 continue;
             }
-            let separate = protected.skip(raw)
+            let separate = row.skip
                 || [
                     "# ", "## ", "### ", "#### ", "##### ", "###### ", "- ", "* ", "+ ",
                 ]
                 .iter()
                 .any(|p| raw.trim_start().starts_with(p));
-            if separate && !paragraph.text.is_empty() {
+            if (separate || after_table) && !paragraph.text.is_empty() {
                 result.push(std::mem::replace(&mut paragraph, markdown()));
             }
             paragraph.text.push_str(raw);
@@ -337,6 +397,76 @@ mod tests {
         assert_eq!(parts[3].chinese, "现在运行 `git status`。");
         assert_eq!(parts[4].text, "$ cargo test\n");
         assert!(parts[4..].iter().all(|p| p.chinese.is_empty()));
+    }
+
+    #[test]
+    fn long_drafts_and_replies_restore_every_literal_and_reject_a_missing_last_line() {
+        let source = (0..700)
+            .map(|i| {
+                format!("检查编号 {i} 的变量 `field_{i}`。\n\n~~~sh\nprintf 'value-{i}'\n~~~\n")
+            })
+            .collect::<String>();
+        assert!(source.len() > 32 * 1024);
+        let masked_draft = masked(&source, true);
+        assert_eq!(masked_draft.lines().count(), 700);
+        assert!(!masked_draft.contains("printf"));
+        let output = (0..700)
+            .map(|i| format!("Check number {i} for MUSTER_LITERAL_0."))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let english = restore(&source, &output, true).unwrap();
+        assert!(english.contains("Check number 699 for `field_699`."));
+        assert_eq!(english.matches("printf").count(), 700);
+        assert_eq!(masked(&english, false), output);
+        assert_eq!(restore(&english, &masked_draft, false).unwrap(), source);
+        let (short, _) = output.rsplit_once('\n').unwrap();
+        assert!(restore(&source, short, true).is_none());
+    }
+
+    #[test]
+    fn pending_paragraphs_keep_their_table_and_slots_when_translation_arrives() {
+        let text = "First paragraph.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast line.";
+        let message = AgentMessage {
+            text: text.into(),
+            ..Default::default()
+        };
+        let mut pending = muster_terminal::commands::parts(&message, false);
+        let mut translated = pending.clone();
+        pair(&mut pending, "");
+        pair(
+            &mut translated,
+            &restore(text, "第一段。\n甲\n乙\n最后一行。", false).unwrap(),
+        );
+        assert_eq!(pending.len(), 3);
+        assert_eq!(pending[1].text.lines().count(), 4);
+        assert_eq!(translated[2].chinese, "最后一行。");
+        assert!(pending[1].comparison.is_empty());
+        assert_eq!(translated[1].comparison[0].cells, ["甲", "乙"]);
+        assert_eq!(translated[1].comparison[1].cells, ["1", "2"]);
+        for (a, b) in pending.iter().zip(&translated) {
+            assert_eq!(a.text, b.text);
+        }
+    }
+
+    #[test]
+    fn comparison_cells_preserve_literals_and_never_create_commands() {
+        let source = "Name | Value | Note\n:---|---:|:-:\nSystem | `a|b` | left\\|right\nTotal | 25 | git status\nAfter\n~~~sh\n| skip |\n|---|\n~~~";
+        assert_eq!(
+            masked(source, false),
+            "Name\nValue\nNote\nSystem\nleft\\|right\nTotal\nAfter"
+        );
+        let chinese = restore(source, "名称\n数值\n备注\n系统\n左右\n总计\n后文", false).unwrap();
+        let mut parts = vec![MessagePart {
+            kind: "markdown".into(),
+            text: source.into(),
+            ..Default::default()
+        }];
+        pair(&mut parts, &chinese);
+        assert_eq!(parts[0].comparison[1].cells, ["系统", "`a|b`", "左右"]);
+        assert_eq!(parts[0].comparison[2].cells, ["总计", "25", "git status"]);
+        assert_eq!(parts[1].chinese, "后文");
+        assert!(parts.iter().all(|p| p.command_id.is_empty()));
+        assert!(!needed("| 中文 |\n|---|\n| 草稿 |", true));
     }
 
     #[test]

@@ -46,7 +46,37 @@ HarmonyOS apps log to stderr.
 
 ## Local logs
 
-All three logs are written through `muster_paths::RotatingFile`
+### macOS transcript layout
+
+In Console, filter the Muster process by category `TranscriptLayout`.
+To inspect recent events in Terminal, run
+
+```sh
+log show --last 15m --style compact --predicate 'subsystem == "dev.linsheng.muster" AND category == "TranscriptLayout"'
+```
+
+The check runs after scrolling and layout settle. `empty` means there
+are messages but no layout items in the viewport. `unmounted` means a
+placed item or host is missing or hidden. `displaced` means the item's
+frame disagrees with the layout. `overlapping` means neighboring frames
+intersect. The app logs counts and geometry at most once every ten seconds
+per conversation controller. It never samples pixels or logs message text.
+These checks cannot detect incorrect colors or unreadable glyphs.
+
+For an authorized local replay, put one window of up to 1,000 original
+`AgentMessage` records as a JSON array in `messages.json` in a private
+directory (mode 0700) outside the checkout. Set `MUSTER_TRANSCRIPT_REPLAY`
+to its absolute path and `MUSTER_REPLAY_PROVIDER` to the original provider.
+Run the ignored Rust test `project_local_transcript_for_layout_replay` in
+`muster-app-core`, then the Apple package test
+`MacConversationTests.testLocalTranscriptDisclosureReplay` with the same
+directory. The tests exercise the Rust projection and AppKit disclosure
+bindings without invoking providers. Both the input and the generated
+`timeline.pb` contain private session content. Remove them after testing.
+
+### File rotation
+
+All three file logs are written through `muster_paths::RotatingFile`
 (`crates/muster-paths/src/log_file.rs`). Each `write` is one record, so a
 record never spans two files. When a record would take the file past its
 limit, the file is renamed to `<name>.1`, replacing the previous one, and a
@@ -117,11 +147,13 @@ system's certificate verifier (`rustls-platform-verifier`), so an issuer the
 Mac trusts locally works. Relay, device identity, DoH and update clients keep
 their own trust. Redirects are off.
 
-## No look at a failed native send
+## Native failure images
 
-Failure screenshot analysis was removed on 2026-12-21
-([ADR 0022](adr/0022-diagnostics.md) §4). A failed native send reaches the
-phone as the daemon reported it; nothing is sent to an LLM. At each start
+The old screenshot analysis service was removed on 2026-12-21
+([ADR 0022](adr/0022-diagnostics.md) §4). Optional window images now
+belong to the [native AX recovery request](AGENT_CONTROL_DESIGN.md#native-ax-agent-recovery).
+They are excluded from diagnostic logs and reports to other devices.
+At each start
 musterd deletes what the feature left: the store key `vision.config` and, on
 macOS, the login-keychain item `dev.linsheng.musterd.vision` / `api-key`.
 Code: `crates/musterd/src/retired.rs`.
