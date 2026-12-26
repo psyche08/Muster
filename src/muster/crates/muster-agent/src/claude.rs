@@ -1181,16 +1181,32 @@ const TITLE_TAIL: u64 = 1 << 20;
 /// Title records leave the tail window as the conversation grows, so a
 /// window without one keeps the prior title rather than the head's.
 pub fn refreshed_title(path: &Path, prior: (String, bool)) -> (String, bool) {
-    let last = |custom_only: bool| {
-        crate::recency::last_record_within(path, TITLE_TAIL, |record| {
-            title_record(record).filter(|(_, custom)| *custom || !custom_only)
-        })
-        .ok()
-        .flatten()
-    };
-    match last(true).or_else(|| if prior.1 { None } else { last(false) }) {
-        Some((title, custom)) => (title, custom || prior.1),
-        None => prior,
+    // A title record must contain one of these literal types or an escaped
+    // Unicode spelling. Avoid decoding every tool payload in every transcript.
+    let mut generated = None;
+    let custom = crate::recency::last_line_within(path, TITLE_TAIL, |line| {
+        let contains = |needle: &[u8]| memchr::memmem::find(line, needle).is_some();
+        if !contains(br#""custom-title""#)
+            && !contains(br"\u")
+            && (prior.1
+                || generated.is_some()
+                || (!contains(br#""ai-title""#) && !contains(br#""summary""#)))
+        {
+            return None;
+        }
+        let record: Value = serde_json::from_slice(line).ok()?;
+        let title = title_record(&record)?;
+        if title.1 {
+            return Some(title);
+        }
+        if !prior.1 && generated.is_none() {
+            generated = Some(title);
+        }
+        None
+    });
+    match custom {
+        Ok(found) => found.or(generated).unwrap_or(prior),
+        Err(_) => prior,
     }
 }
 
@@ -1564,6 +1580,36 @@ mod tests {
 
     /// Claude.app lists a session while any conversation driving it is not
     /// archived; a file that changes is read again.
+    #[test]
+    fn title_scan_keeps_custom_priority_and_accepts_escaped_types() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let title = |prior| super::refreshed_title(file.path(), prior);
+        std::fs::write(
+            file.path(),
+            concat!(
+                r#"{"type":"custom\u002dtitle","customTitle":"Edited"}"#,
+                "\n",
+                r#"{"type":"ai-title","aiTitle":"Later"}"#,
+                "\n",
+                r#"{"type":"custom-title","customTitle":"Incomplete"}"#
+            ),
+        )
+        .unwrap();
+        assert_eq!(title((String::new(), false)), ("Edited".into(), true));
+        std::fs::write(
+            file.path(),
+            concat!(
+                r#"{"type":"summary","summary":"Old"}"#,
+                "\n",
+                r#"{"type":"ai-title","aiTitle":"New"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(title((String::new(), false)), ("New".into(), false));
+        assert_eq!(title(("Mine".into(), true)), ("Mine".into(), true));
+    }
+
     #[test]
     fn sessions_archived_in_the_desktop_registry() {
         let dir = tempfile::tempdir().unwrap();
