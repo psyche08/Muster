@@ -700,8 +700,11 @@ them. Chat-mode conversations are not limited this way.
 Shared Rust keeps display-only session lists and messages in
 `view-cache-v1`, scoped by network, source host and session (chat catalogs
 by network and provider). Pending questions, permissions and send results
-are never restored from the cache. Entering a conversation renders its
-cache at once, then establishes the watch before synchronizing. The request
+are never restored from the cache. Entering a conversation first establishes the authorized watch.
+After a matching session state, the cache read runs alongside the history
+connection. A cold Codex reader can send recent records before accounting
+finishes. Only the final response supplies the reconciled history and its
+cache proof. The request
 carries the first and last ids and a hash of the cached prefix; the server
 returns the mutable last message plus new messages in bounded pages. A
 missing cursor or rewritten prefix invalidates the cached range. Older

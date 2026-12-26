@@ -2740,15 +2740,25 @@ async fn dispatch(
                 if catalog_only {
                     last_page = Some(page.clone());
                 }
-                events
-                    .send(v1::event::Ev::AgentEvent(v1::AgentEvent {
-                        ev: Some(v1::agent_event::Ev::ListChanged(page)),
-                    }))
-                    .await?;
-            } else {
-                for row in visible.watched_snapshot(&agent, &catalog_watch).1.sessions {
-                    session_ids(&row, &mut shown_sessions);
+                // Only confirm after normal per-caller visibility and paging.
+                // A stale digest or an older viewer receives the entire snapshot.
+                if catalog_only
+                    && r.catalog_digest.len() == 32
+                    && muster_proto::history::catalog_digest(&page) == r.catalog_digest
+                {
+                    events
+                        .send(v1::event::Ev::CatalogConfirmed(r.catalog_digest.clone()))
+                        .await?;
+                } else {
+                    events
+                        .send(v1::event::Ev::AgentEvent(v1::AgentEvent {
+                            ev: Some(v1::agent_event::Ev::ListChanged(page)),
+                        }))
+                        .await?;
                 }
+            } else {
+                // A single-session subscriber sees only this row and its
+                // permitted children. Do not clone the whole catalog on entry.
                 let session = agent.session(&filter).ok_or_else(|| {
                     Error::NotFound(muster_agent::display!(
                         daemon_errors::AGENT_SESSION_MISSING,
@@ -2760,6 +2770,7 @@ async fn dispatch(
                         daemon_errors::TASK_SESSION_UNAVAILABLE_AGENTS
                     ))
                 })?;
+                session_ids(&session, &mut shown_sessions);
                 provider = Some(session.provider.clone());
                 _watch = Some(agent.watch_session(&filter));
                 let refresh = agent.clone();
@@ -2838,11 +2849,6 @@ async fn dispatch(
                         Err(_) => break,
                     }
                 };
-                if !filter.is_empty() && matches!(event, muster_agent::Event::ListChanged) {
-                    for row in visible.watched_snapshot(&agent, &catalog_watch).1.sessions {
-                        session_ids(&row, &mut shown_sessions);
-                    }
-                }
                 // A grant narrowed since the watch opened ends it, or hides
                 // the sessions of providers switched off.
                 if !visible.allows(provider.as_deref())
@@ -2886,7 +2892,10 @@ async fn dispatch(
                         .session(&filter)
                         .and_then(|s| visible.project(&agent, s))
                     {
-                        Some(session) => v1::agent_event::Ev::State(session),
+                        Some(session) => {
+                            session_ids(&session, &mut shown_sessions);
+                            v1::agent_event::Ev::State(session)
+                        }
                         None => continue,
                     },
                     muster_agent::Event::Message { session, message }
@@ -2901,6 +2910,7 @@ async fn dispatch(
                         let Some(session) = visible.project(&agent, *session) else {
                             continue;
                         };
+                        session_ids(&session, &mut shown_sessions);
                         v1::agent_event::Ev::State(session)
                     }
                     muster_agent::Event::Interaction(interaction)
@@ -2983,7 +2993,22 @@ async fn dispatch(
                     .transcript_image(&r.session, image)
                     .await?,
             ),
-            None => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+            None => {
+                let agent = agent_of(daemon)?;
+                if r.allow_preview
+                    && let Some(preview) = Box::pin(agent.history_preview(&r)).await
+                {
+                    if !AgentVisibility::new(daemon, ctx).session(agent, &r.session) {
+                        return Err(Error::Unauthorized(muster_agent::display!(
+                            daemon_errors::TASK_SESSION_UNAVAILABLE_AGENTS
+                        )));
+                    }
+                    events
+                        .send(v1::event::Ev::AgentHistoryPreview(preview))
+                        .await?;
+                }
+                Resp::AgentMessages(agent.history_page(&r).await?)
+            }
         },
         // End process (ADR 0008): no window and no Locked Use; a CLI
         // session also skipped the console reservation (independent).

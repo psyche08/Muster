@@ -97,6 +97,10 @@ replaces".
   application timing under Rust's trace token; that shows the model was
   applied, not that a frame was drawn. Code:
   `muster-app-core/src/session_diagnostics.rs`. (was 0147)
+- Initial catalog and recent history events record elapsed time, opaque
+  device references and counts. Slow Codex reads log aggregate query,
+  projection and usage costs. No titles, message text or source paths
+  enter these measurements.
 - Cloud HTTPS failures are reported as bounded, content-free transport
   categories with native phase timing. (was 0026)
 - On macOS, provider Cloud HTTPS and the owner's own endpoints use Rustls
@@ -350,6 +354,8 @@ by [docs/RELEASES.md](../RELEASES.md), is the source of the release
 prerequisites in §5.
 
 ## Amendments
+
+- 2026-12-26. Separated catalog, provisional page and Codex reader timings so that device reconnection, database work and accounting delays can be distinguished in the logs. Verified with the shared loading tests and local replay.
 
 - 2026-12-25. Distinguish native recovery images from the retired service.
   Check the AX request envelope and retain startup cleanup of old settings.

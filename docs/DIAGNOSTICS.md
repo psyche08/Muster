@@ -138,7 +138,12 @@ lifecycle. Trace context and bounded timing events travel through RPC, so a
 desktop proxy's timing reaches the same trace. The Apple shells add native
 decode and main-thread model application timing. Model application is not
 proof that a frame was drawn. `crates/muster-app-core/examples/session_load_probe.rs`
-runs a load and prints its trace.
+runs a load and prints its trace. `cache_applied` and `recent_page_applied`
+distinguish the first display model from the final history. `catalog_load`
+records service readiness, an exact cache confirmation or first-page receipt,
+and failures. Times are monotonic microseconds within the attempt. The host
+logs slow Codex reads with row counts and separate reading, projection and
+usage durations in milliseconds.
 
 **Cloud HTTPS** (`crates/musterd/src/cloud_http.rs`): failures are reported
 as content-free transport categories with phase timing. On macOS the client

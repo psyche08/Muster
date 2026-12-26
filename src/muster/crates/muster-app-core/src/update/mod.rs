@@ -314,6 +314,7 @@ pub enum Msg {
         update: CatalogUpdate,
     },
     ChatCache {
+        preview: bool,
         token: CancellationToken,
         device: String,
         session: String,
@@ -1363,6 +1364,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         } => agents::msg_agent_stream_started(state, token, &device, &session, &provider),
         Msg::Handoff(done) => handoff::finish(state, ctx, *done),
         Msg::ChatCache {
+            preview,
             token,
             device,
             session,
@@ -1374,7 +1376,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
                 .as_ref()
                 .is_some_and(|c| c.session.provider == provider)
             {
-                agents::msg_chat_cache(state, token, &device, &session, page);
+                agents::msg_chat_cache(state, token, &device, &session, page, preview);
             }
         }
         Msg::MulticaTick => multica::discover(state, ctx),

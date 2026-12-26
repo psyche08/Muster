@@ -137,6 +137,10 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
 - **Pacing.** A catalog watch sends at most one page every five seconds,
   and only a changed page. A grant or ownership change skips the wait.
   (was 0168, 0514)
+- **First page.** A client may present a digest of the saved page on a
+  catalog watch. The host first applies current ownership, grants and paging.
+  Only equality with that entire projection admits a cache hit. A change
+  or an older client or server uses the ordinary full page.
 - **Entering a session.** The client subscribes first and applies state
   before history. A history snapshot has 15 s. One extra reconciliation on
   the same subscription covers a snapshot race. (was 0110, 0145)
@@ -194,6 +198,12 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   modification and change times, the binary and the schema, and exists on
   Unix only. It also stores each completed turn's work span for turn pages
   ([ADR 0010](0010-conversation-view.md)). (was 0153)
+- **Paginated Codex.** An opt-in first history request can receive a
+  bounded, display-only preview before the authoritative response. On
+  Unix a private SQLite checkpoint stores usage and turn summaries through
+  the last complete rollout line. Reuse requires a matching source prefix,
+  session, file path, reader binary and pricing revision. It shares the
+  projection budget. The original provider store remains authoritative.
 - **Client cache.** `view-cache-v1` keeps normalized records, not raw logs,
   scoped by network, source host and session. The recent cache of 200
   records is separate from older pages. Memory and disk are each bounded to
@@ -333,6 +343,8 @@ of [ADR 0006](0006-accessibility-control.md).
 | [0514](archive/0514-cheaper-catalog-projection-and-visibility.md) | Cheaper catalog projection and visibility for watching clients | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-26. Added an optional catalog confirmation and an early Codex outline to reduce cold mobile waits. A source-checked usage index avoids recounting complete records across opens. Exercised changed catalog rows, a partial final record, same-length rewrites and a long thread replay.
 
 None yet. Later changes to this decision rewrite the sections above and add a
 dated entry here: what changed, why, and how it was verified.

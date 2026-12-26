@@ -122,6 +122,10 @@ message is [ADR 0015](0015-terminals.md).
   turn is never collapsed. The outline and the timeline use one
   classification, so a collapsed turn and a loaded one render the same
   blocks with the same ids. (was 0160)
+- **First display.** After a matching authorized State, a viewer may show
+  cached history or a bounded recent Codex outline while the full viewer
+  loads. Only the final response completes reconciliation or updates the
+  durable history proof. Late or cancelled previews cannot overwrite it.
 - **Turn pages.** `AgentMessagesRequest.turns` asks for outline pages: the
   last ten turns before `before_id`, at most `tail` records (200 when
   unset). A daemon that pages the outline sets `AgentMessagePage.outline`.
@@ -588,6 +592,8 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-26. Allowed a provisional recent outline after subscription, before accounting completes. The authoritative response still supplies the history proof. Checked cancellation, late delivery and final replacement in the shared reducer.
 
 - 2026-12-26. Apply the same source-language check before queueing,
   selecting gateway segments and requesting on-device translation.

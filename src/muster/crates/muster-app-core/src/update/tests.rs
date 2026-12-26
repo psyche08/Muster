@@ -4523,7 +4523,7 @@ fn delayed_cache_seed_cannot_replace_live_or_cancelled_history() {
     };
     let token = CancellationToken::new();
     token.cancel();
-    agents::msg_chat_cache(&mut state, token, "mac", "s", page.clone());
+    agents::msg_chat_cache(&mut state, token, "mac", "s", page.clone(), false);
     assert!(state.chat.as_ref().unwrap().messages.is_empty());
     agents::msg_chat_cache(
         &mut state,
@@ -4531,6 +4531,7 @@ fn delayed_cache_seed_cannot_replace_live_or_cancelled_history() {
         "mac",
         "other",
         page.clone(),
+        false,
     );
     assert!(state.chat.as_ref().unwrap().messages.is_empty());
     agents::msg_chat_cache(
@@ -4539,8 +4540,22 @@ fn delayed_cache_seed_cannot_replace_live_or_cancelled_history() {
         "mac",
         "s",
         page.clone(),
+        false,
     );
     assert_eq!(state.chat.as_ref().unwrap().messages[0].id, "cached");
+    let mut recent = page.clone();
+    recent.messages[0].id = "preview".into();
+    agents::msg_chat_cache(
+        &mut state,
+        CancellationToken::new(),
+        "mac",
+        "s",
+        recent.clone(),
+        true,
+    );
+    let chat = state.chat.as_ref().unwrap();
+    assert_eq!(chat.messages[0].id, "preview");
+    assert!(!chat.cache_dirty && chat.loading);
     agents::msg_chat(
         &mut state,
         CancellationToken::new(),
@@ -4551,7 +4566,22 @@ fn delayed_cache_seed_cannot_replace_live_or_cancelled_history() {
         false,
         Ok((vec![message("live", "user")], false)),
     );
-    agents::msg_chat_cache(&mut state, CancellationToken::new(), "mac", "s", page);
+    agents::msg_chat_cache(
+        &mut state,
+        CancellationToken::new(),
+        "mac",
+        "s",
+        page.clone(),
+        false,
+    );
+    agents::msg_chat_cache(
+        &mut state,
+        CancellationToken::new(),
+        "mac",
+        "s",
+        recent,
+        true,
+    );
     assert_eq!(state.chat.as_ref().unwrap().messages[0].id, "live");
 }
 
