@@ -178,7 +178,7 @@ impl Os for MacAxAgent {
             if !seen.insert(element.clone()) {
                 continue;
             }
-            let (node, children, children_read) = match read_node(&element, depth) {
+            let read = match read_node(&element, depth) {
                 Ok(read) => read,
                 Err(code) => {
                     // A node that vanished mid-walk is left out; one that
@@ -190,17 +190,15 @@ impl Os for MacAxAgent {
                     continue;
                 }
             };
-            if !children_read {
-                complete = false;
-            }
+            complete &= read.whole;
             if depth < MAX_DEPTH {
-                for child in children.into_iter().rev() {
+                for child in read.children.into_iter().rev() {
                     stack.push((child, depth + 1));
                 }
-            } else if !children.is_empty() {
+            } else if !read.children.is_empty() {
                 complete = false;
             }
-            nodes.push(node);
+            nodes.push(read.node);
             handles.push(Arc::new(element));
         }
         if nodes.is_empty() {
@@ -218,7 +216,7 @@ impl Os for MacAxAgent {
     fn read(&self, element: &Handle) -> Result<Node, String> {
         let element = element_of(element)?;
         read_node(element, 0)
-            .map(|(node, ..)| node)
+            .and_then(|read| read.known.then_some(read.node).ok_or(-25200))
             // i18n: diagnostic detail inside an operation error
             .map_err(|code| format!("the element could not be read (Accessibility error {code})"))
     }
@@ -306,10 +304,20 @@ fn value_text(value: &core_foundation::base::CFType) -> Option<String> {
     })
 }
 
-/// One element's node, its children and whether they could be read, in
-/// one batched read plus its action names and, for value roles, whether
-/// its value is settable.
-fn read_node(element: &Element, depth: u32) -> Result<(Node, Vec<Element>, bool), AXError> {
+/// One element as read.
+struct Read {
+    node: Node,
+    children: Vec<Element>,
+    /// Whether its children, or that it has none, could be read.
+    whole: bool,
+    /// Whether its subrole could be read. If not, it may be secure text: it
+    /// has no value here, and what a text field holds inside is left out.
+    known: bool,
+}
+
+/// One batched read plus the element's action names and, for value roles,
+/// whether its value is settable.
+fn read_node(element: &Element, depth: u32) -> Result<Read, AXError> {
     let values = element.attributes_checked(&ATTRIBUTES)?;
     let value = |i: usize| values[i].as_ref().ok().and_then(|v| v.as_ref());
     let text = |i: usize| value(i).and_then(value_text).unwrap_or_default();
@@ -319,6 +327,7 @@ fn read_node(element: &Element, depth: u32) -> Result<(Node, Vec<Element>, bool)
         return Err(*values[0].as_ref().err().unwrap_or(&-25202));
     }
     let subrole = text(1);
+    let known = values[1].is_ok();
     let secure = role == "AXSecureTextField" || subrole == "AXSecureTextField";
     let value_role = VALUE_ROLES.contains(&role.as_str());
     let node = Node {
@@ -326,22 +335,31 @@ fn read_node(element: &Element, depth: u32) -> Result<(Node, Vec<Element>, bool)
         title: text(2),
         description: text(3),
         // Secure text is never kept, even in memory.
-        value: if secure { String::new() } else { text(4) },
+        value: if secure || !known {
+            String::new()
+        } else {
+            text(4)
+        },
         identifier: text(5),
         placeholder: text(6),
         enabled: flag(7).unwrap_or(true),
         focused: flag(8).unwrap_or(false),
         selected: flag(9).unwrap_or(false),
         actions: element.action_names(),
-        value_settable: !secure && value_role && element.settable("AXValue"),
+        value_settable: !secure && known && value_role && element.settable("AXValue"),
         role,
         subrole,
     };
-    let children_read = values[CHILDREN].is_ok();
     let children = value(CHILDREN)
+        .filter(|_| known || !value_role)
         .map(Element::elements_of)
         .unwrap_or_default();
-    Ok((node, children, children_read))
+    Ok(Read {
+        node,
+        children,
+        whole: known && values[CHILDREN].is_ok(),
+        known,
+    })
 }
 
 fn class(name: &CStr) -> Id {

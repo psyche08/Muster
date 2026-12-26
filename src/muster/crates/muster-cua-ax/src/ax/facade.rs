@@ -43,8 +43,8 @@ const WALK_RESERVE: Duration = Duration::from_millis(1500);
 /// How long an app upstream does not know as Chromium gets to build a tree
 /// after it took `AXManualAccessibility`.
 const TREE_SETTLE: Duration = Duration::from_millis(300);
-/// How many elements that do not answer a capture waits for while the app
-/// itself does, and how long the app gets to show that it does.
+/// A capture goes past an element that does not answer while the app itself
+/// does, but stops at this many; and how long the app gets to show that it does.
 const SLOW_ELEMENTS: u32 = 3;
 const APP_CHECK: Duration = Duration::from_millis(250);
 /// How long the last look at a control before its value is written waits.
@@ -693,9 +693,11 @@ pub fn capture(
         .and_then(text_of)
         .unwrap_or_default();
     let mut walk = Walk::from(&window);
-    let mut restarted = false;
+    // The walk that met a page about to be replaced.
+    let mut before: Option<Walk> = None;
     let mut slow = 0;
-    let mut last = Unread::Failed(kAXErrorSuccess);
+    // What it is when the time is up before the first element.
+    let mut last = Unread::Stopped(AxIpcStop::Timeout);
     while let Some(pending) = walk.stack.pop() {
         if walk.nodes.len() >= max_nodes || Instant::now() >= deadline {
             walk.complete = false;
@@ -705,30 +707,34 @@ pub fn capture(
             continue;
         }
         let mut read = read_node(&pending, value_roles, true, deadline);
-        if has_pages && matches!(&read, Ok(read) if read.attributes.role == WEB_AREA) {
+        let page = matches!(&read, Ok(read) if read.attributes.role == WEB_AREA);
+        if has_pages && page {
             let until = (Instant::now() + FLUSH_WAIT).min(deadline);
             match refresh_page(pid, &pending.element, &window, until) {
                 Ok(()) => read = read_node(&pending, value_roles, true, deadline),
-                Err(why @ Unread::Stopped(AxIpcStop::AppUnresponsive)) => read = Err(why),
+                Err(why @ (Unread::Stopped(AxIpcStop::AppUnresponsive) | Unread::Gone)) => {
+                    read = Err(why);
+                }
                 // What was read may be from before the page's last changes.
                 Err(_) => walk.complete = false,
             }
-            // The changes replaced the page itself, and the list this one
-            // came from is older than they are.
-            if matches!(read, Err(Unread::Gone)) {
-                if restarted {
-                    walk.complete = false;
-                } else {
-                    restarted = true;
-                    walk = Walk::from(&window);
-                }
-                continue;
+        }
+        // The page was replaced, by its last changes or since its parent was
+        // read, and the list it came from is older than that. What is gone
+        // outside a page may have been one.
+        if has_pages && (page || !pending.web) && matches!(read, Err(Unread::Gone)) {
+            last = Unread::Gone;
+            if before.is_some() {
+                walk.complete = false;
+            } else {
+                before = Some(std::mem::replace(&mut walk, Walk::from(&window)));
             }
+            continue;
         }
         match read {
             Ok(read) => walk.add(pid, pending, read),
             // It vanished mid-walk: left out.
-            Err(Unread::Gone) => {}
+            Err(Unread::Gone) => last = Unread::Gone,
             // It takes its subtree with it, so the capture is not whole.
             Err(why @ Unread::Failed(_)) => {
                 last = why;
@@ -750,6 +756,13 @@ pub fn capture(
                 }
             }
         }
+    }
+    // The app was too busy with its new page to be read again.
+    if let (true, Some(first)) = (walk.nodes.is_empty(), before) {
+        walk = Walk {
+            complete: false,
+            ..first
+        };
     }
     let Walk {
         nodes,

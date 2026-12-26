@@ -142,10 +142,11 @@ replaces". Each add-on's README is its fact document.
   - A reference belongs to the backend that read it. After a switch it is
     refused as stale before its op id is spent.
   - If the Cua backend cannot read a window the app does have, or panics,
-    the same snapshot is taken by the native one within what is left of the
-    time. A write never falls back: it might act twice. An app that has no
-    window or stopped answering is an error in both. The status line counts
-    the fallbacks and gives the last reason.
+    the same snapshot is taken by the native one in what is left of the time,
+    or in 1 s if that is more. A write never falls back: it might act twice.
+    An app that has no window, stopped answering or used up the time is an
+    error in both. The status line counts the fallbacks and gives the last
+    reason.
 - A snapshot asks an app for its web contents once per process. Both backends
   set `AXManualAccessibility`. Where a Chromium browser refuses it, as Chrome
   does, the Cua backend sets `AXEnhancedUserInterface`, and only for an app
@@ -155,6 +156,18 @@ replaces". Each add-on's README is its fact document.
   Accessibility hit test inside it, before it reads it. A covered or hidden
   window otherwise answers with the page from before the last action.
   (2026-12-26)
+- `complete` is false when a snapshot stopped at a limit, could not read part
+  of the window, or is of a Chromium app whose page may still come. With
+  the Cua backend, an element that does not answer is skipped with what it
+  holds while the app itself answers; at the third such element the snapshot
+  stops. An element whose subrole cannot be read is taken for secure text.
+  (2026-12-26)
+- The Cua backend writes a value as a number to an AppKit control that holds
+  one and as text elsewhere, and refuses words for a control that holds a
+  number. It reads what the control holds in the same request that says it is
+  not secure text, and sends nothing if that fails. A press answered with
+  "unsupported" is `unknown`: some apps say so after acting. The outcome
+  carries the value as it reads up to 300 ms later. (2026-12-26)
 - Admission lives in `muster_agent::ax_agent`:
   - an optional app list separate from `LocalPolicy.ax_allowlist`. With
     `allowlist_enabled` off (default), all otherwise eligible apps pass.
@@ -171,8 +184,10 @@ replaces". Each add-on's README is its fact document.
     ([ADR 0004](0004-locked-use.md)); the agent never opens a lease;
   - Accessibility granted to musterd;
   - local input wins: a write waits up to 3 s for the app's input to be
-    quiet and is refused if the owner touched the app since the capture;
-    keys are refused while a modifier is held;
+    quiet and is refused if the owner touched the app since the capture. That
+    is checked again right before the write, and input during a write stops
+    the next one (amended 2026-12-26). Keys are refused while a modifier is
+    held;
   - secure text is never read or written;
   - references `<capture>.<index>` from the latest capture of at most 8 apps
     for 10 minutes; a write re-reads the element and refuses a changed one;
@@ -629,3 +644,18 @@ entry here: what changed, why, and how it was verified.
   commit can make a refuted finding true. A pull request that has used up
   `max_rounds` is now told so in one comment, since pushes after the limit
   were skipped without a word. Verified by the add-on's tests.
+- 2026-12-26: Cua Driver's Accessibility code becomes the default backend of
+  the AX agent, in musterd's own process, and the native one stays as a
+  switch and a fallback (§4). The native backend never saw a page in Chrome,
+  which refuses `AXManualAccessibility`, yet called the snapshot complete. In
+  a covered Electron window it read values from before its own writes. Cua
+  Driver had solved both. Five of its files are vendored behind a facade that
+  cannot raise, activate or post input. The price is that Chrome keeps its
+  full accessibility tree until it quits, once the agent has read it. An
+  independent review of the change also found that input of the owner's during
+  a write's checks or its read-back went unnoticed, in both backends; the
+  input is now compared again right before the write, and a write no longer
+  moves the baseline. Compared on one Mac in AppKit, Electron and Chromium
+  fixtures and, through musterd, in TextEdit. Not tested: the signed and
+  installed app, a window on another Space or minimized, and an Intel Mac.
+  [Results](../validation/AX-BACKEND-2026-12-26.md).

@@ -283,6 +283,45 @@ mod tests {
         }
     }
 
+    /// The fallback on a real window: the harness's AppKit fixture, whose
+    /// pid is in `AX_FIXTURE_PID` (`tests/harness/ax_backend/fallback.py`).
+    /// Its elements are native ones and work through this backend.
+    #[test]
+    #[ignore = "needs Accessibility and the fixture app"]
+    fn a_failed_capture_of_a_real_window_still_reads_and_writes() {
+        let pid = std::env::var("AX_FIXTURE_PID").unwrap().parse().unwrap();
+        for cua in [
+            (|| Err(CaptureError::Unreadable)) as fn() -> Result<Window, CaptureError>,
+            || panic!("a bug in the Cua code"),
+        ] {
+            let native = |left| MacAxAgent.capture(pid, 2_000, left);
+            let capture = capture_or_native(Duration::from_secs(5), cua, native).unwrap();
+            let at = |role: &str, id: &str| {
+                let is = |n: &Node| n.role == role && (n.identifier == id || n.title == id);
+                capture.handles[capture.nodes.iter().position(is).unwrap()].clone()
+            };
+            let button = at("AXButton", "Increment");
+            assert!(button.downcast_ref::<Element>().is_none());
+            assert_eq!(CuaAxBackend.read(&button).unwrap().title, "Increment");
+            assert_eq!(
+                CuaAxBackend.act(pid, &button, &Act::Press),
+                Acted::Applied { value: None }
+            );
+            let field = at("AXTextField", "name");
+            assert_eq!(
+                CuaAxBackend.act(pid, &field, &Act::Focus),
+                Acted::Applied { value: None }
+            );
+            assert!(CuaAxBackend.focused(pid, &field));
+            assert_eq!(
+                CuaAxBackend.act(pid, &field, &Act::SetValue("fallback".into())),
+                Acted::Applied {
+                    value: Some("fallback".into())
+                }
+            );
+        }
+    }
+
     /// A handle neither backend made acts on nothing.
     #[test]
     fn a_foreign_handle_is_refused() {

@@ -47,6 +47,26 @@ final class SlowView: NSView {
   }
 }
 
+/// A text field that takes a written value only after 1.8 s, longer than a
+/// backend waits, and counts the writes.
+final class SlowField: NSView {
+  var text = "", writes = 0
+  override var intrinsicContentSize: NSSize { NSSize(width: 80, height: 20) }
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .textField }
+  override func accessibilityLabel() -> String? { "Slow field" }
+  override func accessibilityValue() -> Any? { text }
+  override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+    selector == #selector(setAccessibilityValue(_:))
+      || super.isAccessibilitySelectorAllowed(selector)
+  }
+  override func setAccessibilityValue(_ value: Any?) {
+    usleep(1_800_000)
+    writes += 1
+    text = value as? String ?? ""
+  }
+}
+
 final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTextViewDelegate {
   var window: NSWindow!
   let name = NSTextField(), notes = NSTextView(), secret = NSSecureTextField()
@@ -55,7 +75,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
   let slider = NSSlider(value: 10, minValue: 0, maxValue: 100, target: nil, action: nil)
   let color = NSPopUpButton()
   var replace: NSButton!
-  let slow = SlowView()
+  let slow = SlowView(), slowField = SlowField()
   var clicks = 0, sequence = 0
 
   func report(_ kind: String, _ target: String, _ extra: [String: Any] = [:]) {
@@ -68,7 +88,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
       "count": clicks, "name": name.stringValue, "notes": notes.string,
       "secret": secret.stringValue, "check": check.state == .on,
       "slider": slider.doubleValue, "color": color.titleOfSelectedItem ?? "",
-      "menuReads": ClosedMenu.reads, "focus": focus, "hasFocus": window.isKeyWindow,
+      "menuReads": ClosedMenu.reads, "slowWrites": slowField.writes, "slowText": slowField.text,
+      "focus": focus, "hasFocus": window.isKeyWindow,
       "active": NSApp.isActive,
     ]
     var event: [String: Any] = ["sequence": sequence, "kind": kind, "target": target, "state": state]
@@ -130,7 +151,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTex
     listScroll.documentView = list
     for view in [button("Increment", #selector(increment)), count, disabled, replace!, check, name,
       secret, scroll, slider, color, MenuButton(), button("Make slow", #selector(armed)), slow,
-      listScroll]
+      slowField, listScroll]
     {
       stack.addArrangedSubview(view)
     }

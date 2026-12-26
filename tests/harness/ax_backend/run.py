@@ -75,6 +75,13 @@ class LogFile:
         return [json.loads(line) for line in lines if line.endswith("}")]
 
 
+def locked():
+    """While the screen is locked, Accessibility shows no app's windows."""
+    tree = subprocess.run(["ioreg", "-n", "Root", "-d1", "-a"], capture_output=True).stdout
+    users = plistlib.loads(tree).get("IOConsoleUsers", [])
+    return any(user.get("CGSSessionScreenIsLocked") for user in users)
+
+
 class Foreground(threading.Thread):
     """Which process macOS has in front, asked of Launch Services ten times a
     second. The driver cannot tell: AppKit's answer in a process without a run
@@ -401,7 +408,7 @@ class Run:
             else:
                 landed = int(fixture.state().get("name") == text)
             status = reply.get("status")
-            self.case(f"blocked app: a {act} is made at most once and reported so",
+            self.case(f"blocked app: a {act} that landed is not reported as not made",
                       landed <= 1 and (status == "unknown" or status == "not_done" and not landed),
                       landed=landed, reply=reply)
         fixture.signal(signal.SIGSTOP)
@@ -465,6 +472,16 @@ class Run:
                   find(nodes, "AXButton", "Open 39") and reply.get("complete") is False,
                   ms=round(reply["us"] / 1000), count=reply.get("count"),
                   complete=reply.get("complete"), error=reply.get("error"))
+        # The app takes the value, but only after the backend gave up.
+        nodes, _ = self.tree()
+        field = next(n for n in nodes if label(n) == "Slow field")
+        reply = self.act(field, "set", "once")
+        self.fixture.wait(lambda: self.fixture.state().get("slowWrites", 0) >= 1)
+        time.sleep(2)
+        state = self.fixture.state()
+        self.case("slow write: sent once, and the outcome is unknown",
+                  state["slowWrites"] == 1 and state["slowText"] == "once"
+                  and reply.get("status") == "unknown", writes=state["slowWrites"], reply=reply)
 
 
 def percentile(values, fraction):
@@ -486,15 +503,19 @@ def performance(options, kind, backends, scratch):
             order = backends if turn % 2 == 0 else backends[::-1]
             for name in order:
                 reply = drivers[name].capture(max=4000, quiet=True)
+                count = reply.get("count", 0)
+                # A browser's own controls come and go by one or two.
+                first = counts.setdefault(name, count)
+                if not reply.get("complete") or abs(count - first) > first / 100:
+                    raise RuntimeError(f"not a timing of the whole window: {name} {first} {reply}")
                 samples[name].append(reply["us"] / 1000)
-                counts[name] = (reply.get("count"), reply.get("complete"))
     finally:
         fixture.quit()
         for driver in drivers.values():
             driver.close()
     return {
         name: {
-            "samples": len(values), "nodes": counts[name][0], "complete": counts[name][1],
+            "samples": len(values), "nodes": counts[name],
             "median_ms": round(statistics.median(values), 1),
             "p95_ms": round(percentile(values, 0.95), 1), "min_ms": round(min(values), 1),
         }
@@ -544,6 +565,8 @@ def main():
         path = getattr(options, name)
         if path:
             setattr(options, name, str(pathlib.Path(path).resolve(strict=True)))
+    if locked():
+        sys.exit("unlock the screen first")
     backends = options.backends.split(",")
     kinds = [kind for kind in ("native", "electron", "chromium") if getattr(options, kind)]
     report = {"macos": subprocess.run(["sw_vers", "-productVersion"], capture_output=True,
@@ -553,11 +576,18 @@ def main():
             for turn in range(options.rounds):
                 for backend in backends if turn % 2 == 0 else backends[::-1]:
                     run = one(kind, backend, options, scratch, report)
+                    if locked():
+                        # Any case may have run without windows: none counts.
+                        report["stopped"] = f"screen locked in {kind} round {turn}, {backend}"
+                        save(options, report)
+                        sys.exit(report["stopped"])
                     for case in run:
                         report["cases"].append({"app": kind, "backend": backend, "round": turn, **case})
                     save(options, report)
         if options.samples:
             report["performance"] = {k: performance(options, k, backends, scratch) for k in kinds}
+            if locked():
+                sys.exit("screen locked while measuring")
         time.sleep(1)
     save(options, report)
     table = {}
