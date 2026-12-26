@@ -606,6 +606,34 @@ pub(crate) fn retain_heads(heads: &mut Heads, paths: &std::collections::HashSet<
     heads.0.retain(paths);
 }
 
+/// Candidate roots for the first page. Do not descend into subagent
+/// transcripts or parse message bodies to choose which files to read first.
+pub(crate) fn project_roots(home: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(home.join("projects"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_FILES)
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+        .flat_map(|dir| {
+            std::fs::read_dir(dir.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+        })
+        .take(MAX_FILES)
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension().is_some_and(|s| s == "jsonl")
+                && path
+                    .file_stem()
+                    .and_then(|id| id.to_str())
+                    .is_some_and(is_uuid)
+        })
+        .collect()
+}
+
 pub(crate) fn scan_paths(home: &Path, heads: &mut Heads, paths: &[PathBuf]) -> Vec<Discovered> {
     discover(home, &mut heads.0, Some(paths))
 }

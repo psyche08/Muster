@@ -59,6 +59,11 @@ fn path(root: &Path, session: &str, source: &Path) -> PathBuf {
 }
 
 fn private_db(root: &Path, session: &str, source: &Path) -> Option<Connection> {
+    private_file(&path(root, session, source))
+}
+
+pub(crate) fn private_file(file: &Path) -> Option<Connection> {
+    let root = file.parent()?;
     let mut directory = std::fs::DirBuilder::new();
     directory.recursive(true);
     #[cfg(unix)]
@@ -67,7 +72,6 @@ fn private_db(root: &Path, session: &str, source: &Path) -> Option<Connection> {
         directory.mode(0o700);
     }
     directory.create(root).ok()?;
-    let file = path(root, session, source);
     // Pre-create privately rather than relying on the process umask.
     let mut options = std::fs::OpenOptions::new();
     options.create(true).write(true).truncate(false);
@@ -76,8 +80,8 @@ fn private_db(root: &Path, session: &str, source: &Path) -> Option<Connection> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(&file).ok()?;
-    let db = Connection::open(&file).ok()?;
+    options.open(file).ok()?;
+    let db = Connection::open(file).ok()?;
     db.busy_timeout(std::time::Duration::from_secs(1)).ok()?;
     Some(db)
 }
