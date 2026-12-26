@@ -97,6 +97,25 @@ the app (running and allowed), the apps that are running and allowed, the
 SDK, and which credential variables in your shell `run` will remove. It
 exits 0 when every check passes, else 1.
 
+## Which Accessibility backend
+
+musterd reads and acts on the app through Cua Driver's Accessibility code by
+default, and keeps its own as a second backend. If an app behaves worse than
+it did before, go back without restarting anything:
+
+```sh
+muster debug ax-backend native   # Muster's own code
+muster debug ax-backend status   # which one is in use, and any fallbacks
+muster debug ax-backend auto     # this build's default (Cua)
+```
+
+The choice is kept over restarts. Take a new snapshot after a change: a
+reference from the other backend is refused as stale.
+
+A Chromium app's page contents appear in the first snapshot, which can take
+about two seconds longer than later ones. The app then keeps its full
+accessibility tree until it quits, which costs it some memory and time.
+
 ## Usage
 
 ```sh

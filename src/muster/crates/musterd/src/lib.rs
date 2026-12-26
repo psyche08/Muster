@@ -8,6 +8,7 @@ pub mod agent_bridge;
 mod agent_end_process;
 mod authorized_keys;
 mod ax_agent;
+mod ax_backend;
 mod ax_gateway;
 #[cfg(target_os = "macos")]
 mod ax_recovery;

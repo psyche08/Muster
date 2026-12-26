@@ -372,8 +372,9 @@ class SnapshotListing:
                 f"{len(snap.nodes)} elements, {'complete' if snap.complete else 'incomplete'}."
                 + (f" Page {number} of {count} of the listing." if count > 1 else "")]
         if not snap.complete:
-            head.append("The walk stopped at the node or time limit; if what you need is missing, take a snapshot "
-                        "with a larger max_nodes (at most 4000).")
+            head.append("The walk stopped at the node or time limit, or part of the window did not answer; if what "
+                        "you need is missing, take a new snapshot, with a larger max_nodes (at most 4000) if the "
+                        "window is large.")
         if self.hidden:
             head.append(f"{self.hidden} structural elements with no text, state or useful actions are not listed.")
         head.append("Act only on references from this snapshot, and take a new one after every action.")

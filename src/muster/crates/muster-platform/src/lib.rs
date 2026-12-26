@@ -77,6 +77,16 @@ pub trait Platform: Send + Sync {
     fn ax_agent(&self) -> Option<Arc<dyn muster_agent::ax_agent::Os>> {
         None
     }
+    /// The same through `backend`, where this platform has it.
+    fn ax_backend(
+        &self,
+        backend: muster_agent::ax_agent::Backend,
+    ) -> Option<Arc<dyn muster_agent::ax_agent::Os>> {
+        match backend {
+            muster_agent::ax_agent::Backend::Native => self.ax_agent(),
+            muster_agent::ax_agent::Backend::Cua => None,
+        }
+    }
     /// The console session is locked (screen lock / login window).
     fn locked(&self) -> bool {
         false

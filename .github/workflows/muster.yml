@@ -59,6 +59,8 @@ jobs:
           workspaces: src/muster
       - run: cargo fmt --all --check
       - run: scripts/check-layers.py
+      # The Cua Driver files are upstream's plus the recorded patch (ADR 0024).
+      - run: scripts/check-cua-upstream.sh
       # Display strings in English and Simplified Chinese (ADR 0018).
       - run: python3 scripts/check-i18n.py
         working-directory: .

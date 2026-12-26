@@ -26,6 +26,9 @@ ALLOWED = {
     # The display-string catalog and the process's display locale (ADR 0018).
     "muster-i18n": set(),
     "muster-local": set(),
+    # Cua Driver's macOS Accessibility core (ADR 0024): upstream code that
+    # knows nothing of Muster.
+    "muster-cua-ax": set(),
     # File protection's rule model and decision (ADR 0023): pure, like the
     # trust model, so the app core and the extension's ABI share it.
     "muster-fileguard": set(),
@@ -61,7 +64,7 @@ ALLOWED = {
     # The monitors helper and its client (ADR 0017) speak muster-monitors'
     # types; muster-monitors never depends back. The macOS input adapter
     # serves the desk engine (ADR 0017).
-    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-monitors", "muster-desk"},
+    "muster-platform": {"muster-cua-ax", "muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-monitors", "muster-desk"},
     # Composition: the daemon and its command line.
     "muster-secure-surface": {"muster-local"},
     "musterd": {

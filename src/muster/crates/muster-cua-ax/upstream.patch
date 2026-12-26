@@ -1,0 +1,213 @@
+--- a/batch.rs
++++ b/batch.rs
+@@ -48,6 +48,8 @@
+     TitleUIElement,
+     Position,
+     Size,
++    // Muster: the snapshot shows which element has the focus.
++    Focused,
+     Value,
+     PlaceholderValue,
+     Subrole,
+@@ -62,7 +64,7 @@
+ }
+ 
+ impl NodeAttr {
+-    const ALL: [NodeAttr; 18] = [
++    const ALL: [NodeAttr; 19] = [
+         NodeAttr::Role,
+         NodeAttr::Title,
+         NodeAttr::Description,
+@@ -70,6 +72,7 @@
+         NodeAttr::TitleUIElement,
+         NodeAttr::Position,
+         NodeAttr::Size,
++        NodeAttr::Focused,
+         NodeAttr::Value,
+         NodeAttr::PlaceholderValue,
+         NodeAttr::Subrole,
+@@ -97,6 +100,7 @@
+             NodeAttr::Selected => "AXSelected",
+             NodeAttr::Position => "AXPosition",
+             NodeAttr::Size => "AXSize",
++            NodeAttr::Focused => "AXFocused",
+             NodeAttr::ValueDescription => "AXValueDescription",
+             NodeAttr::MinValue => "AXMinValue",
+             NodeAttr::MaxValue => "AXMaxValue",
+@@ -212,7 +216,8 @@
+     /// both. A single read that waits out the messaging timeout (see
+     /// [`super::responsiveness::waited_out_timeout`]) is the last one, so a
+     /// blocked app does not stack 2s per attribute.
+-    unsafe fn value(&self, attr: NodeAttr) -> Option<CFType> {
++    // Muster: visible to the facade.
++    pub(super) unsafe fn value(&self, attr: NodeAttr) -> Option<CFType> {
+         match self {
+             Self::Batch(values) => {
+                 let value = *values.get(attr.index())?;
+@@ -390,7 +395,8 @@
+ }
+ 
+ /// The reply to one `AXUIElementCopyMultipleAttributeValues` request.
+-enum Reply {
++// Muster: visible to the facade, as is `copy_multiple`.
++pub(super) enum Reply {
+     /// One value per requested name, owned by the caller.
+     Values(CFArray),
+     /// The application refused the batch; single reads may still answer.
+@@ -400,7 +406,7 @@
+     Unanswered(AXError),
+ }
+ 
+-unsafe fn copy_multiple(element: AXUIElementRef, names: &CFArray<CFString>) -> Reply {
++pub(super) unsafe fn copy_multiple(element: AXUIElementRef, names: &CFArray<CFString>) -> Reply {
+     let mut values: CFArrayRef = std::ptr::null();
+     let error = AXUIElementCopyMultipleAttributeValues(
+         element,
+--- a/bindings.rs
++++ b/bindings.rs
+@@ -341,7 +341,35 @@
+ /// A CFString, empty included; anything else (a number, kCFNull, the AXError
+ /// of a batched reply) is `None`, as with the conversions below.
+ pub(crate) fn string_of(value: &CFType) -> Option<String> {
+-    Some(value.downcast::<CFStr>()?.to_string())
++    Some(lossy(&value.downcast::<CFStr>()?))
++}
++
++/// Muster: `string` read as UTF-16, an unpaired surrogate (text an app cut
++/// in the middle of a pair) as U+FFFD. CFString's own UTF-8 conversion
++/// panics on one.
++fn lossy(string: &CFStr) -> String {
++    #[link(name = "CoreFoundation", kind = "framework")]
++    extern "C" {
++        fn CFStringGetLength(string: CFStringRef) -> CFIndex;
++        fn CFStringGetCharacters(
++            string: CFStringRef,
++            range: core_foundation::base::CFRange,
++            buffer: *mut u16,
++        );
++    }
++    let raw = string.as_concrete_TypeRef();
++    // SAFETY: a valid, immutable CFString; the buffer holds the `length`
++    // UTF-16 units asked for.
++    let length = unsafe { CFStringGetLength(raw) };
++    let mut units = vec![0u16; usize::try_from(length).unwrap_or_default()];
++    if !units.is_empty() {
++        let range = core_foundation::base::CFRange {
++            location: 0,
++            length,
++        };
++        unsafe { CFStringGetCharacters(raw, range, units.as_mut_ptr()) };
++    }
++    String::from_utf16_lossy(&units)
+ }
+ 
+ /// A CFBoolean, or a CFNumber read as non-zero.
+@@ -436,8 +464,7 @@
+ }
+ 
+ pub(super) fn stringish_of(value: &CFType) -> Option<StringishAttrValue> {
+-    if let Some(string) = value.downcast::<CFStr>() {
+-        let string = string.to_string();
++    if let Some(string) = string_of(value) {
+         return Some(StringishAttrValue {
+             string_value: Some(string.clone()),
+             state_value: string,
+@@ -499,10 +526,11 @@
+ pub unsafe fn copy_action_names_checked(element: AXUIElementRef) -> Result<Vec<String>, AXError> {
+     let mut names: CFArrayRef = std::ptr::null_mut();
+     let err = AXUIElementCopyActionNames(element, &mut names);
+-    let names = (!names.is_null()).then(|| CFArray::<CFStr>::wrap_under_create_rule(names));
++    // Muster: an app may list anything; only strings are names.
++    let names = (!names.is_null()).then(|| CFArray::<CFType>::wrap_under_create_rule(names));
+     match names {
+         Some(names) if err == kAXErrorSuccess => {
+-            Ok(names.iter().map(|name| name.to_string()).collect())
++            Ok(names.iter().filter_map(|name| string_of(&name)).collect())
+         }
+         _ if err == kAXErrorSuccess => Err(kAXErrorFailure),
+         _ => Err(err),
+--- a/enablement.rs
++++ b/enablement.rs
+@@ -97,7 +97,8 @@
+ 
+ /// Chromium, CEF, Electron or WebView2: a Chromium-family name or bundle id,
+ /// or an app bundle that carries CEF, Electron or WebView2.
+-fn is_chromium_family(pid: i32) -> bool {
++// Muster: visible to the facade.
++pub(super) fn is_chromium_family(pid: i32) -> bool {
+     crate::browser::platform::is_chromium(
+         &crate::apps::get_app_name_for_pid(pid).unwrap_or_default(),
+         &crate::apps::bundle_id_for_pid(pid).unwrap_or_default(),
+@@ -623,6 +624,35 @@
+                 cached.wait = Wait::Complete;
+             }
+         }
++    }
++}
++
++/// Muster: whether a window that showed no page contents may show some
++/// later. A Chromium app may hold no page at all, or never build one, so
++/// after upstream's last wait only a document that stood empty counts.
++pub(super) fn page_may_come(pid: i32, empty_document: bool) -> bool {
++    let cached = ENABLEMENT_STATE
++        .lock()
++        .ok()
++        .and_then(|state| state.get(&pid).copied());
++    may_come(cached.as_ref(), process_start_stamp(pid), empty_document)
++        && is_chromium_family(pid)
++}
++
++fn may_come(
++    cached: Option<&ProcessEnablement>,
++    observed: Option<ProcessStartStamp>,
++    empty_document: bool,
++) -> bool {
++    match cached.filter(|cached| Some(cached.stamp) == observed) {
++        None => empty_document,
++        Some(cached) => match cached.wait {
++            Wait::Complete | Wait::NotNeeded => false,
++            Wait::TimedOut { attempts, .. } => {
++                empty_document || attempts < MATERIALIZE_MAX_ATTEMPTS
++            }
++            Wait::Refused { .. } => empty_document,
++        },
+     }
+ }
+ 
+@@ -1147,6 +1177,36 @@
+         let mut state = ENABLEMENT_STATE.lock().unwrap();
+         assert_eq!(state.remove(&pid).unwrap().wait, Wait::Complete);
+         state.extend(previous.map(|previous| (pid, previous)));
++    }
++
++    // Muster: a window without a page is not called incomplete for ever.
++    #[test]
++    fn a_missing_page_may_come_only_while_the_app_is_waited_for() {
++        let stamp = (1, 2);
++        let with = |wait| ProcessEnablement { stamp, wait };
++        let timed_out = |attempts| {
++            with(Wait::TimedOut {
++                attempts,
++                attempted_at: Instant::now(),
++            })
++        };
++        let refused = with(Wait::Refused {
++            prior_timeouts: 0,
++            attempted_at: Instant::now(),
++        });
++        for (cached, no_document, empty_document) in [
++            (with(Wait::Complete), false, false),
++            (with(Wait::NotNeeded), false, false),
++            (timed_out(1), true, true),
++            (timed_out(MATERIALIZE_MAX_ATTEMPTS), false, true),
++            (refused, false, true),
++        ] {
++            assert_eq!(may_come(Some(&cached), Some(stamp), false), no_document);
++            assert_eq!(may_come(Some(&cached), Some(stamp), true), empty_document);
++        }
++        // Another process under the same pid, or one never asked.
++        assert!(!may_come(Some(&timed_out(1)), Some((3, 4)), false));
++        assert!(may_come(None, Some(stamp), true));
+     }
+ 
+     #[test]

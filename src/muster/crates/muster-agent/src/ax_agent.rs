@@ -748,6 +748,92 @@ pub trait Os: Send + Sync {
     fn input_idle(&self, pid: u32) -> Duration;
     /// The frontmost app's pid.
     fn frontmost(&self) -> Option<u32>;
+    /// Which code this is. Its handles mean nothing to another backend.
+    fn backend(&self) -> Backend {
+        Backend::Native
+    }
+    /// What someone checking the backend should know, such as snapshots it
+    /// could not make itself.
+    fn backend_note(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The code that reads and acts on elements behind [`Os`] (ADR 0024 §4).
+/// Both obey the same rules: musterd applies them around every call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Backend {
+    /// Muster's own Accessibility calls.
+    Native,
+    /// Cua Driver's Rust code, in this process.
+    Cua,
+}
+
+impl Backend {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Cua => "cua",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Native, Self::Cua]
+            .into_iter()
+            .find(|b| b.name() == text.trim())
+    }
+}
+
+/// The local owner's switch: `muster debug ax-backend`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackendSetting {
+    /// This build's choice (see [`BackendSetting::backend`]).
+    #[default]
+    Auto,
+    Native,
+    Cua,
+}
+
+impl BackendSetting {
+    const ALL: [Self; 3] = [Self::Auto, Self::Native, Self::Cua];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Native => "native",
+            Self::Cua => "cua",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.name() == text.trim())
+    }
+
+    /// The backend requests use now. A write to an element another backend
+    /// read is refused as stale.
+    pub fn backend(self) -> Backend {
+        match self {
+            Self::Auto | Self::Cua => Backend::Cua,
+            Self::Native => Backend::Native,
+        }
+    }
+
+    /// `muster debug ax-backend status`: the setting, and what `os`, the
+    /// adapter it picked, is and says.
+    pub fn describe(self, os: Option<&dyn Os>) -> String {
+        let name = self.name();
+        let Some(os) = os else {
+            // i18n: command-line diagnostic
+            return format!("{name}: this platform has no AX agent (ADR 0024)");
+        };
+        let used = os.backend().name();
+        // i18n: command-line diagnostic
+        let line = format!("{name}: the AX agent uses the {used} backend (ADR 0024)");
+        match os.backend_note() {
+            Some(note) => format!("{line}; {note}"),
+            None => line,
+        }
+    }
 }
 
 /// What a repeated op id gets.
@@ -919,6 +1005,24 @@ pub fn token_matches(given: &str, live: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_backend_setting_reads_back_what_it_writes() {
+        for setting in BackendSetting::ALL {
+            assert_eq!(BackendSetting::parse(setting.name()), Some(setting));
+        }
+        assert_eq!(BackendSetting::parse(" cua\n"), Some(BackendSetting::Cua));
+        for unknown in ["", "CUA", "swift", "cua native"] {
+            assert_eq!(BackendSetting::parse(unknown), None, "{unknown:?}");
+        }
+        assert_eq!(BackendSetting::default(), BackendSetting::Auto);
+        assert_eq!(BackendSetting::Native.backend(), Backend::Native);
+        assert_eq!(BackendSetting::Cua.backend(), Backend::Cua);
+        for backend in [Backend::Native, Backend::Cua] {
+            assert_eq!(Backend::parse(backend.name()), Some(backend));
+        }
+        assert_eq!(Backend::parse("auto"), None);
+    }
 
     #[test]
     fn a_gateway_is_reached_over_loopback_while_its_process_lives() {
