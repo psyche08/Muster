@@ -813,8 +813,8 @@ impl BackendSetting {
     /// read is refused as stale.
     pub fn backend(self) -> Backend {
         match self {
-            Self::Auto | Self::Native => Backend::Native,
-            Self::Cua => Backend::Cua,
+            Self::Auto | Self::Cua => Backend::Cua,
+            Self::Native => Backend::Native,
         }
     }
 

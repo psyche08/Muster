@@ -69,11 +69,13 @@ const REQUEST: [NodeAttr; 11] = [
     NodeAttr::Children,
 ];
 
+/// What says whether a value may be kept, and the value.
+const SECRET: [NodeAttr; 3] = [NodeAttr::Role, NodeAttr::Subrole, NodeAttr::Value];
+
 thread_local! {
     static NAMES: CFArray<CFString> = names(&REQUEST);
     static NAMES_WITHOUT_CHILDREN: CFArray<CFString> = names(&REQUEST[..REQUEST.len() - 1]);
-    static SECRECY: CFArray<CFString> =
-        names(&[NodeAttr::Role, NodeAttr::Subrole, NodeAttr::Value]);
+    static SECRECY: CFArray<CFString> = names(&SECRET);
 }
 
 fn names(attributes: &[NodeAttr]) -> CFArray<CFString> {
@@ -495,9 +497,12 @@ fn hit(pid: i32, [x, y]: [f64; 2], deadline: Instant) -> Result<(), Unread> {
     }
 }
 
-/// The processes, by pid and start time, that upstream does not know as
-/// Chromium and that were asked for their web content anyway.
-static ASKED: Mutex<Option<HashSet<(i32, (u64, u64))>>> = Mutex::new(None);
+/// A process lifetime: its pid and start time.
+type Process = (i32, (u64, u64));
+
+/// The processes upstream does not know as Chromium that were asked for
+/// their web content anyway.
+static ASKED: Mutex<Option<HashSet<Process>>> = Mutex::new(None);
 
 /// Asks a Chromium app for its web content and waits for the page tree, once
 /// per process lifetime. An app that embeds Chromium under a name upstream
@@ -522,16 +527,16 @@ fn ask_for_web_content(pid: i32, app: &Ax, deadline: Instant) -> Result<(), Unre
         return Ok(());
     };
     let process = (pid, started);
-    let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
-    let asked = asked.get_or_insert_with(HashSet::new);
-    if asked.contains(&process) {
+    // Not held across the request: another app must not wait for this one.
+    let asked = || ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    if asked().get_or_insert_with(HashSet::new).contains(&process) {
         return Ok(());
     }
     bound(app, deadline)?;
     // SAFETY: `app` is live.
     let status = unsafe { set_bool_attr_true(**app, "AXManualAccessibility") };
     if status == kAXErrorSuccess || status == kAXErrorAttributeUnsupported {
-        asked.insert(process);
+        asked().get_or_insert_with(HashSet::new).insert(process);
     }
     if status == kAXErrorSuccess {
         std::thread::sleep(TREE_SETTLE);
@@ -739,24 +744,27 @@ impl Element {
 
     /// The value now; none for secure text.
     fn value(&self) -> Option<String> {
-        bound(&self.ax, Instant::now() + READ_TIMEOUT).ok()?;
-        // SAFETY: this element is live, and the reply owns its three values.
-        unsafe {
-            let Reply::Values(values) = SECRECY.with(|names| copy_multiple(*self.ax, names)) else {
-                return None;
-            };
-            let slot = |index| {
-                let value = *values.get(index)?;
-                (!value.is_null()).then(|| CFType::wrap_under_get_rule(value))
-            };
-            let secure = [0, 1]
-                .into_iter()
-                .any(|index| slot(index).as_ref().and_then(string_of).as_deref() == Some(SECURE));
-            if secure {
-                return None;
+        let deadline = Instant::now() + READ_TIMEOUT;
+        bound(&self.ax, deadline).ok()?;
+        // SAFETY: this element is live, and the reply owns its values.
+        let values = match SECRECY.with(|names| unsafe { copy_multiple(*self.ax, names) }) {
+            Reply::Values(values) => Some(values),
+            Reply::Refused => None,
+            Reply::Unanswered(_) => return None,
+        };
+        let slot = |index: usize| match &values {
+            Some(values) => {
+                let value = *values.get(index as isize)?;
+                // SAFETY: as above.
+                (!value.is_null()).then(|| unsafe { CFType::wrap_under_get_rule(value) })
             }
-            slot(2).as_ref().and_then(text_of)
+            None => attribute(&self.ax, SECRET[index].name(), deadline).ok()?,
+        };
+        let secure = |index| slot(index).as_ref().and_then(string_of).as_deref() == Some(SECURE);
+        if secure(0) || secure(1) {
+            return None;
         }
+        slot(2).as_ref().and_then(text_of)
     }
 
     /// Asks the document this element is in for its pending changes (see
