@@ -227,7 +227,14 @@ internal static class TranscriptClickTests
                 at.Y = reader.ClientSize.Height - Math.Max(2, visible / 2);
                 Click(at);
                 Check(At("result 40") > 0 && At("result 41") < 0, $"a press on a row of which {visible} px show opened: " + reader.Text[Math.Max(0, At("result") - 40)..]);
-                Click(On("Run long 40."));
+                // At 96 DPI a quarter row can expose fewer than the six
+                // pixels On normally adds. Click inside the visible header.
+                int rowTop = Y("Run long 40.");
+                int bottom = Math.Min(reader.ClientSize.Height, Y("result 40"));
+                Check(rowTop >= 0 && rowTop < bottom, $"opened row is off screen: {rowTop}..{bottom}");
+                var close = On("Run long 40.");
+                close.Y = rowTop + (bottom - rowTop) / 2;
+                Click(close);
                 Check(At("result") < 0, "the same row closes");
             }
             view = Fresh("live");
