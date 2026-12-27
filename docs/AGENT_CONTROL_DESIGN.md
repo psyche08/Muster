@@ -413,6 +413,9 @@ are [ADR 0005](adr/0005-desktop-writers.md).
 
 **Claude.** A permission card is a group whose name starts with a profile
 prefix (`Permission request:`, or `Claude wants to use ` for computer use).
+For an unnamed command panel, match the exact command question and
+the smallest container with unique Deny and Allow controls. Show the
+request and scope verbatim. Do not infer menu options in this layout.
 Rust picks the card's exact enabled buttons, projects its request text, and
 binds the interaction id to the content and the elements. The card is read
 again before an answer. A named permission card takes priority over a
@@ -566,6 +569,15 @@ strategy reads Regions, Form or Verify as appropriate. Invalid replies,
 Stop and unavailable configuration end advice. Diagnostics record stage,
 attempt, budget and elapsed time without window content. Background
 observation is read-only and rate limited.
+
+**Settings → Agent → Include window image on AX errors** defaults off.
+With existing Screen Recording access, a foreground failure can send at most one
+JPEG of the signed provider window per operation to the configured AX gateway. This
+includes visible conversation content. Require one matching visible window,
+a complete AX read without secure fields or dialogs, stable input, and an
+unlocked, uncovered console. Skip the image on failed checks. The capture
+wait is at most 700 ms. The image is at most 1280 pixels on its longer
+edge and 512 KiB. Muster keeps no image file or image log.
 
 When Codex has no usable project or picker action, the creation
 advisor can request a new read of a uniquely identified collapsed

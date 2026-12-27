@@ -394,6 +394,9 @@ message Event {
     TerminalSessionList terminal_sessions = 30;
     TerminalFrame terminal_frame = 31;
     AgentEvent agent_event = 41;
+    // Opt-in display-only recent history. Only the final response reconciles the watch.
+    AgentMessagePage agent_history_preview = 42;
+    bytes catalog_confirmed = 43; // Exact digest of a currently authorized first page
     DesktopSessionProgress desktop_session = 153;
     bytes desktop_video = 155; // local ordered Annex B H.264 access unit
     bytes desktop_frame = 154; // local RPC only
@@ -1731,6 +1734,7 @@ message AgentCatalogGroup {
 }
 
 message AgentWatchRequest {
+  bytes catalog_digest = 8; // Optional, confined to catalog_only subscriptions
   bool provider_pages = 7;
   string diagnostic_id = 6; // Optional bounded opaque correlation ID; no authorization meaning.
   bool grouped = 4;
@@ -1833,6 +1837,7 @@ message TranscriptImage {
   uint32 offset = 4;
 }
 message AgentMessagesRequest {
+  bool allow_preview = 12; // Initial outline only, while loading a cold source
   TranscriptImage image = 11; // when present returns a FileContent chunk, never a page
 
   string session = 1;
@@ -2458,6 +2463,7 @@ message AxAgentRequest {
     END_SESSION = 7; // end the session of session_token
     USE_GATEWAY = 8; // the endpoint of `gateway`; the model and apps stay
     SET_ALLOWLIST = 9; // only changes allowlist_enabled
+    SET_RECOVERY_IMAGES = 10; // local owner only, independent of the endpoint
   }
   Action action = 1;
   // SAVE sets only the fields it carries; an absent one keeps its stored
@@ -2485,6 +2491,7 @@ message AxAgentRequest {
   // app's own fill sends it; a button press does not.
   bool if_unset = 10;
   optional bool allowlist_enabled = 11;
+  optional bool recovery_images = 12;
 }
 // A local Anthropic-compatible gateway running on this Mac: CatBoss or
 // Magpie, found through the gateway.json file it writes while it serves.
@@ -2529,6 +2536,7 @@ message AxAgentStatus {
   // settings are readable.
   repeated AxAgentGateway gateways = 12;
   optional bool allowlist_enabled = 13; // absent on older hosts
+  optional bool recovery_images = 14; // absent on older hosts
 }
 
 // Voice input (ADR 0010): the device's own speech recognizer or

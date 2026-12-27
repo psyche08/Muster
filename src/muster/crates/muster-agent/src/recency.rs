@@ -268,47 +268,72 @@ pub(crate) fn last_record_within<T>(
     window: u64,
     select: impl Fn(&Value) -> Option<T>,
 ) -> std::io::Result<Option<T>> {
+    last_line_within(path, window, |line| {
+        serde_json::from_slice::<Value>(line)
+            .ok()
+            .and_then(|r| select(&r))
+    })
+}
+
+/// Read complete lines newest first. Borrow normal lines from the input block
+/// and assemble only lines that cross block boundaries, in original byte order.
+pub(crate) fn last_line_within<T>(
+    path: &Path,
+    window: u64,
+    mut select: impl FnMut(&[u8]) -> Option<T>,
+) -> std::io::Result<Option<T>> {
+    const MAX_LINE: usize = 4 * 1024 * 1024;
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
     let floor = len.saturating_sub(window);
     let mut offset = len;
     let mut chunk = [0u8; 65536];
-    let mut line = Vec::new();
+    let mut fragments: Vec<Vec<u8>> = Vec::new();
+    let mut size = 0usize;
     let mut complete = false;
-    let mut oversized = false;
     while offset > floor {
         let n = (offset - floor).min(chunk.len() as u64) as usize;
         offset -= n as u64;
         file.seek(SeekFrom::Start(offset))?;
         file.read_exact(&mut chunk[..n])?;
-        for &byte in chunk[..n].iter().rev() {
-            if byte == b'\n' {
-                if complete && !oversized {
-                    line.reverse();
-                    if let Ok(record) = serde_json::from_slice::<Value>(&line) {
-                        if let Some(ts) = select(&record) {
-                            return Ok(Some(ts));
+        let mut end = n;
+        // A leading fragment is complete only at the actual start of the file.
+        for start in memchr::memrchr_iter(b'\n', &chunk[..n])
+            .map(|i| i + 1)
+            .chain([0])
+        {
+            let part = &chunk[start..end];
+            if complete {
+                size = size.saturating_add(part.len());
+                if size <= MAX_LINE {
+                    if start == 0 && offset > 0 {
+                        if !part.is_empty() {
+                            fragments.push(part.to_vec());
                         }
+                        break;
+                    }
+                    let value = if fragments.is_empty() {
+                        select(part)
+                    } else {
+                        let mut line = Vec::with_capacity(size);
+                        line.extend_from_slice(part);
+                        for fragment in fragments.iter().rev() {
+                            line.extend_from_slice(fragment);
+                        }
+                        select(&line)
+                    };
+                    if value.is_some() {
+                        return Ok(value);
                     }
                 }
-                complete = true;
-                oversized = false;
-                line.clear();
-            } else if complete && !oversized {
-                if line.len() == 4 * 1024 * 1024 {
-                    oversized = true;
-                    line.clear();
-                } else {
-                    line.push(byte);
-                }
             }
-        }
-    }
-    // The first line is whole only when the window reaches the file start.
-    if complete && !oversized && floor == 0 {
-        line.reverse();
-        if let Ok(record) = serde_json::from_slice::<Value>(&line) {
-            return Ok(select(&record));
+            if start == 0 {
+                break;
+            }
+            complete = true;
+            fragments.clear();
+            size = 0;
+            end = start - 1;
         }
     }
     Ok(None)
@@ -318,6 +343,34 @@ pub(crate) fn last_record_within<T>(
 mod tests {
     use super::*;
     use crate::model::parse_ts;
+    #[test]
+    fn reverse_scan_preserves_boundaries_and_skips_large_and_partial_lines() {
+        use std::io::Write;
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let exact = vec![b'z'; 4 * 1024 * 1024];
+        let mut text = b"first\n".to_vec();
+        text.extend_from_slice(&exact);
+        text.push(b'\n');
+        text.extend_from_slice(&exact);
+        text.extend_from_slice(b"!\nlast\npartial");
+        file.write_all(&text).unwrap();
+        let mut lines = Vec::new();
+        last_line_within(file.path(), u64::MAX, |line| {
+            lines.push(line.to_vec());
+            None::<()>
+        })
+        .unwrap();
+        assert_eq!(lines, [b"last".to_vec(), exact, b"first".to_vec()]);
+        assert_eq!(
+            last_line_within(file.path(), 12, |s| Some(s.len())).unwrap(),
+            None
+        );
+        assert_eq!(
+            last_line_within(file.path(), 13, |s| Some(s.len())).unwrap(),
+            Some(4)
+        );
+    }
+
     #[test]
     fn child_transcript_time_uses_its_own_sidechain_messages() {
         use std::io::Write;

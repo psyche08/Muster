@@ -4,6 +4,7 @@ use crate::{
     text::{is_wrapper, strip_hidden_blocks},
     viewer::{Discovered, Polled, Viewer, is_uuid},
 };
+use ring::digest::{Context, SHA256};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::{
@@ -911,9 +912,78 @@ struct RolloutUsage {
     offset: u64,
     tracker: crate::usage::Tracker,
     summaries: Vec<(String, Message)>,
+    prefix: Option<Context>,
+    saved: u64,
+}
+
+/// No raw transcript. Reuse the accounting state through the last complete
+/// line, even in an active turn. Provider data remains authoritative.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct UsageIndex {
+    offset: u64,
+    digest: [u8; 32],
+    tracker: crate::usage::Tracker,
+    summaries: Vec<(String, String, u64, muster_proto::v1::TurnUsage)>,
 }
 impl RolloutUsage {
-    fn refresh(&mut self, d: &Discovered) {
+    fn restore(
+        &mut self,
+        root: &Path,
+        id: &str,
+        path: &Path,
+        file: &mut std::fs::File,
+    ) -> Option<()> {
+        use std::io::Read;
+        let bytes = crate::history_store::read_usage(root, id, path)?;
+        let index: UsageIndex = serde_json::from_slice(&bytes).ok()?;
+        if index.offset > file.metadata().ok()?.len() {
+            return None;
+        }
+        let mut prefix = Context::new(&SHA256);
+        let mut input = file.take(index.offset);
+        let mut buf = vec![0; 64 * 1024];
+        while input.limit() > 0 {
+            let n = input.read(&mut buf).ok()?;
+            if n == 0 {
+                return None;
+            }
+            prefix.update(&buf[..n]);
+        }
+        if prefix.clone().finish().as_ref() != index.digest {
+            return None;
+        }
+        self.prefix = Some(prefix);
+        self.saved = index.offset;
+        self.offset = index.offset;
+        self.tracker = index.tracker;
+        self.summaries = index
+            .summaries
+            .into_iter()
+            .map(|(turn, key, ts, sum)| (turn, crate::usage::summary(key, ts, sum)))
+            .collect();
+        Some(())
+    }
+
+    fn checkpoint(&mut self, root: &Path, id: &str, path: &Path) -> Option<()> {
+        let index = UsageIndex {
+            offset: self.offset,
+            digest: self.prefix.clone()?.finish().as_ref().try_into().ok()?,
+            tracker: self.tracker.clone(),
+            summaries: self
+                .summaries
+                .iter()
+                .filter_map(|(turn, m)| {
+                    Some((turn.clone(), m.id.clone(), m.ts_unix, m.usage.clone()?))
+                })
+                .collect(),
+        };
+        let body = serde_json::to_vec(&index).ok()?;
+        crate::history_store::write_usage(root, id, path, &body)?;
+        self.saved = self.offset;
+        Some(())
+    }
+
+    fn refresh(&mut self, d: &Discovered, cache: Option<&Path>) {
         use std::io::{Read, Seek};
         // Codex compressed the rollout (or restored it) under another name:
         // bind again and read the new file from its start.
@@ -950,15 +1020,27 @@ impl RolloutUsage {
         if len < self.offset {
             // Rewritten: start over rather than attribute stale counts.
             *self = Self {
-                path: Some(path),
+                path: Some(path.clone()),
                 ..Default::default()
             };
+        }
+        let cache = cache.filter(|_| cfg!(unix));
+        if self.offset == 0
+            && let Some(root) = cache
+        {
+            self.prefix = Some(Context::new(&SHA256));
+            self.restore(root, &d.id, &path, &mut file);
         }
         if file.seek(std::io::SeekFrom::Start(self.offset)).is_err() {
             return;
         }
         let input = std::io::BufReader::new(file.take(len - self.offset));
         self.offset = self.read_lines(input, self.offset);
+        if self.offset.saturating_sub(self.saved) >= 1 << 20
+            && let Some(root) = cache
+        {
+            self.checkpoint(root, &d.id, &path);
+        }
     }
 
     /// Counts the complete lines of `input`, whose first byte is at
@@ -972,6 +1054,9 @@ impl RolloutUsage {
                 Ok(0) | Err(_) => break,
                 Ok(_) if line.last() != Some(&b'\n') => break,
                 Ok(n) => {
+                    if let Some(prefix) = &mut self.prefix {
+                        prefix.update(&line);
+                    }
                     let at = offset;
                     offset += n as u64;
                     let Ok(record) = serde_json::from_slice::<Value>(&line) else {
@@ -1023,6 +1108,7 @@ pub(crate) struct History {
     unchanged: std::cell::Cell<Option<(SystemTime, u64)>>,
     notice: String,
     usage: RolloutUsage,
+    cache: Option<PathBuf>,
 }
 impl History {
     pub fn new(d: Discovered) -> Self {
@@ -1034,7 +1120,12 @@ impl History {
             unchanged: Default::default(),
             notice: String::new(),
             usage: RolloutUsage::default(),
+            cache: None,
         }
+    }
+    pub(crate) fn with_cache(mut self, root: Option<PathBuf>) -> Self {
+        self.cache = root;
+        self
     }
 }
 impl Viewer for History {
@@ -1093,9 +1184,23 @@ impl Viewer for History {
         let mut db = open(&self.d.path).map_err(std::io::Error::other)?;
         let tx = db.transaction().map_err(std::io::Error::other)?;
         let cursor = projection_cursor(&tx, &self.d.id);
+        let started = Instant::now();
         let (mut messages, partial) = read(&tx, &self.d).map_err(std::io::Error::other)?;
-        self.usage.refresh(&self.d);
+        drop(tx);
+        let items = started.elapsed();
+        let cold = self.last_full.is_none();
+        self.usage.refresh(&self.d, self.cache.as_deref());
         self.usage.place(&mut messages);
+        let total = started.elapsed();
+        if cold || total.as_millis() >= 250 {
+            log::info!(
+                "Codex history cold={cold} records={} items_ms={} usage_ms={} indexed_bytes={}",
+                messages.len(),
+                items.as_millis(),
+                (total - items).as_millis(),
+                self.usage.saved
+            );
+        }
         self.unchanged.set(None);
         self.cursor = cursor;
         self.last_full = Some(std::time::Instant::now());
@@ -1124,7 +1229,45 @@ fn projection_cursor(db: &Connection, thread: &str) -> Option<(i64, i64)> {
     db.query_row("SELECT next_rollout_byte_offset,next_rollout_ordinal FROM thread_history_projection_state WHERE thread_id=?1", [thread], |r| Ok((r.get(0)?,r.get(1)?))).ok()
 }
 
+/// A first frame while the full viewer catches up. Never use this slice as a
+/// cursor, a usage baseline or a source for earlier pages.
+pub(crate) fn preview(
+    d: &Discovered,
+    turns: u32,
+    uploads: Option<&Path>,
+) -> Option<muster_proto::v1::AgentMessagePage> {
+    let db = open(&d.path).ok()?;
+    let (mut recent, partial) = read_window(&db, d, 256, 2 << 20).ok()?;
+    if partial && let Some(first) = recent.iter().position(muster_proto::outline::starts_turn) {
+        recent.drain(..first);
+    }
+    if recent.is_empty() {
+        return None;
+    }
+    crate::attachments::project(uploads, &d.id, &mut recent);
+    let request = muster_proto::v1::AgentMessagesRequest {
+        session: d.id.clone(),
+        turns: turns.min(muster_proto::outline::TURNS),
+        ..Default::default()
+    };
+    let mut page =
+        muster_proto::outline::Outline::default().page(&recent, &request, Message::to_proto);
+    page.has_more |= partial;
+    Some(page)
+}
+
 fn read(db: &Connection, d: &Discovered) -> Result<(Vec<Message>, bool), String> {
+    read_window(db, d, 10000, 64 << 20)
+}
+
+fn read_window(
+    db: &Connection,
+    d: &Discovered,
+    limit: usize,
+    byte_limit: u64,
+) -> Result<(Vec<Message>, bool), String> {
+    let start = Instant::now();
+    let mut projection = Duration::ZERO;
     // A generated image's item carries the image itself as base64 (`result`,
     // megabytes): read the item without it, and measure what remains.
     let mut q = db
@@ -1134,10 +1277,12 @@ fn read(db: &Connection, d: &Discovered) -> Result<(Vec<Message>, bool), String>
              CASE WHEN item_type='imageGeneration' AND json_valid(item_json) \
              THEN json_remove(item_json, '$.result') ELSE item_json END AS item \
              FROM thread_items WHERE thread_id=?1) \
-             ORDER BY rollout_ordinal DESC, item_id LIMIT 10001",
+             ORDER BY rollout_ordinal DESC, item_id LIMIT ?2",
         )
         .map_err(|e| e.to_string())?;
-    let mut rows = q.query([&d.id]).map_err(|e| e.to_string())?;
+    let mut rows = q
+        .query(rusqlite::params![&d.id, (limit + 1) as i64])
+        .map_err(|e| e.to_string())?;
     let mut messages = Vec::new();
     let mut count = 0;
     let mut bytes = 0;
@@ -1146,7 +1291,7 @@ fn read(db: &Connection, d: &Discovered) -> Result<(Vec<Message>, bool), String>
     while let Some(r) = rows.next().map_err(|e| e.to_string())? {
         count += 1;
         let len = r.get::<_, i64>(4).map_err(|e| e.to_string())?.max(0) as u64;
-        if count > 10000 || bytes + len > 64 << 20 {
+        if count > limit || bytes + len > byte_limit {
             partial = true;
             break;
         }
@@ -1167,6 +1312,7 @@ fn read(db: &Connection, d: &Discovered) -> Result<(Vec<Message>, bool), String>
             r.get::<_, String>(1).map_err(|e| e.to_string())?
         );
         let raw: String = r.get(2).map_err(|e| e.to_string())?;
+        let projecting = Instant::now();
         match serde_json::from_str(&raw)
             .ok()
             .and_then(|v| project_all(&id, &v, r.get(3).ok()?, Some(&d.meta.cwd)))
@@ -1183,8 +1329,17 @@ fn read(db: &Connection, d: &Discovered) -> Result<(Vec<Message>, bool), String>
             // Only an item this reader cannot show makes the history partial.
             None => partial = true,
         }
+        projection += projecting.elapsed();
     }
     messages.reverse();
+    let elapsed = start.elapsed();
+    if elapsed >= Duration::from_millis(50) {
+        log::info!(
+            "Codex history rows={count} read_ms={} projection_ms={}",
+            (elapsed - projection).as_millis(),
+            projection.as_millis()
+        );
+    }
     Ok((messages, partial))
 }
 /// A text-only indexed query on one authorized thread, bounded independently of UI paging.
@@ -1621,6 +1776,85 @@ mod item_gap_tests {
 
     fn user(text: &str) -> Value {
         json!({"type":"userMessage","content":[{"type":"text","text":text}]})
+    }
+
+    #[test]
+    fn recent_outline_is_bounded_and_does_not_wait_for_rollout_accounting() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, thread) = store(dir.path(), "missing.jsonl", &[]);
+        for i in 0..400 {
+            insert(&db, i, &i.to_string(), &user(&format!("prompt {i}")));
+        }
+        let first = preview(&thread, 10, None).unwrap();
+        assert_eq!(first.session, ID);
+        assert!(first.outline && first.has_more);
+        assert_eq!(first.messages.len(), 10);
+        assert_eq!(first.messages[0].text, "prompt 390");
+        assert_eq!(first.messages.last().unwrap().text, "prompt 399");
+        let full = History::new(thread).poll().unwrap();
+        assert_eq!(full.messages.len(), 400);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn usage_checkpoint_resumes_complete_lines_and_rejects_rewritten_prefixes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, thread) = store(dir.path(), "rollout.jsonl", &[("u", user("example"))]);
+        let path = dir.path().join("rollout.jsonl");
+        let cache = dir.path().join("cache");
+        let header = json!({"type":"session_meta","payload":{"id":ID}});
+        let padding = json!({"type":"note","padding":"x".repeat(1<<20)});
+        let start = json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}});
+        let usage = |n| json!({"type":"token_usage_record","payload":{"turn_id":"t1","response_id":"one","usage":{"input_tokens":n,"output_tokens":1,"cached_input_tokens":0}}});
+        let end = json!({"type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}});
+        let input = |n| {
+            format!(
+                "{header}
+{padding}
+{start}
+{}
+{end}",
+                usage(n)
+            )
+        };
+        let original = input(123);
+        std::fs::write(&path, &original).unwrap();
+        let mut a = RolloutUsage::default();
+        a.refresh(&thread, Some(&cache));
+        assert!(a.summaries.is_empty());
+        assert!(a.saved > 1 << 20);
+        let offset = a.saved;
+        std::fs::write(
+            &path,
+            format!(
+                "{original}
+"
+            ),
+        )
+        .unwrap();
+        let mut b = RolloutUsage::default();
+        b.refresh(&thread, Some(&cache));
+        assert_eq!(b.saved, offset);
+        assert_eq!(b.summaries[0].1.usage.as_ref().unwrap().input_tokens, 123);
+        assert!(b.checkpoint(&cache, ID, &path).is_some());
+        let mut c = RolloutUsage::default();
+        c.refresh(&thread, Some(&cache));
+        assert_eq!(c.summaries, b.summaries);
+        std::fs::write(
+            &path,
+            format!(
+                "{}
+",
+                input(456)
+            ),
+        )
+        .unwrap();
+        let mut next = RolloutUsage::default();
+        next.refresh(&thread, Some(&cache));
+        assert_eq!(
+            next.summaries[0].1.usage.as_ref().unwrap().input_tokens,
+            456
+        );
     }
 
     #[test]

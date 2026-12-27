@@ -380,14 +380,19 @@ then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
 source and compare them with the signed copies. A missing feed is a
 publication failure. This option never changes the service trust checks.
 
-The product label uses year.month.day. It stays at 26.12.26 until the
+The product label uses year.month.day. It stays at 26.12.27 until the
 next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
 with first-parent integrations. The release record for build 360 and the
 following review add-on shipped no app binaries. The next app integration
 uses 361. The candidate label
 `26.12.25.fix` keeps numeric bundle version `26.12.25` and build 361.
-The private 26.12.26-fix.362 package uses 26.12.26 (362). A prerelease
+The private 26.12.26-fix.362 package uses 26.12.26 (362). The Mac
+candidates and the registered-device iOS OTA consumed builds through 370
+on a side branch. The stable 26.12.26 integration uses 371 and subsequent
+first-parent integrations advance from there. Private AX and receipt
+verification used builds through 374. The combined 26.12.27 build starts
+at 375 and continues the first-parent count. A prerelease
 on the same numeric version as the stable feed sorts below it, so the
 updater can replace a newer local build with an older stable build. Use
 a higher numeric version for local candidates with updates enabled.

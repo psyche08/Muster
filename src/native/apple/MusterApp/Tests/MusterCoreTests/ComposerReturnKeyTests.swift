@@ -6,6 +6,32 @@ import XCTest
 
 @MainActor
 final class ComposerReturnKeyTests: XCTestCase {
+    func testImagePastePrefersPNGAndLeavesTextAlone() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("text", forType: .string)
+        XCTAssertNil(ConversationKeys.image(on: board))
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 4, bitsPerPixel: 32))
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        board.setData(png, forType: .png)
+        XCTAssertEqual(ConversationKeys.image(on: board), png)
+    }
+
+    func testHomeEndAndExtendedSelection() {
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 140))
+        editor.string = "first\nsecond\nlast"
+        editor.setSelectedRange(NSRange(location: 9, length: 0))
+        XCTAssertTrue(ConversationKeys.move(115, flags: [], editor: editor))
+        XCTAssertEqual(editor.selectedRange().location, 6)
+        XCTAssertTrue(ConversationKeys.move(119, flags: .shift, editor: editor))
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 6, length: 6))
+        XCTAssertTrue(ConversationKeys.move(119, flags: .command, editor: editor))
+        XCTAssertEqual(editor.selectedRange().location, 17)
+        XCTAssertFalse(ConversationKeys.move(115, flags: .option, editor: editor))
+    }
+
     func testShiftReturnReplacesSelectionWithNativeNewlineWithoutSending() {
         let editor = NSTextView()
         editor.isFieldEditor = true

@@ -46,6 +46,9 @@ struct AgentsView: View {
                 CatalogSessionGroup(core: core, section: section, shown: shown, searching: !agents.query.isEmpty)
             }
         }
+        #if os(macOS)
+        .background(ConversationKeys(target: .catalog))
+        #endif
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 DeviceTabs(picker: picker, selected: agents.deviceID, select: { core.openAgents(device: $0) }, details: { core.selectDevice($0) })
@@ -660,6 +663,9 @@ struct ChatView: View {
                     })
                 }, jumpToLatest: latestRequest, holdPosition: earlierRequest, atLatest: $atLatest,
                 loadEarlier: { earlierRequest += 1; core.agentLoadEarlier() })
+                #if os(macOS)
+                .background(ConversationKeys(target: .transcript))
+                #endif
                 .overlay(alignment: .bottom) {
                     if !atLatest || chat.hasNewer_p {
                         Button { core.agentLoadEarlier(latest: true); latestRequest += 1 } label: {
@@ -933,6 +939,7 @@ extension EnvironmentValues {
 
 struct WorkingGroup: View {
     let block: Muster_App_ChatBlock
+    @Environment(\.transcriptDisclosures) private var store
     @Environment(\.conversationStyle) private var style
     // Not private: a plain private stored property makes the synthesized
     // memberwise initializer private and unusable from other types.
@@ -1038,13 +1045,55 @@ struct WorkingGroup: View {
     }
 
     @ViewBuilder private var rows: some View {
-        ForEach(block.children, id: \.id) { child in
-            if child.kind == "activity" { ActivityGroup(block: child) }
-            else if child.kind == "reasoning" { ReasoningRow(block: child) }
-            else if child.kind == "notice" { Text(child.title).chatFont(.caption).foregroundStyle(.secondary) }
-            else { TranslatedMessage(block: child) }
+        if store?.recyclesSteps(block.children.count) != true {
+            ForEach(block.children, id: \.id) { WorkStep(child: $0) }
         }
         WorkDetails(block: block)
+    }
+}
+
+struct WorkStep: View {
+    let child: Muster_App_ChatBlock
+    @Environment(\.transcriptDisclosurePath) private var path
+    var disclosure = TranscriptDisclosure()
+
+    var body: some View {
+        let group = child.stepGroup
+        if group.id.isEmpty {
+            content
+        } else {
+            let open = disclosure.binding("merge", id: group.id, defaultValue: group.expanded)
+            if !group.title.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Button { open.wrappedValue.toggle() } label: {
+                        HStack(spacing: 8) {
+                            Label(group.title, systemImage: "square.stack.3d.up")
+                            Spacer(minLength: 0)
+                            Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.right")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).chatFont(.toolRow).foregroundStyle(.secondary)
+                    .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
+                    if open.wrappedValue { content.padding(.leading, 12) }
+                }
+            } else if open.wrappedValue {
+                content.padding(.leading, 12)
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if child.kind == "activity" && child.hasStepGroup {
+            ForEach(child.activityRows, id: \.id) { row in
+                ToolActivityRow(row: row).environment(\.transcriptDisclosurePath, path + [child.id])
+            }
+        }
+        else if child.kind == "activity" { ActivityGroup(block: child) }
+        else if child.kind == "reasoning" { ReasoningRow(block: child) }
+        else if child.kind == "notice" { Text(child.title).chatFont(.caption).foregroundStyle(.secondary) }
+        else { TranslatedMessage(block: child) }
     }
 }
 
@@ -1086,7 +1135,13 @@ struct ActivityGroup: View, Equatable {
     private var expansion: Binding<Bool> { disclosure.binding("activity", id: block.id, defaultValue: expanded ?? block.defaultExpanded) }
 
     var body: some View {
-        if style == .deepseek { deepseekBody } else { standardBody }
+        if block.presentation == .direct {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(block.activityRows, id: \.id) { row in
+                    ToolActivityRow(row: row, direct: true)
+                }
+            }
+        } else if style == .deepseek { deepseekBody } else { standardBody }
     }
 
     private var deepseekBody: some View {
@@ -1131,6 +1186,7 @@ struct ActivityGroup: View, Equatable {
 
 struct ToolActivityRow: View {
     let row: Muster_App_ChatActivityRow
+    var direct = false
     var expanded = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
@@ -1147,7 +1203,21 @@ struct ToolActivityRow: View {
     private var expansion: Binding<Bool> { disclosure.binding("tool", id: row.id, defaultValue: expanded) }
 
     var body: some View {
-        if style == .deepseek { deepseekBody } else { standardBody }
+        if direct {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Label(row.title, systemImage: symbol)
+                    ToolStatus(status: row.status)
+                }
+                .foregroundStyle(.secondary).chatFont(.toolRow)
+                if !row.detail.isEmpty && row.detail != row.title {
+                    DeepSeekBoundedText(text: row.detail, maxHeight: 280)
+                }
+                if !row.output.isEmpty {
+                    DeepSeekBoundedText(text: row.output, maxHeight: 280)
+                }
+            }
+        } else if style == .deepseek { deepseekBody } else { standardBody }
     }
 
     private var deepseekBody: some View {
@@ -1314,7 +1384,7 @@ struct MessageBubble: View, Equatable {
                         })
                     }
                 }
-                if MessagePartDisplay.usesParts(parts, rendering: rendering) {
+                if (!isUser && rendering == .rendered && !parts.isEmpty) || MessagePartDisplay.usesParts(parts, rendering: rendering) {
                     ConversationText(text: message.text, parts: parts, isUser: isUser)
                 } else if isUser {
                     Text(message.text).chatFont(style.body)

@@ -39,10 +39,30 @@ every shell maps every block kind, which
 
 ### Discovery
 
-The daemon scans every source once at start and then follows file-watcher
-paths. One discovery runs at a time, its file I/O runs on the blocking pool,
-and live polling of watched sessions continues meanwhile. Work is reused
-wherever the input did not change:
+The host keeps up to 20 recent independent roots each for Codex and Claude
+in the private SQLite file `history-index/catalog/first-page.sqlite`. The
+256 KiB checkpoint contains provider roots, relative source paths, IDs,
+titles, message times and pin flags. Cached labels have unknown activity
+and no controller, working directory, messages or children. The host drops
+missing sources and rejects a malformed checkpoint or changed provider
+roots. Other providers continue to supply their own live rows.
+
+A catalog-only watch can display these read-only labels before discovery
+finishes. The host checks current grants and task ownership before counting
+or sending any rows. Remote viewers still need a connection. Opening a saved
+row waits up to two seconds for discovery and then goes through ordinary
+live session authorization. No action or history request uses the checkpoint
+as evidence of access.
+
+The first pass reads the saved sources and Codex's paginated store. Where
+there is no cache or store, file modification times prioritize a small batch
+of active rollouts and top-level Claude project files. Provider readers still
+decide membership and order. A complete background inventory catches additions,
+renames and deletions from the time the daemon was stopped. File notifications
+then refresh affected paths. Only one discovery runs at a time. File I/O runs
+on the blocking pool while live polling of watched sessions continues.
+
+The daemon reuses work for unchanged inputs.
 
 - transcript heads are cached by modification time and size
   (`viewer::HeadCache`);
@@ -90,8 +110,8 @@ open, the daemon keeps one shared build (`AgentService::watched_catalog`)
 and rebuilds it only after a list change, a state change or a lag. Each
 client projects it through its own visibility pass, which reads the
 Multica owner set once and asks each provider's grant once. A watch sends
-at most one changed page every five seconds; a grant or ownership change
-is sent at once.
+at most one changed page every five seconds after startup. The first live
+page and grant or ownership changes bypass that delay.
 
 A session watch waits the connect timeout plus 3 s (`WATCH_START`) for its
 first event. When it ends early, the client reports the call's own error.
@@ -108,6 +128,21 @@ daemon keeps a SQLite projection index for JSONL sources, bounded to
 128 MiB and bound to the source's identity, size and times, the binary and
 the schema. It also stores each completed turn's work span, which the
 conversation view's turn pages use.
+
+A catalog-only watch can send `catalog_digest` for its cached first page.
+The host applies all visibility rules before returning `catalog_confirmed`
+for an exact SHA-256 match of the serialized page. Only client-stamped
+top-level host names and IDs are excluded. A miss returns the live snapshot.
+The viewer waits at most 3 ms for the concurrent disk read once connected.
+
+For paginated Codex threads, a cold initial outline request may opt into
+`agent_history_preview`. Its bounded read considers up to 256 recent items
+and 2 MiB of item text. Full history and token accounting follow on the same
+call. The private usage index under `history-index/codex` checkpoints each
+MiB of complete rollout lines, including progress on an unfinished turn.
+It verifies the SHA-256 digest of the consumed prefix on reopening, resumes
+at the saved byte offset after an append and rejects a changed prefix.
+Compressed rollouts use their existing reader.
 
 The client keeps `view-cache-v1`: normalized records scoped by network,
 source host and session, with a recent cache of 200 records apart from

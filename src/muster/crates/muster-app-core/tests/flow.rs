@@ -45,14 +45,16 @@ impl TestShell {
             .unwrap_or_default()
     }
 
+    // The end-to-end future keeps many snapshots across await points.
+    // Store the returned views on the heap to fit the default test stack.
     async fn try_wait(
         &self,
         secs: u64,
         check: impl Fn(&app::ViewModel) -> bool,
-    ) -> Option<app::ViewModel> {
+    ) -> Option<Box<app::ViewModel>> {
         let started = Instant::now();
         loop {
-            let vm = self.latest();
+            let vm = Box::new(self.latest());
             if check(&vm) {
                 return Some(vm);
             }
@@ -63,7 +65,11 @@ impl TestShell {
         }
     }
 
-    async fn wait(&self, what: &str, check: impl Fn(&app::ViewModel) -> bool) -> app::ViewModel {
+    async fn wait(
+        &self,
+        what: &str,
+        check: impl Fn(&app::ViewModel) -> bool,
+    ) -> Box<app::ViewModel> {
         match self.try_wait(30, check).await {
             Some(vm) => vm,
             None => panic!(
@@ -702,6 +708,28 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
             vm.chat.as_ref().is_some_and(|c| c.message_count == 6)
         })
         .await;
+    // The default per-type layout retains the usage boundary.
+    assert_eq!(
+        vm.work_display.as_ref().unwrap().worked(),
+        app::work_display::Style::CollapseCommands
+    );
+    let default_messages = common::messages(vm.chat.as_ref().unwrap());
+    assert_eq!(default_messages[3].kind, "turn_summary");
+    send(
+        &core_b,
+        It::SetWorkDisplay(app::SetWorkDisplay {
+            completed: true,
+            style: app::work_display::Style::OneLine as i32,
+            ..Default::default()
+        }),
+    );
+    let vm = shell_b
+        .wait("one-line history after foreground", |vm| {
+            vm.work_display
+                .as_ref()
+                .is_some_and(|display| display.worked() == app::work_display::Style::OneLine)
+        })
+        .await;
     // One-line history hides the usage footer. Switching to full detail
     // must reveal the original boundary without another provider event.
     assert_eq!(
@@ -716,11 +744,13 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
         It::SetWorkDisplay(app::SetWorkDisplay {
             completed: true,
             style: app::work_display::Style::ShowAll as i32,
+            ..Default::default()
         }),
     );
     let vm = shell_b
         .wait("full detail after foreground", |vm| {
             vm.work_display
+                .as_ref()
                 .is_some_and(|display| display.worked() == app::work_display::Style::ShowAll)
         })
         .await;

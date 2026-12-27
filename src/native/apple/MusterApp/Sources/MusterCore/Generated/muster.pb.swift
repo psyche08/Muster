@@ -2977,6 +2977,24 @@ public nonisolated struct Muster_V1_Event: Sendable {
     set {ev = .agentEvent(newValue)}
   }
 
+  /// Opt-in display-only recent history. Only the final response reconciles the watch.
+  public var agentHistoryPreview: Muster_V1_AgentMessagePage {
+    get {
+      if case .agentHistoryPreview(let v)? = ev {return v}
+      return Muster_V1_AgentMessagePage()
+    }
+    set {ev = .agentHistoryPreview(newValue)}
+  }
+
+  /// Exact digest of a currently authorized first page
+  public var catalogConfirmed: Data {
+    get {
+      if case .catalogConfirmed(let v)? = ev {return v}
+      return Data()
+    }
+    set {ev = .catalogConfirmed(newValue)}
+  }
+
   public var desktopSession: Muster_V1_DesktopSessionProgress {
     get {
       if case .desktopSession(let v)? = ev {return v}
@@ -3057,6 +3075,10 @@ public nonisolated struct Muster_V1_Event: Sendable {
     case terminalSessions(Muster_V1_TerminalSessionList)
     case terminalFrame(Muster_V1_TerminalFrame)
     case agentEvent(Muster_V1_AgentEvent)
+    /// Opt-in display-only recent history. Only the final response reconciles the watch.
+    case agentHistoryPreview(Muster_V1_AgentMessagePage)
+    /// Exact digest of a currently authorized first page
+    case catalogConfirmed(Data)
     case desktopSession(Muster_V1_DesktopSessionProgress)
     /// local ordered Annex B H.264 access unit
     case desktopVideo(Data)
@@ -7334,6 +7356,9 @@ public nonisolated struct Muster_V1_AgentWatchRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// Optional, confined to catalog_only subscriptions
+  public var catalogDigest: Data = Data()
+
   public var providerPages: Bool = false
 
   /// Optional bounded opaque correlation ID; no authorization meaning.
@@ -7730,6 +7755,9 @@ public nonisolated struct Muster_V1_AgentMessagesRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  /// Initial outline only, while loading a cold source
+  public var allowPreview: Bool = false
 
   /// when present returns a FileContent chunk, never a page
   public var image: Muster_V1_TranscriptImage {
@@ -10115,6 +10143,15 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   /// Clears the value of `allowlistEnabled`. Subsequent reads from it will return its default value.
   public mutating func clearAllowlistEnabled() {self._allowlistEnabled = nil}
 
+  public var recoveryImages: Bool {
+    get {_recoveryImages ?? false}
+    set {_recoveryImages = newValue}
+  }
+  /// Returns true if `recoveryImages` has been explicitly set.
+  public var hasRecoveryImages: Bool {self._recoveryImages != nil}
+  /// Clears the value of `recoveryImages`. Subsequent reads from it will return its default value.
+  public mutating func clearRecoveryImages() {self._recoveryImages = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -10141,6 +10178,9 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
 
     /// only changes allowlist_enabled
     case setAllowlist // = 9
+
+    /// local owner only, independent of the endpoint
+    case setRecoveryImages // = 10
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -10159,6 +10199,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case 7: self = .endSession
       case 8: self = .useGateway
       case 9: self = .setAllowlist
+      case 10: self = .setRecoveryImages
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -10175,6 +10216,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case .endSession: return 7
       case .useGateway: return 8
       case .setAllowlist: return 9
+      case .setRecoveryImages: return 10
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -10191,6 +10233,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       .endSession,
       .useGateway,
       .setAllowlist,
+      .setRecoveryImages,
     ]
 
   }
@@ -10201,6 +10244,7 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   fileprivate var _model: String? = nil
   fileprivate var _auth: String? = nil
   fileprivate var _allowlistEnabled: Bool? = nil
+  fileprivate var _recoveryImages: Bool? = nil
 }
 
 /// A local Anthropic-compatible gateway running on this Mac: CatBoss or
@@ -10331,6 +10375,16 @@ public nonisolated struct Muster_V1_AxAgentStatus: @unchecked Sendable {
   public var hasAllowlistEnabled: Bool {_storage._allowlistEnabled != nil}
   /// Clears the value of `allowlistEnabled`. Subsequent reads from it will return its default value.
   public mutating func clearAllowlistEnabled() {_uniqueStorage()._allowlistEnabled = nil}
+
+  /// absent on older hosts
+  public var recoveryImages: Bool {
+    get {_storage._recoveryImages ?? false}
+    set {_uniqueStorage()._recoveryImages = newValue}
+  }
+  /// Returns true if `recoveryImages` has been explicitly set.
+  public var hasRecoveryImages: Bool {_storage._recoveryImages != nil}
+  /// Clears the value of `recoveryImages`. Subsequent reads from it will return its default value.
+  public mutating func clearRecoveryImages() {_uniqueStorage()._recoveryImages = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -14685,7 +14739,7 @@ nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_state\0\u{4}\u{a}network_status\0\u{4}\u{3}join_progress\0\u{2}\u{5}policy\0\u{4}\u{2}terminal_sessions\0\u{3}terminal_frame\0\u{4}\u{a}agent_event\0\u{4}\u{10}desktop_update_ready\0\u{4}\u{b}forward_opened\0\u{3}rpc_timing\0\u{4}T\u{1}desktop_session\0\u{3}desktop_frame\0\u{3}desktop_video\0\u{2}\u{7f}\u{2}desk\0\u{1}monitors\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_state\0\u{4}\u{a}network_status\0\u{4}\u{3}join_progress\0\u{2}\u{5}policy\0\u{4}\u{2}terminal_sessions\0\u{3}terminal_frame\0\u{4}\u{a}agent_event\0\u{3}agent_history_preview\0\u{3}catalog_confirmed\0\u{4}\u{e}desktop_update_ready\0\u{4}\u{b}forward_opened\0\u{3}rpc_timing\0\u{4}T\u{1}desktop_session\0\u{3}desktop_frame\0\u{3}desktop_video\0\u{2}\u{7f}\u{2}desk\0\u{1}monitors\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14782,6 +14836,27 @@ nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
         if let v = v {
           if hadOneofValue {try decoder.handleConflictingOneOf()}
           self.ev = .agentEvent(v)
+        }
+      }()
+      case 42: try {
+        var v: Muster_V1_AgentMessagePage?
+        var hadOneofValue = false
+        if let current = self.ev {
+          hadOneofValue = true
+          if case .agentHistoryPreview(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.ev = .agentHistoryPreview(v)
+        }
+      }()
+      case 43: try {
+        var v: Data?
+        try decoder.decodeSingularBytesField(value: &v)
+        if let v = v {
+          if self.ev != nil {try decoder.handleConflictingOneOf()}
+          self.ev = .catalogConfirmed(v)
         }
       }()
       case 57: try {
@@ -14916,6 +14991,14 @@ nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     case .agentEvent?: try {
       guard case .agentEvent(let v)? = self.ev else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 41)
+    }()
+    case .agentHistoryPreview?: try {
+      guard case .agentHistoryPreview(let v)? = self.ev else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 42)
+    }()
+    case .catalogConfirmed?: try {
+      guard case .catalogConfirmed(let v)? = self.ev else { preconditionFailure() }
+      try visitor.visitSingularBytesField(value: v, fieldNumber: 43)
     }()
     case .desktopUpdateReady?: try {
       guard case .desktopUpdateReady(let v)? = self.ev else { preconditionFailure() }
@@ -21903,7 +21986,7 @@ nonisolated extension Muster_V1_AgentCatalogGroup: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Muster_V1_AgentWatchRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentWatchRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{3}catalog_only\0\u{1}limit\0\u{1}grouped\0\u{3}visible_sessions\0\u{3}diagnostic_id\0\u{3}provider_pages\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{3}catalog_only\0\u{1}limit\0\u{1}grouped\0\u{3}visible_sessions\0\u{3}diagnostic_id\0\u{3}provider_pages\0\u{3}catalog_digest\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -21918,6 +22001,7 @@ nonisolated extension Muster_V1_AgentWatchRequest: SwiftProtobuf.Message, SwiftP
       case 5: try { try decoder.decodeRepeatedStringField(value: &self.visibleSessions) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.diagnosticID) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.providerPages) }()
+      case 8: try { try decoder.decodeSingularBytesField(value: &self.catalogDigest) }()
       default: break
       }
     }
@@ -21945,10 +22029,14 @@ nonisolated extension Muster_V1_AgentWatchRequest: SwiftProtobuf.Message, SwiftP
     if self.providerPages != false {
       try visitor.visitSingularBoolField(value: self.providerPages, fieldNumber: 7)
     }
+    if !self.catalogDigest.isEmpty {
+      try visitor.visitSingularBytesField(value: self.catalogDigest, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_AgentWatchRequest, rhs: Muster_V1_AgentWatchRequest) -> Bool {
+    if lhs.catalogDigest != rhs.catalogDigest {return false}
     if lhs.providerPages != rhs.providerPages {return false}
     if lhs.diagnosticID != rhs.diagnosticID {return false}
     if lhs.grouped != rhs.grouped {return false}
@@ -22608,7 +22696,7 @@ nonisolated extension Muster_V1_TranscriptImage: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Muster_V1_AgentMessagesRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentMessagesRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}tail\0\u{3}before_id\0\u{3}after_id\0\u{3}first_id\0\u{3}prefix_hash\0\u{3}diagnostic_id\0\u{1}turns\0\u{3}work_id\0\u{3}work_hash\0\u{1}image\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}tail\0\u{3}before_id\0\u{3}after_id\0\u{3}first_id\0\u{3}prefix_hash\0\u{3}diagnostic_id\0\u{1}turns\0\u{3}work_id\0\u{3}work_hash\0\u{1}image\0\u{3}allow_preview\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22627,6 +22715,7 @@ nonisolated extension Muster_V1_AgentMessagesRequest: SwiftProtobuf.Message, Swi
       case 9: try { try decoder.decodeSingularStringField(value: &self.workID) }()
       case 10: try { try decoder.decodeSingularBytesField(value: &self.workHash) }()
       case 11: try { try decoder.decodeSingularMessageField(value: &self._image) }()
+      case 12: try { try decoder.decodeSingularBoolField(value: &self.allowPreview) }()
       default: break
       }
     }
@@ -22670,10 +22759,14 @@ nonisolated extension Muster_V1_AgentMessagesRequest: SwiftProtobuf.Message, Swi
     try { if let v = self._image {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
     } }()
+    if self.allowPreview != false {
+      try visitor.visitSingularBoolField(value: self.allowPreview, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_AgentMessagesRequest, rhs: Muster_V1_AgentMessagesRequest) -> Bool {
+    if lhs.allowPreview != rhs.allowPreview {return false}
     if lhs._image != rhs._image {return false}
     if lhs.session != rhs.session {return false}
     if lhs.tail != rhs.tail {return false}
@@ -26605,7 +26698,7 @@ nonisolated extension Muster_V1_AxReply: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{1}gateway\0\u{3}if_unset\0\u{3}allowlist_enabled\0\u{c}\u{7}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{1}gateway\0\u{3}if_unset\0\u{3}allowlist_enabled\0\u{3}recovery_images\0\u{c}\u{7}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -26623,6 +26716,7 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
       case 9: try { try decoder.decodeSingularStringField(value: &self.gateway) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.ifUnset) }()
       case 11: try { try decoder.decodeSingularBoolField(value: &self._allowlistEnabled) }()
+      case 12: try { try decoder.decodeSingularBoolField(value: &self._recoveryImages) }()
       default: break
       }
     }
@@ -26663,6 +26757,9 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     try { if let v = self._allowlistEnabled {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 11)
     } }()
+    try { if let v = self._recoveryImages {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 12)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -26677,13 +26774,14 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     if lhs.gateway != rhs.gateway {return false}
     if lhs.ifUnset != rhs.ifUnset {return false}
     if lhs._allowlistEnabled != rhs._allowlistEnabled {return false}
+    if lhs._recoveryImages != rhs._recoveryImages {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Muster_V1_AxAgentRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0\u{1}USE_GATEWAY\0\u{1}SET_ALLOWLIST\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0\u{1}USE_GATEWAY\0\u{1}SET_ALLOWLIST\0\u{1}SET_RECOVERY_IMAGES\0")
 }
 
 nonisolated extension Muster_V1_AxAgentGateway: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -26773,7 +26871,7 @@ nonisolated extension Muster_V1_AxAgentSession: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0\u{1}gateways\0\u{3}allowlist_enabled\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0\u{1}gateways\0\u{3}allowlist_enabled\0\u{3}recovery_images\0")
 
   fileprivate class _StorageClass {
     var _supported: Bool = false
@@ -26789,6 +26887,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
     var _settings: Muster_V1_AxAgentStatus.Settings = .readable
     var _gateways: [Muster_V1_AxAgentGateway] = []
     var _allowlistEnabled: Bool? = nil
+    var _recoveryImages: Bool? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -26812,6 +26911,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
       _settings = source._settings
       _gateways = source._gateways
       _allowlistEnabled = source._allowlistEnabled
+      _recoveryImages = source._recoveryImages
     }
   }
 
@@ -26843,6 +26943,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
         case 11: try { try decoder.decodeSingularEnumField(value: &_storage._settings) }()
         case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._gateways) }()
         case 13: try { try decoder.decodeSingularBoolField(value: &_storage._allowlistEnabled) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._recoveryImages) }()
         default: break
         }
       }
@@ -26894,6 +26995,9 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
       try { if let v = _storage._allowlistEnabled {
         try visitor.visitSingularBoolField(value: v, fieldNumber: 13)
       } }()
+      try { if let v = _storage._recoveryImages {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 14)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -26916,6 +27020,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
         if _storage._settings != rhs_storage._settings {return false}
         if _storage._gateways != rhs_storage._gateways {return false}
         if _storage._allowlistEnabled != rhs_storage._allowlistEnabled {return false}
+        if _storage._recoveryImages != rhs_storage._recoveryImages {return false}
         return true
       }
       if !storagesAreEqual {return false}

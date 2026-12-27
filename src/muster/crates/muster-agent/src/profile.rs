@@ -306,6 +306,8 @@ impl ApprovalScope {
 /// A split approval button. The primary label identifies the layout only.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ApprovalMenu {
+    /// Exact command question identifying an otherwise unnamed control group.
+    pub command_heading: Option<&'static str>,
     pub trigger: &'static str,
     pub primary: &'static str,
     pub once: &'static str,
@@ -339,6 +341,8 @@ pub struct Controls {
     /// What the composer reports as its value while empty.
     pub placeholders: &'static [&'static str],
     pub draft: Draft,
+    /// An inline HTTP link begins a new AX text run after a plain draft write.
+    pub draft_link_breaks: bool,
     /// The control that submits it. It is looked up again when sending: in
     /// the ChatGPT app it exists only once the composer holds text, and it
     /// gives way to Stop while a turn runs.
@@ -913,6 +917,7 @@ impl Controls {
         stop: Selector::NONE,
         approve: Selector::NONE,
         approval_scope: ApprovalScope::WebArea,
+        draft_link_breaks: false,
         permission_card_prefixes: &[],
         approval_menu: None,
         // Never looked at: an app without controls is not scanned.
@@ -1040,6 +1045,21 @@ mod tests {
         idle(&tree, &CODEX);
         let text_areas = tree.nodes.iter().filter(|n| n.role == "AXTextArea").count();
         assert_eq!(text_areas, 2, "the composer and the Markdown editor");
+    }
+
+    #[test]
+    fn draft_and_command_exceptions_are_scoped_to_the_recorded_profiles() {
+        for app in APPS {
+            let controls = app.controls();
+            assert_eq!(controls.draft_link_breaks, app.provider() == "codex");
+            assert_eq!(
+                controls
+                    .approval_menu
+                    .as_ref()
+                    .and_then(|m| m.command_heading),
+                (app.provider() == "claude").then_some("Allow Claude to run this command?")
+            );
+        }
     }
 
     /// The installed 26.1002.52244 bundle uses Work with Codex for existing

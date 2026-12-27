@@ -71,6 +71,8 @@ fn counts(view: &app::ViewModel) -> BTreeMap<String, usize> {
         for row in agents
             .sections
             .iter()
+            // Continue and Needs Answer duplicate roots for quick access.
+            .filter(|s| matches!(s.kind.as_str(), "pin" | "recent"))
             .flat_map(|s| &s.rows)
             .filter(|r| r.depth == 0)
         {

@@ -13,7 +13,7 @@ struct AutoTranslationToggle: View {
                 .disabled(!status.available || status.busy)
                 .accessibilityIdentifier("auto-translation")
             if !status.available && !status.busy {
-                Text("Choose the translation gateway and model on the host computer in Settings → LLM API.")
+                Text("Choose Apple on-device in Appearance or configure a gateway under Agent on the host Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -47,6 +47,18 @@ struct ChatTranslationToggle: View {
             AutoTranslationToggle(status: chat.autoTranslation, enabled: enabled)
                 .controlSize(.small)
             #endif
+            if !chat.autoTranslation.available && !chat.autoTranslation.busy {
+                if !chat.autoTranslation.error.isEmpty {
+                    Text(verbatim: chat.autoTranslation.error).font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Retry translation connection") {
+                    core.send(.translationAction(.with {
+                        $0.action = .reconnect
+                        $0.device = chat.deviceID
+                        $0.session = chat.session.id
+                    }))
+                }
+            }
         }
     }
 }
@@ -55,118 +67,190 @@ struct ChatTranslationToggle: View {
 struct GatewaySettings: View {
     let core: MusterCore
     let view: Muster_App_GatewayView
+    let voice: Muster_V1_VoiceInputStatus
+    let ax: Muster_V1_AxAgentStatus
+    @State private var voiceDraft = VoiceDraft()
+    @State private var expanded = Set<String>()
     @State private var draft = Muster_V1_LlmConfig()
     @State private var keys: [String: String] = [:]
     @State private var clearing = false
     @State private var loadedRevision: String?
 
     var body: some View {
-        if view.supported {
-            Group {
-                profiles
+        Group {
+            if view.supported { profiles }
+            #if os(macOS)
+            AxAgentSettings(core: core, status: ax, gateways: view, config: $draft,
+                            loaded: loadedRevision == view.config.revision)
+            #endif
+            if view.supported {
                 services
-                Section("Translation glossary") {
-                    TextField("Glossary · Chinese = English", text: $draft.glossary, axis: .vertical)
-                        .lineLimit(3...10)
-                }
                 actions
             }
-            .autocorrectionDisabled()
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
-            .onChange(of: view.config, initial: true) { _, config in
-                // Form sections can appear independently as the page scrolls.
-                guard view.hasConfig, loadedRevision != config.revision else { return }
-                loadedRevision = config.revision
-                draft = config
-                keys = [:]
-            }
         }
+        .autocorrectionDisabled()
+        #if os(iOS)
+        .textInputAutocapitalization(.never)
+        #endif
+        .onChange(of: view.config, initial: true) { _, config in
+            // Form sections can appear independently as the page scrolls.
+            guard view.hasConfig, loadedRevision != config.revision else { return }
+            loadedRevision = config.revision
+            draft = config
+            keys = [:]
+            expanded.formIntersection(config.gateways.map(\.id))
+        }
+    }
+
+    // Text fields can finish editing after a deletion or a settings refresh.
+    // Resolve the stable ID on each access, including the final SwiftUI callback.
+    static func field(_ config: Binding<Muster_V1_LlmConfig>, _ id: String,
+                      _ path: WritableKeyPath<Muster_V1_LlmGateway, String>) -> Binding<String> {
+        Binding(get: {
+            config.wrappedValue.gateways.first { $0.id == id }?[keyPath: path] ?? ""
+        }, set: { value in
+            guard let index = config.wrappedValue.gateways.firstIndex(where: { $0.id == id }) else { return }
+            config.wrappedValue.gateways[index][keyPath: path] = value
+        })
+    }
+
+    static func inUse(_ id: String, in config: Muster_V1_LlmConfig) -> Bool {
+        [config.axGateway, config.translationGateway, config.asrGateway, config.ttsGateway].contains(id)
     }
 
     private var profiles: some View {
-        Section("API gateways") {
-            ForEach($draft.gateways, id: \.id) { $gateway in
-                VStack(alignment: .leading, spacing: 8) {
-                    TextField("Gateway name", text: $gateway.name)
-                    TextField("API URL", text: $gateway.baseURL)
-                    SecureField("API Key", text: Binding(get: { keys[gateway.id] ?? "" }, set: { keys[gateway.id] = $0 }),
-                                prompt: Text("Leave blank to keep the current key"))
-                    Button("Remove gateway", role: .destructive) {
-                        let id = gateway.id
-                        keys[id] = nil
-                        draft.gateways.removeAll { $0.id == id }
-                    }.buttonStyle(.borderless)
-                }.padding(.vertical, 6)
+        Section {
+            ForEach(draft.gateways, id: \.id) { gateway in
+                let id = gateway.id
+                DisclosureGroup(isExpanded: Binding(get: { expanded.contains(id) }, set: { open in
+                    if open { expanded.insert(id) } else { expanded.remove(id) }
+                })) {
+                    profileFields(id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: gateway.name.isEmpty ? String(localized: "New gateway") : gateway.name)
+                            .fontWeight(.medium)
+                        if !gateway.baseURL.isEmpty {
+                            Text(verbatim: gateway.baseURL).lineLimit(1).truncationMode(.middle)
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
-            Button("Add gateway") {
-                draft.gateways.append(.with { $0.id = UUID().uuidString })
-            }.buttonStyle(.borderless)
+            Button {
+                let id = UUID().uuidString
+                draft.gateways.append(.with { $0.id = id })
+                expanded.insert(id)
+            } label: { Label("Add gateway", systemImage: "plus") }
+                .buttonStyle(.borderless)
+        } header: {
+            Text("API gateways")
+        } footer: {
+            Text("Add a gateway once, then choose it for each service. Change the services using a gateway before removing it.")
         }
     }
 
-    private var services: some View {
+    private func profileFields(_ id: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Gateway name", text: Self.field($draft, id, \.name))
+            TextField("API URL", text: Self.field($draft, id, \.baseURL))
+            SecureField("API Key", text: Binding(get: { keys[id] ?? "" }, set: { value in
+                guard draft.gateways.contains(where: { $0.id == id }) else { return }
+                keys[id] = value
+            }), prompt: view.config.gateways.contains(where: { $0.id == id })
+                ? Text("Leave blank to keep the current key") : Text("API Key"))
+            Button("Remove gateway", role: .destructive) {
+                guard !Self.inUse(id, in: draft) else { return }
+                keys[id] = nil
+                expanded.remove(id)
+                draft.gateways.removeAll { $0.id == id }
+            }.disabled(Self.inUse(id, in: draft)).buttonStyle(.borderless)
+        }.padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var services: some View {
         Section {
-            #if os(macOS)
-            route("AX agent", gateway: $draft.axGateway, model: $draft.axModel)
-            Toggle("Use x-api-key for AX", isOn: $draft.axApiKeyHeader)
-            #endif
-            route("Translation agent", gateway: $draft.translationGateway, model: $draft.translationModel)
-            route("Speech recognition (ASR)", gateway: $draft.asrGateway, model: $draft.asrModel)
-            route("Read aloud (TTS)", gateway: $draft.ttsGateway, model: $draft.ttsModel)
-            #if os(iOS)
+            GatewayRoute(gateways: draft.gateways, gateway: $draft.translationGateway, model: $draft.translationModel, fallback: "Default")
+            DisclosureGroup("Translation glossary") {
+                TextField("Glossary · Chinese = English", text: $draft.glossary, axis: .vertical)
+                    .lineLimit(3...10)
+            }
+        } header: {
+            Label("Translation agent", systemImage: "character.bubble")
+        } footer: {
+            Text("Translation sends drafts, replies, recent translation pairs and glossary terms to the selected gateway.")
+        }
+        VoiceEditor(core: core, status: voice, draft: $voiceDraft, config: $draft)
+        Section {
+            GatewayRoute(gateways: draft.gateways, gateway: $draft.ttsGateway, model: $draft.ttsModel, fallback: "System voice")
+            if !draft.ttsGateway.isEmpty { TextField("Voice ID", text: $draft.voice) }
+        } header: {
+            Label("Read aloud (TTS)", systemImage: "speaker.wave.2")
+        } footer: {
             if draft.ttsGateway.isEmpty {
                 Text("Default uses system voices for Chinese and English.")
-                    .font(.footnote).foregroundStyle(.secondary)
             } else {
-                TextField("Voice ID", text: $draft.voice)
+                Text("The gateway receives the selected text. For DeepSeek, leave Model empty and use stella or tide for Voice ID.")
             }
-            #else
-            TextField("Voice ID", text: $draft.voice)
-            #endif
-        } header: {
-            Text("Service models")
-        } footer: {
-            Text("Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. AX sends app content, ASR sends recordings and TTS sends the chosen text.")
         }
+    }
+
+    private var voiceEdit: Muster_V1_VoiceInputRequest? {
+        voiceDraft.changes(from: voice, usingGateway: !draft.asrGateway.isEmpty)
     }
 
     private var actions: some View {
         Section {
             HStack {
-                Button("Save") {
-                    core.send(.gatewaySettings(.with { $0.config = draft; $0.keys = keys }))
+                Button("Save gateway settings") {
+                    let edit = voiceEdit
+                    if draft == view.config && keys.isEmpty, let edit {
+                        core.voiceInput(edit)
+                    } else {
+                        core.send(.gatewaySettings(.with {
+                            $0.config = draft
+                            $0.keys = keys
+                            if let edit { $0.voice = edit }
+                        }))
+                    }
+                    voiceDraft.apiKey = ""
                     keys = [:]
-                }.disabled(!view.hasConfig)
-                Button("Clear all", role: .destructive) { clearing = true }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!view.hasConfig || (draft == view.config && keys.isEmpty && voiceEdit == nil))
+                if view.busy || voice.busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Clear gateways", role: .destructive) { clearing = true }
+                    .buttonStyle(.borderless)
                     .confirmationDialog("Remove all gateways, keys and glossary terms?", isPresented: $clearing) {
-                        Button("Clear all", role: .destructive) {
+                        Button("Clear gateways", role: .destructive) {
                             keys = [:]
                             core.send(.gatewaySettings(.with { $0.clear = true }))
                         }
                     }
-                if view.busy { ProgressView().controlSize(.small) }
             }
-            .buttonStyle(.borderless)
-            .disabled(view.busy)
+            .disabled(view.busy || voice.busy)
             if !view.error.isEmpty {
                 Text(view.error).foregroundStyle(.red).textSelection(.enabled)
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func route(_ label: LocalizedStringKey, gateway: Binding<String>, model: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Picker(label, selection: gateway) {
-                Text("Default").tag("")
-                ForEach(draft.gateways, id: \.id) { entry in
-                    Text(verbatim: entry.name).tag(entry.id)
-                }
+struct GatewayRoute: View {
+    let gateways: [Muster_V1_LlmGateway]
+    @Binding var gateway: String
+    @Binding var model: String
+    let fallback: LocalizedStringKey
+
+    var body: some View {
+        Picker("Gateway", selection: $gateway) {
+            Text(fallback).tag("")
+            ForEach(gateways, id: \.id) { entry in
+                Text(verbatim: entry.name.isEmpty ? String(localized: "New gateway") : entry.name).tag(entry.id)
             }
-            TextField("Model", text: model)
-        }.padding(.vertical, 4)
+        }
+        if !gateway.isEmpty { TextField("Model", text: $model) }
     }
 }
 
@@ -180,33 +264,95 @@ extension EnvironmentValues {
     }
 }
 
+private struct TurnActionIcon: View {
+    let symbol: String
+    @State private var hovered = false
+    #if os(macOS)
+    private let size: CGFloat = 30
+    #else
+    private let size: CGFloat = 44
+    #endif
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .regular))
+            .foregroundStyle(hovered ? Color.primary : Color.secondary)
+            .frame(width: size, height: size)
+            .background(hovered ? Color.primary.opacity(0.09) : Color.clear, in: Circle())
+            .contentShape(Circle())
+            .onHover { hovered = $0 }
+    }
+}
+
+struct TranslationCatchUp: ViewModifier {
+    let block: Muster_App_ChatBlock
+    @Environment(\.translationAction) private var dispatch
+
+    func body(content: Content) -> some View {
+        content.task(id: block.translationPending ? block.message.id : "") {
+            guard block.translationPending, !block.message.id.isEmpty else { return }
+            dispatch(.with { $0.action = .visible; $0.messageID = block.message.id })
+        }
+    }
+}
+
 struct TranslatedMessage: View {
     let block: Muster_App_ChatBlock
     @Environment(\.translationAction) private var dispatch
     @State private var adjusting = false
+    private var disclosure = TranscriptDisclosure()
 
     var body: some View {
-        MessageBubble(message: block.message, parts: block.parts)
-        if block.canSpeak || block.canAdjust {
-            VStack(alignment: .leading, spacing: 6) {
-                if !block.translationError.isEmpty {
-                    Text(block.translationError).foregroundStyle(.red).chatFont(.caption)
-                }
-                HStack(spacing: 16) {
-                    if block.canAdjust {
-                        Button("Adjust term") { adjusting = true }
-                        Button("Translate to Chinese") {
-                            dispatch(.with { $0.action = .retry; $0.messageID = block.message.id })
-                        }
-                    }
-                    if block.canSpeak {
-                        Button { dispatch(.with { $0.action = .speak; $0.messageID = block.message.id }) } label: {
-                            Image(systemName: "speaker.wave.2")
-                        }.accessibilityLabel("Read aloud")
-                    }
-                }
-                .buttonStyle(.borderless).chatFont(.caption)
+        if block.presentation == .collapsed || block.presentation == .expanded {
+            DisclosureGroup(isExpanded: disclosure.binding("message", id: block.id, defaultValue: block.defaultExpanded)) {
+                MessageBubble(message: block.message, parts: block.parts)
+                    .modifier(TranslationCatchUp(block: block))
+            } label: {
+                Text(block.message.text).lineLimit(1).chatFont(.secondary).foregroundStyle(.secondary)
             }
+        } else {
+            MessageBubble(message: block.message, parts: block.parts)
+                .modifier(TranslationCatchUp(block: block))
+        }
+        if !block.translationError.isEmpty {
+            Text(block.translationError).foregroundStyle(.red).chatFont(.caption)
+        }
+        if block.canSpeak || block.canAdjust {
+            HStack(spacing: 2) {
+                if block.canAdjust {
+                    Button {
+                        dispatch(.with { $0.action = .retry; $0.messageID = block.message.id })
+                    } label: {
+                        TurnActionIcon(symbol: "character.bubble")
+                    }
+                    .accessibilityLabel("Translate to Chinese")
+                    .help("Translate to Chinese")
+                }
+                if block.canSpeak {
+                    Button {
+                        dispatch(.with { $0.action = .speak; $0.messageID = block.message.id })
+                    } label: {
+                        TurnActionIcon(symbol: "speaker.wave.2")
+                    }
+                    .accessibilityLabel("Read aloud")
+                    .help("Read aloud")
+                }
+                if block.canEditTerms {
+                    Menu {
+                        Button("Adjust term") { adjusting = true }
+                    } label: {
+                        TurnActionIcon(symbol: "ellipsis")
+                    }
+                    #if os(macOS)
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    #endif
+                    .accessibilityLabel("More actions")
+                    .help("More actions")
+                }
+            }
+            .buttonStyle(.plain)
             .sheet(isPresented: $adjusting) {
                 GlossarySheet(text: block.message.text, reply: true) { source, chinese in
                     dispatch(.with {

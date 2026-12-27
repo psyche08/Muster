@@ -65,7 +65,7 @@ message Intent {
     muster.v1.MulticaServiceRequest multica_service = 97;
     muster.v1.MulticaMutation multica_mutation = 139;
     bool multica_mutation_acknowledge = 138;
-    // Settings › Integrations › AX agent on a macOS desktop (archived ADR 0534 D5):
+    // Settings › Agent › AX Agent on a macOS desktop (archived ADR 0534 D5):
     // GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
     // SESSION (its token is the addon's) and every request in an embedded
     // core.
@@ -76,6 +76,7 @@ message Intent {
     muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0010)
     GatewaySettings gateway_settings = 420;
     TranslationAction translation_action = 421;
+    TranslationPreferences translation_preferences = 424;
     SetWorkDisplay set_work_display = 422;
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
     // The one new-session form (ADR 0020); 342 is the Remote keyboard's.
@@ -389,6 +390,12 @@ message AutoTranslation {
   bool available = 1;
   bool enabled = 2;
   bool busy = 3;
+  bool on_device = 4;
+  string error = 5;
+}
+message TranslationPreferences {
+  bool on_device = 1; // Explicit device choice, never implicit fallback.
+  bool translation_only = 2;
 }
 message NewSessionView {
   AutoTranslation auto_translation = 17;
@@ -834,7 +841,15 @@ message Effect {
     // The composer's recording, recognized by the OS (ADR 0010).
     TranscribeSpeech transcribe_speech = 341;
     DeviceSpeech speak_on_device = 343; // iOS system voices, no network request
+    DeviceTranslation translate_on_device = 344;
+    uint64 cancel_translation = 345; // effect ID of the abandoned device request
   }
+}
+
+// Ordered, literal-free prose. The result returns one string per segment in data.
+message DeviceTranslation {
+  bool to_english = 1;
+  repeated string segments = 2;
 }
 
 message DeviceSpeech {
@@ -1103,7 +1118,9 @@ message ViewModel {
   // from a macOS desktop's musterd. Never carries a session token.
   muster.v1.AxAgentStatus ax_agent = 419;
   GatewayView gateway = 420;
+  TranslationPreferences translation_preferences = 424;
   WorkDisplay work_display = 422;
+  GroupPreview group_preview = 423; // local, never part of the saved preferences
   muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0010)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;
@@ -1352,6 +1369,8 @@ message ComposerVoiceView {
   // The recording will be recognized on this device: the shell asks for the
   // Speech Recognition permission before it records (ADR 0010).
   bool on_device = 7;
+  // While the session host owns ASR, setup can only toggle the microphone.
+  bool gateway_asr = 8;
 }
 
 // The shell offers to release the earlier send once the user has checked the
@@ -1399,6 +1418,17 @@ message ChatBlock {
   bool can_speak = 42;
   bool can_adjust = 43;
   string translation_error = 44;
+  bool translation_pending = 46; // ask the core for older prose when displayed
+  WorkDisplay.Presentation presentation = 45; // local presentation only
+  // Ordered members of a single disclosure. Inside Working only the first
+  // member has a title. A top-level group already has a Working header.
+  message StepGroup {
+    string id = 1;
+    string title = 2;
+    bool expanded = 3;
+  }
+  StepGroup step_group = 47;
+  bool can_edit_terms = 48;
 }
 
 // A running turn's clock and tokens, decided by Shared Rust (ADR 0010). The
@@ -1569,9 +1599,14 @@ message MessagePart {
   string text = 2;
   string language = 3;
   string command_id = 4; // nonempty only for complete, executable shell fences
-  // Plain Chinese paragraph. Above the sent English for a local user draft,
-  // below the original for a reply. Never parsed as commands or links.
+  // Display-only Markdown. Never grant actions, links or attachments to translations.
   string chinese = 5;
+  // Plain, locally aligned cells. The first row contains column headings.
+  message ComparisonRow { repeated string cells = 1; }
+  repeated ComparisonRow comparison = 6;
+  // On the first part only, for verbatim display including original fences.
+  string raw_translation = 7;
+  bool translation_only = 8;
 }
 message CodeAction {
   enum Action { PREVIEW = 0; RUN = 1; DISMISS = 2; RETURN = 3; REFRESH = 4; }
@@ -2151,7 +2186,9 @@ enum SettingsSection {
   SETTINGS_SECTION_DISPLAYS = 7;
   SETTINGS_SECTION_INTEGRATIONS = 8;
   SETTINGS_SECTION_FILE_PROTECTION = 9;
-  SETTINGS_SECTION_LLM_API = 10;
+  SETTINGS_SECTION_LLM_API = 10; // Agent
+  SETTINGS_SECTION_APPEARANCE = 11;
+  SETTINGS_SECTION_AX_AGENT = 12; // old link to Agent
 }
 
 // A one-shot request to show a Settings page (ViewModel.settings_section).
@@ -2244,16 +2281,71 @@ message WorkDisplay {
   }
   Style working = 1;
   Style worked = 2;
+  enum Presentation {
+    UNSPECIFIED = 0;
+    DIRECT = 1;
+    EXPANDED = 2;
+    COLLAPSED = 3;
+  }
+  enum Merge {
+    SEPARATE = 0;
+    SAME_TYPE = 1;
+    GROUP_A = 2;
+    GROUP_B = 3;
+    GROUP_C = 4;
+    GROUP_D = 5;
+    GROUP_E = 6;
+    GROUP_F = 7;
+  }
+  message Merging {
+    Merge reasoning = 1;
+    Merge updates = 2;
+    Merge commands = 3;
+    Merge searches = 4;
+    Merge reads = 5;
+    Merge tools = 6;
+    bool expanded = 7;
+  }
+  message Rows {
+    Presentation prompts = 1;
+    Presentation replies = 2;
+    Presentation reasoning = 3;
+    Presentation commands = 4;
+    Presentation searches = 5;
+    Presentation reads = 6;
+    Presentation tools = 7;
+    Merging merging = 8;
+  }
+  Rows rows = 3;
+  message Group {
+    Merge id = 1; // stable, independent of the editable name
+    string name = 2; // empty uses the localized default
+    string heading = 3; // empty uses the localized name and count
+    Presentation presentation = 4; // unspecified inherits the merged groups default
+    bool inactive = 5; // available for a new group
+    string default_name = 6; // projected only
+  }
+  repeated Group groups = 4;
+}
+message GroupPreview {
+  WorkDisplay.Group draft = 1;
+  string example = 2;
+  string error = 3;
 }
 message SetWorkDisplay {
   bool completed = 1;
   WorkDisplay.Style style = 2;
+  WorkDisplay.Rows rows = 3; // edit row preferences instead of a turn style
+  WorkDisplay.Group group = 4; // edit one group or deactivate and unassign it
+  bool preview = 5; // validate and render a sample without persisting
 }
 
 message GatewaySettings {
   muster.v1.LlmConfig config = 1;
   map<string, string> keys = 2;
   bool clear = 3;
+  // Local intent only. Never forwarded to the LLM endpoint or another host.
+  muster.v1.VoiceInputRequest voice = 4;
 }
 message GatewayView {
   muster.v1.LlmConfig config = 1;
@@ -2262,7 +2354,7 @@ message GatewayView {
   bool supported = 4;
 }
 message TranslationAction {
-  enum Action { ADD_TERM = 0; SPEAK = 1; RETRY = 2; SET_ENABLED = 3; }
+  enum Action { ADD_TERM = 0; SPEAK = 1; RETRY = 2; SET_ENABLED = 3; VISIBLE = 4; RECONNECT = 5; }
   bool enabled = 7;
   Action action = 1;
   string device = 2;
