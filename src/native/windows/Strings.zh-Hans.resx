@@ -774,6 +774,21 @@
   <data name="git_log" xml:space="preserve">
     <value>Git 日志</value>
   </data>
+  <data name="glossary_chinese" xml:space="preserve">
+    <value>指定中文译法</value>
+  </data>
+  <data name="glossary_english" xml:space="preserve">
+    <value>指定英文译法</value>
+  </data>
+  <data name="glossary_hint" xml:space="preserve">
+    <value>在原文中划选词组，加入网关术语表</value>
+  </data>
+  <data name="glossary_save" xml:space="preserve">
+    <value>保存术语</value>
+  </data>
+  <data name="glossary_source" xml:space="preserve">
+    <value>原词</value>
+  </data>
   <data name="invite_copy" xml:space="preserve">
     <value>复制邀请</value>
   </data>
@@ -899,8 +914,14 @@
   <data name="new_session_choose_model" xml:space="preserve">
     <value>选择模型</value>
   </data>
+  <data name="new_session_choose_orca_agent" xml:space="preserve">
+    <value>选择 Orca Agent</value>
+  </data>
   <data name="new_session_create" xml:space="preserve">
     <value>创建</value>
+  </data>
+  <data name="new_session_effort" xml:space="preserve">
+    <value>推理强度</value>
   </data>
   <data name="new_session_first_message" xml:space="preserve">
     <value>第一条消息</value>
@@ -935,14 +956,48 @@
   <data name="new_session_no_sub_folders" xml:space="preserve">
     <value>没有子文件夹</value>
   </data>
-  <data name="new_session_places" xml:space="preserve">
-    <value>最近、项目与环境</value>
+  <data name="new_session_orca_agent" xml:space="preserve">
+    <value>Orca 使用的 Agent</value>
   </data>
-  <data name="new_session_unlocked" xml:space="preserve">
-    <value>请先解锁目标 Mac，并确保应用可以接收首条消息。</value>
+  <data name="new_session_orca_agent_help" xml:space="preserve">
+    <value>输入已安装的 Agent ID（例如 dsh），留空则使用 Orca 默认值。创建对话前，那台设备会检查它是否可用。</value>
+  </data>
+  <data name="new_session_orca_agent_id" xml:space="preserve">
+    <value>Orca Agent 的 ID</value>
+  </data>
+  <data name="new_session_places_environments" xml:space="preserve">
+    <value>Claude 环境</value>
+  </data>
+  <data name="new_session_places_loading" xml:space="preserve">
+    <value>正在加载位置…</value>
+  </data>
+  <data name="new_session_places_no_match" xml:space="preserve">
+    <value>无匹配结果</value>
+  </data>
+  <data name="new_session_places_none" xml:space="preserve">
+    <value>当前提供方暂无已保存的位置</value>
+  </data>
+  <data name="new_session_places_projects" xml:space="preserve">
+    <value>Codex 项目</value>
+  </data>
+  <data name="new_session_places_recent" xml:space="preserve">
+    <value>最近的文件夹</value>
+  </data>
+  <data name="new_session_places_workspaces" xml:space="preserve">
+    <value>最近的工作区</value>
   </data>
   <data name="new_session_prompt_help" xml:space="preserve">
-    <value>在那台 Mac 上的应用中打开新会话并发送这条消息。若那台 Mac 已锁定，Muster 会检查你的锁屏操作权限。</value>
+    <value>在 {0} 上的应用中打开新会话并发送这条消息。若 {0} 已锁定，Muster 会检查你的锁屏操作权限。</value>
+  </data>
+  <data name="new_session_refresh_places" xml:space="preserve">
+    <value>刷新：{0}</value>
+    <comment>{0} is the heading of the list of places</comment>
+  </data>
+  <data name="new_session_search_places" xml:space="preserve">
+    <value>搜索名称或路径</value>
+  </data>
+  <data name="new_session_translation_help" xml:space="preserve">
+    <value>中文输入译成英文后发送。回复逐段显示原文和中文译文，代码与命令保持原样。</value>
   </data>
   <data name="new_session_provider" xml:space="preserve">
     <value>提供方</value>
@@ -955,6 +1010,9 @@
   </data>
   <data name="new_session_the_device" xml:space="preserve">
     <value>该设备</value>
+  </data>
+  <data name="new_session_unlocked" xml:space="preserve">
+    <value>请先解锁 {0}，并确保应用可以接收首条消息。</value>
   </data>
   <data name="new_session_up_to" xml:space="preserve">
     <value>上一级：{0}</value>
@@ -1725,6 +1783,15 @@
   </data>
   <data name="transcript_you" xml:space="preserve">
     <value>你</value>
+  </data>
+  <data name="translation_adjust_term" xml:space="preserve">
+    <value>划词调整</value>
+  </data>
+  <data name="translation_auto" xml:space="preserve">
+    <value>自动翻译</value>
+  </data>
+  <data name="translation_unavailable" xml:space="preserve">
+    <value>请在被控电脑的“设置 → LLM API”中选择翻译网关和模型。</value>
   </data>
   <data name="voice_api_key" xml:space="preserve">
     <value>API 密钥</value>

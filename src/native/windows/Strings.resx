@@ -774,6 +774,21 @@
   <data name="git_log" xml:space="preserve">
     <value>Git log</value>
   </data>
+  <data name="glossary_chinese" xml:space="preserve">
+    <value>Preferred Chinese</value>
+  </data>
+  <data name="glossary_english" xml:space="preserve">
+    <value>Preferred English</value>
+  </data>
+  <data name="glossary_hint" xml:space="preserve">
+    <value>Select a phrase to add to the gateway glossary</value>
+  </data>
+  <data name="glossary_save" xml:space="preserve">
+    <value>Save term</value>
+  </data>
+  <data name="glossary_source" xml:space="preserve">
+    <value>Source phrase</value>
+  </data>
   <data name="invite_copy" xml:space="preserve">
     <value>Copy invite</value>
   </data>
@@ -899,8 +914,14 @@
   <data name="new_session_choose_model" xml:space="preserve">
     <value>Choose a model</value>
   </data>
+  <data name="new_session_choose_orca_agent" xml:space="preserve">
+    <value>Choose an Orca agent</value>
+  </data>
   <data name="new_session_create" xml:space="preserve">
     <value>Create</value>
+  </data>
+  <data name="new_session_effort" xml:space="preserve">
+    <value>Effort</value>
   </data>
   <data name="new_session_first_message" xml:space="preserve">
     <value>First message</value>
@@ -935,14 +956,48 @@
   <data name="new_session_no_sub_folders" xml:space="preserve">
     <value>No sub-folders</value>
   </data>
-  <data name="new_session_places" xml:space="preserve">
-    <value>Recent, projects and environments</value>
+  <data name="new_session_orca_agent" xml:space="preserve">
+    <value>Orca Agent</value>
   </data>
-  <data name="new_session_unlocked" xml:space="preserve">
-    <value>Unlock the Mac before creating this session. The app must be ready to receive the first message.</value>
+  <data name="new_session_orca_agent_help" xml:space="preserve">
+    <value>Enter an installed agent ID, such as dsh, or leave blank for the Orca default. The device checks availability before creating the chat.</value>
+  </data>
+  <data name="new_session_orca_agent_id" xml:space="preserve">
+    <value>Orca Agent ID</value>
+  </data>
+  <data name="new_session_places_environments" xml:space="preserve">
+    <value>Claude environments</value>
+  </data>
+  <data name="new_session_places_loading" xml:space="preserve">
+    <value>Loading locations…</value>
+  </data>
+  <data name="new_session_places_no_match" xml:space="preserve">
+    <value>No matches</value>
+  </data>
+  <data name="new_session_places_none" xml:space="preserve">
+    <value>No saved locations for this provider</value>
+  </data>
+  <data name="new_session_places_projects" xml:space="preserve">
+    <value>Codex projects</value>
+  </data>
+  <data name="new_session_places_recent" xml:space="preserve">
+    <value>Recent folders</value>
+  </data>
+  <data name="new_session_places_workspaces" xml:space="preserve">
+    <value>Recent workspaces</value>
   </data>
   <data name="new_session_prompt_help" xml:space="preserve">
-    <value>Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.</value>
+    <value>Opens a new session in the app on {0} and sends this message. Muster checks your Locked Use permission when {0} is locked.</value>
+  </data>
+  <data name="new_session_refresh_places" xml:space="preserve">
+    <value>Refresh: {0}</value>
+    <comment>{0} is the heading of the list of places</comment>
+  </data>
+  <data name="new_session_search_places" xml:space="preserve">
+    <value>Search names or paths</value>
+  </data>
+  <data name="new_session_translation_help" xml:space="preserve">
+    <value>Send Chinese drafts in English. Show each reply paragraph with Chinese underneath. Code and commands stay unchanged.</value>
   </data>
   <data name="new_session_provider" xml:space="preserve">
     <value>Provider</value>
@@ -955,6 +1010,9 @@
   </data>
   <data name="new_session_the_device" xml:space="preserve">
     <value>the device</value>
+  </data>
+  <data name="new_session_unlocked" xml:space="preserve">
+    <value>Unlock {0} before creating this session. The app must be ready to receive the first message.</value>
   </data>
   <data name="new_session_up_to" xml:space="preserve">
     <value>Up to {0}</value>
@@ -1725,6 +1783,15 @@
   </data>
   <data name="transcript_you" xml:space="preserve">
     <value>You</value>
+  </data>
+  <data name="translation_adjust_term" xml:space="preserve">
+    <value>Adjust term</value>
+  </data>
+  <data name="translation_auto" xml:space="preserve">
+    <value>Auto-translate</value>
+  </data>
+  <data name="translation_unavailable" xml:space="preserve">
+    <value>Choose the translation gateway and model on the host computer in Settings → LLM API.</value>
   </data>
   <data name="voice_api_key" xml:space="preserve">
     <value>API key</value>

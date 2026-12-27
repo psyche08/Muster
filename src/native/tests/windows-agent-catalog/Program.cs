@@ -60,6 +60,7 @@ internal static class Program
         DevicePickerTests.Run();
         NewSessionDialogTests.Run(captures);
         VoiceInputDialogTests.Run();
+        GlossaryDialogTests.Run();
         const string host = "fixture-m";
         var row = new AgentCatalogRow {
             Key = "issued-row-key", Session = new() { Id = "child", DeviceId = host, ParentSessionId = "parent" },

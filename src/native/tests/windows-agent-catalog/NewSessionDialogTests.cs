@@ -38,12 +38,16 @@ internal static class NewSessionDialogTests
     };
 
     // Runs checks once the modal form is on screen, then returns its result.
-    static DialogResult Modal(Form dialog, Action checks)
+    internal static DialogResult Modal(Form dialog, Action checks)
     {
         Exception? failure = null;
         dialog.Shown += (_, _) => dialog.BeginInvoke(new Action(() =>
         {
-            try { checks(); }
+            try
+            {
+                checks();
+                if (dialog.DialogResult == DialogResult.None) dialog.DialogResult = DialogResult.Cancel;
+            }
             catch (Exception error) { failure = error; dialog.DialogResult = DialogResult.Abort; }
         }));
         var result = dialog.ShowDialog();
@@ -202,8 +206,187 @@ internal static class NewSessionDialogTests
             });
             Check(result == DialogResult.Cancel, "Escape cancels");
         }
+        Targets();
+        Moves();
         Capture(captures);
         Console.WriteLine("Passed the new-session form: Rust's choices, places, models, CatBoss, first message, folder browser and draft.");
+    }
+
+    // What Rust reports about the chosen target: its places, model levels and translation.
+    static void Targets()
+    {
+        var sent = new List<Intent>();
+        var form = Form();
+        form.PlaceKind = "project";
+        form.PlacesLoading = true;
+        form.Places.Clear();
+        form.Efforts.Add(["low", "high"]);
+        form.ModelChoices.Add(new CreationModel { Name = "fixture-large", Efforts = { "high", "max" } });
+        form.ModelChoices.Add(new CreationModel { Name = "fixture-fast" });
+        form.AutoTranslation = new() { Available = true, Enabled = true };
+        var draft = new NativeCreate { DeviceId = "fixture-w", Provider = "codex-cli", Directory = @"C:\work\example",
+                                       Model = "fixture-large", Effort = "max", AutoTranslation = false };
+        using (var dialog = new NewSessionDialog(form, draft, sent.Add) { Opacity = 0 })
+        {
+            var places = Field<ListView>(dialog, "Places");
+            var notice = Field<Label>(dialog, "PlacesNotice");
+            var refresh = Field<Button>(dialog, "RefreshPlaces");
+            var search = Field<TextBox>(dialog, "SearchPlaces");
+            var directory = Field<TextBox>(dialog, "Directory");
+            var model = Field<TextBox>(dialog, "Model");
+            var effort = Field<ComboBox>(dialog, "Effort");
+            var translate = Field<CheckBox>(dialog, "AutoTranslate");
+            var create = Field<Button>(dialog, "Create");
+            string[] Levels() => effort.Items.Cast<object>().Select(item => item.ToString()!).ToArray();
+            Modal(dialog, () =>
+            {
+                Check(effort.Visible && effort.Text == "max" && Levels().SequenceEqual(["Provider default", "high", "max"]),
+                      "a refused request keeps its level among the model's own");
+                Check(translate.Visible && translate.Enabled && !translate.Checked, "a refused request keeps its translation choice");
+                Check(places.AccessibleName == "Codex projects" && notice.Text == "Loading locations…" && !refresh.Enabled && !places.Visible,
+                      "locations are loading");
+
+                var ready = form.Clone();
+                ready.PlacesLoading = false;
+                ready.PlacesError = "Synthetic failure";
+                dialog.Display(ready);
+                Check(notice.Visible && notice.Text == "Synthetic failure" && refresh.Enabled, "Rust's reason and a retry");
+                ready.PlacesError = "";
+                dialog.Display(ready);
+                Check(notice.Text == "No saved locations for this provider" && !search.Visible, "an empty answer says so");
+                for (int i = 0; i < 6; i++)
+                    ready.Places.Add(new NewSessionPlace { Kind = "project", Name = "sample-" + i, Path = @"C:\work\sample-" + i });
+                dialog.Display(ready);
+                Check(search.Visible && places.Items.Count == 6 && !notice.Visible, "many locations can be searched");
+                search.Text = "SAMPLE-4";
+                Check(places.Items.Count == 1 && (string)places.Items[0].Tag! == @"C:\work\sample-4", "search by name or path");
+                dialog.Display(ready.Clone());
+                Check(places.Items.Count == 1, "a refresh keeps the search");
+                search.Text = "nothing";
+                Check(!places.Visible && notice.Text == "No matches" && search.Visible, "no match");
+                search.Text = "";
+                directory.Text = @"C:\work\sample-2";
+                Check(places.SelectedItems.Count == 1, "a typed location is marked");
+                int before = sent.Count;
+                refresh.PerformClick();
+                Check(sent.Count == before + 1 && sent[^1].NewSessionSelect is { DeviceId: "fixture-w", Provider: "codex-cli" } &&
+                      directory.Text == "", "refresh asks for the same target and drops the old location");
+                directory.Text = @"C:\work\typed";
+                refresh.PerformClick();
+                Check(directory.Text == @"C:\work\typed", "refresh keeps a typed folder");
+
+                model.Text = "";
+                Check(effort.Text == "Provider default" && Levels().SequenceEqual(["Provider default", "low", "high"]),
+                      "another model drops the level and shows its own");
+                effort.SelectedIndex = 1;
+                dialog.Display(ready.Clone());
+                Check(effort.Text == "low", "a refresh keeps the chosen level");
+                model.Text = "fixture-fast";
+                Check(!effort.Enabled && effort.Text == "Provider default", "a model without levels offers none");
+                model.Text = "fixture-large";
+                effort.SelectedIndex = 1;
+
+                ready.AutoTranslation = new() { Busy = true };
+                dialog.Display(ready);
+                Check(!translate.Enabled && !create.Enabled, "creation waits for the host's translation answer");
+                ready.AutoTranslation = new();
+                dialog.Display(ready);
+                Check(!translate.Enabled && !translate.Checked && create.Enabled, "no translator on the host");
+                ready.AutoTranslation = new() { Available = true, Enabled = true };
+                dialog.Display(ready);
+                Check(!translate.Checked, "the person's choice outlives a lookup");
+
+                var orca = ready.Clone();
+                orca.SelectsOrcaAgent = true;
+                orca.AutoTranslation = null;
+                dialog.Display(orca);
+                Check(model.AccessibleName == "Orca Agent" && model.PlaceholderText == "Orca Agent ID" && !translate.Visible,
+                      "Orca names an agent in place of a model");
+                dialog.Display(ready);
+                create.PerformClick();
+            });
+            Check(sent[^1].NewSessionCreate is { Effort: "high", Model: "fixture-large", HasAutoTranslation: true, AutoTranslation: false },
+                  "the level and the translation choice travel with the request");
+        }
+
+        sent.Clear();
+        form = Form();
+        using (var dialog = new NewSessionDialog(form, null, sent.Add) { Opacity = 0 })
+        {
+            Modal(dialog, () =>
+            {
+                Check(!Field<ComboBox>(dialog, "Effort").Visible && !Field<CheckBox>(dialog, "AutoTranslate").Visible,
+                      "nothing is offered that Rust did not report");
+                Field<TextBox>(dialog, "Directory").Text = @"C:\work\example";
+                Field<Button>(dialog, "Create").PerformClick();
+            });
+            Check(sent[^1].NewSessionCreate is { Effort: "", HasAutoTranslation: false }, "an older host gets no new fields");
+        }
+    }
+
+    // Rust moves the form itself when a device or provider goes away, and a
+    // refused draft belongs only to the target it was written for.
+    static void Moves()
+    {
+        var sent = new List<Intent>();
+        var form = Form();
+        var mac = form.Clone();
+        mac.DeviceId = "fixture-m";
+        mac.Provider = "claude";
+        mac.PlacesLoading = true;
+        mac.Efforts.Add(["Low", "High"]);
+        using (var dialog = new NewSessionDialog(form, null, sent.Add) { Opacity = 0 })
+            Modal(dialog, () =>
+            {
+                var prompt = Field<TextBox>(dialog, "Prompt");
+                Field<TextBox>(dialog, "Directory").Text = @"C:\work\example";
+                Field<TextBox>(dialog, "Model").Text = "fixture-gateway";
+                Field<CheckBox>(dialog, "CatBoss").Checked = true;
+                prompt.Text = "Synthetic first message";
+                Field<Button>(dialog, "Browse").PerformClick();
+                dialog.Display(mac);
+                Check(Field<TextBox>(dialog, "Directory").Text == "" && Field<TextBox>(dialog, "Model").Text == "" &&
+                      !Field<CheckBox>(dialog, "CatBoss").Checked && prompt.Text == "Synthetic first message",
+                      "one device's folder and model never reach another, the message stays");
+                Check(!Field<ListBox>(dialog, "Folders").Visible && !Field<Button>(dialog, "Create").Enabled, "the folder browser closes");
+                Check(Field<Label>(dialog, "PromptHelp").Text.Contains("Test Mac"), "the help names the device");
+            });
+
+        var draft = new NativeCreate { DeviceId = "fixture-m", Provider = "claude", Directory = "/fixture",
+                                       Prompt = "Synthetic first message", Model = "fixture-model", Effort = "Max" };
+        using (var dialog = new NewSessionDialog(form, draft, sent.Add) { Opacity = 0 })
+            Modal(dialog, () =>
+            {
+                var create = Field<Button>(dialog, "Create");
+                var effort = Field<ComboBox>(dialog, "Effort");
+                Check(!create.Enabled, "nothing is created before Rust selects the draft's target");
+                dialog.Display(mac);
+                Check(Field<TextBox>(dialog, "Directory").Text == "/fixture" && Field<TextBox>(dialog, "Model").Text == "fixture-model" &&
+                      effort.Text == "Max" && create.Enabled, "the draft arrives at its target, its level kept while the app's are loading");
+                var ready = mac.Clone();
+                ready.PlacesLoading = false;
+                dialog.Display(ready);
+                Check(effort.Text == "Provider default", "a level the app does not offer is dropped");
+            });
+
+        sent.Clear();
+        draft.DeviceId = "fixture-gone";
+        using (var dialog = new NewSessionDialog(form, draft, sent.Add) { Opacity = 0 })
+            Modal(dialog, () => Check(sent.Single().NewSessionSelect is { DeviceId: "", Provider: "" } &&
+                Field<TextBox>(dialog, "Directory").Text == "" && Field<TextBox>(dialog, "Model").Text == "",
+                "a draft for a device that is gone is not restored elsewhere"));
+
+        draft.DeviceId = "fixture-m";
+        using (var dialog = new NewSessionDialog(form, draft, sent.Add) { Opacity = 0 })
+            Modal(dialog, () =>
+            {
+                var gone = form.Clone();
+                gone.Devices.RemoveAt(1);
+                dialog.Display(gone);
+                Check(Field<TextBox>(dialog, "Directory").Text == "", "the draft's device went away before it was selected");
+                Field<TextBox>(dialog, "Directory").Text = @"C:\work\example";
+                Check(Field<Button>(dialog, "Create").Enabled, "the form works for the remaining device");
+            });
     }
 
     static void Capture(string? captures)

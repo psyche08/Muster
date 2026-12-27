@@ -664,6 +664,18 @@ internal sealed class Desktop : Form
         catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this, ex.Message, L.T("chat_image_preview")); }
     }
 
+    // Adds a glossary term picked from a reply (its message id) or from the
+    // draft (no id), unless the conversation changed while the dialog was open.
+    void AdjustTerm(string message, string text)
+    {
+        if (current?.Chat is not { Session: { Id.Length: > 0 } } chat || string.IsNullOrWhiteSpace(text)) return;
+        var (device, session) = (chat.DeviceId, chat.Session.Id);
+        using var dialog = new GlossaryDialog(text, message.Length > 0);
+        if (dialog.ShowDialog(this) != DialogResult.OK || current?.Chat is not { Session: not null } now ||
+            (now.DeviceId, now.Session.Id) != (device, session)) return;
+        Send(new() { TranslationAction = dialog.Term(device, session, message) });
+    }
+
     void PasteImage()
     {
         Import(() =>
