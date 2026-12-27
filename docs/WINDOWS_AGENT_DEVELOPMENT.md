@@ -864,8 +864,11 @@ cargo test -p muster-platform --lib the_open_thread_reads_as_a_question_tree_bou
 ```
 
 A question that Codex asks without waiting for the answer
-(`request_user_input_async`) may show in the thread as text only, without
-options. The adapter then refuses the answer and presses nothing.
+(`request_user_input_async`) has its answer controls only while the turn that
+asked it runs. Afterwards ChatGPT shows it as text only, and Muster no longer
+offers an answer to it ([ADR 0006](adr/0006-accessibility-control.md) §6). To
+test one, have Codex ask it and then keep working for some minutes in the
+same turn, and answer before that turn ends.
 
 On the paired Mac or phone, with ChatGPT behind another window on the PC,
 pick an option and send the answer once. The

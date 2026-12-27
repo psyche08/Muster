@@ -193,10 +193,15 @@ pub(crate) fn input_requests(bytes: &[u8], session: &str) -> Snapshot {
         let Ok(r) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
-        // Current desktop builds retain asynchronous controls after completion.
-        // A later turn still retires previous optional questions; completion
-        // alone is neither an answer receipt nor proof of absent controls.
-        if r["type"] == "event_msg" && r["payload"]["type"] == "task_started" {
+        // The desktop app offers an asynchronous question's controls only while
+        // the turn that asked it runs (ADR 0006 §6): its end and the start of
+        // a later turn both retire the question. Neither is an answer receipt.
+        if r["type"] == "event_msg"
+            && matches!(
+                r["payload"]["type"].as_str(),
+                Some("task_started" | "task_complete" | "turn_aborted")
+            )
+        {
             retired.extend(
                 requests
                     .iter()
@@ -1027,27 +1032,56 @@ mod tests {
         assert!(done.resolved.contains("question:call"));
     }
     #[test]
-    fn completed_turn_keeps_async_card_until_the_provider_records_its_answer() {
+    fn an_ended_turn_retires_its_async_card_and_a_recorded_answer_still_resolves_it() {
         let args = serde_json::json!({"questions":[{"title":"Receipt test?","options":["Received","Not received"]}]});
         let call = serde_json::json!({"type":"response_item","payload":{"type":"function_call","name":"functions.request_user_input_async","call_id":"receipt","arguments":args.to_string()}});
         let ack = serde_json::json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"receipt","output":"{\"accepted\":true}"}});
-        let end = serde_json::json!({"type":"event_msg","payload":{"type":"task_complete"}});
-        let text = format!("{call}\n{ack}\n{end}");
-        let current = snapshot(text.as_bytes(), crate::codex::PROVIDER, "s");
-        let card = current
+        let reply = serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":format!("<send_user_message_question_reply>{}</send_user_message_question_reply>", serde_json::json!([{"questionItemId":"[\"request_user_input_async\",\"receipt\",0]","answer":"Received"}]))}]}});
+        let read = |text: String| snapshot(text.as_bytes(), crate::codex::PROVIDER, "s");
+
+        let running = format!("{call}\n{ack}");
+        let card = read(running.clone())
             .pending
-            .expect("native async card stays visible after completion");
+            .expect("the card is offered while its turn runs");
         assert!(card.optional);
         assert_eq!(card.questions[0].options[0].label, "Received");
-        assert!(!current.retired.contains("question:receipt"));
-        let reply = serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":format!("<send_user_message_question_reply>{}</send_user_message_question_reply>", serde_json::json!([{"questionItemId":"[\"request_user_input_async\",\"receipt\",0]","answer":"Received"}]))}]}});
-        let done = snapshot(
-            format!("{text}\n{reply}").as_bytes(),
-            crate::codex::PROVIDER,
-            "s",
+
+        for end in ["task_complete", "turn_aborted"] {
+            let end = serde_json::json!({"type":"event_msg","payload":{"type":end}});
+            let ended = read(format!("{running}\n{end}"));
+            assert!(ended.pending.is_none(), "{end}");
+            assert!(ended.retired.contains("question:receipt"), "{end}");
+            assert!(!ended.resolved.contains("question:receipt"), "{end}");
+            // An answer counts on either side of the turn's end.
+            for text in [
+                format!("{running}\n{reply}\n{end}"),
+                format!("{running}\n{end}\n{reply}"),
+            ] {
+                let done = read(text);
+                assert!(done.pending.is_none(), "{end}");
+                assert!(done.resolved.contains("question:receipt"), "{end}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_ended_turn_retires_neither_a_blocking_question_nor_a_later_one() {
+        let ask = |name: &str, id: &str| serde_json::json!({"type":"response_item","payload":{"type":"function_call","name":format!("functions.{name}"),"call_id":id,"arguments":fixture().to_string()}});
+        let end = serde_json::json!({"type":"event_msg","payload":{"type":"task_complete"}});
+        let start = serde_json::json!({"type":"event_msg","payload":{"type":"task_started"}});
+        let blocking = format!("{}\n{end}", ask("request_user_input", "blocking"));
+        let state = snapshot(blocking.as_bytes(), crate::codex::PROVIDER, "s");
+        assert_eq!(state.pending.unwrap().id, "question:blocking");
+
+        let text = format!(
+            "{}\n{end}\n{start}\n{}",
+            ask("request_user_input_async", "old"),
+            ask("request_user_input_async", "new")
         );
-        assert!(done.pending.is_none());
-        assert!(done.resolved.contains("question:receipt"));
+        let state = snapshot(text.as_bytes(), crate::codex::PROVIDER, "s");
+        assert!(state.retired.contains("question:old"));
+        assert!(!state.retired.contains("question:new"));
+        assert_eq!(state.pending.unwrap().id, "question:new");
     }
 
     #[test]

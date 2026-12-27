@@ -320,10 +320,12 @@ explicitly. Rejection keeps the card and the draft; an unknown outcome
 blocks resubmission until completion is observed.
 
 **Codex asynchronous questions** are optional. They start collapsed, do not
-block ordinary messages, and force no scrolling or notification. They stay
-open after their turn's `task_complete`, because the desktop keeps their
-controls; a later `task_started` retires them, and the provider's answer
-record resolves them. Retirement is not an answer receipt. An answer to one
+block ordinary messages, and force no scrolling or notification. They are
+open while the turn that asked them runs, because the desktop offers their
+controls only then. The turn's end (`task_complete`, `turn_aborted`) or a
+later `task_started` retires them, and the provider's answer record resolves
+them. Retirement is not an answer receipt: the question stays readable in
+the conversation, and an ordinary message can reply to it. An answer to one
 asynchronous question does not resolve the others in that call. Their
 prompt may be split over adjacent static text siblings in one group; the
 complete joined prompt must still match exactly.
@@ -515,9 +517,9 @@ keeps profile strings and replaces other text, and are kept as fixtures in
 - `muster-agent/tests/provider_names.rs` keeps provider names out of shared
   engine code; `muster-platform/tests/app_keys.rs` covers the key sender.
 - Question tests cover Claude completion, Codex synchronous completion,
-  partial asynchronous replies, stale ids, incomplete answers, ambiguous
-  selections, rejection and retry, duplicate submission while pending, and
-  unknown-outcome blocking.
+  asynchronous questions whose turn ended, partial asynchronous replies,
+  stale ids, incomplete answers, ambiguous selections, rejection and retry,
+  duplicate submission while pending, and unknown-outcome blocking.
 - Claude card tests cover wrap-up variants, blocking notifications, native
   form scoping, concurrent proposals, registry-only changes, expiry, partial
   JSONL writes, source truncation, plan replay and attachment provenance.

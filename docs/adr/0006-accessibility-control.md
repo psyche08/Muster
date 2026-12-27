@@ -273,11 +273,13 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   the transcript. Shared Rust owns question ids, validation, completion and
   submission state; answers are delivered only through the verified native
   form (was 0017, 0028, 0096).
-- **Codex asynchronous questions.** They stay open after `task_complete`,
-  because the desktop keeps their controls. A later `task_started` retires
+- **Codex asynchronous questions.** They are open while the turn that asked
+  them runs, because the desktop offers their controls only then. The turn's
+  end (`task_complete`, `turn_aborted`) or a later `task_started` retires
   them; a provider answer record resolves them. Retirement is never an
-  answer receipt, and an answer still needs the native form proof
-  (was 0028).
+  answer receipt, and an answer still needs the native form proof. A retired
+  question stays readable in the conversation, and the person can reply with
+  an ordinary message (was 0028, amended 2026-12-27).
 - **Editor preparation.** Shared Rust clears, refreshes, waits and writes
   once, rebinding the editor on every observation, within 2 s. An editor
   is empty when it reads empty, or shows its placeholder with a character
@@ -473,7 +475,7 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0018](archive/0018-codex-approval-conversation-scope.md) | Scope native Codex approvals to the conversation | In force: §7 |
 | [0019](archive/0019-submit-focus-sampling.md) | Sample Submit focus immediately before activation | Amended by 0020: §5 |
 | [0020](archive/0020-submit-window-focus-proof.md) | Verify Submit focus within the addressed application window | In force: §5 |
-| [0028](archive/0028-codex-async-card-completion.md) | Keep asynchronous Codex cards after turn completion | In force: §6 |
+| [0028](archive/0028-codex-async-card-completion.md) | Keep asynchronous Codex cards after turn completion | Reversed on 2026-12-27 (Amendments); the receipt and native form rules in force: §6 |
 | [0095](archive/0095-shared-ax-navigation-and-preparation.md) | Share AX navigation and reuse verified preparation | In force: §3; Claude title fallback reversed by 0099 |
 | [0096](archive/0096-question-editor-preparation.md) | Rebind and refresh question editors during preparation | In force: §6 |
 | [0098](archive/0098-focused-question-field-deletion.md) | Delete a proven question-editor selection through the application | In force: §6 |
@@ -505,6 +507,23 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 
 ## Amendments
 
+- 2026-12-27. The end of a turn retires its asynchronous Codex questions,
+  which reverses archived ADR 0028. A question whose turn had ended was still
+  offered on a client, and the answer was refused because ChatGPT showed the
+  question as text only. The desktop app for Windows (26.1218.6710.0) draws
+  "Answer question" and the reply panel only for the running turn. Of a
+  completed turn it keeps only a question whose answer was begun in the app
+  itself; that one is no longer offered on a client either. In the Codex
+  records of one PC, 30 such questions were asked and 22 answered, every
+  answer before the turn ended. When they were answered the old rule offered
+  17 of the 22, and the new one offers the same 17. ADR 0028 saw a card
+  outlive its turn on a Mac in October; the current Mac app was not checked. An app that still keeps such a card
+  loses only the remote answer to it, and an ordinary message remains.
+  Sending an ordinary message in the reply format instead was rejected
+  again: it bypasses the native form proof. CLI sessions that Muster runs
+  keep such a question open, because there the next message is the answer
+  ([ADR 0008](0008-native-cli-sessions.md)). Verified by the `questions.rs`
+  unit tests; no answer was pressed on a device.
 - 2026-12-27. The Codex adapter also works in a covered window, and what a UI
   Automation action does to the foreground and to the last input is recorded
   (§10). Traced on a PC with a hook that reported injected keys only;

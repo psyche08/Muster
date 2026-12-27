@@ -496,9 +496,10 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
   taken back in each of these cases and from a minimized window, with the
   keyboard and the window order as before. One approved prompt was sent from
   behind another window; Codex recorded it within 5 s. An answer to a
-  question card is not verified on a device: this ChatGPT build showed the
-  question of `request_user_input_async` as text without options, and the
-  adapter refused it with nothing pressed. The press that a card uses did
+  question card is not verified on a device: ChatGPT showed the question of
+  `request_user_input_async` as text without options, because its turn had
+  ended ([ADR 0006](0006-accessibility-control.md) §6), and the adapter
+  refused it with nothing pressed. The press that a card uses did
   reach a button of the covered page. A display that is off, and the real
   foreground lock timeout instead of the call that locks it, are not tested.
 
