@@ -59,7 +59,11 @@ internal static class Program
         DesktopChatSidebarTests.Run(captures);
         DevicePickerTests.Run();
         NewSessionDialogTests.Run(captures);
-        VoiceInputDialogTests.Run();
+        VoiceInputDialogTests.Run(captures);
+        WorkDisplaySettingsTests.Run();
+        LlmApiDialogTests.Run(captures);
+        ReportDialogTests.Run(captures);
+        SharingDialogTests.Run(captures);
         GlossaryDialogTests.Run();
         const string host = "fixture-m";
         var row = new AgentCatalogRow {

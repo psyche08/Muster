@@ -14,9 +14,8 @@ internal sealed class Desktop : Form
         public override string ToString() => Label;
     }
     readonly FlowLayoutPanel nav = Bar(), actions = Bar();
-    enum SettingsGroup { Members, Sharing, Network, Device, Updates }
-    readonly ListBox settingsGroups = new() { Name = "SettingsGroups", AccessibleName = L.T("settings_categories"),
-        Dock = DockStyle.Left, Width = 160, IntegralHeight = false, Visible = false };
+    readonly SettingsGroups settingsGroups = new() { Visible = false };
+    readonly WorkDisplaySettings workDisplay = new();
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
         Text = L.T("settings_require_locked_use_auth"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
@@ -60,6 +59,8 @@ internal sealed class Desktop : Form
     RunHistoryDialog? runHistory;
     ChatOptionsDialog? chatOptions;
     VoiceInputDialog? voiceSetup;
+    LlmApiDialog? llmApi;
+    ReportDialog? report;
     readonly BrowserPanel browserPanel = new() { Dock = DockStyle.Fill, Visible = false };
     readonly InvitePanel invitePanel;
     readonly TerminalGrid terminal = new() { Dock = DockStyle.Fill, Visible = false };
@@ -179,9 +180,7 @@ internal sealed class Desktop : Form
         chatWelcome.NewChat += () => Send(new() { DesktopChatOpen = new() { Chat = "" } });
         workspace.Controls.Add(detail);
         workspace.Controls.Add(settingsGroups);
-        settingsGroups.Items.AddRange([L.T("settings_group_members"), L.T("settings_group_sharing"), L.T("common_network"), L.T("settings_group_device"), L.T("settings_group_updates")]);
-        settingsGroups.SelectedIndex = (int)SettingsGroup.Members;
-        settingsGroups.SelectedIndexChanged += (_, _) => { if (current?.Screen == Page.Settings) Render(current); };
+        settingsGroups.Chosen += () => { if (current?.Screen == Page.Settings) Render(current); };
         workspace.Controls.Add(chatSidebar);
         workspace.Controls.Add(agentSidebar);
         workspace.Resize += (_, _) =>
@@ -245,6 +244,7 @@ internal sealed class Desktop : Form
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
         detail.Controls.Add(automaticUpdates);
+        detail.Controls.Add(workDisplay);
         detail.Controls.Add(header);
         Controls.Add(workspace);
         toolbar.MinimumSize = new Size(0, LogicalToDeviceUnits(52));
@@ -274,13 +274,14 @@ internal sealed class Desktop : Form
         agentSidebar.ConfirmEndProcess += key => ConfirmEndProcess(key, fromChat: false);
         queue.Intent += Send;
         lockedUse.Intent += Send;
+        workDisplay.Intent += Send;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
         terminal.Intent += core.Send;
         terminalDirectory.Intent += Send;
         terminalDirectory.Sharing += () =>
         {
-            settingsGroups.SelectedIndex = (int)SettingsGroup.Sharing;
+            settingsGroups.Choose(SettingsGroup.Sharing);
             Go(Page.Settings);
         };
         conversationTerminal.Intent += core.Send;
@@ -292,7 +293,7 @@ internal sealed class Desktop : Form
         back.Visible = false;
         void Network()
         {
-            settingsGroups.SelectedIndex = (int)SettingsGroup.Members;
+            settingsGroups.Choose(SettingsGroup.Members);
             if (current?.Screen == Page.Settings)
                 FocusNetworkList();
             else
@@ -676,6 +677,37 @@ internal sealed class Desktop : Form
         Send(new() { TranslationAction = dialog.Term(device, session, message) });
     }
 
+    void EditLlmApi()
+    {
+        using var dialog = new LlmApiDialog(current?.Gateway, current?.AxAgent?.Supported == true, Send);
+        llmApi = dialog;
+        try { dialog.ShowDialog(this); }
+        finally { llmApi = null; }
+    }
+
+    // The composer's microphone opens the same dialog until voice input is ready.
+    void EditVoiceInput()
+    {
+        using var dialog = new VoiceInputDialog(current?.VoiceInput, Send, closesWhenReady: false);
+        voiceSetup = dialog;
+        try { dialog.ShowDialog(this); }
+        finally { voiceSetup = null; }
+    }
+
+    // Rust holds the open report (ADR 0022); closing the dialog drops it.
+    void ReportProblem()
+    {
+        using var dialog = new ReportDialog(null, Send);
+        report = dialog;
+        Send(new() { Report = new() { Kind = ReportAction.Types.Kind.Open } });
+        try { dialog.ShowDialog(this); }
+        finally
+        {
+            report = null;
+            Send(new() { Report = new() { Kind = ReportAction.Types.Kind.Close } });
+        }
+    }
+
     void PasteImage()
     {
         Import(() =>
@@ -841,12 +873,15 @@ internal sealed class Desktop : Form
         multicaTab.Visible = v.MulticaWorkspace?.Visible == true;
         back.Visible = v.CanGoBack && !(split && page == Page.Chat);
         settingsGroups.Visible = page == Page.Settings;
-        var group = (SettingsGroup)settingsGroups.SelectedIndex;
+        settingsGroups.Display(v);
+        var group = settingsGroups.Current;
         requireLockedUseAuth.Visible = page == Page.Settings && group == SettingsGroup.Device;
         requireLockedUseAuth.Checked = v.RequireLockedUseAuth;
         var update = v.DesktopUpdate;
         automaticUpdates.Visible = page == Page.Settings && group == SettingsGroup.Updates && update is { Supported: true };
         automaticUpdates.Checked = update?.Automatic == true;
+        workDisplay.Visible = page == Page.Settings && group == SettingsGroup.Appearance && v.WorkDisplay != null;
+        if (v.WorkDisplay != null) workDisplay.Display(v.WorkDisplay);
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);
@@ -864,10 +899,12 @@ internal sealed class Desktop : Form
             ? string.Join("  ·  ", new[] { AgentSidebar.ActivityLabel(sessionInfo.State),
                 v.Chat.ProviderLabel, sessionInfo.DeviceName }.Where(s => s.Length > 0)) : "";
         sessionContext.Visible = sessionContext.Text.Length > 0;
-        output.WordWrap = page == Page.Chat;
+        output.WordWrap = page is Page.Chat or Page.Settings;
         runHistory?.Display(page == Page.Chat ? v.Chat : null);
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
         voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true);
+        llmApi?.Display(v.Gateway);
+        report?.Display(v.Report);
         title.Text = page switch
         {
             Page.Home or Page.Onboarding => v.Network?.Name is { Length: > 0 } n ? n : L.T("network_default_name"),
@@ -1048,6 +1085,15 @@ internal sealed class Desktop : Form
                 Field(L.T("settings_desktop_version"), Reported(desktopVersion));
                 Field(L.T("settings_node_version"), Reported(v.Self?.Version));
                 Field(L.T("settings_node_commit"), Reported(v.Self?.Commit));
+                lines.Add("\r\n" + L.T("report_settings_note"));
+                if (v.VoiceInput?.Supported == true) AddAction(L.T("voice_title"), EditVoiceInput);
+                AddAction(L.T("report_open"), ReportProblem);
+            }
+            if (page == Page.Settings && group == SettingsGroup.Appearance) lines.Add(L.T("work_display_note"));
+            if (page == Page.Settings && group == SettingsGroup.LlmApi && v.Gateway is {} gateway)
+            {
+                lines.AddRange(LlmApiDialog.Describe(gateway, v.AxAgent?.Supported == true));
+                AddAction(L.T("llm_edit"), EditLlmApi);
             }
             if (page == Page.Settings && group == SettingsGroup.Updates)
             {
@@ -1144,6 +1190,8 @@ internal sealed class Desktop : Form
             }
             if (page == Page.Settings && group == SettingsGroup.Sharing && v.Policy is {} policy)
             {
+                // The agents and desktop apps Rust offers, by scope and by bundle identifier.
+                AgentControlChoice[] agentChoices = [.. v.ApplicationAccess?.Agents ?? []];
                 if (v.Network is {} network && network.AccessMode.Length > 0)
                 {
                     void EditService(string name, string wholeScope, string placeholder,
@@ -1151,14 +1199,16 @@ internal sealed class Desktop : Form
                                      Action<Muster.V1.ServiceGrants, Muster.V1.GrantSet?> write)
                     {
                         var original = read(policy.ServiceGrants ?? new());
-                        string summary = L.T("sharing_existing_policy");
+                        bool agents = wholeScope == "agents";
+                        string summary = agents ? L.T("sharing_member_permissions") : L.T("sharing_existing_policy");
                         if (original?.AllDevices == true) summary = L.T("sharing_all_paired_devices");
                         else if (original != null)
                         {
                             var assignments = original.Rules
                                 .Where(rule => placeholder.Length > 0 || rule.Scope == wholeScope)
                                 .Select(rule => (
-                                    Selector: rule.Scope == wholeScope ? L.T("sharing_selector_all") : rule.Scope,
+                                    Selector: rule.Scope == wholeScope ? L.T("sharing_selector_all")
+                                        : agentChoices.FirstOrDefault(choice => agents && choice.Scope == rule.Scope)?.Label ?? rule.Scope,
                                     Devices: network.Members.Where(member => rule.DeviceIds.Contains(member.DeviceId))
                                         .Select(member => member.Name).ToArray()))
                                 .Where(rule => rule.Devices.Length > 0)
@@ -1171,7 +1221,8 @@ internal sealed class Desktop : Form
                         AddAction(rulesTitle, () =>
                         {
                             using var dialog = new ServiceGrantsDialog(rulesTitle, wholeScope, placeholder,
-                                network.Members.Where(member => !member.IsSelf && (wholeScope != "desktop.mouse" || member.Kind is "desktop" or "phone")), original);
+                                network.Members.Where(member => !member.IsSelf && (wholeScope != "desktop.mouse" || member.Kind is "desktop" or "phone")), original,
+                                agents ? agentChoices : null);
                             if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                                 current.Policy is not {} latest) return;
                             if (!Equals(original, read(latest.ServiceGrants ?? new())))
@@ -1229,11 +1280,12 @@ internal sealed class Desktop : Form
                 }
                 lines.Add(L.F("sharing_scheduler_tasks", OnOff(policy.OfferTasks)));
                 lines.Add(L.F("sharing_locked_control", OnOff(policy.AllowLockedControl)));
-                lines.Add(L.F("sharing_allowed_apps", policy.AxAllowlist.Count > 0 ? string.Join(", ", policy.AxAllowlist) : L.T("common_none")));
+                lines.Add(L.F("sharing_allowed_apps", policy.AxAllowlist.Count > 0 ? string.Join(", ", policy.AxAllowlist.Select(id =>
+                    agentChoices.FirstOrDefault(choice => choice.BundleId == id)?.Label ?? id)) : L.T("common_none")));
                 lines.Add(L.F("sharing_web_origin", policy.WebWindow?.Origin ?? L.T("common_off")));
                 AddAction(L.T("sharing_edit_permissions"), () =>
                 {
-                    using var dialog = new SharingDialog(policy, v.Network?.AccessMode == "basic");
+                    using var dialog = new SharingDialog(policy, v.Network?.AccessMode == "basic", agentChoices);
                     if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                         current.Policy is not {} latest) return;
                     if (!policy.Equals(latest) || current.Network?.AccessMode != v.Network?.AccessMode)

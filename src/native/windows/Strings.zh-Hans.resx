@@ -845,6 +845,99 @@
   <data name="language_system" xml:space="preserve">
     <value>跟随系统</value>
   </data>
+  <data name="llm_ax_header" xml:space="preserve">
+    <value>AX 使用 x-api-key 请求头</value>
+  </data>
+  <data name="llm_ax_note" xml:space="preserve">
+    <value>AX 会发送应用内容。</value>
+  </data>
+  <data name="llm_changed_elsewhere" xml:space="preserve">
+    <value>这些设置已在别处更改。重新载入会显示当前设置，并放弃你在这里的修改。</value>
+  </data>
+  <data name="llm_clear_all" xml:space="preserve">
+    <value>全部清除</value>
+  </data>
+  <data name="llm_clear_confirm" xml:space="preserve">
+    <value>移除所有网关、密钥及术语？</value>
+  </data>
+  <data name="llm_default" xml:space="preserve">
+    <value>默认</value>
+  </data>
+  <data name="llm_edit" xml:space="preserve">
+    <value>编辑 LLM API 设置</value>
+  </data>
+  <data name="llm_gateway_add" xml:space="preserve">
+    <value>添加网关</value>
+  </data>
+  <data name="llm_gateway_name" xml:space="preserve">
+    <value>网关名称</value>
+  </data>
+  <data name="llm_gateway_remove" xml:space="preserve">
+    <value>移除网关</value>
+  </data>
+  <data name="llm_gateway_removed" xml:space="preserve">
+    <value>{0}（已移除）</value>
+  </data>
+  <data name="llm_gateway_unnamed" xml:space="preserve">
+    <value>未命名网关</value>
+  </data>
+  <data name="llm_gateways" xml:space="preserve">
+    <value>API 网关</value>
+  </data>
+  <data name="llm_glossary" xml:space="preserve">
+    <value>翻译术语表</value>
+  </data>
+  <data name="llm_glossary_count" xml:space="preserve">
+    <value>术语数量：{0}</value>
+  </data>
+  <data name="llm_glossary_hint" xml:space="preserve">
+    <value>每行填写一条：中文 = 英文</value>
+  </data>
+  <data name="llm_key_keep" xml:space="preserve">
+    <value>留空保留原密钥</value>
+  </data>
+  <data name="llm_key_retype" xml:space="preserve">
+    <value>Muster 不会保留已输入的 API 密钥。保存前请重新输入。</value>
+  </data>
+  <data name="llm_loading" xml:space="preserve">
+    <value>正在读取设置…</value>
+  </data>
+  <data name="llm_not_read" xml:space="preserve">
+    <value>尚未读取设置。</value>
+  </data>
+  <data name="llm_reload" xml:space="preserve">
+    <value>重新载入</value>
+  </data>
+  <data name="llm_saved" xml:space="preserve">
+    <value>已保存</value>
+  </data>
+  <data name="llm_service_asr" xml:space="preserve">
+    <value>语音识别（ASR）</value>
+  </data>
+  <data name="llm_service_ax" xml:space="preserve">
+    <value>AX agent（辅助功能）</value>
+  </data>
+  <data name="llm_service_gateway" xml:space="preserve">
+    <value>{0}：网关</value>
+  </data>
+  <data name="llm_service_model" xml:space="preserve">
+    <value>{0}：模型</value>
+  </data>
+  <data name="llm_service_translation" xml:space="preserve">
+    <value>翻译 Agent</value>
+  </data>
+  <data name="llm_service_tts" xml:space="preserve">
+    <value>语音合成（TTS）</value>
+  </data>
+  <data name="llm_services" xml:space="preserve">
+    <value>服务与模型</value>
+  </data>
+  <data name="llm_services_note" xml:space="preserve">
+    <value>为每项服务选择网关和模型。移除网关前，请先将使用它的服务切回默认设置。翻译网关会收到中文草稿、Codex 和 Claude 的近期回复、近期翻译记录和术语表。中文草稿译为英文，回复译为中文。ASR 会发送录音，TTS 会发送选定文本。</value>
+  </data>
+  <data name="llm_voice_id" xml:space="preserve">
+    <value>音色 ID</value>
+  </data>
   <data name="locked_use" xml:space="preserve">
     <value>锁屏操作</value>
   </data>
@@ -1266,6 +1359,72 @@
     <value>{0} 正在使用这个桌面。要断开它并连接这台设备吗？</value>
     <comment>{0} names the device in control</comment>
   </data>
+  <data name="report_description" xml:space="preserve">
+    <value>出了什么问题</value>
+  </data>
+  <data name="report_description_hint" xml:space="preserve">
+    <value>操作步骤、预期结果、实际结果</value>
+  </data>
+  <data name="report_excerpt" xml:space="preserve">
+    <value>所选文件的开头</value>
+  </data>
+  <data name="report_filed" xml:space="preserve">
+    <value>报告已提交</value>
+  </data>
+  <data name="report_filed_note" xml:space="preserve">
+    <value>该 issue 位于你的私有报告仓库中。</value>
+  </data>
+  <data name="report_files" xml:space="preserve">
+    <value>要发布的文件</value>
+  </data>
+  <data name="report_issue_title" xml:space="preserve">
+    <value>问题标题</value>
+  </data>
+  <data name="report_logs" xml:space="preserve">
+    <value>附带本设备的日志</value>
+  </data>
+  <data name="report_logs_note" xml:space="preserve">
+    <value>设备会读取每个 Muster 日志的最后 1 MB 以及所选会话，并在这里显示任何内容之前先完成脱敏。</value>
+  </data>
+  <data name="report_no_devices" xml:space="preserve">
+    <value>这里还没有设备能接收问题报告。</value>
+  </data>
+  <data name="report_no_sessions" xml:space="preserve">
+    <value>尚未加载这台设备的会话。请在 Agent 页面打开该设备以列出会话。</value>
+  </data>
+  <data name="report_open" xml:space="preserve">
+    <value>报告问题…</value>
+  </data>
+  <data name="report_prepare" xml:space="preserve">
+    <value>准备</value>
+  </data>
+  <data name="report_publish" xml:space="preserve">
+    <value>发布</value>
+  </data>
+  <data name="report_review_note" xml:space="preserve">
+    <value>发布会用这些文件在你的私有报告仓库中创建 issue。脱敏会移除密钥、token、电子邮件地址、你的个人文件夹和设备名称，但不会移除你写的所有内容：请先阅读这些文件。</value>
+  </data>
+  <data name="report_sessions" xml:space="preserve">
+    <value>出现问题的会话</value>
+  </data>
+  <data name="report_sessions_note" xml:space="preserve">
+    <value>最多 8 个。每个都会以文本形式附上：消息、工具调用和结果，均经过缩短。</value>
+  </data>
+  <data name="report_settings_note" xml:space="preserve">
+    <value>“报告问题”会将一台设备的日志和你选择的会话在该设备上脱敏后，作为 issue 发布到你的私有报告仓库。你会先审阅每个文件。</value>
+  </data>
+  <data name="report_start_over" xml:space="preserve">
+    <value>重新开始</value>
+  </data>
+  <data name="report_title" xml:space="preserve">
+    <value>报告问题</value>
+  </data>
+  <data name="report_untitled" xml:space="preserve">
+    <value>未命名会话</value>
+  </data>
+  <data name="report_working" xml:space="preserve">
+    <value>正在准备或发布报告…</value>
+  </data>
   <data name="run_command" xml:space="preserve">
     <value>命令</value>
   </data>
@@ -1352,6 +1511,9 @@
   <data name="settings_desktop_version" xml:space="preserve">
     <value>桌面版本</value>
   </data>
+  <data name="settings_group_appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
   <data name="settings_group_device" xml:space="preserve">
     <value>这台设备</value>
   </data>
@@ -1418,6 +1580,15 @@
     <value>Agent 访问：{0}</value>
     <comment>{0} is On or Off</comment>
   </data>
+  <data name="sharing_agent_control" xml:space="preserve">
+    <value>桌面 Agent 控制权限</value>
+  </data>
+  <data name="sharing_agent_control_hint" xml:space="preserve">
+    <value>共享 agent 会话时，已授权的设备可控制选中的应用。要按设备分配各个 Agent（含 CLI 会话）的权限，请使用 Agent 访问规则。</value>
+  </data>
+  <data name="sharing_all_agents" xml:space="preserve">
+    <value>全部 Agent</value>
+  </data>
   <data name="sharing_all_paired_desktops" xml:space="preserve">
     <value>所有已配对的桌面</value>
   </data>
@@ -1435,10 +1606,10 @@
     <comment>{0} lists application identifiers</comment>
   </data>
   <data name="sharing_app_identifiers" xml:space="preserve">
-    <value>允许的应用标识</value>
+    <value>其他应用标识符</value>
   </data>
   <data name="sharing_app_identifiers_hint" xml:space="preserve">
-    <value>允许的应用标识，每行一个</value>
+    <value>其他应用标识符，每行一个</value>
   </data>
   <data name="sharing_assigned_devices" xml:space="preserve">
     <value>已分配的设备</value>
@@ -1471,6 +1642,9 @@
   <data name="sharing_locked_control" xml:space="preserve">
     <value>锁屏控制：{0}</value>
     <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_member_permissions" xml:space="preserve">
+    <value>成员权限</value>
   </data>
   <data name="sharing_network_offer" xml:space="preserve">
     <value>提供网络服务：{0}</value>
@@ -1799,6 +1973,9 @@
   <data name="voice_api_url" xml:space="preserve">
     <value>API 地址</value>
   </data>
+  <data name="voice_asr_override" xml:space="preserve">
+    <value>在“设置 → LLM API”中选择 ASR 网关后，录音将交由该网关识别。连接测试只检查这里的服务。</value>
+  </data>
   <data name="voice_delete_key" xml:space="preserve">
     <value>删除 API 密钥</value>
   </data>
@@ -1848,6 +2025,42 @@
   </data>
   <data name="welcome_your_chats" xml:space="preserve">
     <value>你的对话</value>
+  </data>
+  <data name="work_display_changes_checks" xml:space="preserve">
+    <value>变更与验证</value>
+  </data>
+  <data name="work_display_collapse" xml:space="preserve">
+    <value>折叠命令</value>
+  </data>
+  <data name="work_display_final" xml:space="preserve">
+    <value>只保留最终输出</value>
+  </data>
+  <data name="work_display_issue_history" xml:space="preserve">
+    <value>异常回顾</value>
+  </data>
+  <data name="work_display_issues" xml:space="preserve">
+    <value>只看异常</value>
+  </data>
+  <data name="work_display_latest_step" xml:space="preserve">
+    <value>只看最新一步</value>
+  </data>
+  <data name="work_display_note" xml:space="preserve">
+    <value>“进行中”用于正在运行的回合，“已完成”用于结束后的回合。两者只改变这台电脑上会话的显示方式，不会删除会话中的任何内容。</value>
+  </data>
+  <data name="work_display_one_line" xml:space="preserve">
+    <value>一行摘要</value>
+  </data>
+  <data name="work_display_show_all" xml:space="preserve">
+    <value>全部展示</value>
+  </data>
+  <data name="work_display_step_list" xml:space="preserve">
+    <value>步骤清单</value>
+  </data>
+  <data name="work_display_worked" xml:space="preserve">
+    <value>已完成（Worked）</value>
+  </data>
+  <data name="work_display_working" xml:space="preserve">
+    <value>进行中（Working）</value>
   </data>
   <data name="worktree_changed_files" xml:space="preserve">
     <value>{0} 个已更改的文件</value>
