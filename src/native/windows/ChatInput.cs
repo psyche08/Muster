@@ -79,8 +79,9 @@ internal class ChatInput : TextBox
     {
         var draft = chat?.Draft;
         CanSubmit = chat is { Draft: not null, Sending: false, Completing: false, HandoffBusy: false, ComposerDisabledReason.Length: 0 };
-        // Text typed during a handoff would keep the received draft out of the editor.
-        ReadOnly = chat?.HandoffBusy == true;
+        // Text typed during a handoff would keep the received draft out of the editor. What is typed while
+        // a prompt is translated would not be sent with it, and would keep the sent text in the editor.
+        ReadOnly = chat is { HandoffBusy: true } or { Translating: true };
         countLimit = chat?.AttachmentCountLimit ?? 0;
         byteLimit = chat?.AttachmentBytesLimit ?? 0;
         if (key != draft?.Key)

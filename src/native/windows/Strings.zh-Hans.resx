@@ -871,7 +871,7 @@
     <value>AX 会发送应用内容。</value>
   </data>
   <data name="llm_changed_elsewhere" xml:space="preserve">
-    <value>这些设置已在别处更改。重新载入会显示当前设置，并放弃你在这里的修改。</value>
+    <value>这些设置已在别处更改。重新加载会显示当前设置，并放弃你在这里的修改。</value>
   </data>
   <data name="llm_clear_all" xml:space="preserve">
     <value>全部清除</value>
@@ -925,7 +925,7 @@
     <value>尚未读取设置。</value>
   </data>
   <data name="llm_reload" xml:space="preserve">
-    <value>重新载入</value>
+    <value>重新加载</value>
   </data>
   <data name="llm_saved" xml:space="preserve">
     <value>已保存</value>

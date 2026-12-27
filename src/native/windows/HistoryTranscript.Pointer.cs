@@ -10,6 +10,9 @@ internal sealed partial class HistoryTranscript
     // The size each picture is laid out at, in twips and beside its offset. Empty: only its caption is shown.
     readonly List<Size> drawn = [];
     Point? pressed;
+    // What the press was on. RichEdit scrolls a cut line into view on the press, and a new reply may
+    // follow before the release: neither changes what was clicked.
+    object? aimed;
     // The heading under the pointer stays put. Following the tail would carry it off the screen.
     bool toggling;
     public event Action<TranscriptToggle>? Toggle;
@@ -45,7 +48,7 @@ internal sealed partial class HistoryTranscript
     bool IsPicture(int index) => offsets.BinarySearch(index) is >= 0 and var picture && !drawn[picture].IsEmpty;
 
     // Clicking a picture can select it, which is not a selection the reader made.
-    bool NothingSelected => SelectionLength == 0 || SelectionLength == 1 && IsPicture(SelectionStart);
+    internal bool NothingSelected => SelectionLength == 0 || SelectionLength == 1 && IsPicture(SelectionStart);
 
     // What a character belongs to: a picture, a line that opens or closes something, or nothing.
     object? TargetAt(int index) => IsPicture(index) ? images[offsets.BinarySearch(index)]
@@ -77,15 +80,18 @@ internal sealed partial class HistoryTranscript
         const int ButtonDown = 0x0201, DoubleClick = 0x0203, ShiftOrControl = 0x0004 | 0x0008;
         if (m.Msg == ButtonDown) pressed = (m.WParam & ShiftOrControl) == 0 && NothingSelected ? PointIn(m.LParam) : null;
         else if (m.Msg == DoubleClick) pressed = null;
+        else return;
+        aimed = pressed is {} at ? TargetAt(at) : null;
     }
 
     void Release(nint lParam)
     {
-        var (down, up) = (pressed, PointIn(lParam));
+        var (down, up, target) = (pressed, PointIn(lParam), aimed);
         pressed = null;
+        aimed = null;
         if (down is not {} start || !NothingSelected || Math.Abs(up.X - start.X) > SystemInformation.DragSize.Width ||
             Math.Abs(up.Y - start.Y) > SystemInformation.DragSize.Height) return;
-        if (TargetAt(up) is {} target) Activate(target);
+        if (target != null) Activate(target);
     }
 
     void Activate(object target)

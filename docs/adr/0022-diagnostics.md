@@ -351,7 +351,9 @@ entry here: what changed, why, and how it was verified.
 - 2026-12-27: §3 keeps the client rows on Windows, which answered the
   effect as unavailable and lost them. Verified with
   `DesktopDiagnosticsTests` (bounds, order, a torn line, an unusable
-  folder) and by a run against the isolated development daemon.
+  folder) and by a run against the isolated development daemon. §7: a
+  client numbers its report requests across reports, so a late answer to a
+  cancelled one no longer replaces the files under review.
 - 2026-12-18: `musterd.log` and `l4forwarder.log` are rotated like
   `app.log`. They had been appended without a bound; one desktop's
   `musterd.log` had reached 70 MB in three weeks. The rotation moved from

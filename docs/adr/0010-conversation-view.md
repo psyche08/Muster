@@ -231,8 +231,10 @@ sealed file on Windows ([ADR 0019](0019-windows-app.md) §8). Only the local
 editor sees nonsecret settings. Changing the root requires a new key. HTTPS
 or loopback only, no redirects; certificates are checked against the
 system's own trust. A record that cannot be read stops the services and
-every save until the owner clears it. After a refused save the editor reads
-the settings once more, so an older revision cannot block every later save.
+every save until the owner clears it. After a refused save the Windows
+editor reads the settings once more, so an older revision cannot block every
+later save; it keeps an edited draft and asks for a reload. The Apple form
+would replace the edits, so it reads them when it is opened again.
 Only a Mac runs the AX agent, so the AX route does nothing on Windows.
 AX uses the host's separate admission and proxy rules ([ADR 0024](0024-add-ons.md)).
 
@@ -510,8 +512,10 @@ is a miss. A hit returns text only and confers no delivery authority.
 
 - 2026-12-27. Bring the gateways, translation and voice input to Windows
   (§5a, §5b, §6). A PC could neither keep a key nor ask a host for its
-  routes. Read the settings again after a refused save, and let drafts reach
-  a host from before the gateways. Verify the key store, damaged records and
+  routes. Read the settings again after a refused save there, let drafts reach
+  a host from before the gateways, and keep a prompt that is being translated
+  when another app comes to the front. A recording names its conversation, so
+  Rust drops one that ends after another was opened. Verify the key store, damaged records and
   stale revisions with the `llm::`, `voice::` and `secret::` tests, and
   viewer behavior with the app-core `translation::` tests. A real gateway,
   a real recording and an installed PC remain open.

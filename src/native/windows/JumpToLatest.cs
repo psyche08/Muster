@@ -79,6 +79,18 @@ internal sealed class JumpToLatest : Button
         UpdateAvailability();
     }
 
+    /// <summary>What a click does, for a conversation on screen, without taking the focus.</summary>
+    public void ToLatest()
+    {
+        ScrollToEnd();
+        if (hasNewer && !loading)
+        {
+            waitingForLatest = true;
+            Intent?.Invoke(new Intent { AgentLoadEarlier = new() { Latest = true } });
+        }
+        UpdateAvailability();
+    }
+
     void ScrollToEnd()
     {
         if (reader is { IsHandleCreated: true })

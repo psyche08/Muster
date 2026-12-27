@@ -16,7 +16,8 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
     List<TranscriptStyle> styles = [];
     HashSet<int> speakers = [];
     public List<BlockOffset> BlockOffsets { get; private set; } = [];
-    bool latestPage;
+    // `holding`: the steps of a group the reader just opened are on their way or have come.
+    bool latestPage, holding;
     List<TranscriptLink> links = [];
     readonly List<TranscriptLink> nativeLinks = [];
     public event Action<string>? ActivateLink;
@@ -71,9 +72,10 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
 
     public void Display((string Device, string Session)? origin, List<string> text, List<TranscriptPicture> pictures,
         List<TranscriptBlock>? projected = null, bool latest = false, List<TranscriptLink>? projectedLinks = null, HashSet<int>? speakerLines = null,
-        List<TranscriptStyle>? projectedStyles = null, List<TranscriptToggle>? projectedToggles = null)
+        List<TranscriptStyle>? projectedStyles = null, List<TranscriptToggle>? projectedToggles = null, bool hold = false)
     {
         latestPage = latest;
+        holding = hold;
         projected ??= [];
         projectedLinks ??= [];
         speakerLines ??= [];
@@ -150,7 +152,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
 
     void EditDocument(Action edit)
     {
-        var viewport = new TranscriptViewport(this, BlockOffsets);
+        var viewport = new TranscriptViewport(this, BlockOffsets, holding);
         updating = true;
         try
         {
@@ -307,7 +309,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
 
     void RenderDocument(bool preservePosition)
     {
-        var viewport = preservePosition && IsHandleCreated ? new TranscriptViewport(this, BlockOffsets) : null;
+        var viewport = preservePosition && IsHandleCreated ? new TranscriptViewport(this, BlockOffsets, toggling || holding) : null;
         offsets.Clear();
         drawn.Clear();
         prompts.Clear();
@@ -472,7 +474,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             }
             // RichEdit computes the new scroll range when redraw resumes.
             // Restore before the queued paint is processed.
-            viewport?.Restore(this, BlockOffsets, latestPage && !toggling);
+            viewport?.Restore(this, BlockOffsets, latestPage);
         }
         finally { updating = false; }
         if (prompts.Count > 0) Invalidate();

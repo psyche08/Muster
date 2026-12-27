@@ -141,8 +141,10 @@ internal sealed class ComposerVoice : TableLayoutPanel
     }
 
     /// Shows the open composer's microphone; null, or a composer that takes no text, has none.
-    /// Call it after the input shows the same draft: arriving words go into it.
-    public void Display(ChatView? chat)
+    /// Call it after the input shows the same draft: arriving words go into it. Not `shown`, on
+    /// another tab of the conversation: nobody sees a recording there, so one that runs is thrown away.
+    /// One already sent goes on, with the Send that ended it.
+    public void Display(ChatView? chat, bool shown = true)
     {
         if (chat is not { ComposerDisabledReason.Length: 0 })
         {
@@ -151,7 +153,8 @@ internal sealed class ComposerVoice : TableLayoutPanel
             Cancel();
             return;
         }
-        open = true;
+        open = shown;
+        if (!shown && (recorder.Recording || recorder.Starting)) Cancel();
         var next = (chat.DeviceId, chat.Session?.Id ?? "", chat.Draft?.Key ?? "");
         var voice = chat.Voice ?? new();
         if (scope != next)

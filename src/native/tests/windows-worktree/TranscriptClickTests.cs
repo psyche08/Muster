@@ -10,6 +10,9 @@ internal static class TranscriptClickTests
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     static extern nint Message(nint window, uint message, nint first, nint second);
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    static extern nint ScrollTo(nint window, uint message, nint unused, ref Point position);
+
     static void Check(bool valid, string reason)
     {
         if (!valid) throw new InvalidOperationException(reason);
@@ -64,7 +67,7 @@ internal static class TranscriptClickTests
         form.Show();
         var steps = new TranscriptSteps();
         var view = Sample();
-        void Show()
+        void Show(bool latest = true)
         {
             steps.Display(view);
             List<string> lines = [];
@@ -75,7 +78,7 @@ internal static class TranscriptClickTests
             List<TranscriptToggle> toggles = [];
             HashSet<int> speakers = [];
             steps.AppendTo(lines, images, blocks, links, speakers, styles, compactMessages: true, toggles: toggles);
-            reader.Display((view.DeviceId, view.Session.Id), lines, images, blocks, true, links, speakers, styles, toggles);
+            reader.Display((view.DeviceId, view.Session.Id), lines, images, blocks, latest, links, speakers, styles, toggles, steps.HoldsPlace);
         }
         void Capture(string name)
         {
@@ -99,8 +102,9 @@ internal static class TranscriptClickTests
             Mouse(0x0202, at, keys & ~1);
         }
         int toggled = 0;
+        string asked = "";
         var opened = new List<TranscriptPicture>();
-        reader.Toggle += toggle => { toggled++; steps.Toggle(toggle, _ => throw new InvalidOperationException("Unexpected request"), Show); };
+        reader.Toggle += toggle => { toggled++; steps.Toggle(toggle, intent => asked += intent.AgentLoadWork.Block + ";", () => Show(), clicked: true); };
         reader.ActivateImage += opened.Add;
 
         Show();
@@ -161,6 +165,7 @@ internal static class TranscriptClickTests
             return new(point.X + 8, point.Y + 8);
         }
         Click(Corner(2));
+        Check(reader.SelectionLength == 1 && reader.NothingSelected, "the clicked picture is not a selection that stops the clock");
         Check(opened.Single().Source is { MessageId: "p", Index: 1 } second && second.Sha256 == hash && opened[0].Bytes == red, "the second of two equal pictures");
         reader.Select(0, 0);
         Message(reader.Handle, 0x0100, 13, 0);
@@ -187,6 +192,116 @@ internal static class TranscriptClickTests
         Show();
         Check(reader.SelectedText == "Row 30" && At("第四行") > 0 &&
             Math.Abs(reader.GetPositionFromCharIndex(At("Row 30")).Y - place) <= reader.Font.Height, "a translation moved the reader");
+        Aim();
+        Loading();
+        Characters();
+        Check(asked == "group;", "only the group without steps asked for them: " + asked);
         Console.WriteLine($"Passed clicks and Enter on headings, previews and pictures, and blocks in view at {reader.DeviceDpi} DPI.");
+
+        ChatView Fresh(string id) => new() { DeviceId = "fixture-host", Session = new() { Id = id }, MessageCount = 40 };
+        static ChatBlock Unloaded(string id, string details) => new() { Id = id, Kind = "working", Title = $"Worked · {id}", Completed = true, Details = details };
+        static ChatBlock Commands(string id, int count, string output = "") => new() { Id = id, Kind = "working",
+            Title = $"Worked · {id}", Completed = true, Children = { new ChatBlock { Id = id + "-tools", Kind = "activity",
+                Title = "Tools", DefaultExpanded = true, ActivityRows = { Enumerable.Range(0, count).Select(i =>
+                    new ChatActivityRow { Id = $"{id}-{i}", Title = $"Run {id} {i}.", Status = "completed", Output = output.Length > 0 ? output : $"result {i}" }) } } } };
+        static ChatBlock Reply(string id, string text) => new() { Id = id, Kind = "message", Message = new() { Id = id, Role = "assistant", Text = text } };
+        int Y(string text) => reader.GetPositionFromCharIndex(At(text)).Y;
+
+        // What is pressed is what opens, also when the view moves before the release.
+        void Aim()
+        {
+            view = Fresh("aim");
+            view.Timeline.Add(Commands("long", 60));
+            view.Timeline[0].DefaultExpanded = true;
+            Show();
+            int pitch = Y("Run long 11.") - Y("Run long 10.");
+            foreach (int visible in new[] { pitch / 4, pitch / 2, pitch * 3 / 4 })
+            {
+                Message(reader.Handle, 0x0115, 6, 0);
+                var scroll = new Point(0, Y("Run long 40.") + visible - reader.ClientSize.Height);
+                ScrollTo(reader.Handle, 0x04DE, 0, ref scroll); // EM_SETSCROLLPOS
+                var at = On("Run long 40.");
+                at.Y = reader.ClientSize.Height - Math.Max(2, visible / 2);
+                Click(at);
+                Check(At("result 40") > 0 && At("result 41") < 0, $"a press on a row of which {visible} px show opened: " + reader.Text[Math.Max(0, At("result") - 40)..]);
+                Click(On("Run long 40."));
+                Check(At("result") < 0, "the same row closes");
+            }
+            view = Fresh("live");
+            for (int i = 0; i < 12; i++) view.Timeline.AddRange([Commands($"turn{i}", 1), Reply($"reply{i}", $"Reply {i}\n\nMore of it.")]);
+            Show();
+            TranscriptViewport.End(reader);
+            var press = On("Worked · turn11");
+            Mouse(0x0201, press);
+            view.Timeline.AddRange([Commands("turn12", 1), Reply("reply12", "Reply 12\n\nMore of it.")]);
+            Show();
+            Check(On("Worked · turn12").Y > press.Y - 2 * pitch && On("Worked · turn11").Y < press.Y, "the tail was followed");
+            Mouse(0x0202, press, 0);
+            Check(At("Run turn11 0.") > 0 && At("Run turn12 0.") < 0, "a new turn between press and release");
+        }
+
+        // A group's heading stays under the pointer until its steps are in, and what is being read
+        // stays when the steps of a group above it arrive.
+        void Loading()
+        {
+            asked = "";
+            view = Fresh("loading");
+            view.Timeline.AddRange([Reply("intro", "Intro"), Unloaded("group", "unloaded"), Reply("reply", "Reply under the group")]);
+            Show();
+            int heading = Y("Worked · group");
+            Check(!JumpToLatest.CanScrollDown(reader), "a conversation shorter than the window");
+            Click(On("Worked · group"));
+            view = view.Clone();
+            view.Timeline[1].Details = "loading";
+            Show();
+            view = view.Clone();
+            view.Timeline[1] = Commands("group", 80);
+            Show();
+            Check(Y("Worked · group") == heading && JumpToLatest.CanScrollDown(reader), $"the heading moved from {heading} to {Y("Worked · group")} once its steps came");
+            view = view.Clone();
+            view.Timeline.Add(Reply("more", "One more reply"));
+            Show();
+            Check(Y("Worked · group") == heading, "a later message moved the reader");
+
+            // How much of the group's end shows, in quarters: a heading on screen would stay instead.
+            foreach (int quarters in new[] { 1, 2, 3 })
+            {
+                view = Fresh("above" + quarters);
+                view.Timeline.AddRange([Reply("intro", string.Join("\n\n", Enumerable.Range(0, 60).Select(i => $"Line {i}"))),
+                    Unloaded("early", "loading"), Reply("reply", string.Join("\n\n", Enumerable.Range(0, 60).Select(i => $"Answer {i}.")))]);
+                view.Timeline[1].DefaultExpanded = true;
+                Show();
+                Message(reader.Handle, 0x0115, 6, 0);
+                int gap = (Y("Answer 0.") - Y("Worked · early")) * quarters / 4;
+                var scroll = new Point(0, Y("Answer 0.") - gap);
+                ScrollTo(reader.Handle, 0x04DE, 0, ref scroll);
+                int answer = Y("Answer 0.");
+                view = view.Clone();
+                view.Timeline[1] = Commands("early", 40);
+                view.Timeline[1].DefaultExpanded = true;
+                Show();
+                Check(At("Run early 39.") > 0 && Math.Abs(Y("Answer 0.") - answer) <= 1, $"the text being read moved from {answer} to {Y("Answer 0.")}");
+            }
+        }
+
+        // RichEdit has no NUL and no U+FFF9 to U+FFFF. Every offset after one still has to be right.
+        void Characters()
+        {
+            string odd = "\0" + string.Concat(Enumerable.Range(0xFFF9, 7).Select(c => (char)c));
+            view = Fresh("characters");
+            view.Timeline.AddRange([
+                new ChatBlock { Id = "said", Kind = "message", Message = new() { Id = "said", Role = "user", Text = "W\0i\0n " + odd } },
+                Commands("odd", 4, "W\0i\0n\0 " + string.Concat(Enumerable.Repeat(odd, 8))), Reply("reply", $"{odd} See [the page](page.md).") ]);
+            view.Timeline[1].DefaultExpanded = true;
+            Show();
+            for (int row = 0; row < 4; row++)
+            {
+                Click(On($"Run odd {row}.", 1));
+                Check(reader.Text.Contains($"Run odd {row}. · Completed  ▾"), $"row {row} after characters RichEdit has not: " + reader.Text);
+            }
+            string starts = string.Join("|", reader.BlockOffsets.Select(b => reader.Text.Substring(b.Start, Math.Min(4, reader.TextLength - b.Start))));
+            Check(starts.StartsWith("W␀i|Work|") || starts.StartsWith("W␀i␀|Work|"), "blocks start at their text: " + starts);
+            Check(reader.Text[^"See the page.".Length..] == "See the page." && reader.TextLength == reader.Text.Length, "the end of the text: " + reader.Text);
+        }
     }
 }

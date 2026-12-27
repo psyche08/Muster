@@ -121,8 +121,20 @@ impl Host {
 /// the background once no window is left; Windows does so as soon as another
 /// app is in front, while the conversation is still on screen and a prompt
 /// they sent is still theirs.
-fn attended(state: &State) -> bool {
+pub(super) fn attended(state: &State) -> bool {
     state.foreground || cfg!(windows) && !state.embedded
+}
+
+/// Going to the background ends every running chat call, which `epoch`
+/// numbered until then. A prompt that is still attended is not one of them:
+/// its translation goes on, and it is sent when that arrives.
+pub(super) fn keep(state: &mut State, epoch: u64) {
+    if attended(state)
+        && let Some(p) = &mut state.translation.pending
+        && p.epoch == epoch
+    {
+        p.epoch = state.chat_call_epoch;
+    }
 }
 
 fn chat_host(state: &State) -> Option<Host> {
@@ -858,10 +870,12 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                     if term.is_some() {
                         state.toast(e.shown(), true);
                     }
-                    if edit {
+                    if edit && cfg!(windows) {
                         // Another window or an earlier save may have moved the
                         // revision, and every later save would be refused too.
                         // Read it once; the error stays until the next edit.
+                        // The Apple form takes a new revision over the edit
+                        // on screen, so there the edit stays unsaved instead.
                         let job = Job::Settings {
                             term: None,
                             edit: false,
@@ -1473,6 +1487,7 @@ mod tests {
 
     /// Every edit names the revision it was made on, so a refusal re-reads
     /// the settings once and keeps saying why the edit was refused.
+    #[cfg(windows)]
     #[tokio::test]
     async fn a_refused_edit_reads_the_settings_again_and_keeps_its_error() {
         let dir = tempfile::tempdir().unwrap();
@@ -1591,6 +1606,34 @@ mod tests {
             state.translation.sessions.front().unwrap().history.front(),
             Some(&pair)
         );
+    }
+
+    /// Alt-Tab during a translation: on Windows the prompt is still sent when
+    /// its translation arrives. Leaving the conversation still ends it.
+    #[tokio::test]
+    async fn a_prompt_being_translated_survives_another_app_in_front() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        send(&mut state, &ctx);
+        state.chat_call_epoch += 1; // the conversation changed in another way
+        super::super::lifecycle(&mut state, &ctx, app::Lifecycle::Background);
+        observe(&mut state, &ctx);
+        assert!(state.translation.pending.is_none());
+
+        state.foreground = true;
+        let token = send(&mut state, &ctx);
+        let epoch = state.chat_call_epoch;
+        super::super::lifecycle(&mut state, &ctx, app::Lifecycle::Background);
+        assert_ne!(state.chat_call_epoch, epoch, "chat calls are cancelled");
+        observe(&mut state, &ctx);
+        assert_eq!(state.translation.pending.is_some(), cfg!(windows));
+        assert_eq!(
+            translating(&state, state.chat.as_ref().unwrap()),
+            cfg!(windows)
+        );
+        finish(&mut state, &ctx, Job::Prompt(token), answer());
+        assert_eq!(state.chat.as_ref().unwrap().sending, cfg!(windows));
     }
 
     #[tokio::test]

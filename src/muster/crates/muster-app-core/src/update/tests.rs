@@ -749,6 +749,30 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
         },
     );
     assert!(state.locked.is_some() && state.presence.is_none() && state.effects.is_empty());
+    // Behind another app nothing is authorized. Windows still translates
+    // there, so it says why the send it promised did not happen.
+    let locked = state.locked.take();
+    state.foreground = false;
+    let toasts = state.toasts.len();
+    msg(
+        &mut state,
+        &ctx,
+        Msg::PresenceNeeded {
+            response_origin: None,
+            what: "native_create",
+            device: device.clone(),
+            call_id: 8,
+            request: Box::new(Req::LockedUseExecute(v1::LockedUseExecuteRequest {
+                challenge: challenge.encode(),
+                signature: vec![],
+            })),
+            message: challenge.signing_message(),
+        },
+    );
+    assert!(state.locked.is_none());
+    assert_eq!(state.toasts.len() - toasts, usize::from(cfg!(windows)));
+    state.foreground = true;
+    state.locked = locked;
     // The test daemon never issued this nonce. Its reply proves the reducer
     // dispatched and retained the original draft identity for reconciliation.
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -5598,13 +5622,37 @@ async fn a_problem_report_is_prepared_on_a_device_reviewed_and_filed() {
     assert_eq!(filed.issue_url, "https://example.invalid/reports/issues/1");
     assert!(!filed.submitting && filed.files.is_empty(), "filed once");
 
-    act(
-        &mut state,
-        app::ReportAction {
-            kind: Kind::Close as i32,
-            ..Default::default()
-        },
-    );
+    // An answer to a report closed meanwhile is not taken for the next one's.
+    let prepare = app::ReportAction {
+        kind: Kind::Prepare as i32,
+        device_id: "mini".into(),
+        logs: true,
+        ..Default::default()
+    };
+    let kind = |kind: Kind| app::ReportAction {
+        kind: kind as i32,
+        ..Default::default()
+    };
+    act(&mut state, prepare.clone());
+    let closed = state.report.as_ref().unwrap().seq;
+    act(&mut state, kind(Kind::Close));
+    act(&mut state, kind(Kind::Open));
+    act(&mut state, prepare);
+    let answer = |name: &str| {
+        Ok(v1::ReportPrepared {
+            report: name.into(),
+            files: vec![file(name)],
+            expires_unix: 0,
+        })
+    };
+    report::prepared(&mut state, closed, "mini".into(), answer("closed.log"));
+    let waiting = view(&state).unwrap();
+    assert!(waiting.preparing && waiting.files.is_empty());
+    let seq = state.report.as_ref().unwrap().seq;
+    report::prepared(&mut state, seq, "mini".into(), answer("next.log"));
+    assert_eq!(view(&state).unwrap().files[0].name, "next.log");
+
+    act(&mut state, kind(Kind::Close));
     assert!(view(&state).is_none());
 }
 

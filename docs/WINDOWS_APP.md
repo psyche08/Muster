@@ -100,7 +100,13 @@ clipboard, file pickers, the TPM presence prompt, and the power request.
 - A plain click, or Enter at the caret, on a heading, a step or a picture
   opens or closes it (`HistoryTranscript.Pointer.cs`). These lines are not
   RichEdit links, so a selection can still run across them, and the line
-  stays where it was clicked.
+  stays where it was clicked, also while its steps load.
+- Otherwise a reader at the end follows it, and anyone else keeps the first
+  block that starts on screen (`TranscriptViewport`). A message the reader
+  sends brings the end on screen.
+- `RichText.AppendLiteral` replaces NUL and U+FFF9 to U+FFFF, one character
+  for one. RichEdit has none of them, and lines, links and pictures are found
+  by their offset.
 - An open group whose steps are not loaded asks for them once a line of it
   is on screen. A failed load waits for **Retry loading steps**.
 - A translated message is drawn paragraph by paragraph: a reply's Chinese
@@ -130,8 +136,8 @@ lines (off at first) and Copy.
   16 kHz mono 16-bit PCM, at most 120 seconds, in process memory only.
   Shared Rust receives the WAV bytes and sends them to be transcribed. Send
   during a recording ends it and sends the draft once its words are in.
-- A recording is thrown away when the conversation changes, the composer
-  goes away or becomes read-only, the window closes, or the Windows session
+- A recording is thrown away when the conversation or its tab changes, the
+  composer goes away or becomes read-only, the window closes, or the Windows session
   is locked, disconnected or logged off.
 - When Windows withholds the microphone, the notice opens
   `ms-settings:privacy-microphone`.

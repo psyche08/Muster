@@ -194,6 +194,21 @@ internal static class VoiceRecorderTests
         Project(new() { Available = true, TranscriptId = sent[2].Id, Error = "Fixture service refused" });
         Check(submits == 1 && voice.Visible && notice.Text == "Fixture service refused" && button.Enabled, "an error sends nothing");
 
+        // Another tab of the conversation: a clip already sent goes on with its Send, a running one ends.
+        Record();
+        voice.SendWhenHeard();
+        voice.Display(chat, shown: false);
+        chat = chat.Clone();
+        chat.Voice = new() { Available = true, TranscriptId = sent[^1].Id, Text = "four" };
+        voice.Display(chat, shown: false);
+        Check(submits == 2 && input.Text.EndsWith(" four"), "words for a Send given before the tab changed");
+        Show(chat);
+        Record();
+        voice.Display(chat, shown: false);
+        Check(!recorder.Recording && !recorder.Starting && submits == 2, "nobody sees a recording on another tab");
+        (submits, _) = (1, sent.RemoveAll(clip => clip == sent[^1]));
+        Show(chat);
+
         // Too short, and a clip Rust dropped.
         Record();
         device!.Bytes = 3_000;

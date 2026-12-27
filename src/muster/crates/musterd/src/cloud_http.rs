@@ -51,13 +51,79 @@ pub(crate) fn with_device_trust(
 
 #[cfg(any(target_os = "macos", target_os = "ios", windows))]
 fn os_tls() -> anyhow::Result<rustls::ClientConfig> {
+    #[cfg(not(windows))]
     use rustls_platform_verifier::BuilderVerifierExt;
-    Ok(rustls::ClientConfig::builder_with_provider(Arc::new(
+    let builder = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::ring::default_provider(),
     ))
-    .with_safe_default_protocol_versions()?
-    .with_platform_verifier()?
-    .with_no_client_auth())
+    .with_safe_default_protocol_versions()?;
+    #[cfg(windows)]
+    let builder = {
+        let provider = builder.crypto_provider().clone();
+        let verifier = rustls_platform_verifier::Verifier::new(provider)?;
+        builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(Blocking(verifier)))
+    };
+    #[cfg(not(windows))]
+    let builder = builder.with_platform_verifier()?;
+    Ok(builder.with_no_client_auth())
+}
+
+/// The system's own verifier, unchanged, told to the runtime as a blocking
+/// call: Windows may fetch a revocation list for up to 10 s inside it, and
+/// the handshake runs on a worker that other tasks wait for.
+#[cfg(windows)]
+#[derive(Debug)]
+struct Blocking<V>(V);
+
+#[cfg(windows)]
+impl<V: rustls::client::danger::ServerCertVerifier> rustls::client::danger::ServerCertVerifier
+    for Blocking<V>
+{
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        server_name: &rustls::pki_types::ServerName<'_>,
+        ocsp_response: &[u8],
+        now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let verify = || {
+            self.0
+                .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
+        };
+        // A runtime of one thread has no other worker to hand its tasks to.
+        let workers = tokio::runtime::Handle::try_current()
+            .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+        if workers {
+            tokio::task::block_in_place(verify)
+        } else {
+            verify()
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        self.0.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        self.0.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.supported_verify_schemes()
+    }
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
@@ -177,6 +243,27 @@ mod tests {
 
     #[tokio::test]
     async fn platform_client_rejects_an_untrusted_certificate() {
+        rejects_an_untrusted_certificate(Client::connect().unwrap()).await;
+    }
+
+    /// The daemon's runtime has several workers, a phone's may have one.
+    #[test]
+    fn the_owners_endpoint_client_rejects_an_untrusted_certificate() {
+        for workers in [0, 2] {
+            let mut builder = match workers {
+                0 => tokio::runtime::Builder::new_current_thread(),
+                _ => tokio::runtime::Builder::new_multi_thread(),
+            };
+            let runtime = builder.worker_threads(workers.max(1)).enable_all().build();
+            runtime.unwrap().block_on(async {
+                let client = with_device_trust(client_builder()).unwrap();
+                let client = client.build().unwrap();
+                rejects_an_untrusted_certificate(Arc::new(Client { client })).await;
+            });
+        }
+    }
+
+    async fn rejects_an_untrusted_certificate(client: Arc<dyn Http>) {
         let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let server = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
@@ -198,7 +285,6 @@ mod tests {
                 .await
                 .is_err()
         });
-        let client = Client::connect().unwrap();
         let error = client
             .send(request(format!("https://localhost:{port}/?token=SECRET")))
             .await

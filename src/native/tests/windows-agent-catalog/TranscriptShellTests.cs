@@ -86,6 +86,8 @@ internal static class TranscriptShellTests
         Application.DoEvents();
         Check(transcript.Text.EndsWith("Read page.txt · Working") && !JumpToLatest.CanScrollDown(transcript),
             "the live step under its heading: " + transcript.Text);
+        // Windows keeps a window within the screen, and a small one does not show the picture and the tail at once.
+        Message(transcript.Handle, 0x0115, 6, 0); // WM_VSCROLL, SB_TOP
         Wait(() =>
         {
             using var frame = new Bitmap(transcript.Width, transcript.Height);
@@ -149,6 +151,22 @@ internal static class TranscriptShellTests
         form.Render(vm);
         Application.DoEvents();
         Check(At("2 commands") < 0 && !JumpToLatest.CanScrollDown(transcript), "a conversation opened again");
+
+        // The reader's own message comes on screen once, wherever they had scrolled to.
+        void ToTop() => Message(transcript.Handle, 0x0115, 6, 0);
+        ToTop();
+        var sending = vm.Clone();
+        sending.Chat.Timeline.Add(new ChatBlock { Id = "admitted", Kind = "admitted_send", Title = "Sending",
+            Message = new() { Id = "m3", Role = "user", Text = string.Join("\n\n", Enumerable.Range(1, 30).Select(i => $"Paragraph {i} of a long message.")) } });
+        form.Render(sending);
+        Application.DoEvents();
+        Check(!JumpToLatest.CanScrollDown(transcript), "an admitted message stayed below the view");
+        ToTop();
+        sending = sending.Clone();
+        sending.Chat.Timeline[^1].Title = "Delivery not confirmed";
+        form.Render(sending);
+        Application.DoEvents();
+        Check(At("Delivery not confirmed") > 0 && JumpToLatest.CanScrollDown(transcript), "its next state moved the reader");
         Console.WriteLine("Passed the live step, a translated conversation, clicks and an opened picture in the window.");
     }
 }

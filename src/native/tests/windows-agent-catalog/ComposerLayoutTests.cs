@@ -90,6 +90,15 @@ internal static class ComposerLayoutTests
         chat.HandoffBusy = false;
         chat.HandoffPeer = "";
 
+        // What is typed while the draft is translated would neither be sent nor leave the editor clean.
+        chat.Translating = chat.Sending = true;
+        Render();
+        Check(editor.ReadOnly && !send.Enabled, "a draft being translated can be edited");
+        chat.Translating = false;
+        Render();
+        Check(!editor.ReadOnly, "the next message can be typed while one is sent");
+        chat.Sending = false;
+
         // The switch stays with a conversation that cannot be written to.
         chat.ComposerDisabledReason = "Fixture read only";
         chat.AutoTranslation = new();
@@ -103,22 +112,26 @@ internal static class ComposerLayoutTests
         // Wrap-up replies are direct buttons only for the interactions Rust lists.
         var wrap = new PendingInteraction { Id = "fixture-wrap", Kind = "question", Prompt = "Checks passed.", Optional = true,
             Questions = { new InteractionQuestion { Id = "fixture-ask", Prompt = "Merge it now?", Options = {
-                new QuestionOption { Id = "yes", Label = "Merge" }, new QuestionOption { Id = "later", Label = "Later" } } } } };
+                new QuestionOption { Id = "yes", Label = "Merge Q&A", Description = "Fixture description" }, new QuestionOption { Id = "later", Label = "Later" } } } } };
         chat.Interactions.Add(wrap);
         chat.CompactWrapUpIds.Add(wrap.Id);
         Render();
-        Check(Actions().SequenceEqual(["Merge", "Later"]) && reader.Text.Contains("Checks passed.") && reader.Text.Contains("Merge it now?"),
+        Check(Actions().SequenceEqual(["Merge Q&A", "Later"]) && reader.Text.Contains("Checks passed.") && reader.Text.Contains("Merge it now?"),
             "wrap-up replies: " + string.Join(", ", Actions()));
+        var answer = actions.Controls.OfType<Button>().Single(b => b.Text == "Merge Q&A");
+        Check(!answer.UseMnemonic && answer.AccessibilityObject.Name == "Merge Q&A" && answer.AccessibleDescription == "Fixture description" &&
+            actions.Controls.OfType<Button>().Single(b => b.Text == "Later").AccessibleDescription is null or "", "an answer keeps its '&' and its description");
         capture("composer-wrap-up.png");
         wrap.Questions[0].AllowText = true;
         Render();
-        Check(Actions().SequenceEqual(["Merge", "Later", "Answer questions"]), "a typed answer stays possible");
+        Check(Actions().SequenceEqual(["Merge Q&A", "Later", "Answer questions"]), "a typed answer stays possible");
         chat.RespondingInteraction = wrap.Id;
         Render();
         Check(Actions().Length == 0, "one answer at a time");
         chat.RespondingInteraction = "";
         chat.CompactWrapUpIds.Clear();
         Render();
+        Check(actions.Controls.OfType<Button>().Single(b => b.Text == "Answer questions").AccessibleDescription is null or "", "a reused button drops the description");
         Check(Actions().SequenceEqual(["Answer questions"]) && !reader.Text.Contains("Merge it now?"), "an ordinary question");
         Check(Questions.Reply(wrap, wrap.Questions[0].Options[1]).AgentRespond is { Interaction: "fixture-wrap", Option: "", Answers: [
             { QuestionId: "fixture-ask", Text: "", OptionIds: ["later"] }] }, "the reply names the question and its option");

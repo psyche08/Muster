@@ -204,8 +204,18 @@ replaces".
 - Headings, step rows and pictures answer a plain click or Enter at the
   caret. They are not RichEdit links: a selection can run across them, and
   a drag, a modified click or a click that only clears a selection opens
-  nothing. A line drawn before the last change is ignored. The menus stay
-  for the keyboard and for screen readers.
+  nothing. What was pressed is what opens, also when the view moves before
+  the release. A line whose state has changed since is ignored. The menus
+  stay for the keyboard and for screen readers.
+- A clicked line stays where it is, also until the steps it asked for have
+  come. Otherwise the first block that starts on screen keeps its place, so
+  steps arriving above do not push the text being read away. The reader's
+  own admitted message brings the latest row on screen.
+- Characters RichEdit cannot hold (NUL, U+FFF9 to U+FFFF) are drawn as one
+  visible sign each. RichEdit refuses or drops them, and every offset after
+  them would be wrong.
+- The editor is read-only while a draft is translated before its send, as
+  during a handoff.
 - The step rows under a closed group, their states, paired translations,
   the reply actions, the translation switch, the draft handoff, wrap-up
   replies and whether the model can change all come from Rust's projection
@@ -216,8 +226,8 @@ replaces".
   to the same place.
 - Recording and playback are effects only Windows provides. The clip and
   the reply's sound stay in process memory. A recording that nobody can see
-  any more (another conversation, a closed window, a locked or disconnected
-  session) is thrown away. Playback answers Rust once, when sound starts or
+  any more (another conversation or tab, a closed window, a locked or
+  disconnected session) is thrown away. One that has ended goes on. Playback answers Rust once, when sound starts or
   cannot start.
 
 ### 7. Files and terminals
@@ -395,7 +405,9 @@ entry here: what changed, why, and how it was verified.
   by screenshots, and with the window and the core against the isolated
   development daemon: gateways saved, refused and cleared, a voice service
   on loopback tested, the styles and a report opened. No microphone was
-  attached, and the installed app was not run.
+  attached, and the installed app was not run. A review of the whole change
+  then found, and tests now hold, the rules on pressed lines, the reading
+  position, unprintable characters and the read-only editor.
 
 - 2026-12-27: §8 stores API keys on Windows, which the gateways and voice
   input need. Verified with `muster-platform` `secret::` tests: sealed

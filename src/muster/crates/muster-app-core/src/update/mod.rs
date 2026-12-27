@@ -613,6 +613,14 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             }
             return;
         }
+        // A recording belongs to the conversation it was made in; the open one
+        // may have changed since the shell last drew it.
+        if matches!(action, It::VoiceTranscribe(_))
+            && let Some(draft) = &snapshot.draft
+            && state.chat.as_ref().is_none_or(|c| c.draft.key != draft.key)
+        {
+            return;
+        }
         let durable = crate::drafts::saves_before(&action);
         if durable || matches!(action, It::AgentSend(_)) {
             if let Some(draft) = snapshot.draft {

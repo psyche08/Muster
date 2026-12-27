@@ -73,6 +73,7 @@ internal sealed class Desktop : Form
     readonly ComposerVoice microphone;
     readonly SpeechPlayer speech = new();
     readonly ToolTip tips = new();
+    string admitted = "";
     readonly Panel column = new() { Name = "ReadingColumn", Dock = DockStyle.Fill };
     readonly ComposerSurface composerSurface = new();
     readonly Panel composerTools = new() { Dock = DockStyle.Bottom, Visible = false };
@@ -111,7 +112,8 @@ internal sealed class Desktop : Form
     }
     static Button Button(FlowLayoutPanel bar, string text, Action action)
     {
-        var b = new Button { Text = text, AutoSize = true, Height = 29, TabStop = true };
+        // Some labels are an agent's own words, where '&' is a character and not an access key.
+        var b = new Button { Text = text, AutoSize = true, Height = 29, TabStop = true, UseMnemonic = false };
         WorkspaceStyle.StyleButton(b);
         b.Tag = action;
         b.Click += (_, _) => ((Action)b.Tag!)();
@@ -290,7 +292,7 @@ internal sealed class Desktop : Form
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
         terminal.Intent += core.Send;
-        history.Toggle += toggle => transcript.Toggle(toggle, core.Send, () => { if (current != null) Render(current); });
+        history.Toggle += toggle => transcript.Toggle(toggle, core.Send, () => { if (current != null) Render(current); }, clicked: true);
         terminalDirectory.Intent += Send;
         terminalDirectory.Sharing += () =>
         {
@@ -425,7 +427,7 @@ internal sealed class Desktop : Form
                 Render(v);
             // A running turn's clock ticks between view models (ADR 0010),
             // never under a reader's selection, which a render would drop.
-            else if (current is { Screen: Page.Chat } && (history.Visible ? history.SelectionLength : output.SelectionLength) == 0
+            else if (current is { Screen: Page.Chat } && (history.Visible ? history.NothingSelected : output.SelectionLength == 0)
                 && transcript.ClockTicked())
                 Render(current);
             jump.UpdateAvailability();
@@ -702,6 +704,9 @@ internal sealed class Desktop : Form
 
     void EditLlmApi()
     {
+        // The form starts from the stored settings. Entering Settings again drops the error of an
+        // earlier refused save, which is not about them, and reads the newest ones.
+        Go(Page.Settings);
         using var dialog = new LlmApiDialog(current?.Gateway, current?.AxAgent?.Supported == true, Send);
         llmApi = dialog;
         try { dialog.ShowDialog(this); }
@@ -877,11 +882,12 @@ internal sealed class Desktop : Form
 
     Control[] ComposerTools => [modelName, model, handoff.Button, attach, microphone.Button, sendDraft];
 
-    void DisplayComposer(ChatView? chat)
+    // `chat` while its composer is on screen; `open` also while another tab of it is.
+    void DisplayComposer(ChatView? chat, ChatView? open)
     {
         translation.Display(chat);
         handoff.Display(chat);
-        microphone.Display(chat);
+        microphone.Display(open, shown: chat != null);
         composerTools.Visible = chat != null;
         composerSurface.Height = LogicalToDeviceUnits(chat == null ? 52 : 136);
         if (chat == null) return;
@@ -967,7 +973,7 @@ internal sealed class Desktop : Form
         composerButtons.Clear();
         composerSuggestion = "";
         int actionIndex = 0;
-        void AddAction(string label, Action invoke, bool enabled = true)
+        void AddAction(string label, Action invoke, bool enabled = true, string hint = "")
         {
             if (actionIndex < actions.Controls.Count && actions.Controls[actionIndex] is Button button)
             {
@@ -977,7 +983,13 @@ internal sealed class Desktop : Form
             }
             else
                 Button(actions, label, invoke);
-            actions.Controls[actionIndex].Enabled = enabled;
+            var added = actions.Controls[actionIndex];
+            added.Enabled = enabled;
+            if ((added.AccessibleDescription ?? "") != hint)
+            {
+                added.AccessibleDescription = hint;
+                tips.SetToolTip(added, hint);
+            }
             actionIndex++;
         }
         void ComposerButton(string label, bool needsText, Action invoke)
@@ -1005,7 +1017,7 @@ internal sealed class Desktop : Form
         }
         var conversation = page == Page.Chat && selectedTab == SessionTab.Conversation ? v.Chat : null;
         SizeColumn();
-        DisplayComposer(conversation);
+        DisplayComposer(conversation, page == Page.Chat ? v.Chat : null);
         output.AccessibleName = conversation != null ? L.T("chat_conversation_history") : L.F("desktop_page_details", PageTitle(page));
         queue.Display(conversation);
         lockedUse.Display(conversation);
@@ -1468,7 +1480,7 @@ internal sealed class Desktop : Form
                         // The prompt is only the recap; the reply buttons answer this question.
                         lines.Add(i.Questions[0].Prompt);
                         foreach (var option in i.Questions[0].Options)
-                            Act(option.Label, () => Questions.Reply(i, option));
+                            AddAction(option.Label, () => Send(Questions.Reply(i, option)), hint: option.Description);
                     }
                     if (wrapUp ? i.Questions[0].AllowText : i.Questions.Count > 0)
                         AddAction(L.T("chat_answer_questions"),
@@ -1651,7 +1663,8 @@ internal sealed class Desktop : Form
             FocusNetworkList();
         }
         terminal.Display(showingTerminal ? v.Terminal : null);
-        if (!aside) history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles, toggles);
+        if (!aside) history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles, toggles,
+            transcript.HoldsPlace);
         var text = showHistory ? "" : string.Join("\r\n", lines.Where(x => !string.IsNullOrEmpty(x)));
         if (output.Text != text)
         {
@@ -1667,5 +1680,12 @@ internal sealed class Desktop : Form
             if (latestPage) TranscriptViewport.End(history);
         }
         jump.Display(readingScope != null ? v.Chat : null, history);
+        // The reader's own message belongs on screen once Rust admits it, wherever they had scrolled to.
+        string sent = v.Chat?.Timeline.LastOrDefault(b => b.Kind == "admitted_send")?.Id ?? ""; // i18n: protocol block kind
+        if (!aside)
+        {
+            if (readingScope != null && previousScope == readingScope && sent.Length > 0 && sent != admitted) jump.ToLatest();
+            admitted = sent;
+        }
     }
 }

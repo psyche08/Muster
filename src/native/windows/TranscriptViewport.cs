@@ -36,24 +36,42 @@ internal sealed class TranscriptViewport
 {
     readonly List<BlockOffset> blocks;
     readonly int top, topY, selection, selectionEnd;
-    readonly bool atEnd, caretAtEnd;
+    readonly bool atEnd, caretAtEnd, hold;
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     static extern nint Message(nint hwnd, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     static extern nint ScrollPosition(nint hwnd, uint message, nint unused, ref Point position);
 
-    public TranscriptViewport(TextBoxBase reader, List<BlockOffset> previous)
+    // `hold`: the reader just opened something on screen, whose line stays where it is even at the tail.
+    public TranscriptViewport(TextBoxBase reader, List<BlockOffset> previous, bool hold = false)
     {
         blocks = previous;
+        this.hold = hold;
         atEnd = !JumpToLatest.CanScrollDown(reader);
         // RichEdit can display a fraction of a line or image. Preserve its offset in pixels.
         top = reader is RichTextBox ? reader.GetCharIndexFromPosition(new Point(2, 1))
             : Math.Max(0, reader.GetFirstCharIndexFromLine((int)Message(reader.Handle, 0x00CE, 0, 0)));
+        if (reader is RichTextBox && !hold) top = FirstBlockInView(reader, top);
         topY = reader.GetPositionFromCharIndex(top).Y;
         selection = reader.SelectionStart;
         selectionEnd = selection + reader.SelectionLength;
         caretAtEnd = selection == selectionEnd && selection == reader.TextLength;
+    }
+
+    // The steps of a group whose end is at the top edge arrive above the text being read. The first
+    // block that starts on screen stays, as on the Mac; without one, the line at the top does.
+    int FirstBlockInView(TextBoxBase reader, int first)
+    {
+        var corner = new Point(Math.Max(2, reader.ClientSize.Width - 2), Math.Max(1, reader.ClientSize.Height - 1));
+        int last = (int)ScrollPosition(reader.Handle, 0x00D7, 0, ref corner); // EM_CHARFROMPOS
+        foreach (var block in blocks)
+        {
+            if (block.Start < first) continue;
+            if (block.Start > last) break;
+            if (reader.GetPositionFromCharIndex(block.Start).Y >= 0) return block.Start;
+        }
+        return first;
     }
 
     public static void End(TextBoxBase reader) =>
@@ -84,7 +102,7 @@ internal sealed class TranscriptViewport
         int start = Resolve(selection, out bool startSurvived);
         int end = Resolve(selectionEnd, out bool endSurvived);
         bool prepended = blocks.Count > 0 && next.FindIndex(b => b.Id == blocks[0].Id) > 0;
-        bool follow = atEnd && latestPage && !prepended;
+        bool follow = atEnd && latestPage && !prepended && !hold;
         if (follow && caretAtEnd) reader.Select(reader.TextLength, 0);
         else reader.Select(start, startSurvived && endSurvived ? Math.Max(0, end - start) : 0);
         if (follow)

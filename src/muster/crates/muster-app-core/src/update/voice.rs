@@ -839,6 +839,30 @@ mod tests {
         assert!(state.voice_runtime.speech.is_empty());
     }
 
+    /// The shell learns of another conversation only with the next view. A
+    /// recording that ends in between names the one it was made in.
+    #[tokio::test]
+    async fn a_recording_is_heard_only_in_its_own_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = super::super::send_recovery::tests::fixture(dir.path()).await;
+        let mut ended = |id: &str, key: &str| {
+            let action = app::ComposerAction {
+                draft: Some(app::ChatDraft {
+                    key: key.into(),
+                    ..Default::default()
+                }),
+                action: Some(Box::new(app::Intent {
+                    it: Some(It::VoiceTranscribe(recording_of(id))),
+                })),
+            };
+            let it = Some(It::ComposerAction(Box::new(action)));
+            super::super::intent(&mut state, &ctx, app::Intent { it });
+            state.chat.as_ref().unwrap().voice.transcript_id.clone()
+        };
+        assert_eq!(ended("r1", "another"), "");
+        assert_eq!(ended("r2", "draft"), "r2");
+    }
+
     fn recording_of(id: &str) -> app::VoiceTranscribe {
         app::VoiceTranscribe {
             id: id.into(),

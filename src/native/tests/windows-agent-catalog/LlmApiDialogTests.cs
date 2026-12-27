@@ -166,6 +166,17 @@ internal static class LlmApiDialogTests
             name.Text = "Edited again";
             save.PerformClick();
             Check(sent[^1].GatewaySettings.Config.Revision == "revision-9", "the reloaded draft has the current revision");
+
+            // Refused at once, with no busy view; the read a Reload asks for is not the save's answer.
+            view.Error = "Fixture refusal";
+            dialog.Display(view.Clone());
+            Find<Button>(dialog, "LlmApiReload").PerformClick();
+            view.Error = "";
+            view.Busy = true;
+            dialog.Display(view.Clone());
+            view.Busy = false;
+            dialog.Display(view.Clone());
+            Check(status.Text != L.T("llm_saved") && name.Text == "Edited elsewhere", "Reload after a refusal says Saved");
         });
 
         // A conflict without edits, removal of a gateway in use, and clearing.
@@ -201,6 +212,15 @@ internal static class LlmApiDialogTests
                   Find<Label>(dialog, "LlmApiStatus").Text == L.T("llm_saved"), "cleared settings replace the draft");
             Find<Button>(dialog, "LlmApiSave").PerformClick();
             Check(sent[^1].GatewaySettings.Config.Revision == "", "empty settings can be saved again");
+        });
+
+        // A host that stores nothing answers Clear all with the same empty settings.
+        Dialog(new() { Supported = true, Config = new() }, ax: false, () => true, (dialog, sent) =>
+        {
+            Find<Button>(dialog, "GatewayAdd").PerformClick();
+            Find<TextBox>(dialog, "GatewayName").Text = "Unsaved gateway";
+            Find<Button>(dialog, "LlmApiClear").PerformClick();
+            Check(sent.Single().GatewaySettings.Clear && Find<ListBox>(dialog, "GatewayList").Items.Count == 0, "Clear all keeps an unsaved gateway");
         });
 
         // Settings that were never read cannot be saved, but can be cleared and read again.

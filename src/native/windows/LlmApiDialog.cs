@@ -289,6 +289,8 @@ internal sealed class LlmApiDialog : Form
     {
         if (!confirmClear() || view.Busy) return;
         spent.Clear();
+        // Clearing discards the edits too, also on a host whose answer changes nothing.
+        if (view.Config != null) Adopt(view.Config);
         Request(new() { Clear = true });
     }
 
@@ -307,7 +309,8 @@ internal sealed class LlmApiDialog : Form
     {
         ForgetKeys();
         spent.Clear();
-        saved = false;
+        // The read's answer is not that of a save before it.
+        pending = seen = saved = false;
         if (view.Config != null) Adopt(view.Config);
         send(new() { Navigate = new() { Screen = Muster.App.Screen.Settings } });
         ShowState();

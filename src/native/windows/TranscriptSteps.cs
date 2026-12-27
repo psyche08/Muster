@@ -16,6 +16,11 @@ internal sealed partial class TranscriptSteps
     object scope = new();
     readonly Dictionary<StepKey, bool> choices = new();
     readonly HashSet<string> requested = new();
+    string opening = "";
+
+    /// <summary>The steps of a group opened by a click are on their way, or came with this view.
+    /// Its heading stays where it was clicked.</summary>
+    public bool HoldsPlace { get; private set; }
 
     public void Display(ChatView? next)
     {
@@ -25,8 +30,11 @@ internal sealed partial class TranscriptSteps
             requested.Clear();
             expandedDiffs.Clear();
             scope = new();
+            opening = "";
         }
         chat = next;
+        HoldsPlace = opening.Length > 0;
+        if (chat?.Timeline.Any(b => b.Id == opening && b.Details is "unloaded" or "loading") != true) opening = ""; // i18n: step-load state ids
         // Rust took the request. Steps it drops later may be asked for again.
         requested.RemoveWhere(id => chat?.Timeline.Any(b => b.Id == id && b.Details == "unloaded") != true);
     }
@@ -321,11 +329,12 @@ internal sealed partial class TranscriptSteps
     }
 
     /// <summary>Opens or closes what a heading, a preview line or a menu item named, while it still is as it was drawn.</summary>
-    public void Toggle(TranscriptToggle toggle, Action<Intent> send, Action redraw)
+    public void Toggle(TranscriptToggle toggle, Action<Intent> send, Action redraw, bool clicked = false)
     {
         if (toggle.Scope != scope ||
             Disclosures().FirstOrDefault(d => d.Key == toggle.Key && d.Open == toggle.Open).Block is not {} block) return;
         choices[toggle.Key] = !toggle.Open;
+        if (clicked) opening = toggle.Open ? "" : block.Id;
         if (!toggle.Open && block.Details == "unloaded" && requested.Add(block.Id)) send(LoadWork(block.Id));
         redraw();
     }

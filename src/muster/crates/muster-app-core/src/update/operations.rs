@@ -860,6 +860,14 @@ pub(super) fn msg_presence_needed(
             });
             super::send_recovery::not_dispatched(state, ctx, what, &device, &response_origin);
             super::native_create::not_dispatched(state, what);
+            // A translation may end behind another app (Windows), long after
+            // the person pressed Send or Create. Say why nothing happened.
+            if !state.foreground
+                && super::translation::attended(state)
+                && matches!(what, "send" | "native_create")
+            {
+                state.toast(t!(operations::AUTHORIZATION_BUSY), true);
+            }
             cancel_challenge(state, ctx, device, nonce.clone(), reason);
             return;
         }
