@@ -14,7 +14,7 @@ internal sealed partial class TranscriptSteps
             Index = (uint)index, Sha256 = index < message.ImageSha256.Count ? message.ImageSha256[index] : ByteString.Empty }));
 
     IEnumerable<(AgentMessage Message, TranscriptPicture Picture)> VisiblePictures() =>
-        VisibleBlocks().Where(e => e.Block.Message != null && (e.Expanded || !TranscriptKinds.Folds(e.Block.Kind)))
+        VisibleBlocks().Where(e => e.Block.Message != null && (e.Expanded || !TranscriptKinds.Folds(e.Block)))
             .SelectMany(e => Pictures(e.Block.Message, 0).Select(picture => (e.Block.Message, picture)));
 
     /// <summary>The conversation's pictures, newest first, for readers who do not click them. A single one opens at once.</summary>

@@ -1,4 +1,5 @@
 using Muster.App;
+using Presentation = Muster.App.WorkDisplay.Types.Presentation;
 
 namespace Muster.Windows;
 
@@ -8,17 +9,45 @@ namespace Muster.Windows;
 // TranscriptStepsTests mirrors it.
 internal static class TranscriptKinds
 {
-    /// Blocks whose body stays folded under their heading until the reader opens it from the steps menu.
-    public static bool Folds(string kind) => kind is "reasoning" or "compact_context";
+    /// Shown as it is: the reader's row preference leaves this block without a heading to open or close (ADR 0010).
+    public static bool Direct(ChatBlock block) => block.Presentation == Presentation.Direct;
 
-    /// The block's first line: Rust's title, or a label for compacted context, which has none.
-    public static string Heading(ChatBlock block) => block.Kind == "compact_context" ? L.T("transcript_context_compacted") : block.Title;
+    /// Blocks whose body folds under their heading. Rust sends the reader's choice for each row; a block without
+    /// one keeps the way of its kind.
+    public static bool Folds(ChatBlock block) => block.Kind switch
+    {
+        "compact_context" => true,
+        "reasoning" => !Direct(block),
+        "message" => block.Presentation is Presentation.Expanded or Presentation.Collapsed,
+        _ => false
+    };
+
+    /// The block's first line: Rust's title, or a label for what has none.
+    public static string Heading(ChatBlock block) => block.Kind switch
+    {
+        "compact_context" => L.T("transcript_context_compacted"),
+        "reasoning" or "activity" when Direct(block) => "",
+        "message" when Folds(block) => Opening(block.Message),
+        _ => block.Title
+    };
+
+    // The first line of a folded message names it, as on the Mac. One with only pictures is named by its author.
+    static string Opening(Muster.V1.AgentMessage message)
+    {
+        foreach (var line in message.Text.AsSpan().EnumerateLines())
+            if (!line.IsWhiteSpace()) return TranscriptSteps.Short(line.Trim().ToString());
+        return Author(message.Role);
+    }
+
+    public static string Author(string role) =>
+        role switch { "user" => L.T("transcript_you"), "assistant" => L.T("transcript_assistant"), _ => role };
 
     /// A heading is secondary to the conversation, except where it is the block's own subject. Only
     /// Rust's tone marks a send that needs attention, never the title's words (ADR 0018).
     public static TextStyle HeadingStyle(ChatBlock block) => block.Kind switch
     {
-        "working" or "activity" or "reasoning" or "compact_context" => TextStyle.WorkHeading,
+        "working" or "activity" or "reasoning" or "compact_context" or TranscriptSteps.Merge => TextStyle.WorkHeading,
+        "message" when Folds(block) => TextStyle.WorkHeading,
         "notice" => TextStyle.Notice,
         "admitted_send" => TextStyle.Notice | TextStyle.Trailing | (block.Tone is "attention" or "failed" ? TextStyle.Attention : TextStyle.Normal),
         _ => TextStyle.Normal

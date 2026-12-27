@@ -173,14 +173,15 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         finally { updating = false; }
     }
 
-    // Append only to an unstyled final run. Changes to Markdown, links, block
+    // Append only to an unstyled final run of the last message, which can have a line for
+    // each paragraph below its blank speaker line. Changes to Markdown, links, block
     // boundaries or earlier lines take the full formatting path above.
     bool TryAppendReply(List<string> next)
     {
         if (!IsHandleCreated || images.Count != 0 || next.Count != lines.Count) return false;
-        int last = lines.FindLastIndex(s => s.Length > 0);
-        if (last <= 0 || speakers.Contains(last) || !speakers.Contains(last - 1) || lines[last - 1].Length != 0 ||
-            blocks.Any(b => b.Line > last) || next[last].Length <= lines[last].Length ||
+        int last = lines.FindLastIndex(s => s.Length > 0), speaker = speakers.Count > 0 ? speakers.Max() : -1;
+        if (speaker < 0 || last <= speaker || lines[speaker].Length != 0 ||
+            blocks.Any(b => b.Line > speaker) || next[last].Length <= lines[last].Length ||
             !next[last].StartsWith(lines[last], StringComparison.Ordinal)) return false;
         for (int i = 0; i < lines.Count; i++)
             if (i != last && next[i] != lines[i]) return false;
@@ -380,6 +381,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             int lineOffset = 0;
             var spans = runs[line].ToArray();
             bool prompt = IsPrompt(line);
+            int length = prompt ? EndOf(line) - textOffsets[line] : 0;
             if (prompt && line > promptEnd)
             {
                 promptStart = textOffsets[line];
@@ -397,15 +399,15 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                 {
                     rtf.Append(@"\pard\b0").Append(indent < 0 ? @"\qr" : @"\ql\li" + indent).Append(@"\ri240")
                         .Append(offset == promptStart ? @"\sb270" : Opens(TextStyle.Paragraph) ? @"\sb150" : @"\sb0")
-                        .Append(line == promptEnd && lineOffset + part.Length == spans[0].Length
+                        .Append(line == promptEnd && lineOffset + part.Length == length
                             ? @"\sa270 " : @"\sa0 ");
                 }
                 else
                 {
                     rtf.Append(speakers.Contains(line) ? @"\pard\li120\ri140\sb200\sa60\b " : @"\pard\li120\ri140\sa40\b0 ");
-                    // A paragraph keeps its Chinese close.
+                    // A paragraph keeps its Chinese close, and the next one brings its own gap.
                     if (lineOffset == 0 && speakers.Contains(line - 1) && lines[line - 1].Length == 0)
-                        rtf.Append(runs[line + 1].Any(s => s.Style.HasFlag(TextStyle.Translation)) ? @"\sb150 " : @"\sb150\sa120 ");
+                        rtf.Append(runs[line + 1].Any(s => (s.Style & (TextStyle.Translation | TextStyle.Paragraph)) != 0) ? @"\sb150 " : @"\sb150\sa120 ");
                     if (Opens(TextStyle.Paragraph)) rtf.Append(@"\sb150 ");
                     if (Opens(TextStyle.Notice)) rtf.Append(@"\sb120\sa120 ");
                     if (spans.Any(s => s.Style.HasFlag(TextStyle.Translation)))
@@ -463,7 +465,8 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                 // paragraph mark. Remove the mark before exposing the document.
                 int lastLine = lines.FindLastIndex(text => text.Length > 0);
                 bool preserveMargins = lastLine >= 0 && (images.Count == 0 || images[^1].Line <= lastLine) &&
-                    runs[lastLine].Any(s => (s.Style & (TextStyle.Prompt | TextStyle.WorkHeading | TextStyle.WorkDetail | TextStyle.Translation)) != 0);
+                    runs[lastLine].Any(s => (s.Style & (TextStyle.Prompt | TextStyle.WorkHeading | TextStyle.WorkDetail | TextStyle.Translation |
+                        TextStyle.Paragraph | TextStyle.Code)) != 0);
                 if (preserveMargins) rtf.Append(@"\par ");
                 Rtf = rtf.Append('}').ToString();
                 if (preserveMargins && TextLength == offset + 1)

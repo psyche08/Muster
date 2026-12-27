@@ -369,6 +369,7 @@ internal sealed class Desktop : Form
             button.Anchor = AnchorStyles.Left;
         }
         input.ReturnPressed += () => Submit();
+        input.PagePressed += up => { if (history.Visible) TranscriptViewport.Page(history, up); };
         input.AllowDrop = true;
         input.DragEnter += (_, e) =>
         {
@@ -436,10 +437,13 @@ internal sealed class Desktop : Form
                 && transcript.ClockTicked())
                 Render(current);
             jump.UpdateAvailability();
-            // An open group asks for its steps once it is in view (ADR 0010).
+            // An open group asks for its steps once it is in view, and a message for its translation (ADR 0010).
             if (history.Visible)
+            {
                 foreach (string block in transcript.StepsToLoad(history.BlocksInView()))
                     core.Send(new() { AgentLoadWork = new() { Block = block } });
+                foreach (var ask in transcript.TranslationsToAsk(history.BlocksInView())) core.Send(ask);
+            }
             while (effects.TryDequeue(out var item))
                 EffectReceived(item.Item1, item.Item2);
         };
@@ -1477,6 +1481,8 @@ internal sealed class Desktop : Form
                 if (chatView.CanComplete) lines.Add(chatView.CompletionError);
                 foreach (var i in chatView.Interactions)
                 {
+                    // The exact command to approve must not look like one more reply.
+                    if (i.Kind == "approval") styles.Add(new(lines.Count, 0, i.Prompt.ReplaceLineEndings("\n").Length, TextStyle.Code));
                     lines.Add(i.Prompt);
                     if (chatView.ResponseUnknown || chatView.RespondingInteraction.Length > 0)
                         continue;

@@ -1,5 +1,6 @@
 using Muster.App;
 using Muster.Windows;
+using Presentation = Muster.App.WorkDisplay.Types.Presentation;
 
 internal static class TranscriptStepsTests
 {
@@ -89,7 +90,13 @@ internal static class TranscriptStepsTests
         NestedGroups();
         LoadSteps();
         ClickedLines();
+        Presentations();
+        DirectSteps();
+        FoldedMessages();
+        MergedGroups();
         TranslatedMessages();
+        TranslatedTables();
+        TranslationRequests();
         ReplyActions();
         ImageActions();
         Console.WriteLine("Passed native work disclosure, lazy loading, retry, context isolation and transcript notices.");
@@ -272,12 +279,35 @@ internal static class TranscriptStepsTests
     {
         public TextStyle Style(string line) => Styles.Where(s => s.Line == Lines.IndexOf(line)).Select(s => s.Style).SingleOrDefault();
         public TranscriptToggle Toggle(string line) => Toggles.Single(t => t.Line == Lines.IndexOf(line));
+
+        // What every character of `text` is drawn with. Without a text: the spans that hold for the whole line.
+        public TextStyle Of(int line, string text = "")
+        {
+            int start = Lines[line].IndexOf(text, StringComparison.Ordinal);
+            var spans = Styles.Where(s => s.Line == line).ToArray();
+            if (text.Length == 0) return spans.Where(s => s.Length == 0).Aggregate(TextStyle.Normal, (all, s) => all | s.Style);
+            var found = Enumerable.Range(start, text.Length).Select(i => spans.SingleOrDefault(s => s.Start <= i && i < s.Start + s.Length)?.Style
+                ?? TextStyle.Normal).Distinct().ToArray();
+            Check(start >= 0 && found.Length == 1, $"'{text}' in '{Lines[line]}' has one style: {string.Join("; ", found)}");
+            return found[0];
+        }
     }
 
     static Drawn Draw(this TranscriptSteps steps)
     {
         var drawn = new Drawn([], [], [], [], []);
         steps.AppendTo(drawn.Lines, drawn.Pictures, links: drawn.Links, styles: drawn.Styles, toggles: drawn.Toggles);
+        // The reader cuts a line at its spans, in their order: they neither overlap nor leave the line.
+        foreach (var line in drawn.Styles.GroupBy(s => s.Line))
+        {
+            int end = 0;
+            foreach (var span in line)
+            {
+                Check(span.Start >= end && span.Length >= 0, $"overlapping spans in '{drawn.Lines[line.Key]}': {string.Join("; ", line)}");
+                end = span.Start + span.Length;
+            }
+            Check(end <= drawn.Lines[line.Key].ReplaceLineEndings("\n").Length, $"a span beyond '{drawn.Lines[line.Key]}'");
+        }
         return drawn;
     }
 
@@ -447,39 +477,361 @@ internal static class TranscriptStepsTests
     {
         static MessagePart Text(string text, string chinese = "") => new() { Kind = "markdown", Text = text, Chinese = chinese };
         var reply = new ChatBlock { Id = "reply", Kind = "message", Message = new() { Id = "m2", Role = "assistant", Text = "Whole source" }, Parts = {
-            Text("See the **first** [guide](docs/a.md).\n\n", "请看第一份[指南](docs/skip.md)，或 https://example.com。\n第二行 **不加粗**。"),
+            Text("See the **first** [guide](docs/a.md).\n\n", "请看第一份[指南](docs/skip.md)，或 https://example.com。\n第二行 **加粗**，`git` 不变。"),
             new MessagePart { Kind = "code", Language = "sh", Text = "echo one\n" },
-            Text("- Second point\n", "第二点"), Text("Not translated yet.") } };
+            Text("- Second point\n", "- 第二点"), Text("Not translated yet.") } };
         var prompt = new ChatBlock { Id = "prompt", Kind = "message", Message = new() { Id = "m1", Role = "user", Text = "First line.\n\nSecond line." },
-            Parts = { Text("First line.\n\n", "第一行。"), Text("Second line.", "第二行。"), Text("git status") } };
+            Parts = { Text("First line.\n\n", "第一行。"), Text("Second line.", "第二**行**。"), Text("git status") } };
         var view = new ChatView { DeviceId = "host", Session = new() { Id = "chinese" }, MessageCount = 2, Timeline = { prompt, reply } };
         var steps = new TranscriptSteps();
         steps.Display(view);
         var drawn = steps.Draw();
         Check(drawn.Lines.SequenceEqual(["You", "第一行。", "First line.", "第二行。", "Second line.", "git status",
-            "Assistant", "See the first guide.", "请看第一份[指南](docs/skip.md)，或 https://example.com。\r\n第二行 **不加粗**。",
-            "Code · sh", "echo one", "• Second point", "第二点", "Not translated yet."]), "paired paragraphs: " + string.Join("|", drawn.Lines));
+            "Assistant", "See the first guide.", "请看第一份指南，或 https://example.com。\n第二行 加粗，git 不变。",
+            "Code · sh", "echo one", "• Second point", "• 第二点", "Not translated yet."]), "paired paragraphs: " + string.Join("|", drawn.Lines));
         Check(drawn.Links.Single().Destination == "docs/a.md", "a link inside the Chinese");
-        TextStyle[] Styles(int line) => drawn.Styles.Where(s => s.Line == line).Select(s => s.Style).ToArray();
-        Check(Styles(1).SequenceEqual([TextStyle.Prompt]) && Styles(2).SequenceEqual([TextStyle.Prompt]) &&
-            Styles(3).SequenceEqual([TextStyle.Prompt | TextStyle.Paragraph]) && Styles(5).SequenceEqual([TextStyle.Prompt | TextStyle.Paragraph]),
-            "one prompt with its paragraphs");
-        Check(Styles(7).SequenceEqual([TextStyle.Bold]) && Styles(8).SequenceEqual([TextStyle.Translation]) && Styles(9).SequenceEqual([TextStyle.Paragraph]) &&
-            Styles(10).SequenceEqual([TextStyle.Code]) && Styles(11).SequenceEqual([TextStyle.Paragraph]) && Styles(12).SequenceEqual([TextStyle.Translation]) &&
-            Styles(13).SequenceEqual([TextStyle.Paragraph]), "a reply's paragraphs and their Chinese");
+        Check(drawn.Of(1, "第一行。") == TextStyle.Prompt && drawn.Of(1) == TextStyle.Normal && drawn.Of(2, "First line.") == TextStyle.Prompt &&
+            drawn.Of(3) == TextStyle.Paragraph && drawn.Of(3, "第二") == TextStyle.Prompt && drawn.Of(3, "行") == (TextStyle.Prompt | TextStyle.Bold) &&
+            drawn.Of(5, "git status") == (TextStyle.Prompt | TextStyle.Paragraph), "one prompt with its paragraphs");
+        const TextStyle Chinese = TextStyle.Translation;
+        Check(drawn.Of(7, "first") == TextStyle.Bold && drawn.Of(7) == TextStyle.Normal && drawn.Of(8, "请看第一份") == Chinese && drawn.Of(8, "指南") == Chinese &&
+            drawn.Of(8, "加粗") == (Chinese | TextStyle.Bold) && drawn.Of(8, "git") == (Chinese | TextStyle.Code) && drawn.Of(9, "Code") == TextStyle.Paragraph &&
+            drawn.Of(10, "echo one") == TextStyle.Code && drawn.Of(11) == TextStyle.Paragraph && drawn.Of(11, "Second") == TextStyle.Normal &&
+            drawn.Of(12, "• 第二点") == Chinese && drawn.Of(13) == TextStyle.Paragraph, "a reply's paragraphs and their Chinese");
         var copied = new List<string>();
         Check(steps.CopyCode(copied.Add) == null && copied.Single() == "echo one\n", "code between translated paragraphs");
         reply.TranslationError = "Synthetic gateway failure";
         drawn = steps.Draw();
         Check(drawn.Lines[^1] == reply.TranslationError && drawn.Style(reply.TranslationError) == (TextStyle.Notice | TextStyle.Attention), "translation error");
-        // Without Chinese the same parts are drawn as they always were.
+        // While the Chinese is on its way, or once it failed, the paragraphs stand apart as they will with it.
         foreach (var part in prompt.Parts.Concat(reply.Parts)) part.Chinese = "";
         reply.TranslationError = "";
+        reply.TranslationPending = true;
         drawn = steps.Draw();
-        Check(drawn.Lines.SequenceEqual(["You", "First line.\n\nSecond line.", "Assistant", "See the first guide.", "Code · sh", "echo one\r\n",
-            "• Second point", "Not translated yet."]) && !drawn.Styles.Any(s => (s.Style & (TextStyle.Translation | TextStyle.Paragraph)) != 0),
+        Check(drawn.Lines.SequenceEqual(["You", "First line.\n\nSecond line.", "Assistant", "See the first guide.", "Code · sh", "echo one",
+            "• Second point", "Not translated yet."]) && drawn.Of(3) == TextStyle.Normal && drawn.Of(4, "Code") == TextStyle.Paragraph &&
+            drawn.Of(6) == TextStyle.Paragraph && drawn.Of(7) == TextStyle.Paragraph && !drawn.Styles.Any(s => s.Style.HasFlag(TextStyle.Translation)),
             "untranslated parts: " + string.Join("|", drawn.Lines));
+        // The same holds for a reply without code, which has more than one part only because Rust split it.
+        reply.Parts.RemoveAt(1);
+        drawn = steps.Draw();
+        Check(drawn.Lines.Skip(3).SequenceEqual(["See the first guide.", "• Second point", "Not translated yet."]) && drawn.Of(3) == TextStyle.Normal &&
+            drawn.Of(4) == TextStyle.Paragraph && drawn.Of(5) == TextStyle.Paragraph && drawn.Links.Single().Destination == "docs/a.md",
+            "a pending reply without code: " + string.Join("|", drawn.Lines));
+        // One the core did not split is drawn whole.
+        reply.Parts.Clear();
+        reply.Parts.Add(Text("Whole source"));
+        drawn = steps.Draw();
+        Check(drawn.Lines[^1] == "Whole source" && drawn.Styles.All(s => s.Style == TextStyle.Prompt), "an untranslated reply");
         Console.WriteLine("Passed paired paragraphs, their styles, links, code and translation errors.");
+    }
+
+    static MessagePart Part(string text, string chinese = "", params string[][] table)
+    {
+        var part = new MessagePart { Kind = "markdown", Text = text, Chinese = chinese };
+        part.Comparison.AddRange(table.Select(cells => new MessagePart.Types.ComparisonRow { Cells = { cells } }));
+        return part;
+    }
+
+    // A translated table comes as cells. They are drawn like the table above them, and nothing in them opens (ADR 0010).
+    static void TranslatedTables()
+    {
+        const string table = "| Name | See |\n| --- | --- |\n| **Fast** | [guide](docs/a.md) |\n";
+        string[][] chinese = [["名称", "参见 `git`"], ["**快**", "[指南](docs/skip.md) <https://example.com>"], ["# 1. 不是标题", "- a \\| b"], ["[a]: b", ""]];
+        const string source = "Name   │   See\nFast   │   guide";
+        const string translated = "名称   │   参见 git\n快   │   指南 https://example.com\n# 1. 不是标题   │   - a | b\n[a]: b   │   ";
+        var reply = new ChatBlock { Id = "reply", Kind = "message", Message = new() { Id = "m", Role = "assistant", Text = table },
+            Parts = { Part("Two ways:\n\n", "两种方式："), Part(table, "", chinese), Part("The end.", "完。") } };
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "tables" }, MessageCount = 1, Timeline = { reply } };
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        var drawn = steps.Draw();
+        Check(drawn.Lines.SequenceEqual(["Assistant", "Two ways:", "两种方式：", source, translated, "The end.", "完。"]), "a table and its Chinese: " + string.Join("|", drawn.Lines));
+        const TextStyle Chinese = TextStyle.Translation, Heading = Chinese | TextStyle.Bold;
+        Check(drawn.Of(3) == TextStyle.Paragraph && drawn.Of(3, "Name") == TextStyle.Bold && drawn.Of(4) == TextStyle.Normal && drawn.Of(4, "名称") == Heading &&
+            drawn.Of(4, "参见 ") == Heading && drawn.Of(4, "git") == (Heading | TextStyle.Code) && drawn.Of(4, "快") == Heading &&
+            drawn.Of(4, "指南 https://example.com") == Chinese && drawn.Of(4, "# 1. 不是标题") == Chinese && drawn.Of(4, "   │   - a | b") == Chinese &&
+            drawn.Of(5) == TextStyle.Paragraph, "the heading row and the cells");
+        Check(drawn.Links.Single() is { Line: 3, Destination: "docs/a.md" } link && drawn.Lines[3].Substring(link.Start, link.Length) == "guide", "the only link is the source's");
+        // A reply that is only a table shows its Chinese as well.
+        reply.Parts.RemoveAt(2);
+        reply.Parts.RemoveAt(0);
+        Check(steps.Draw().Lines.SequenceEqual(["Assistant", source, translated]), "only a table: " + string.Join("|", steps.Lines()));
+        // A prompt never has one.
+        reply.Message.Role = "user";
+        Check(steps.Draw().Lines.SequenceEqual(["You", table]), "a prompt with a table");
+        reply.Message.Role = "assistant";
+
+        // With only the translation the source gives way where there is one, and code always stays.
+        reply.Parts.Insert(0, Part("Two **ways** [here](docs/b.md):\n\n", "两种**方式**："));
+        reply.Parts.Add(new MessagePart { Kind = "code", Language = "sh", Text = "echo one\n" });
+        reply.Parts.Add(Part("Kept, because nothing replaces it."));
+        reply.Parts.Add(Part("Last", "最后"));
+        reply.Parts[0].TranslationOnly = true;
+        drawn = steps.Draw();
+        Check(drawn.Lines.SequenceEqual(["Assistant", "两种方式：", translated, "Code · sh", "echo one", "Kept, because nothing replaces it.", "最后"]) &&
+            drawn.Links.Count == 0, "only the translation: " + string.Join("|", drawn.Lines));
+        Check(drawn.Of(1) == TextStyle.Normal && drawn.Of(1, "方式") == Heading && drawn.Of(2) == TextStyle.Paragraph && drawn.Of(5) == TextStyle.Paragraph &&
+            drawn.Of(6) == TextStyle.Paragraph && drawn.Of(6, "最后") == Chinese, "what stands in for the source opens the paragraph");
+        var copied = new List<string>();
+        Check(steps.CopyCode(copied.Add) == null && copied.Single() == "echo one\n", "code beside a hidden source");
+        Console.WriteLine("Passed translated tables, their cells and links, and replies shown only in translation.");
+    }
+
+    static void TranslationRequests()
+    {
+        ChatBlock Block(string id, string kind = "message", Presentation presentation = Presentation.Unspecified) => new() { Id = id, Kind = kind, Title = "Reasoning",
+            Presentation = presentation, TranslationPending = true, Message = new() { Id = "m-" + id, Role = "assistant", Text = id } };
+        var member = Block("member", "reasoning", Presentation.Direct);
+        member.StepGroup = new() { Id = "merge:2:member", Title = "Group A · 2 steps" };
+        var work = new ChatBlock { Id = "work", Kind = "working", Title = "Worked", DefaultExpanded = true, Children = { Block("thought", "reasoning"),
+            Block("direct", "reasoning", Presentation.Direct), member } };
+        var done = Block("done");
+        done.TranslationPending = false;
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "requests" }, MessageCount = 6, Timeline = { Block("first"), done, work,
+            Block("closed", presentation: Presentation.Collapsed), Block("below") } };
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        string[] all = ["first", "done", "work", "thought", "direct", "merge:2:member", "member", "closed", "below"];
+        string Asked(params string[] inView) => string.Join(",", steps.TranslationsToAsk(inView).Select(i => i.TranslationAction.MessageId));
+        var first = steps.TranslationsToAsk(["first", "done"]).Single().TranslationAction;
+        Check(first.Equals(new TranslationAction { Action = TranslationAction.Types.Action.Visible, Device = "host", Session = "requests", MessageId = "m-first" }),
+            "only a waiting message in view: " + first);
+        Check(Asked("first", "done") == "" && Asked("first", "work", "thought", "direct", "member", "closed") == "m-direct",
+            "folded reasoning, a closed message and a closed group show no text to translate");
+        steps.Display(view.Clone());
+        Check(Asked(all[..^1]) == "", "asked once, also after an update");
+        foreach (var toggle in steps.Draw().Toggles.Where(t => !t.Open)) steps.Toggle(toggle, _ => throw new InvalidOperationException("Unexpected request"), () => {});
+        Check(Asked(all) == "m-thought,m-member,m-closed,m-below", "opened by the reader, or come into view");
+        // The flag goes once Rust has a result, and comes back when it dropped it.
+        view.Timeline[0].TranslationPending = member.TranslationPending = false;
+        steps.Display(view);
+        Check(Asked(all) == "", "nothing waits");
+        view.Timeline[0].TranslationPending = member.TranslationPending = true;
+        steps.Display(view);
+        Check(Asked(all) == "m-first,m-member", "waiting again");
+        var other = view.Clone();
+        other.Session.Id = "another";
+        steps.Display(other);
+        Check(steps.TranslationsToAsk(all).Select(i => i.TranslationAction).All(a => a.Session == "another") && Asked(all) == "", "another conversation");
+        steps.Display(view);
+        Check(Asked("first") == "m-first", "requests are kept per conversation");
+        steps.Display(null);
+        Check(Asked(all) == "", "no conversation");
+        Console.WriteLine("Passed asking for the translation of what is on screen.");
+    }
+
+    static readonly Func<Intent, Exception> Unexpected = _ => new InvalidOperationException("Unexpected request");
+
+    static void Press(this TranscriptSteps steps, string line) => steps.Toggle(steps.Draw().Toggle(line), i => throw Unexpected(i), () => {});
+
+    // Reasoning the reader wants to see directly is its text and nothing else (ADR 0010).
+    static void Presentations()
+    {
+        ChatBlock Thought(string id, Presentation presentation, bool open = false) => new() { Id = id, Kind = "reasoning", Title = "Reasoning", Presentation = presentation,
+            DefaultExpanded = open, Message = new() { Id = "m-" + id, Role = "assistant", Text = "Text of " + id, PreviewJpegs = { Google.Protobuf.ByteString.CopyFrom(1) } },
+            Parts = { Part("Text of " + id), new MessagePart { Kind = "code", Text = "code of " + id } } };
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "presentation" }, MessageCount = 2, Timeline = { Thought("top", Presentation.Direct),
+            new ChatBlock { Id = "work", Kind = "working", Title = "Worked", DefaultExpanded = true, Children = { Thought("child", Presentation.Direct) } } } };
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        var drawn = steps.Draw();
+        Check(drawn.Lines.SequenceEqual(["", "Text of top", "Code", "code of top", "Worked  ▾", "", "Text of child", "Code", "code of child"]) &&
+            drawn.Toggles.Single().Key.Id == "work" && drawn.Pictures.Select(p => p.Line).SequenceEqual([1, 6]), "direct reasoning: " + string.Join("|", drawn.Lines));
+        using (var menu = steps.Menu(i => throw Unexpected(i), () => {}))
+            Check(menu.Items.Count == 1 && ((ToolStripMenuItem)menu.Items[0]).DropDownItems.Count == 1, "direct reasoning has nothing to open");
+        using (var code = steps.CopyCode(_ => {}))
+            Check(code!.Items.Count == 2, "its code is offered");
+        using (var images = steps.ImageMenu(_ => {}))
+            Check(images!.Items.Count == 2, "its pictures are offered");
+
+        // The other choices and a block without one keep the heading, and start as Rust says.
+        foreach (var (choice, open) in new[] { (Presentation.Expanded, true), (Presentation.Collapsed, false), (Presentation.Unspecified, false) })
+        {
+            view = view.Clone();
+            view.Timeline.Clear();
+            view.Timeline.Add(Thought("top", choice, open));
+            view.Session.Id = "presentation " + choice;
+            steps.Display(view);
+            Check(steps.Lines()[0] == (open ? "Reasoning  ▾" : "Reasoning  ▸") && steps.Lines().Contains("Text of top") == open && steps.HasCode == open &&
+                steps.Draw().Pictures.Count == (open ? 1 : 0) && steps.HasStepsMenu, $"{choice} reasoning: " + string.Join("|", steps.Lines()));
+        }
+        // In the conversation its heading already names what it is, so the author's line is blank.
+        steps.Press("Reasoning  ▸");
+        var lines = new List<string>();
+        var speakers = new HashSet<int>();
+        steps.AppendTo(lines, [], speakers: speakers, compactMessages: true);
+        Check(lines.SequenceEqual(["Reasoning  ▾", "", "Text of top", "Code", "code of top"]) && speakers.SetEquals([1]), "opened reasoning: " + string.Join("|", lines));
+        Console.WriteLine("Passed reasoning shown directly, open and closed.");
+    }
+
+    // A direct step shows all it has. In a merged group its rows open one by one.
+    static void DirectSteps()
+    {
+        var tools = Commands("tools", false);
+        tools.Presentation = Presentation.Direct;
+        tools.ActivityRows[1].Detail = "List files";
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "direct" }, MessageCount = 1, Timeline = {
+            new ChatBlock { Id = "work", Kind = "working", Title = "Worked", DefaultExpanded = true, Children = { tools } }, tools.Clone() } };
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        string[] rows = ["Run checks · Completed", "check --all", "ok", "List files · Interrupted"];
+        var drawn = steps.Draw();
+        Check(drawn.Lines.SequenceEqual(["Worked  ▾", .. rows, .. rows]) && drawn.Toggles.Single().Key.Id == "work" &&
+            drawn.Of(1, "Run checks") == TextStyle.WorkDetail && drawn.Of(3, "ok") == TextStyle.WorkDetail && drawn.Of(4, "List").HasFlag(TextStyle.Attention),
+            "direct steps: " + string.Join("|", drawn.Lines));
+        using (var menu = steps.Menu(i => throw Unexpected(i), () => {}))
+            Check(menu.Items.Count == 1 && ((ToolStripMenuItem)menu.Items[0]).DropDownItems.Count == 1, "direct steps have nothing to open");
+        // A CLI group is an ordinary block. Its members carry a group without an id or a title.
+        tools.StepGroup = new();
+        view.Timeline.RemoveAt(1);
+        steps.Display(view);
+        drawn = steps.Draw();
+        Check(drawn.Lines.SequenceEqual(["Worked  ▾", "Run checks · Completed  ▸", "List files · Interrupted  ▸"]) && drawn.Toggles.Count == 3,
+            "rows of a member: " + string.Join("|", drawn.Lines));
+        using (var menu = steps.Menu(i => throw Unexpected(i), () => {}))
+        {
+            var items = ((ToolStripMenuItem)menu.Items.Cast<ToolStripItem>().Single()).DropDownItems;
+            Check(items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(["Hide steps", "Run checks", "List files"]), "the rows of a member in the menu");
+            items[1].PerformClick();
+        }
+        Check(steps.Lines().SequenceEqual(["Worked  ▾", "Run checks · Completed  ▾", "Shell", "check --all", "Output\r\nok", "List files · Interrupted  ▸"]),
+            "an opened row of a member: " + string.Join("|", steps.Lines()));
+        Console.WriteLine("Passed direct steps and the rows of merged ones.");
+    }
+
+    static void FoldedMessages()
+    {
+        ChatBlock Said(string id, string role, string text, Presentation presentation) => new() { Id = id, Kind = "message", Presentation = presentation,
+            DefaultExpanded = presentation == Presentation.Expanded, Message = new() { Id = "m-" + id, Role = role, Text = text } };
+        const string question = "\n  Review A & B, and then every other page of this small sample project, please.\nSecond line";
+        var prompt = Said("prompt", "user", question, Presentation.Collapsed);
+        prompt.Message.PreviewJpegs.Add(Google.Protobuf.ByteString.CopyFrom(1));
+        var reply = Said("reply", "assistant", "# Done\n\nAll of it.", Presentation.Collapsed);
+        reply.Parts.AddRange([Part("# Done\n\nSee [it](docs/a.md).\n"), new MessagePart { Kind = "code", Text = "echo one" }]);
+        reply.TranslationError = "Synthetic gateway failure";
+        reply.CanSpeak = reply.CanAdjust = reply.CanEditTerms = true;
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "folded" }, MessageCount = 3, Timeline = { prompt, reply,
+            Said("picture", "user", "", Presentation.Collapsed), new ChatBlock { Id = "work", Kind = "working", Title = "Worked", Children = { Commands("tools", false) } } } };
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        const string asked = "Review A & B, and then every other page of this small sample…", closed = asked + "  ▸";
+        var drawn = steps.Draw();
+        Check(drawn.Lines.SequenceEqual([closed, "# Done  ▸", "Synthetic gateway failure", "You  ▸", "Worked  ▸"]) && drawn.Style(closed) == TextStyle.WorkHeading &&
+            drawn.Style("Synthetic gateway failure") == (TextStyle.Notice | TextStyle.Attention) && drawn.Links.Count == 0 && drawn.Pictures.Count == 0 && !steps.HasCode,
+            "closed messages: " + string.Join("|", drawn.Lines));
+        // As on the Mac, a closed reply can still be read aloud, translated again and corrected.
+        var sent = new List<TranslationAction>();
+        using (var actions = steps.ReplyMenu(i => sent.Add(i.TranslationAction), (id, _) => sent.Add(new() { MessageId = id })))
+        {
+            Check(actions.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(["Read aloud", "Translate to Chinese", "Adjust term"]), "a closed reply's actions");
+            foreach (ToolStripItem item in actions.Items) item.PerformClick();
+        }
+        Check(sent.Count == 3 && sent.All(a => a.MessageId == "m-reply"), "actions of the closed reply");
+        using (var menu = steps.Menu(i => throw Unexpected(i), () => {}))
+        {
+            string first = asked.Replace("&", "&&");
+            Check(menu.Items.Cast<ToolStripMenuItem>().Select(i => i.Text).SequenceEqual([$"1. {first}", "2. # Done", "3. You", "4. Worked"]), "messages in the menu: " + string.Join("|", menu.Items.Cast<ToolStripItem>().Select(i => i.Text)));
+            Check(menu.Items.Cast<ToolStripMenuItem>().Take(3).All(i => !i.Checked), "closed messages are not checked");
+            menu.Items[0].PerformClick();
+        }
+        steps.Press("# Done  ▸");
+        drawn = steps.Draw();
+        Check(drawn.Lines.SequenceEqual([asked + "  ▾", "You", question, "# Done  ▾", "Assistant", "Done\n\nSee it.", "Code", "echo one",
+            "Synthetic gateway failure", "You  ▸", "Worked  ▸"]) && drawn.Pictures.Single().Line == 2 && drawn.Links.Single().Destination == "docs/a.md" && steps.HasCode,
+            "opened messages: " + string.Join("|", drawn.Lines));
+        // Later turns are named by the folded prompt before them.
+        view.Timeline.RemoveAt(2);
+        steps.Display(view);
+        using (var menu = steps.Menu(i => throw Unexpected(i), () => {}))
+            Check(((ToolStripMenuItem)menu.Items[0]).Checked && menu.Items[2].Text!.StartsWith("3. Worked — Review A && B"), "the prompt of a turn: " + menu.Items[2].Text);
+
+        foreach (var (choice, lines) in new (Presentation, string[])[] { (Presentation.Expanded, ["Hello  ▾", "Assistant", "Hello"]),
+                     (Presentation.Direct, ["Assistant", "Hello"]), (Presentation.Unspecified, ["Assistant", "Hello"]) })
+        {
+            view = new() { DeviceId = "host", Session = new() { Id = "folded " + choice }, MessageCount = 1, Timeline = { Said("one", "assistant", "Hello", choice) } };
+            steps.Display(view);
+            Check(steps.Lines().SequenceEqual(lines) && steps.HasStepsMenu == (choice == Presentation.Expanded), $"{choice} message: " + string.Join("|", steps.Lines()));
+        }
+        Console.WriteLine("Passed messages the reader folds, with their error, actions and menu.");
+    }
+
+    // Rust names a merged group on its first member and leaves the members where they are (ADR 0010).
+    static void MergedGroups()
+    {
+        ChatBlock Member(ChatBlock block, string title = "", bool open = false)
+        {
+            block.Presentation = Presentation.Direct;
+            block.DefaultExpanded = false;
+            block.StepGroup = new() { Id = "merge:2:tools", Title = title, Expanded = open };
+            return block;
+        }
+        var thought = new ChatBlock { Id = "thought", Kind = "reasoning", Title = "Reasoning", CanSpeak = true, Message = new() { Id = "m", Role = "assistant", Text = "Think",
+            PreviewJpegs = { Google.Protobuf.ByteString.CopyFrom(1) } }, Parts = { Part("Think"), new MessagePart { Kind = "code", Text = "echo one" } } };
+        ChatBlock Turn(bool completed, string title, bool open = false) => new() { Id = "turn", Kind = "working", Title = completed ? "Worked" : "Working", Completed = completed,
+            DefaultExpanded = true, Children = { Member(thought.Clone(), title, open), Member(Commands("tools", false), open: open), Commands("later", false) } };
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "merged" }, MessageCount = 1, Timeline = { Turn(false, "Group A · 2 steps") } };
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        List<TranscriptBlock> blocks = [];
+        List<TranscriptPicture> pictures = [];
+        steps.AppendTo([], pictures, blocks);
+        var drawn = steps.Draw();
+        const string closed = "Group A · 2 steps  ▸", open = "Group A · 2 steps  ▾";
+        Check(drawn.Lines.SequenceEqual(["Working  ▾", closed, "2 commands  ▸"]) && drawn.Style(closed) == TextStyle.WorkHeading && drawn.Toggles.Count == 3 &&
+            drawn.Toggle(closed).Key == new StepKey("turn", "merge", "merge:2:tools"), "a closed group: " + string.Join("|", drawn.Lines));
+        Check(blocks.Select(b => b.Id).SequenceEqual(["turn", "merge:2:tools", "later"]) && pictures.Count == 0 && !steps.HasCode && !steps.HasReplyActions,
+            "a closed group gives nothing of its members");
+        var first = drawn.Toggle(closed);
+        using (var menu = steps.Menu(i => throw Unexpected(i), () => {}))
+        {
+            var items = ((ToolStripMenuItem)menu.Items.Cast<ToolStripItem>().Single()).DropDownItems;
+            Check(items.Cast<ToolStripMenuItem>().Select(i => i.Text).SequenceEqual(["Hide steps", "Group A · 2 steps", "2 commands"]) && !((ToolStripMenuItem)items[1]).Checked,
+                "a closed group in the menu");
+            items[1].PerformClick();
+        }
+        drawn = steps.Draw();
+        Check(drawn.Lines.SequenceEqual(["Working  ▾", open, "", "Think", "Code", "echo one", "Run checks · Completed  ▸", "List files · Interrupted", "2 commands  ▸"]) &&
+            drawn.Pictures.Single().Line == 3 && steps.HasCode, "an open group: " + string.Join("|", drawn.Lines));
+        blocks.Clear();
+        steps.AppendTo([], [], blocks);
+        Check(blocks.Select(b => (b.Id, b.Line)).SequenceEqual([("turn", 0), ("merge:2:tools", 1), ("thought", 2), ("tools", 6), ("later", 8)]), "where its members start");
+        using (var menu = steps.Menu(i => throw Unexpected(i), () => {}))
+        {
+            var items = ((ToolStripMenuItem)menu.Items.Cast<ToolStripItem>().Single()).DropDownItems;
+            Check(items.Cast<ToolStripMenuItem>().Select(i => i.Text).SequenceEqual(["Hide steps", "Group A · 2 steps", "Run checks", "2 commands"]) &&
+                ((ToolStripMenuItem)items[1]).Checked, "an open group in the menu");
+            items[2].PerformClick();
+        }
+        Check(steps.Lines().Contains("check --all"), "a member's row opens by itself");
+        steps.Toggle(first, i => throw Unexpected(i), () => throw new InvalidOperationException("a stale heading acted"));
+        // The choice is of the group, not of the phase: it stays when the turn ends and the title counts on.
+        view.Timeline[0] = Turn(true, "Group A · 3 steps");
+        steps.Display(view);
+        Check(steps.Lines().Take(3).SequenceEqual(["Worked  ▾", "Group A · 3 steps  ▾", ""]) && steps.Lines().Contains("check --all"), "kept: " + string.Join("|", steps.Lines()));
+        steps.Press("Group A · 3 steps  ▾");
+        Check(steps.Lines().SequenceEqual(["Worked  ▾", "Group A · 3 steps  ▸", "2 commands  ▸"]), "closed again");
+        steps.Press("Worked  ▾");
+        Check(steps.Lines().SequenceEqual(["Worked  ▸"]), "a closed turn hides its groups");
+        // Rust's default, in another conversation.
+        view = view.Clone();
+        view.Session.Id = "merged open";
+        view.Timeline[0] = Turn(true, "Group A · 2 steps", open: true);
+        steps.Display(view);
+        Check(steps.Lines()[1] == open && steps.Lines().Contains("Think"), "open by default");
+
+        // Outside a turn the group is an ordinary block, and its members name none.
+        var alone = Turn(true, "");
+        alone.Title = "Group A · 2 steps";
+        alone.Children.RemoveAt(2);
+        foreach (var child in alone.Children) child.StepGroup = new();
+        view = view.Clone();
+        view.Session.Id = "merged alone";
+        view.Timeline[0] = alone;
+        steps.Display(view);
+        Check(steps.Lines().SequenceEqual([open, "", "Think", "Code", "echo one", "Run checks · Completed  ▸", "List files · Interrupted"]), "one heading outside a turn: "
+            + string.Join("|", steps.Lines()));
+        Console.WriteLine("Passed merged groups: one heading, closed and open members, the menu and a choice that outlives the turn's phase.");
     }
 
     static void ReplyActions()
@@ -498,6 +850,9 @@ internal static class TranscriptStepsTests
         static string[] Names(ToolStripItemCollection items) => items.Cast<ToolStripItem>().Select(i => i.Text!).ToArray();
         Check(!steps.HasReplyActions, "nothing offered, or only inside a closed group");
         first.CanAdjust = true;
+        using (var kept = Menu())
+            Check(Names(kept.Items).SequenceEqual(["Translate to Chinese"]), "terms are Rust's own offer: " + string.Join("|", Names(kept.Items)));
+        first.CanEditTerms = true;
         using var single = Menu();
         Check(steps.HasReplyActions && Names(single.Items).SequenceEqual(["Translate to Chinese", "Adjust term"]), "one reply: " + string.Join("|", Names(single.Items)));
         single.Items[0].PerformClick();
@@ -519,7 +874,7 @@ internal static class TranscriptStepsTests
         Check(sent.Count == 2 && sent[1].Equals(new TranslationAction { Action = TranslationAction.Types.Action.Speak, Device = "host", Session = "replies",
             MessageId = "m-nested" }), "read aloud");
         // The offer can end, or the conversation change, while the menu is open.
-        first.CanSpeak = first.CanAdjust = false;
+        first.CanSpeak = first.CanAdjust = first.CanEditTerms = false;
         steps.Display(view);
         foreach (ToolStripItem item in older) item.PerformClick();
         var other = view.Clone();
@@ -571,7 +926,7 @@ internal static class TranscriptStepsTests
                       new MessagePart { Kind = "code", Language = "sh", Text = source } } };
         view.Timeline.Add(block);
         steps.Display(view);
-        Check(steps.Lines().SequenceEqual(new[] { "Assistant", "Example", "Code · sh", source.ReplaceLineEndings(Environment.NewLine) }), "ordered shared parts");
+        Check(steps.Lines().SequenceEqual(new[] { "Assistant", "Example", "Code · sh", source.TrimEnd().ReplaceLineEndings(Environment.NewLine) }), "ordered shared parts");
         Check(steps.HasCode && steps.CopyCode(copied.Add) == null && copied.Single() == source, "exact single-block copy");
         var child = new ChatBlock { Id = "child", Kind = "message", Message = new() { Id = "nested", Role = "user" },
             Parts = { new MessagePart { Kind = "code", Language = "python", Text = "    value = 2\n" } } };

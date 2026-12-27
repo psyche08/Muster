@@ -21,6 +21,8 @@ internal class ChatInput : TextBox
     public bool CanSend => CanSubmit && FitsAttachmentLimits && (HasPayload || Dictating);
     public string? DraftKey => key;
     public event Action? ReturnPressed;
+    /// <summary>Page Up (true) or Page Down in a draft that is on screen as a whole.</summary>
+    public event Action<bool>? PagePressed;
     uint countLimit;
     ulong byteLimit;
     bool composing;
@@ -45,8 +47,16 @@ internal class ChatInput : TextBox
             if (CanSend) ReturnPressed?.Invoke();
             return;
         }
+        if (PagePressed != null && e.KeyData is Keys.PageUp or Keys.PageDown && !composing && !Overflows)
+        {
+            e.SuppressKeyPress = true;
+            PagePressed(e.KeyData == Keys.PageUp);
+            return;
+        }
         base.OnKeyDown(e);
     }
+
+    bool Overflows => (GetLineFromCharIndex(TextLength) + 1) * Font.Height > ClientSize.Height;
 
     protected override void OnTextChanged(EventArgs e)
     {

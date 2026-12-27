@@ -179,6 +179,118 @@ internal static class TranscriptShellTests
         form.Render(sending);
         Application.DoEvents();
         Check(JumpToLatest.CanScrollDown(transcript), "a delivered message brought the reader to an older one");
+        Paging(form, transcript);
+        Approval(form, sending, transcript, capture);
+        Growing(form, vm, transcript);
         Console.WriteLine("Passed the live step, a translated conversation, clicks and an opened picture in the window.");
+    }
+
+    // Page Up and Page Down in the composer page the conversation while the draft is on screen as a whole.
+    static void Paging(Desktop form, HistoryTranscript transcript)
+    {
+        var editor = form.Controls.Find("ReadingColumn", true).Single().Controls.OfType<ComposerSurface>().Single().Controls.OfType<ChatInput>().Single();
+        string kept = editor.Text;
+        void Press(Keys key) => Message(editor.Handle, 0x0100, (nint)key, 0); // WM_KEYDOWN
+        int Top() => TranscriptViewport.TopEdge(transcript).Char;
+        editor.Text = "A draft of\r\ntwo lines";
+        editor.Select(14, 2);
+        TranscriptViewport.End(transcript);
+        int tail = Top();
+        Press(Keys.PageUp);
+        int above = Top();
+        Check(above < tail && JumpToLatest.CanScrollDown(transcript) && editor.SelectionStart == 14 && editor.SelectionLength == 2 && editor.Text.EndsWith("two lines"),
+            $"Page Up in the composer: {above}/{tail}, caret {editor.SelectionStart}");
+        Press(Keys.PageDown);
+        Check(Top() > above, "Page Down in the composer");
+        // The candidates of an input method have pages of their own.
+        TranscriptViewport.End(transcript);
+        Message(editor.Handle, 0x010D, 0, 0); // WM_IME_STARTCOMPOSITION
+        Press(Keys.PageUp);
+        Message(editor.Handle, 0x010E, 0, 0); // WM_IME_ENDCOMPOSITION
+        Check(Top() == tail, "a page of candidates scrolled the conversation");
+        // So has a draft longer than the editor.
+        editor.Text = string.Join("\r\n", Enumerable.Range(1, 60).Select(i => $"Line {i}"));
+        editor.Select(editor.TextLength, 0);
+        Press(Keys.PageUp);
+        Check(Top() == tail && editor.SelectionStart < editor.TextLength, "a long draft pages itself");
+        editor.Text = kept;
+        Console.WriteLine("Passed paging the conversation from the composer.");
+    }
+
+    // The exact command to approve stands out from the conversation above it.
+    static void Approval(Desktop form, ViewModel vm, HistoryTranscript transcript, Action<string> capture)
+    {
+        const string prompt = "Run this command?\r\n\r\n  sample --check *all* `now`";
+        vm = vm.Clone();
+        var ask = new Muster.V1.PendingInteraction { Id = "fixture-approval", Kind = "approval", Prompt = prompt,
+            Actions = { new Muster.V1.InteractionAction { Id = "allow", Label = "Allow once" } } };
+        vm.Chat.Interactions.Add(ask);
+        string Font(int index)
+        {
+            transcript.Select(index, 1);
+            return transcript.SelectionFont!.Name;
+        }
+        foreach (var (kind, font) in new[] { ("approval", "Consolas"), ("question", "Segoe UI") })
+        {
+            ask.Kind = kind;
+            form.Render(vm);
+            Application.DoEvents();
+            if (kind == "approval") capture("transcript-approval.png");
+            string shown = prompt.ReplaceLineEndings("\n");
+            int start = transcript.Text.IndexOf(shown, StringComparison.Ordinal);
+            Check(start > 0 && Font(start) == font && Font(start + shown.Length - 1) == font && Font(start - 2) == "Segoe UI", $"the prompt of an {kind}: {transcript.Text[^80..]}");
+            transcript.Select(start, 0);
+            int indent = transcript.SelectionIndent;
+            transcript.Select(start + shown.Length, 0);
+            Check(kind != "approval" || indent > 0 && transcript.SelectionIndent == indent, $"the last line of a command is at {transcript.SelectionIndent}, not {indent}");
+            vm = vm.Clone();
+            ask = vm.Chat.Interactions.Single();
+        }
+        Console.WriteLine("Passed the command of an approval.");
+    }
+
+    // A reply that waits for its translation has a line for each paragraph, and still grows in place.
+    static void Growing(Desktop form, ViewModel vm, HistoryTranscript transcript)
+    {
+        vm = vm.Clone();
+        vm.Chat.Session.Id = "fixture-growing";
+        vm.Chat.Timeline.Clear();
+        vm.Chat.Timeline.Add(new ChatBlock { Id = "reply", Kind = "message", TranslationPending = true, Message = new() { Id = "m", Role = "assistant", Text = "Whole" },
+            Parts = { Text("First **paragraph**.\n\n"), Text("Second") } });
+        vm.Chat.MessageCount = 1;
+        form.Render(vm);
+        Application.DoEvents();
+        // The last paragraph stands where it does once another follows.
+        Size Gap() => new(transcript.GetPositionFromCharIndex(transcript.Text.IndexOf("Second")) - new Size(transcript.GetPositionFromCharIndex(0)));
+        var gap = Gap();
+        Check(gap.Width == 0 && gap.Height > 0, $"the last paragraph is {gap} from the first");
+        var updates = new WorkspaceLayoutTests.DocumentUpdates();
+        updates.AssignHandle(transcript.Handle);
+        for (int i = 0; i < 3; i++)
+        {
+            vm = vm.Clone();
+            vm.Chat.Timeline[0].Parts[1].Text += " grows";
+            form.Render(vm);
+            Application.DoEvents();
+        }
+        Check(updates.Replacements == 0 && transcript.Text == "First paragraph.\nSecond grows grows grows", $"{updates.Replacements} documents: {transcript.Text}");
+        vm = vm.Clone();
+        vm.Chat.Timeline[0].Parts.Add(Text("Third"));
+        form.Render(vm);
+        Application.DoEvents();
+        updates.ReleaseHandle();
+        Check(updates.Replacements == 1 && transcript.Text.EndsWith("grows\nThird"), "a new paragraph: " + transcript.Text);
+        Check(Gap() == gap, $"the last paragraph was {gap} from the first, and {Gap()} once another followed");
+        // One that ends in formatted text is no different.
+        foreach (string ending in new[] { "Second **bold**", "Second `code`", "Second [link](docs/a.md)" })
+        {
+            vm = vm.Clone();
+            vm.Chat.Timeline[0].Parts.Clear();
+            vm.Chat.Timeline[0].Parts.AddRange([Text("First"), Text(ending)]);
+            form.Render(vm);
+            Application.DoEvents();
+            Check(Gap().Width == 0, $"'{ending}' at the end is {Gap()} from the first");
+        }
+        Console.WriteLine("Passed a growing reply that waits for its translation.");
     }
 }
