@@ -91,7 +91,12 @@ internal sealed class TranslationBar : TableLayoutPanel
         auto.Checked = choice?.Enabled == true;
         auto.Enabled = choice is { Available: true, Busy: false };
         // Also without an error: the host may have been set up since it was asked.
-        hint.Visible = reconnect.Visible = choice is { Available: false, Busy: false };
+        bool unavailable = choice is { Available: false, Busy: false };
+        hint.Visible = unavailable;
+        // Hiding the focused button would hand the keyboard to the composer, where Enter sends the draft.
+        bool again = unavailable || choice is { Busy: true } && reconnect.Focused;
+        if (!again && reconnect.Focused) auto.Focus();
+        reconnect.Visible = again;
         hint.Text = choice is { Error.Length: > 0 } ? choice.Error : L.T("translation_unavailable");
         adjust.Visible = hasText && chat is { TranslationEnabled: true, ComposerDisabledReason.Length: 0 };
         adjust.Enabled = chat is { Sending: false, Completing: false, HandoffBusy: false };

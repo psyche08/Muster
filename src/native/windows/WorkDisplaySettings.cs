@@ -74,7 +74,7 @@ internal sealed class WorkDisplaySettings : TableLayoutPanel
         WorkspaceStyle.StyleButton(add);
         add.Margin = new Padding(0, LogicalToDeviceUnits(2), 0, LogicalToDeviceUnits(4));
         add.Click += (_, _) => { if (shown?.Groups.FirstOrDefault(group => group.Inactive) is {} free) EditGroup?.Invoke(free.Clone()); };
-        headings = Section("MergeGroupHeadings", L.T("merge_group_headings"), groups, add, Note(L.T("merge_group_headings_note")));
+        headings = Section("MergeGroupHeadings", L.T("merge_group_headings"), Note(L.T("merge_group_headings_note")), groups, add);
         Render();
     }
 
@@ -150,7 +150,10 @@ internal sealed class WorkDisplaySettings : TableLayoutPanel
     SettingRow Pick(string name, string label, Func<WorkDisplay, Enum?> read, Action<Enum> choose, Func<Choice[]> offer)
     {
         var picker = new SettingPicker { Name = name, AccessibleName = label };
-        picker.SelectedIndexChanged += (_, _) => { if (!rendering && shown != null && picker.SelectedItem is Choice choice) choose(choice.Value); };
+        picker.Chosen += () =>
+        {
+            if (!rendering && shown != null && picker.SelectedItem is Choice choice && !choice.Value.Equals(read(shown))) choose(choice.Value);
+        };
         // What arrived under the open list. The choice made in it may come after this event.
         picker.DropDownClosed += (_, _) => { if (IsHandleCreated) BeginInvoke(Render); };
         pickers.Add(() =>

@@ -141,6 +141,21 @@ internal static class WorkDisplaySettingsTests
         open.DroppedDown = false;
         Application.DoEvents();
         Check(open.Text == "Keep separate" && Options(open).Contains("Newer name") && sent.Count == 4, "the list follows once it closes");
+        // Walking the open list chooses nothing until it closes on a row.
+        void Press(Keys key) { SendMessage(open.Handle, 0x0100, (int)key, 0); Application.DoEvents(); }
+        open.Focus();
+        open.DroppedDown = true;
+        Press(Keys.Down);
+        Press(Keys.Down);
+        Check(open.DroppedDown && open.Text == "Group A" && sent.Count == 4, $"walking the open list: {open.Text}, {sent.Count}");
+        Press(Keys.Escape);
+        Check(!open.DroppedDown && open.Text == "Keep separate" && sent.Count == 4, $"Escape: {open.Text}, {sent.Count}");
+        open.DroppedDown = true;
+        Press(Keys.Down);
+        Press(Keys.Enter);
+        Check(!open.DroppedDown && open.Text == "Same type" && sent.Count == 5 && sent[4].SetWorkDisplay.Rows.Merging.Commands == Merge.SameType,
+              $"Enter: {open.Text}, {sent.Count}");
+        sent.RemoveAt(4);
         Console.WriteLine("Passed the message display and merging choices.");
 
         // The groups.
@@ -198,6 +213,7 @@ internal static class WorkDisplaySettingsTests
         form.ActiveControl = add;
         Application.DoEvents();
         Check(page.RectangleToScreen(page.ClientRectangle).Contains(add.RectangleToScreen(add.ClientRectangle)), "the keyboard brings the last control into view");
+        Check(page.DisplayRectangle.Bottom <= page.ClientSize.Height + form.LogicalToDeviceUnits(16), $"text below the last stop: {page.DisplayRectangle}");
         var stops = new List<Control>();
         for (var control = settings.GetNextControl(null, true); control != null; control = settings.GetNextControl(control, true))
             if (control.Visible && control is ComboBox or CheckBox or Button) stops.Add(control);

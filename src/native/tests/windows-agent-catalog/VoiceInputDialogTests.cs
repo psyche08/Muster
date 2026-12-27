@@ -164,11 +164,17 @@ internal static class VoiceInputDialogTests
                 var answer = stored.Clone();
                 answer.Busy = true;
                 dialog.Display(answer, false, true);
-                Check(!enable.Enabled, "one request at a time");
+                int asked = sent.Count;
+                enable.PerformClick();
+                Check(sent.Count == asked && dialog.ActiveControl == enable && enable.Focused, "one request at a time, and the keyboard stays");
                 answer.Busy = false;
                 answer.Message = "Fixture refusal";
                 dialog.Display(answer, false, true);
                 Check(enable.Enabled && Find<Label>("VoiceMessage") is { Visible: true, Text: "Fixture refusal" }, "a refusal is shown");
+                answer.KeyStored = false;
+                dialog.Display(answer, false, true);
+                enable.PerformClick();
+                Check(sent[^1].VoiceInput is { Action: VoiceAction.Save, Enabled: true, ApiFormat: "openai", BaseUrl: "", ApiKey: "" }, "a service without its key is not turned on");
                 dialog.Display(answer, false);
                 Check(!enable.Visible && Find<TableLayoutPanel>("VoiceSettings").Visible && route.Text == L.T("voice_asr_override") &&
                       Find<TextBox>("VoiceModel").Text == "fixture-saved", "a host without a gateway needs the service");

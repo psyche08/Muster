@@ -74,7 +74,7 @@ clipboard, file pickers, the TPM presence prompt, and the power request.
 | Terminals | `TerminalGrid.cs`, `TerminalRowLayout.cs`, `TerminalKeyboard.cs`, `TerminalDirectory.cs`, `ConversationTerminal.cs`, `RunHistoryDialog.cs` |
 | Traces | `SessionTrace.cs`, `TraceOverview.cs` |
 | Remote desktop | `RemoteWorkspace.cs`, `RemoteStreamSettingsDialog.cs` ([REMOTE_DESKTOP.md](REMOTE_DESKTOP.md)) |
-| Settings and network | `SettingsGroups.cs`, `WorkDisplaySettings.cs`, `LlmApiDialog.cs`, `ReportDialog.cs`, `RelayDialog.cs`, `InvitePanel.cs`, `PasteInviteDialog.cs`, `AccessDialog.cs`, `SharingDialog.cs`, `ServiceGrantsDialog.cs`, `OpenPortsDialog.cs` |
+| Settings and network | `SettingsGroups.cs`, `SettingRow.cs`, `NotedSwitch.cs`, `WorkDisplaySettings.cs`, `MergeGroupDialog.cs`, `TranslationSettings.cs`, `LlmApiDialog.cs`, `ReportDialog.cs`, `RelayDialog.cs`, `InvitePanel.cs`, `PasteInviteDialog.cs`, `AccessDialog.cs`, `SharingDialog.cs`, `ServiceGrantsDialog.cs`, `OpenPortsDialog.cs` |
 | Browser | `BrowserPanel.cs` |
 | Power, language, strings | `PowerMenu.cs`, `Language.cs`, `L.cs`, `Strings.resx`, `Strings.zh-Hans.resx` |
 | Core bridge | `Core.cs`, `Program.cs`, `DesktopDiagnostics.cs` |
@@ -98,6 +98,17 @@ clipboard, file pickers, the TPM presence prompt, and the power request.
 - Expanded work steps, reasoning disclosure and per-file diffs are view
   choices kept for the open conversation, per turn, phase and block. Rust
   supplies the defaults, and the rows shown under a closed group.
+- Rust also says how each row starts (`ChatBlock.presentation`). A direct
+  row has no heading: reasoning is only its text, and a step shows its
+  title, status, detail and output. An expanded or collapsed one, a user or
+  assistant message included, has a heading that opens and closes it. A
+  closed message keeps its translation error and its reply actions. A
+  question never folds.
+- Steps that Rust merges inside a turn (`ChatBlock.step_group`) have one
+  heading before the first of them, also in the Work steps menu. The choice
+  stays when the turn ends. A merged group of a CLI conversation is a
+  `working` block instead, whose choice belongs to its phase. Its members
+  carry a group with an empty id, so test the group for presence.
 - A plain click, or Enter at the caret, on a heading, a step or a picture
   opens or closes it (`HistoryTranscript.Pointer.cs`). These lines are not
   RichEdit links, so a selection can still run across them, and the line
@@ -112,8 +123,16 @@ clipboard, file pickers, the TPM presence prompt, and the power request.
   by their offset.
 - An open group whose steps are not loaded asks for them once a line of it
   is on screen. A failed load waits for **Retry loading steps**.
-- A translated message is drawn paragraph by paragraph: a reply's Chinese
-  below its source, a prompt's Chinese above it in the same bubble.
+- A translated message is drawn paragraph by paragraph: a reply's
+  translation below its source, a prompt's Chinese above it in the same
+  bubble. A translation is formatted like other prose, but nothing in it is
+  a link or a command. A translated table stands below the source table.
+  With **Translation only** the source gives way wherever a translation
+  exists; code always stays.
+- A message in view that waits for its translation is asked for once. It is
+  asked for again after it left the view or stopped waiting in between. What
+  is folded asks for nothing.
+- The exact command of an approval is drawn in the code font.
 - Files, a picture or Git history opened from a conversation leaves the
   hidden transcript as it is, so Back returns to the same place.
 - Every RichEdit window has a UI Automation name (`EM_SETUIANAME`), so
@@ -135,6 +154,12 @@ lines (off at first) and Copy.
   translated draft is sent show above the composer. The draft handoff,
   the model, the microphone and Send are inside it. Voice notices show
   below it.
+- When the host cannot translate, the bar says why, or where to set it up,
+  and offers **Retry translation connection**. New session shows the reason
+  only, because a retry belongs to an open conversation.
+- Page Up and Page Down in the composer scroll the conversation while the
+  whole draft is visible. A longer draft pages itself, and an input method
+  keeps its own pages.
 - The microphone records the default Windows input device through `winmm`:
   16 kHz mono 16-bit PCM, at most 120 seconds, in process memory only.
   Shared Rust receives the WAV bytes and sends them to be transcribed. Send
@@ -144,22 +169,44 @@ lines (off at first) and Copy.
   is locked, disconnected or logged off.
 - When Windows withholds the microphone, the notice opens
   `ms-settings:privacy-microphone`.
-- Read aloud plays the MP3 from memory with the WinRT `MediaPlayer`. Windows
+- A conversation whose host recognizes speech itself needs no service on
+  this PC: the voice setup then only turns the microphone on. In the full
+  form a typed key is cleared when a preset names another service, and Test
+  connection waits until the form is saved.
+- Read aloud plays the MP3 or WAV clip from memory with the WinRT
+  `MediaPlayer`. `SpeechPlayer` tells them apart by the first bytes. Windows
   N editions need the Media Feature Pack; without it the request fails and
   Rust says so.
 
 ## Settings
 
 The pages are Member permissions, Local sharing, Network, This device,
-Appearance, LLM API and Updates.
+Appearance, Agent and Updates.
 
-- Entries carry their page (`SettingsGroups.cs`), because LLM API is listed
-  only while Rust reports `GatewayView.supported`. A section that Rust asks
+- Entries carry their page (`SettingsGroups.cs`). A section that Rust asks
   for (`ViewModel.settings_section`) is followed once per request: General
   opens Appearance and Access opens Local sharing.
-- Appearance sets the Working and Worked styles
-  ([Conversation](CONVERSATION_WORKBENCH.md#working-and-worked)).
-- LLM API edits gateways, the route of each service and the glossary as one
+- Appearance sets the Working and Worked styles, how each message type
+  starts, which steps share a heading, and the group headings
+  ([Conversation](CONVERSATION_WORKBENCH.md#which-steps-appear)). Each change
+  is saved at once. One of a message type or of merging sends all row
+  preferences, because Rust drops an incomplete set.
+- The group editor (`MergeGroupDialog.cs`) sends every edit to Rust as a
+  draft and shows the example or the error that comes back. Save is on only
+  while the answer belongs to the draft on screen. Closing the editor drops
+  the draft.
+- Agent starts with the translation languages and display of this viewer
+  (`TranslationSettings.cs`), which need no gateway. Windows has no system
+  translator, so it offers no engine.
+- A page with many choices scrolls (`ChoicesPanel`). The wheel over a closed
+  list scrolls the page and never changes a setting (`SettingPicker`). An
+  open list keeps the row the reader is on when a new view arrives, and only
+  the row it closes on is a choice: Escape takes back what the arrow keys
+  passed. Text below the last control that takes the keyboard could not be
+  reached without a mouse, so notes stand above their choices, and a switch
+  scrolls into view together with its explanation.
+- Gateway settings, a window opened from Agent while Rust reports
+  `GatewayView.supported`, edits gateways, the route of each service and the glossary as one
   document, saved with the revision it started from. A draft with edits
   never moves to another revision: Save stays off until the reader reloads.
   A key is sent with one save and forgotten, whatever the outcome.

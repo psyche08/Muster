@@ -85,7 +85,7 @@ internal sealed class MergeGroupDialog : Form
         var page = new ChoicesPanel(Caption(name.AccessibleName!), name, Caption(presentation.AccessibleName!), presentation,
             Caption(heading.AccessibleName!), heading, tools, Note(L.T("merge_group_format_note")),
             Caption(L.T("merge_group_preview")), result, Note(L.T("merge_group_preview_note")),
-            Caption(L.T("merge_group_conditions")), Note(L.T("merge_group_conditions_note")), sample, Note(L.T("merge_group_completed_note")))
+            Caption(L.T("merge_group_conditions")), Note(L.T("merge_group_conditions_note")), Note(L.T("merge_group_completed_note")), sample)
             { AutoSize = false, Dock = DockStyle.Fill, Margin = Padding.Empty, Visible = true };
         var buttons = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0, 8, 0, 0) };
         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

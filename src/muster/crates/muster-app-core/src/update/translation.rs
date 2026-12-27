@@ -1694,7 +1694,26 @@ mod tests {
         state.voice_input.base_url = "https://example.com/v1".into();
         assert!(!super::super::voice::available(&state));
         assert!(super::super::voice::needs_setup(&state));
-        state.voice_input.base_url.clear();
+        // Also without a key: the owner may have saved it off that way.
+        state.voice_input.key_stored = false;
+        assert!(!super::super::voice::available(&state));
+        // Turning it on for this host then needs no service: the device goes
+        // back to where it started, which the runtime accepts without a key.
+        let on = |base_url: &str| v1::VoiceInputRequest {
+            action: v1::voice_input_request::Action::Save as i32,
+            enabled: true,
+            api_format: "openai".into(),
+            base_url: base_url.into(),
+            ..Default::default()
+        };
+        let sent = super::super::voice::for_host(&state, on(""));
+        assert_eq!(sent.enabled, muster_agent::voice::ON_DEVICE);
+        assert_eq!(sent.action, on("").action);
+        // A service that is named is refused without its key, as before.
+        let named = on("https://example.com/v1");
+        assert_eq!(super::super::voice::for_host(&state, named.clone()), named);
+        state.voice_input.base_url = sent.base_url;
+        state.voice_input.enabled = false;
         assert_eq!(
             super::super::voice::available(&state),
             !muster_agent::voice::ON_DEVICE
@@ -1714,6 +1733,8 @@ mod tests {
             ..Default::default()
         }));
         assert!(asr(&state).is_none());
+        // Without such a host, "on" needs a service on every device.
+        assert_eq!(super::super::voice::for_host(&state, on("")), on(""));
         state.translation.hosts.get_mut(&a).unwrap().token = Some("changed".into());
         finish(&mut state, &ctx, status("changed"), Err(unexpected()));
         assert!(a.services(&state).is_none());

@@ -38,9 +38,9 @@ internal sealed class TranslationSettings : TableLayoutPanel
             (false, L.T("translation_english")), (true, L.T("translation_simplified_chinese")));
         Add("ShowTranslations", L.T("translation_show"), p => p.TranslationOnly, (p, only) => p.TranslationOnly = only,
             (false, L.T("translation_show_both")), (true, L.T("translation_show_only")));
-        Control[] rows = [new Label { Name = "TranslationHeading", Text = L.T("translation_settings"), AutoSize = true }, choices,
+        Control[] rows = [new Label { Name = "TranslationHeading", Text = L.T("translation_settings"), AutoSize = true },
             new Label { Name = "TranslationNote", Text = L.T("translation_exclude_note") + Environment.NewLine + L.T("translation_gateway_note"),
-                AutoSize = true, ForeColor = WorkspaceStyle.Muted, Dock = DockStyle.Fill }];
+                AutoSize = true, ForeColor = WorkspaceStyle.Muted, Dock = DockStyle.Fill }, choices];
         for (int row = 0; row < rows.Length; row++)
         {
             RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -53,10 +53,9 @@ internal sealed class TranslationSettings : TableLayoutPanel
     {
         var picker = new SettingPicker { Name = name, AccessibleName = label, Anchor = AnchorStyles.Left | AnchorStyles.Right };
         foreach (var choice in values) picker.Items.Add(choice.Label);
-        // A new target drops the translations made so far, so walking an open list with the arrow keys asks for
-        // nothing until it closes.
-        picker.SelectedIndexChanged += (_, _) => { if (!rendering && !picker.DroppedDown) Choose(); };
-        picker.DropDownClosed += (_, _) => Choose();
+        picker.Chosen += Choose;
+        // What arrived under the open list. The choice made in it may come after this event.
+        picker.DropDownClosed += (_, _) => { if (IsHandleCreated) BeginInvoke(() => Display(preferences)); };
         // An open list keeps the row the person is on.
         pickers.Add(() => { if (!picker.DroppedDown) picker.SelectedIndex = Array.FindIndex(values, choice => Equals(choice.Value, get(preferences))); });
         int row = choices.RowCount++;
@@ -66,7 +65,7 @@ internal sealed class TranslationSettings : TableLayoutPanel
 
         void Choose()
         {
-            if (picker.SelectedIndex < 0) return;
+            if (rendering || picker.SelectedIndex < 0) return;
             var next = preferences.Clone();
             set(next, values[picker.SelectedIndex].Value);
             if (next.Equals(preferences)) return;

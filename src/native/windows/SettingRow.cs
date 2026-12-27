@@ -51,7 +51,37 @@ internal sealed class SettingRow : Panel
 // change its choice, which a settings page saves at once.
 internal sealed class SettingPicker : ComboBox
 {
+    const int Command = 0x2111, SelectionCancelled = 10; // WM_REFLECT + WM_COMMAND, CBN_SELENDCANCEL
+
+    int opened;
+    bool cancelled;
+
     public SettingPicker() => DropDownStyle = ComboBoxStyle.DropDownList;
+
+    /// <summary>A row was chosen: in the closed list, or as the one an open list closes on. Walking an open list
+    /// with the arrow keys chooses nothing until then. A click can raise it twice.</summary>
+    public event Action? Chosen;
+
+    protected override void OnSelectedIndexChanged(EventArgs e)
+    {
+        base.OnSelectedIndexChanged(e);
+        if (!DroppedDown && !cancelled) Chosen?.Invoke();
+    }
+
+    protected override void OnDropDownClosed(EventArgs e)
+    {
+        base.OnDropDownClosed(e);
+        // After an arrow key Windows keeps the row on Escape, or when the focus leaves the open list.
+        if (cancelled) SelectedIndex = opened;
+        else if (SelectedIndex != opened) Chosen?.Invoke();
+        cancelled = false;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == Command && (m.WParam >> 16 & 0xFFFF) == SelectionCancelled) cancelled = true;
+        base.WndProc(ref m);
+    }
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
@@ -67,6 +97,8 @@ internal sealed class SettingPicker : ComboBox
     protected override void OnDropDown(EventArgs e)
     {
         base.OnDropDown(e);
+        opened = SelectedIndex;
+        cancelled = false;
         int widest = Items.Cast<object>().Select(item => TextRenderer.MeasureText(GetItemText(item), Font).Width).DefaultIfEmpty().Max();
         DropDownWidth = Math.Max(Width, widest + LogicalToDeviceUnits(8));
     }

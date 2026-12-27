@@ -91,9 +91,14 @@ internal sealed class VoiceInputDialog : Form
         foreach (var field in new[] { baseUrl, model, language, apiKey }) field.TextChanged += (_, _) => ShowCommands();
         enabled.CheckedChanged += (_, _) => ShowCommands();
         save.Click += (_, _) => Save();
-        // The stored service stays as it is: the host's gateway hears the recording.
-        enable.Click += (_, _) => send(new() { VoiceInput = new() { Action = VoiceAction.Save, Enabled = true, ApiFormat = this.status.ApiFormat,
-            BaseUrl = this.status.BaseUrl, Model = this.status.Model, Language = this.status.Language } });
+        // The stored service stays as it is: the host's gateway hears the recording. One without its key cannot be
+        // turned on; naming none tells Rust that none is needed.
+        enable.Click += (_, _) =>
+        {
+            if (this.status.Busy) return;
+            send(new() { VoiceInput = new() { Action = VoiceAction.Save, Enabled = true, ApiFormat = this.status.ApiFormat,
+                BaseUrl = this.status.KeyStored ? this.status.BaseUrl : "", Model = this.status.Model, Language = this.status.Language } });
+        };
         test.Click += (_, _) => send(new() { VoiceInput = new() { Action = VoiceAction.Test } });
         clearKey.Click += (_, _) =>
         {
@@ -153,7 +158,8 @@ internal sealed class VoiceInputDialog : Form
         save.Enabled = clearKey.Enabled = !status.Busy;
         // Rust tests the saved service, which must be the one on screen.
         test.Enabled = !status.Busy && status.KeyStored && status.BaseUrl.Length > 0 && !Edits;
-        enable.Enabled = !status.Busy && status.Presets.Count > 0;
+        // Disabling the focused button would hand the keyboard to Done.
+        enable.Enabled = !status.Busy && status.Presets.Count > 0 || enable.Focused;
     }
 
     void Restore()

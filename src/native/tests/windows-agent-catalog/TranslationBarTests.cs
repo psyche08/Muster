@@ -57,6 +57,23 @@ internal static class TranslationBarTests
         chat.AutoTranslation = new() { Busy = true };
         bar.Display(chat);
         Check(!auto.Enabled && !hint.Visible && !reconnect.Visible, "asking the host is not a refusal");
+        // Pressed with the keyboard, the button stays: the next stop is the composer, where Enter sends the draft.
+        chat.AutoTranslation = new() { Error = "Fixture host offline." };
+        bar.Display(chat);
+        form.ActiveControl = reconnect;
+        chat.AutoTranslation = new() { Busy = true };
+        bar.Display(chat);
+        Check(form.ActiveControl == reconnect && reconnect is { Visible: true, Focused: true } && !hint.Visible, "the keyboard left the button while the host is asked");
+        reconnect.PerformClick();
+        Check(intents.Count == 0, "one question at a time");
+        chat.AutoTranslation = new() { Error = "Fixture host offline." };
+        bar.Display(chat);
+        reconnect.PerformClick();
+        Check(form.ActiveControl == reconnect && intents.Count == 1, "another try from the same button");
+        intents.Clear();
+        chat.AutoTranslation = new() { Available = true };
+        bar.Display(chat);
+        Check(form.ActiveControl == auto && !reconnect.Visible, "the switch takes over once the host answers");
         chat.AutoTranslation = new() { Available = true };
         bar.Display(chat);
         int line = bar.Height;

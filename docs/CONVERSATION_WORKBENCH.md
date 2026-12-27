@@ -319,8 +319,8 @@ In **Settings → Agent → Translation**, choose these viewer preferences.
   a target never sends a message. If draft translation is in progress,
   changing its target leaves the original draft ready to edit.
 
-For **Translation engine**, choose the remote gateway or
-Apple on-device translation. The default gateway uses the host's encrypted
+On an Apple device, **Translation engine** chooses the remote gateway or
+Apple on-device translation. Windows always uses the host's gateway. The default gateway uses the host's encrypted
 cache. Apple translation works on iOS 18 and macOS 15 or later. The system
 can ask to download English and Simplified Chinese. This mode sends no
 translation requests to a gateway and saves no translations to disk.

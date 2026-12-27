@@ -178,6 +178,16 @@ replaces".
   `OpenFileLink`; `http`, `https` and `mailto` open in the system handler
   after a user gesture. Rendering does no network or file access.
   (was 0269)
+- How a row starts, which steps share a heading and what is translated come
+  from Rust with each block. The shell decides folding once for a block, and
+  drawing, code, pictures, menus and requests all use that decision. The
+  heading of a group merged inside a turn belongs to the turn and the group,
+  not to the phase, so a reader's choice stays when the turn ends. A merged
+  group of a CLI conversation is a block of its own and, as on the Mac,
+  starts anew then.
+- A translation is parsed as Markdown in a mode that registers no link: only
+  the source can open anything. The prompt of an approval is drawn verbatim
+  in the code style, so a command cannot pass for a reply.
 - Work steps open from a toolbar menu indexed by turn; expansion choices,
   reasoning disclosure and per-file diffs are kept per block for the open
   conversation, starting from Rust's defaults. Unloaded groups load with
@@ -325,7 +335,8 @@ replaces".
 
 - .NET test projects under `src/native/tests`, run together by
   `windows-shell-tests.ps1` and by CI: `windows-agent-catalog`
-  (settings pages, gateways, reports, composer layout, recording, playback,
+  (settings pages, message display, merge groups, translation languages,
+  gateways, reports, composer layout, recording, playback,
   sidebar, browser panel, chat options, desktop chats sidebar, device
   picker, invites, language, Locked Use status, new session, Power menu,
   presence prompt, queued messages, voice input, workspace layout),
@@ -399,6 +410,18 @@ replaces".
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
+
+- 2026-12-28: §6 and §8 follow the shared conversation of 26.12.27: message
+  display, merged steps, group headings with a live example, translated
+  tables, translation only, the translation languages and the Agent page.
+  Without them Windows drew directly shown reasoning as a closed row and
+  translations as Markdown source, lost translated tables, and never asked
+  for older prose on screen. The shell validates nothing: Rust owns the
+  heading syntax and drops an incomplete set of preferences, so whole records
+  are sent. Verified with the five .NET suites at 192 DPI on synthetic views
+  and by screenshots. 20 corrections from the reviews were taken back one at
+  a time, and a test failed each time. The installed app, a real gateway and
+  a real screen reader were not used.
 
 - 2026-12-27: §6 and §8 bring the conversation, the composer and Settings
   level with the Mac app of the same date: step rows and translations in the

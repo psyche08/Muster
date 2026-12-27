@@ -50,12 +50,30 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::VoiceInputReque
         }
         return;
     }
+    let request = for_host(state, request);
     state.voice_input.busy = true;
     let client = ctx.backend.local().clone();
     spawn(
         ctx,
         async move { Msg::VoiceInput(call(&client, request).await) },
     );
+}
+
+/// "On" without a service, for a host that recognizes speech itself. The
+/// runtime turns nothing on without a service and its key, so what it keeps
+/// is the state of a new device, which counts as on ([`on_for_host`]).
+pub(super) fn for_host(state: &State, request: v1::VoiceInputRequest) -> v1::VoiceInputRequest {
+    let service = Format::parse(&request.api_format).is_ok_and(|f| !f.on_device());
+    let nothing = request.base_url.trim().is_empty() && request.api_key.is_empty();
+    let save = request.action == v1::voice_input_request::Action::Save as i32;
+    if save && request.enabled && service && nothing && !rules::ON_DEVICE && gateway_asr(state) {
+        return v1::VoiceInputRequest {
+            action: request.action,
+            api_format: request.api_format,
+            ..Default::default()
+        };
+    }
+    request
 }
 
 pub(super) async fn call(

@@ -91,6 +91,18 @@ internal static class TranslationSettingsTests
               new(view) { TranslationOnly = false, ExcludedLanguage = Excluded.Chinese }), $"the row it closes on: {exclude.DroppedDown}, {string.Join(", ", sent)}");
         settings.Display(view);
         sent.Clear();
+        // Nor is one the arrow keys passed, or the row of a list that closes as it opened over a newer view.
+        exclude.DroppedDown = true;
+        Press(exclude, Keys.Up);
+        Press(exclude, Keys.Escape);
+        Application.DoEvents();
+        Check(!exclude.DroppedDown && exclude.SelectedIndex == 3 && sent.Count == 0, $"Escape after an arrow key: {exclude.SelectedIndex}, {string.Join(", ", sent)}");
+        exclude.DroppedDown = true;
+        settings.Display(new(view) { ExcludedLanguage = Excluded.English });
+        exclude.DroppedDown = false;
+        Application.DoEvents();
+        Check(exclude.SelectedIndex == 2 && sent.Count == 0, $"the list follows once it closes: {exclude.SelectedIndex}, {string.Join(", ", sent)}");
+        settings.Display(view);
         // A row the pointer only passed over is no choice.
         var parts = new Parts { Size = Marshal.SizeOf<Parts>() };
         Check(GetComboBoxInfo(exclude.Handle, ref parts), "the open list");
@@ -161,14 +173,23 @@ internal static class TranslationSettingsTests
         Check(Edit().Single() is var edit && page.Contains(edit.RectangleToScreen(edit.ClientRectangle)) && reader.Height > 0,
               "the text and the button keep their room in the smallest window");
         capture("settings-translation-small.png");
+        // The choices that do not fit are a scroll bar away, for the wheel and for the keyboard.
+        var room = (ChoicesPanel)settings.Parent!.Parent!;
+        var last = Find<ComboBox>(settings, "ShowTranslations");
+        bool Shown(Control control) => room.RectangleToScreen(room.ClientRectangle).Contains(control.RectangleToScreen(control.ClientRectangle));
+        Check(room.VerticalScroll.Visible && !Shown(last), "the smallest window shows all choices at once: this no longer tests the scroll bar");
+        last.Focus();
+        Application.DoEvents();
+        Check(Shown(last), "the last choice cannot be reached in the smallest window");
+        Check(room.DisplayRectangle.Bottom <= room.ClientSize.Height + form.LogicalToDeviceUnits(16), $"text below the last stop: {room.DisplayRectangle}");
         form.Size = bounds;
         foreach (var gateway in new GatewayView?[] { new(), null })
         {
             vm.Gateway = gateway;
             Show(vm);
             Check(Edit().Length == 0, "no button without gateway settings");
-            // Where the page is still offered, it holds the choices and says what is missing.
-            if (pages.Current == SettingsGroup.LlmApi) Check(settings.Visible && Find<ComboBox>(settings, "NeverTranslate").Text == "English", "the choices need no gateway");
+            // The page holds the choices and says what is missing.
+            Check(pages.Current == SettingsGroup.LlmApi && settings.Visible && Find<ComboBox>(settings, "NeverTranslate").Text == "English", "the choices need no gateway");
         }
         pages.Choose(SettingsGroup.Appearance);
         Application.DoEvents();

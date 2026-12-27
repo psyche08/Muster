@@ -557,6 +557,12 @@ internal static class TranscriptStepsTests
         reply.Parts.RemoveAt(2);
         reply.Parts.RemoveAt(0);
         Check(steps.Draw().Lines.SequenceEqual(["Assistant", source, translated]), "only a table: " + string.Join("|", steps.Lines()));
+        // Tags and type names are the cell's text, and a bracket that opens no link stays one.
+        reply.Parts[0] = Part(table, "", [["构建<br>测试", "返回 Option<String>"], ["grid[i][j]", "[net][warn] ![x"]]);
+        Check(steps.Draw().Lines[^1] == "构建<br>测试   │   返回 Option<String>\ngrid[i][j]   │   [net][warn] ![x", "tags and brackets in cells: " + steps.Lines()[^1]);
+        reply.Parts[0] = Part("Values in [0, 1) and [text][1].", "区间 [0, 1) 内的值，参见[文档][1]。");
+        Check(steps.Draw().Lines.TakeLast(2).SequenceEqual(["Values in [0, 1) and [text][1].", "区间 [0, 1) 内的值，参见[文档][1]。"]), "brackets in prose: " + string.Join("|", steps.Lines()));
+        reply.Parts[0] = Part(table, "", chinese);
         // A prompt never has one.
         reply.Message.Role = "user";
         Check(steps.Draw().Lines.SequenceEqual(["You", table]), "a prompt with a table");
@@ -610,6 +616,8 @@ internal static class TranscriptStepsTests
         view.Timeline[0].TranslationPending = member.TranslationPending = true;
         steps.Display(view);
         Check(Asked(all) == "m-first,m-member", "waiting again");
+        // Rust can drop a request while the message goes on waiting: it is asked for once more when it comes back.
+        Check(Asked([.. all.Where(id => id != "first")]) == "" && Asked(all) == "m-first" && Asked(all) == "", "scrolled away and back");
         var other = view.Clone();
         other.Session.Id = "another";
         steps.Display(other);
@@ -724,7 +732,7 @@ internal static class TranscriptStepsTests
         var sent = new List<TranslationAction>();
         using (var actions = steps.ReplyMenu(i => sent.Add(i.TranslationAction), (id, _) => sent.Add(new() { MessageId = id })))
         {
-            Check(actions.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(["Read aloud", "Translate to Chinese", "Adjust term"]), "a closed reply's actions");
+            Check(actions.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(["Read aloud", "Translate", "Adjust term"]), "a closed reply's actions");
             foreach (ToolStripItem item in actions.Items) item.PerformClick();
         }
         Check(sent.Count == 3 && sent.All(a => a.MessageId == "m-reply"), "actions of the closed reply");
@@ -753,6 +761,12 @@ internal static class TranscriptStepsTests
             steps.Display(view);
             Check(steps.Lines().SequenceEqual(lines) && steps.HasStepsMenu == (choice == Presentation.Expanded), $"{choice} message: " + string.Join("|", steps.Lines()));
         }
+        // A question keeps its choices on screen, as on the Mac.
+        var ask = Said("ask", "assistant", "Which one?", Presentation.Collapsed);
+        ask.Message.Questions.Add(new Muster.V1.InteractionQuestion { Prompt = "Which one?" });
+        view = new() { DeviceId = "host", Session = new() { Id = "question" }, MessageCount = 1, Timeline = { ask } };
+        steps.Display(view);
+        Check(!steps.HasStepsMenu && steps.Lines()[0] == "Assistant", "a question does not fold: " + string.Join("|", steps.Lines()));
         Console.WriteLine("Passed messages the reader folds, with their error, actions and menu.");
     }
 
@@ -851,7 +865,7 @@ internal static class TranscriptStepsTests
         Check(!steps.HasReplyActions, "nothing offered, or only inside a closed group");
         first.CanAdjust = true;
         using (var kept = Menu())
-            Check(Names(kept.Items).SequenceEqual(["Translate to Chinese"]), "terms are Rust's own offer: " + string.Join("|", Names(kept.Items)));
+            Check(Names(kept.Items).SequenceEqual(["Translate"]), "terms are Rust's own offer: " + string.Join("|", Names(kept.Items)));
         first.CanEditTerms = true;
         using var single = Menu();
         Check(steps.HasReplyActions && Names(single.Items).SequenceEqual(["Translate", "Adjust term"]), "one reply: " + string.Join("|", Names(single.Items)));

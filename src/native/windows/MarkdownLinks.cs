@@ -36,7 +36,8 @@ internal static class MarkdownLinks
         var builder = new MarkdownPipelineBuilder();
         builder.BlockParsers.Clear();
         builder.BlockParsers.Add(new ParagraphBlockParser());
-        return builder.Build();
+        // What has no words of its own, such as a tag, is copied from its place. Tables ask for this by themselves.
+        return builder.UsePreciseSourceLocation().Build();
     }
 
     public static string Display(string text, string prefix, int line, List<TranscriptLink> links, List<TranscriptStyle>? styles = null)
@@ -108,6 +109,11 @@ internal static class MarkdownLinks
                     break;
                 case LinkInline link when !string.IsNullOrWhiteSpace(link.Url):
                     AddLink(link.Url, () => { foreach (var child in link) Inline(child, style); });
+                    break;
+                // A bracket that opened no link.
+                case LinkDelimiterInline open:
+                    Write(open.ToLiteral(), style);
+                    foreach (var child in open) Inline(child, style);
                     break;
                 case ContainerInline container:
                     if (container is EmphasisInline emphasis)

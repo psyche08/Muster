@@ -634,6 +634,14 @@ is a miss. A hit returns text only and confers no delivery authority.
   viewer behavior with the app-core `translation::` tests. A real gateway,
   a real recording and an installed PC remain open.
 
+- 2026-12-28. A Windows PC whose voice key was deleted can turn its
+  microphone on again for a host that recognizes speech (§6). Deleting the
+  key keeps the service address and turns the microphone off, and turning it
+  on was refused for want of a key that this host does not need. The setup
+  now names no service, and Rust stores the state of a new device. A
+  microphone the owner turned off stays off, with or without a key. Verified
+  with the app-core `translation::` tests and `windows-agent-catalog`.
+
 - 2026-12-27. Offer the languages and the display on Windows (§5a). The
   core dropped them there, so a PC showed what its host was set up for in
   one direction only. It also dropped requests for older prose in view as

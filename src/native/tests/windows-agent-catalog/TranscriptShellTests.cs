@@ -291,6 +291,48 @@ internal static class TranscriptShellTests
             Application.DoEvents();
             Check(Gap().Width == 0, $"'{ending}' at the end is {Gap()} from the first");
         }
+        // Also one that Rust did not split, under a message with a plain end.
+        int Left(string ending)
+        {
+            vm = vm.Clone();
+            vm.Chat.Timeline[0].Parts.Clear();
+            vm.Chat.Timeline[0].Parts.Add(Text(ending));
+            form.Render(vm);
+            Application.DoEvents();
+            return transcript.GetPositionFromCharIndex(transcript.Text.IndexOf("Alone")).X;
+        }
+        Check(Left("Alone and **bold**") == Left("Alone and plain"), "a single part that ends in bold text");
+
+        // What the window asks for, once, while the message waits on screen.
+        var asked = new List<Intent>();
+        vm = vm.Clone();
+        vm.Chat.Session.Id = "fixture-asking";
+        form.Render(vm);
+        Application.DoEvents();
+        form.AskForView(asked.Add);
+        Check(asked.Single().TranslationAction is { Action: TranslationAction.Types.Action.Visible, Session: "fixture-asking", MessageId: "m" },
+            "the translation of what is on screen: " + string.Join("|", asked));
+        form.AskForView(asked.Add);
+        Check(asked.Count == 1, "asked again");
+
+        // A heading in the Chinese of a prompt gets a bubble as wide as it needs.
+        vm = vm.Clone();
+        vm.Chat.Session.Id = "fixture-heading";
+        vm.Chat.Timeline.Clear();
+        vm.Chat.Timeline.Add(new ChatBlock { Id = "prompt", Kind = "message", Message = new() { Id = "h", Role = "user", Text = "Short" },
+            Parts = { Text("Short", "# 修正示例页面的标题和链接\n\n短") } });
+        form.Render(vm);
+        Application.DoEvents();
+        int start = transcript.Text.IndexOf("修正示例"), end = transcript.Text.IndexOf("链接") + 1;
+        Check(start >= 0 && transcript.GetPositionFromCharIndex(start).Y == transcript.GetPositionFromCharIndex(end).Y, "a heading wrapped in its bubble");
+        // So does code, whose letters are wider than the prose they stand in.
+        vm = vm.Clone();
+        vm.Chat.Session.Id = "fixture-code";
+        vm.Chat.Timeline[0].Parts[0] = Text("Short", "运行 `git diff --stat --ignore-all-space --find-renames`\n\n短");
+        form.Render(vm);
+        Application.DoEvents();
+        (start, end) = (transcript.Text.IndexOf("运行"), transcript.Text.IndexOf("renames") + 6);
+        Check(start >= 0 && transcript.GetPositionFromCharIndex(start).Y == transcript.GetPositionFromCharIndex(end).Y, "code wrapped in its bubble");
         Console.WriteLine("Passed a growing reply that waits for its translation.");
     }
 }

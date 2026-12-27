@@ -388,7 +388,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                 promptEnd = line;
                 while (IsPrompt(promptEnd + 1)) promptEnd++;
                 while (promptEnd > line && lines[promptEnd].Length == 0) promptEnd--;
-                indent = PromptIndent(line, promptEnd);
+                indent = PromptIndent(line, promptEnd, runs);
             }
             bool Opens(TextStyle style) => lineOffset == 0 && spans.Any(s => s.Style.HasFlag(style));
             int nextSpan = 0;
@@ -465,8 +465,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                 // paragraph mark. Remove the mark before exposing the document.
                 int lastLine = lines.FindLastIndex(text => text.Length > 0);
                 bool preserveMargins = lastLine >= 0 && (images.Count == 0 || images[^1].Line <= lastLine) &&
-                    runs[lastLine].Any(s => (s.Style & (TextStyle.Prompt | TextStyle.WorkHeading | TextStyle.WorkDetail | TextStyle.Translation |
-                        TextStyle.Paragraph | TextStyle.Code)) != 0);
+                    runs[lastLine].Any();
                 if (preserveMargins) rtf.Append(@"\par ");
                 Rtf = rtf.Append('}').ToString();
                 if (preserveMargins && TextLength == offset + 1)

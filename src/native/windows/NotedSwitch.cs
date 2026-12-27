@@ -64,15 +64,21 @@ internal sealed class ChoicesPanel : Panel
     // The mouse wheel over a control that does not take it.
     internal void Wheel(HandledMouseEventArgs e) => OnMouseWheel(e);
 
+    // A switch comes into view with the explanation under it, which the keyboard cannot reach by itself.
+    protected override Point ScrollToControl(Control activeControl) =>
+        base.ScrollToControl(activeControl.Parent as NotedSwitch ?? activeControl);
+
     int Needed(int width) => rows.GetPreferredSize(new Size(width, 0)).Height;
 
     public override Size GetPreferredSize(Size proposedSize) =>
         new(proposedSize.Width, Math.Min(Needed(proposedSize.Width), (Parent?.ClientSize.Height ?? int.MaxValue) / 2));
 
-    // One pass can leave the bar of the size before it.
     protected override void OnLayout(LayoutEventArgs levent)
     {
+        // A page that no longer scrolls goes back to its top first: AutoScroll counts the way it was scrolled as content.
+        if (VScroll && Needed(Width) <= Height) AutoScrollPosition = Point.Empty;
         base.OnLayout(levent);
+        // One pass can leave the bar of the size before it.
         if (VScroll != Needed(Width) > Height) base.OnLayout(levent);
     }
 

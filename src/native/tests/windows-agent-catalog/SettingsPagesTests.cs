@@ -101,6 +101,16 @@ internal static class SettingsPagesTests
         note.Font = large;
         Fits("in the smallest window", cut: true);
         capture("settings-updates-small.png");
+        var panel = (ChoicesPanel)test.Parent!.Parent!.Parent!;
+        panel.AutoScrollPosition = Point.Empty;
+        automatic.Focus();
+        test.Focus();
+        Application.DoEvents();
+        var (above, below) = (Top(test) - Top(panel), Top(note) + note.Height - Top(panel) - panel.ClientSize.Height);
+        Check(form.ActiveControl == test && above >= 0 && (below <= 0 || above == 0), $"the keyboard brings the explanation along: {above}, {below}");
+        // The page stays scrolled for the larger window.
+        reader.Focus();
+        Check(panel.AutoScrollPosition.Y < 0, "the page is scrolled");
         form.Size = new(2200, 1200);
         Fits("in a large window", cut: false);
         note.Font = font;

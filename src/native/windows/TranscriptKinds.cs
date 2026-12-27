@@ -13,12 +13,12 @@ internal static class TranscriptKinds
     public static bool Direct(ChatBlock block) => block.Presentation == Presentation.Direct;
 
     /// Blocks whose body folds under their heading. Rust sends the reader's choice for each row; a block without
-    /// one keeps the way of its kind.
+    /// one keeps the way of its kind. A question always shows its choices, as on the Mac.
     public static bool Folds(ChatBlock block) => block.Kind switch
     {
         "compact_context" => true,
         "reasoning" => !Direct(block),
-        "message" => block.Presentation is Presentation.Expanded or Presentation.Collapsed,
+        "message" => block.Message is not { Questions.Count: > 0 } && block.Presentation is (Presentation.Expanded or Presentation.Collapsed),
         _ => false
     };
 

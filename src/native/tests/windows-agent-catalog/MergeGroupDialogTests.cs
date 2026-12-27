@@ -137,6 +137,10 @@ internal static class MergeGroupDialogTests
             var room = dialog.RectangleToScreen(dialog.ClientRectangle);
             Check(page.VerticalScroll.Visible && !page.HorizontalScroll.Visible && new[] { "MergeGroupSave", "MergeGroupCancel", "MergeGroupDelete" }
                 .Select(name => Field<Button>(dialog, name)).All(button => room.Contains(button.RectangleToScreen(button.ClientRectangle))), "the smallest dialog");
+            Field<TextBox>(dialog, "MergeGroupSample").Focus();
+            Application.DoEvents();
+            Check(page.AutoScrollPosition.Y < 0 && page.DisplayRectangle.Bottom <= page.ClientSize.Height + dialog.LogicalToDeviceUnits(16),
+                  $"text below the last stop: {page.DisplayRectangle}");
         });
         Console.WriteLine("Passed the merge group editor: drafts, late answers, presets, variables, Save and Delete.");
     }

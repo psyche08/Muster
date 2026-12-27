@@ -7,9 +7,12 @@ internal sealed partial class HistoryTranscript
     readonly List<(int Start, int Last)> prompts = [];
     int promptWidth;
 
+    static int Across(ReadOnlySpan<char> text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty,
+        TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.ExpandTabs | TextFormatFlags.NoPadding).Width;
+
     // RTF margins use twips. Reserve room for the native scrollbar even before
     // the reply grows long enough to need it, so earlier prompts keep wrapping.
-    int PromptIndent(int start, int end)
+    int PromptIndent(int start, int end, ILookup<int, TranscriptStyle> runs)
     {
         int available = Width - LogicalToDeviceUnits(32);
         int limit = Math.Max(1, Math.Min(LogicalToDeviceUnits(525 - 32),
@@ -17,14 +20,32 @@ internal sealed partial class HistoryTranscript
         int scrollbar = SystemInformation.VerticalScrollBarWidth;
         int width = 0;
         for (int i = start; i <= end && width < limit; i++)
+        {
+            int offset = 0;
             foreach (var line in lines[i].AsSpan().EnumerateLines())
             {
                 if (line.Length > 1024) { width = limit; break; }
-                var size = TextRenderer.MeasureText(line, Font, Size.Empty,
+                // The Chinese of a prompt is formatted, so a line of it can be wider than its characters in the body's font.
+                int from = offset, to = offset += line.Length + 1;
+                var spans = runs[i].Where(s => s.Start < to && s.Start + s.Length > from).ToArray();
+                var style = spans.Aggregate(TextStyle.Normal, (all, s) => all | s.Style);
+                bool heading = style.HasFlag(TextStyle.Heading);
+                using var wide = heading || style.HasFlag(TextStyle.Bold)
+                    ? new Font(Font.FontFamily, Font.SizeInPoints + (heading ? 3 : 0), FontStyle.Bold) : null;
+                var size = TextRenderer.MeasureText(line, wide ?? Font, Size.Empty,
                     TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.ExpandTabs);
-                width = Math.Max(width, size.Width);
+                int code = 0;
+                foreach (var span in spans)
+                {
+                    if (!span.Style.HasFlag(TextStyle.Code)) continue;
+                    int first = Math.Max(span.Start, from) - from;
+                    var part = line[first..Math.Min(span.Start + span.Length - from, line.Length)];
+                    code += Math.Max(0, Across(part, WorkspaceStyle.CodeFont) - Across(part, wide ?? Font));
+                }
+                width = Math.Max(width, size.Width + code);
                 if (width >= limit) break;
             }
+        }
         // RichEdit can place a short line precisely. Wrapped paragraphs need
         // a common leading edge so their last lines stay aligned on the left.
         if (start == end && width + scrollbar < limit && !lines[start].AsSpan().ContainsAny('\r', '\n')) return -1;
