@@ -99,6 +99,27 @@ class MsiAuthoringTests(unittest.TestCase):
         self.assertEqual(desktop.product_number(history, 0, 0), '26.12.26')
         self.assertEqual(desktop.build_number(history, 0, 0), 362)
 
+    def test_stable_261226_follows_the_ota_build(self):
+        history = [desktop.PRE_STABLE_26_12_26, 'candidate',
+                   desktop.PRE_26_12_26, desktop.PRE_FIX_26_12_25]
+        self.assertEqual(desktop.build_number(history, 0, 0), 363)
+        self.assertEqual(desktop.build_number(history, 0, 1), 371)
+        history.insert(0, 'stable')
+        self.assertEqual(desktop.product_number(history, 0, 0), '26.12.26')
+        self.assertEqual(desktop.build_number(history, 0, 0), 371)
+        self.assertEqual(desktop.build_number(history, 0, 1), 372)
+        self.assertEqual(build.installer_version('26.12.26', 371), '26.12.371')
+
+    def test_combined_integration_skips_private_ax_builds(self):
+        history = [desktop.PRE_26_12_27, 'ax', 'cua', desktop.PRE_STABLE_26_12_26, desktop.PRE_26_12_26]
+        self.assertEqual(desktop.product_number(history, 0, 0), '26.12.26')
+        self.assertEqual(desktop.build_number(history, 0, 0), 373)
+        self.assertEqual(desktop.build_number(history, 0, 1), 375)
+        history.insert(0, 'integration')
+        self.assertEqual(desktop.product_number(history, 0, 0), '26.12.27')
+        self.assertEqual(desktop.build_number(history, 0, 0), 375)
+        self.assertEqual(desktop.build_number(history, 0, 1), 376)
+
     def test_builds_after_the_local_197_release(self):
         self.assertEqual(desktop.build_number(['tag', desktop.PRE_197], 196, 0), 335)
         main = [desktop.INTEGRATION_197, desktop.PRE_197]

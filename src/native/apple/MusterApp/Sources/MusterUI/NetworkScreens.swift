@@ -632,12 +632,13 @@ struct SettingsView: View {
         Form {
             switch group {
             case .general: generalSettings
-            case .llmApi: GatewaySettings(core: core, view: vm.gateway)
+            case .agent:
+                GatewaySettings(core: core, view: vm.gateway, voice: vm.voiceInput, ax: vm.axAgent)
             case .members: membersSettings
             case .sharing: sharingSettings
-            case .network: networkSettings
             case .device: deviceSettings
             case .sharedMacs: sharedMacsSettings
+            case .appearance: appearanceSettings
             case .displays: displaysSettings
             case .integrations: integrationsSettings
             case .fileProtection: FileProtectionSettings(core: core, view: vm.fileGuard)
@@ -665,7 +666,7 @@ struct SettingsView: View {
                 Text("Step list").tag(Muster_App_WorkDisplay.Style.stepList)
             }
             Text("Show all steps").tag(Muster_App_WorkDisplay.Style.showAll)
-            Text("Collapse commands").tag(Muster_App_WorkDisplay.Style.collapseCommands)
+            Text("By message type").tag(Muster_App_WorkDisplay.Style.collapseCommands)
             Text("Final output only").tag(Muster_App_WorkDisplay.Style.finalOnly)
         }
         .pickerStyle(.menu)
@@ -681,27 +682,11 @@ struct SettingsView: View {
             SettingsUpdateSection(core: core, update: vm.desktopUpdate)
         }
         LanguageSettings(core: core)
-        Section {
-            ConversationStylePicker()
-            ConversationRenderingPicker()
-            if vm.hasWorkDisplay {
-                workStyle("Working", completed: false, selection: vm.workDisplay.working)
-                workStyle("Worked", completed: true, selection: vm.workDisplay.worked)
-            }
-        } header: {
-            Text("Appearance")
-        } footer: {
-            Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
+        RelaySection(core: core, vm: vm)
+        if !vm.gateway.supported {
+            VoiceInputSettings(core: core, status: vm.voiceInput)
         }
-        VoiceInputSettings(core: core, status: vm.voiceInput)
         #if os(iOS)
-        Section {
-            LayoutPicker()
-        } header: {
-            Text("页面布局")
-        } footer: {
-            Text("上下布局将内容与输入区分开；左右分栏需要足够宽度，窄屏自动使用单页。iPhone 的自动模式使用单页。")
-        }
         Section {
             Toggle("Muster 内置键盘", isOn: Binding(get: { !keyboardPrefs.systemKeyboard }, set: { keyboardPrefs.systemKeyboard = !$0 }))
             Toggle("终端和远程桌面使用内置键盘", isOn: Binding(get: { !keyboardPrefs.terminalSystemKeyboard }, set: { keyboardPrefs.terminalSystemKeyboard = !$0 }))
@@ -963,11 +948,6 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private var networkSettings: some View {
-        RelaySection(core: core, vm: vm)
-    }
-
-    @ViewBuilder
     private var deviceSettings: some View {
         #if os(macOS)
         Section {
@@ -1057,11 +1037,131 @@ struct SettingsView: View {
         #endif
     }
 
-    /// Settings › Displays (archived ADR 0438 §4); a macOS desktop core only.
+    private func rowStyle(_ label: LocalizedStringKey,
+                          _ field: WritableKeyPath<Muster_App_WorkDisplay.Rows, Muster_App_WorkDisplay.Presentation>) -> some View {
+        Picker(label, selection: Binding(get: { vm.workDisplay.rows[keyPath: field] }, set: { value in
+            var rows = vm.workDisplay.rows
+            rows[keyPath: field] = value
+            core.send(.setWorkDisplay(.with { $0.rows = rows }))
+        })) {
+            Text("Direct").tag(Muster_App_WorkDisplay.Presentation.direct)
+            Text("Expanded").tag(Muster_App_WorkDisplay.Presentation.expanded)
+            Text("Collapsed").tag(Muster_App_WorkDisplay.Presentation.collapsed)
+        }
+    }
+
+    private func mergeBinding<Value>(_ field: WritableKeyPath<Muster_App_WorkDisplay.Merging, Value>) -> Binding<Value> {
+        Binding(get: { vm.workDisplay.rows.merging[keyPath: field] }, set: { value in
+            var rows = vm.workDisplay.rows
+            rows.merging[keyPath: field] = value
+            core.send(.setWorkDisplay(.with { $0.rows = rows }))
+        })
+    }
+
+    private func mergeStyle(_ label: LocalizedStringKey,
+                            _ field: WritableKeyPath<Muster_App_WorkDisplay.Merging, Muster_App_WorkDisplay.Merge>,
+                            tool: Bool = false) -> some View {
+        Picker(label, selection: mergeBinding(field)) {
+            Text("Keep separate").tag(Muster_App_WorkDisplay.Merge.separate)
+            if tool { Text("Same type").tag(Muster_App_WorkDisplay.Merge.sameType) }
+            ForEach(vm.workDisplay.groups.filter { !$0.inactive }, id: \.id) { group in
+                Text(verbatim: group.label).tag(group.id)
+            }
+        }
+    }
+
+    private func translationPreference(_ key: WritableKeyPath<Muster_App_TranslationPreferences, Bool>) -> Binding<Bool> {
+        Binding(get: { vm.translationPreferences[keyPath: key] }, set: { value in
+            var preferences = vm.translationPreferences
+            preferences[keyPath: key] = value
+            core.send(.translationPreferences(preferences))
+        })
+    }
+
+    @ViewBuilder
+    private var appearanceSettings: some View {
+        Section {
+            ConversationStylePicker()
+            ConversationRenderingPicker()
+            if vm.hasWorkDisplay {
+                workStyle("Working", completed: false, selection: vm.workDisplay.working)
+                workStyle("Worked", completed: true, selection: vm.workDisplay.worked)
+            }
+        } header: {
+            Text("Appearance")
+        } footer: {
+            Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
+        }
+        if vm.hasTranslationPreferences {
+            Section {
+                Picker("Translation engine", selection: translationPreference(\.onDevice)) {
+                    Text("Remote gateway").tag(false)
+                    if #available(iOS 18, macOS 15, *) {
+                        Text("Apple on-device").tag(true)
+                    }
+                }
+                Picker("Show translations", selection: translationPreference(\.translationOnly)) {
+                    Text("Chinese–English comparison").tag(false)
+                    Text("Translation only").tag(true)
+                }
+            } header: {
+                Text("Translation")
+            } footer: {
+                if vm.translationPreferences.onDevice {
+                    Text("Apple translates on this device. You may need to download English and Chinese. Translations are not saved.")
+                } else {
+                    Text("Uses the host’s translation gateway and encrypted translation cache. Turn on Auto-translate in the conversation.")
+                }
+            }
+        }
+        if vm.workDisplay.hasRows {
+            Section {
+                rowStyle("User messages", \.prompts)
+                rowStyle("Assistant messages", \.replies)
+                rowStyle("Reasoning", \.reasoning)
+                rowStyle("Commands", \.commands)
+                rowStyle("Searches", \.searches)
+                rowStyle("File reads", \.reads)
+                rowStyle("Other tool calls", \.tools)
+            } header: {
+                Text("Message display")
+            } footer: {
+                Text("Direct shows the content without a heading. Expanded and Collapsed add a heading you can click. Choose By message type to open turns with these defaults.")
+            }
+        }
+        if vm.workDisplay.rows.hasMerging {
+            Section {
+                mergeStyle("Reasoning", \.reasoning)
+                mergeStyle("Assistant updates", \.updates)
+                mergeStyle("Commands", \.commands, tool: true)
+                mergeStyle("Searches", \.searches, tool: true)
+                mergeStyle("File reads", \.reads, tool: true)
+                mergeStyle("Other tool calls", \.tools, tool: true)
+                Toggle("Open merged groups by default", isOn: mergeBinding(\.expanded))
+            } header: {
+                Text("Merge messages")
+            } footer: {
+                Text("Assign types to the same group to share a heading. Only consecutive steps in one turn merge. Prompts, final answers and approvals stay separate.")
+            }
+            MergeGroupSettings(core: core, model: model, groups: vm.workDisplay.groups)
+        }
+        #if os(iOS)
+        Section {
+            LayoutPicker()
+        } header: {
+            Text("页面布局")
+        } footer: {
+            Text("上下布局将内容与输入区分开；左右分栏需要足够宽度，窄屏自动使用单页。iPhone 的自动模式使用单页。")
+        }
+        #endif
+    }
+
     @ViewBuilder
     private var displaysSettings: some View {
         #if os(macOS)
-        DisplaysSettings(monitors: vm.monitors, actions: actions)
+        if vm.monitors.supported {
+            DisplaysSettings(monitors: vm.monitors, actions: actions)
+        }
         #endif
     }
 
@@ -1069,9 +1169,6 @@ struct SettingsView: View {
     private var integrationsSettings: some View {
         if vm.multica.supported && !vm.embedded {
             MulticaSettings(core: core, status: vm.multica)
-        }
-        if AxAgentSettings.shows(vm) {
-            AxAgentSettings(core: core, status: vm.axAgent)
         }
     }
 

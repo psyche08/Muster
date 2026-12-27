@@ -131,7 +131,17 @@ struct InteractionCard: View {
                   systemImage: interaction.kind == "question" ? "bubble.left.and.text.bubble.right" : "hand.raised")
                 .chatFont(.body.weight(.semibold))
             if !interaction.prompt.isEmpty {
-                Text(interaction.prompt).textSelection(.enabled)
+                if interaction.kind == "approval" {
+                    Text(verbatim: interaction.prompt)
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                } else {
+                    Text(interaction.prompt).textSelection(.enabled)
+                }
             }
             if interaction.questions.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {

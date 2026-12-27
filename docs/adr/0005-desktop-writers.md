@@ -170,6 +170,10 @@ operation ledger.
 - The macOS Code and desktop Chat composers check the original 64 KiB
   byte limit before folding CRLF to LF for ordinary prompts. Draft checks
   and receipt matching use the same text. Structured replies stay exact.
+  For a plain draft just written by Muster, macOS Codex may expose an
+  additional LF between a space and an inline HTTP(S) link. Allow that AX
+  run separator at readiness and pre-press only. Preserve the submitted
+  text, existing-draft comparison, input guard and receipt evidence.
   Other controls except tabs and line feeds still stop before any input.
 - The foreground-window check runs only once the send is known to drive the
   app through AX. A Codex IPC or app-server child delivery needs none (was
@@ -380,6 +384,10 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
   Verify delayed and missing receipts, late callbacks after navigation,
   matching request bodies and duplicate suppression. Paired verification
   is tracked separately from these regression tests.
+
+- 2026-12-25. Recognize Codex's AX separator before inline URLs. An isolated
+  unsent draft reproduced this with single and multiple links. Rust tests
+  reject altered links, whitespace changes and structured lookalikes.
 
 - 2026-12-25. Account for the submitted text separately from a bilingual draft.
   Persist the preceding user turn to suppress stale notices across reopen.

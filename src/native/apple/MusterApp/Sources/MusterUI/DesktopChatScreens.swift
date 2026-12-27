@@ -100,6 +100,9 @@ struct DesktopChatsView: View {
                 ProgressView()
             }
         }
+        #if os(macOS)
+        .background(ConversationKeys(target: .catalog))
+        #endif
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

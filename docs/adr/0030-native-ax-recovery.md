@@ -57,6 +57,16 @@ When AXValue differs only in whitespace, a complete AXStringForRange
 read can establish the exact echo. Whitespace equivalence alone cannot.
 A possible submit permits only checking the existing receipt.
 
+Only after local opt-in may a foreground Codex or Claude failure attach
+one in-memory JPEG to that advisory request. Require existing screen
+capture permission, a live uncovered console, a stable signed foreground
+process and a unique visible window matching the inspected title. Skip
+incomplete AX snapshots, secure fields and dialogs. Bound capture time,
+edge length and bytes. Never request a display image or persist frames.
+Treat all visible content as untrusted evidence. Allow a single capture attempt across the entire operation, including
+later stages and timeouts. All further requests use text metadata. The
+same tool parser, admission checks and time budgets apply.
+
 ## Alternatives and consequences
 
 Waiting for the final error loses the live grant. Replaying an RPC can
@@ -100,12 +110,20 @@ separately on a paired installation.
 
 ## Amendments
 
+- 2026-12-27. Keep one optional capture opportunity across all recovery
+  turns. Repeating capture after a timeout could expose more window
+  content. Test that another stage and a retry cannot acquire it.
+
 - 2026-12-27 — An earlier lookup exhausted recovery before a later
   composer or Send failure. Bound advisor turns by stage and operation,
   reserve receipt verification and continue only from verified controls.
   Regression cases cover repeated lookup failures, stale input, deadlines,
   ledger changes and the single navigation press. Installed delivery
   still requires separate paired acceptance.
+
+- 2026-12-25. Allow an optional window image to diagnose a failed native
+  step. Verify provider and stage restrictions and the image envelope in
+  unit tests. Live capture requires opt-in and Screen Recording access.
 
 - 2026-12-23 — Repeated advisor timeouts prevented even reading the
   project list. Keep the same deadline and restrict the local Form

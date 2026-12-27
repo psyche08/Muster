@@ -140,12 +140,14 @@ impl AgentService {
         // An older filesystem scan must never overwrite a newer native change.
         let _scan = self.scan_lock.lock().await;
         let config = self.config.clone();
-        let (cache, metadata_generation, previous_sections) = {
+        let full = changes.full;
+        let (cache, metadata_generation, previous_sections, initial) = {
             let inner = self.inner.lock().unwrap();
             (
                 inner.catalog.clone(),
                 inner.metadata_generation,
                 inner.sections.clone(),
+                inner.startup.is_some(),
             )
         };
         let sources = self.sources.clone();
@@ -153,7 +155,11 @@ impl AgentService {
         let Ok((found, mut sections, owners)) = tokio::task::spawn_blocking(move || {
             (
                 Self::scan_all(&config, &archive, &cache, &sources, &changes),
-                if changes.metadata_changed(&config) {
+                if initial {
+                    // A targeted first pass still needs the provider's pin and
+                    // title metadata. Don't temporarily move pinned sessions.
+                    sections::read(&config)
+                } else if changes.metadata_changed(&config) {
                     sections::read_changed(&config, &changes, &previous_sections)
                 } else {
                     previous_sections
@@ -170,7 +176,7 @@ impl AgentService {
         else {
             return;
         };
-        let (changed, replaced) = {
+        let (changed, replaced, checkpoint) = {
             let mut inner = self.inner.lock().unwrap();
             // Desktop resumes may create multiple rollout files for one ID.
             // Directory iteration order must not select an obsolete segment.
@@ -271,13 +277,24 @@ impl AgentService {
             }
             inner.catalog = new_catalog;
             inner.sections = sections;
-            (changed, replaced)
+            let restored = inner.startup.take().is_some();
+            let checkpoint =
+                if self.config.history_cache.is_some() && (full || (changed && !restored)) {
+                    Some(super::startup::capture(&self.config, &inner))
+                } else {
+                    None
+                };
+            (changed || restored, replaced, checkpoint)
         };
         for session in replaced {
             let _ = self.events.send(Event::Reset { session });
         }
         if changed {
             let _ = self.events.send(Event::ListChanged);
+        }
+        if let Some(rows) = checkpoint {
+            let config = self.config.clone();
+            let _ = tokio::task::spawn_blocking(move || super::startup::save(&config, &rows)).await;
         }
     }
 }

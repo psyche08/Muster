@@ -820,6 +820,12 @@ fn discover(
     out
 }
 
+pub(crate) fn active_rollouts(home: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    walk(&home.join("sessions"), 0, &mut files);
+    files
+}
+
 fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     if depth > MAX_DEPTH || out.len() >= MAX_FILES {
         return;

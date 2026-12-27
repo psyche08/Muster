@@ -198,6 +198,9 @@ struct CloudEntry {
 
 /// A single committed native catalog, before caller visibility filtering.
 pub struct CatalogSnapshot {
+    /// Some until the first discovery commits, even if the cache was empty.
+    /// Display-only roots never participate in session lookup or control.
+    pub preview: Option<Vec<AgentSession>>,
     pub sessions: Vec<AgentSession>,
     pub sections: Vec<muster_proto::v1::AgentSection>,
     pub notices: Vec<(String, String)>,
@@ -241,6 +244,7 @@ struct Inner {
     metadata_generation: u64,
     sections: sections::Catalog,
     catalog: HashMap<String, Discovered>,
+    startup: Option<Vec<service::startup::Row>>,
     open: HashMap<String, Open>,
     controllers: HashMap<String, Arc<dyn Controller>>,
     orca_owners: orca_ide::identity::Owners,

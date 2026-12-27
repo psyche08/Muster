@@ -56,7 +56,10 @@ bullets that come from them cite those numbers.
   already installed validation build 344 and starts at 345. The release
   record merge for 26.12.25 build 360 and the following review add-on
   produced no app binaries. Count from the add-on merge at 360 so the
-  first fix integration takes 361.
+  first fix integration takes 361. Private Mac builds and the iOS OTA
+  on the release branch used numbers through 370. The stable 26.12.26
+  integration starts at 371. The combined 26.12.27 integration resumes
+  at 375 because private desktop validation consumed builds through 374.
   (was 0402, 0403, 0407, 0453)
 - Different sources may share a marketing version. Never reuse a build
   number or a published update package version for different source.
@@ -428,6 +431,15 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
 [0050](archive/0050-paired-release-1-0-94.md), [0057](archive/0057-targeted-deployment-1-1-0.md), [0059](archive/0059-first-public-apple-release.md), [0081](archive/0081-paired-release-1-1-8.md), [0085](archive/0085-paired-release-1-1-9.md), [0089](archive/0089-paired-release-1-1-10.md), [0138](archive/0138-paired-release-1-1-22.md), [0143](archive/0143-paired-release-1-1-23.md), [0152](archive/0152-install-1-1-26-for-desktop-session-acceptance.md), [0166](archive/0166-release-apple-1-1-28.md), [0182](archive/0182-publish-native-create-options.md), [0402](archive/0402-product-version-1-5-0.md), [0403](archive/0403-product-version-1-6-0-on-main.md), [0407](archive/0407-product-version-1-6-1.md), [0453](archive/0453-release-1-7-0-beta1.md), [0466](archive/0466-release-1-7-2.md), [0487](archive/0487-release-1-8-0.md), [0512](archive/0512-release-1-9-0.md), [0518](archive/0518-release-1-9-1.md), [0523](archive/0523-release-1-9-2.md), [0541](archive/0541-release-1-9-3.md).
 
 ## Amendments
+
+- 2026-12-27. Preserve the Apple candidate and AX verification build
+  numbers when joining the two branches. Check that the integration and
+  the next first-parent build stamp as 375 and 376.
+
+- 2026-12-26. Reserve the builds used on the candidate branch through
+  iOS OTA build 370 so the stable integration cannot reuse them. Test the
+  preceding main build, the next stamp, the integrated build and its
+  successor in the shared version tests.
 
 - 2026-12-25. Use 26.12.26-fix.362 for private verification after the stable
   26.12.25 feed replaced 26.12.25-fix.361. Check milestone ordering, the

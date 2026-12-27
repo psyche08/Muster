@@ -2812,6 +2812,15 @@ impl NativeAppController {
             action
         );
         trace.record(format_args!("draft_action={action:?}"));
+        let link_runs = self.profile.app.provider == "codex"
+            && action == DraftAction::Write
+            && expected.is_none();
+        let echoed_draft =
+            |value: &str| muster_agent::native_send::draft_echo(value, text, link_runs);
+        // Both readiness and final validation use the same two proofs.
+        let verified_echo = |node: &Element, value: Option<&str>| {
+            value.is_some_and(echoed_draft) || exact_echo(node, value, text)
+        };
         trace.stage("draft_echo");
         // Setting AXValue can rebuild Electron's composer and send button.
         // Re-resolve only this verified session, then confirm the exact draft.
@@ -2842,7 +2851,8 @@ impl NativeAppController {
                         .composer
                         .as_ref()
                         .and_then(|node| node.string("AXValue"))
-                        .is_some_and(|value| value.trim_end() == text.trim_end());
+                        .as_deref()
+                        .is_some_and(echoed_draft);
                     if !cached_echo && started.elapsed() < muster_agent::native_send::ECHO_DEADLINE
                     {
                         let queried = self.app.query_renderer(&fresh.web_area);
@@ -2860,7 +2870,7 @@ impl NativeAppController {
             let value = current.as_ref().and_then(|node| node.string("AXValue"));
             let echoed = current
                 .as_ref()
-                .is_some_and(|c| exact_echo(c, value.as_deref(), text));
+                .is_some_and(|c| verified_echo(c, value.as_deref()));
             if !echoed {
                 let miss = if current.is_none() {
                     "no_composer"
@@ -2910,7 +2920,7 @@ impl NativeAppController {
                     if self.check_write_surface(&fresh.web_area, &current).is_ok()
                         && before_press.send.as_slice() == std::slice::from_ref(send)
                         && fresh.web_area.contains(send)
-                        && exact_echo(&current, current.string("AXValue").as_deref(), text)
+                        && verified_echo(&current, current.string("AXValue").as_deref())
                     {
                         // Until the final press, discard unarmed receipt baselines
                         // if the renderer changes its button during store reads.

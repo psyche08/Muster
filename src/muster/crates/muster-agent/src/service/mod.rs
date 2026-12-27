@@ -17,6 +17,7 @@ mod prediction;
 mod projection;
 mod runtime;
 mod scan;
+pub(crate) mod startup;
 mod titles;
 mod watch;
 

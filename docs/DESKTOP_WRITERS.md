@@ -78,6 +78,13 @@ ordinary prompts before comparing a draft, writing or matching receipts.
 A lone carriage return and controls other than tabs and line feeds are
 rejected. Structured answers receive no line-ending conversion.
 
+When macOS Codex exposes an inline URL as a separate Accessibility run,
+its readback adds a line feed between a space and the HTTP or HTTPS URL.
+Only after Muster writes a plain draft does it accept this extra line
+feed during readiness and the final comparison before pressing Send.
+Existing drafts, structured answers and provider receipts retain their
+ordinary comparisons. No draft write or press is repeated.
+
 ## Delivery ledger and receipts
 
 - **Pending before dispatch.** The ledger row opens before preparation. A

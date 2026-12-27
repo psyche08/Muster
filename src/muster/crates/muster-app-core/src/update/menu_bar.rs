@@ -304,6 +304,7 @@ fn open_watch(state: &mut State, ctx: &Ctx, member: v1::MemberView) {
         member.name,
         self_id,
         Vec::new(),
+        None,
         token,
         FEED,
         move |update| Msg::MenuCatalog {

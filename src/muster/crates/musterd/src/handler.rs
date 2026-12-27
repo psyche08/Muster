@@ -384,6 +384,17 @@ impl Handler for MusterHandler {
             if let Err(error) = ordinary_terminal_request(&daemon, &request).await {
                 return fail(error);
             }
+            // A row can be tapped before the first provider read completes.
+            // Wait only for a visible startup label. Never delay a mutation
+            // or use the label as proof for the session request below.
+            if let Req::AgentWatch(watch) = &request
+                && !watch.session.is_empty()
+                && let Some(agent) = daemon.agent()
+                && let Some(row) = agent.pending_catalog_label(&watch.session)
+                && AgentVisibility::new(&daemon, &ctx).can_preview_label(&row)
+            {
+                wait_for_live_label(agent, &watch.session).await;
+            }
             let access = access_for(&request);
             if let Err(error) = authorize_request(&daemon, &ctx, &request, &access) {
                 return fail(error);
@@ -978,6 +989,22 @@ fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<St
     Ok((session, provider))
 }
 
+async fn wait_for_live_label(agent: &muster_agent::AgentService, session: &str) {
+    let mut events = agent.subscribe();
+    let _ = tokio::time::timeout(Duration::from_secs(2), async {
+        // Subscribe before checking again so a commit cannot be missed.
+        while agent.pending_catalog_label(session).is_some() {
+            if matches!(
+                events.recv().await,
+                Err(tokio::sync::broadcast::error::RecvError::Closed)
+            ) {
+                break;
+            }
+        }
+    })
+    .await;
+}
+
 /// What one pass of visibility checks over many sessions shares: Multica
 /// ownership read once, and each provider's grant asked once (ADR 0009).
 /// Make one for each pass: a later pass must read both again.
@@ -1116,23 +1143,19 @@ impl<'a> AgentVisibility<'a> {
     }
     fn snapshot(&self, agent: &muster_agent::AgentService) -> v1::AgentSessionPage {
         let snapshot = agent.catalog_snapshot();
-        self.visible_page(agent, snapshot.sessions, snapshot.sections)
+        self.visible_page(agent, snapshot.sessions, snapshot.sections, &[])
     }
 
-    /// [`Self::snapshot`] of the catalog every watching client shares
-    /// (`AgentService::watched_catalog`), with that catalog's number.
-    fn watched_snapshot(
-        &self,
-        agent: &muster_agent::AgentService,
-        watch: &muster_agent::CatalogWatch,
-    ) -> (u64, v1::AgentSessionPage) {
-        let (generation, snapshot) = agent.watched_catalog(watch);
-        let page = self.visible_page(
-            agent,
-            snapshot.sessions.iter().cloned(),
-            snapshot.sections.iter().cloned(),
-        );
-        (generation, page)
+    fn can_preview_label(&self, row: &v1::AgentSession) -> bool {
+        self.preview_allowed(&self.pass(), row)
+    }
+
+    fn preview_allowed(&self, pass: &VisibilityPass, row: &v1::AgentSession) -> bool {
+        self.allowed(pass, &row.provider)
+            && pass
+                .ownership
+                .as_ref()
+                .is_some_and(|o| o.ordinary(self.daemon, &row.id).is_ok())
     }
 
     fn visible_page(
@@ -1140,13 +1163,28 @@ impl<'a> AgentVisibility<'a> {
         agent: &muster_agent::AgentService,
         sessions: impl IntoIterator<Item = v1::AgentSession>,
         sections: impl IntoIterator<Item = v1::AgentSection>,
+        preview: &[v1::AgentSession],
     ) -> v1::AgentSessionPage {
         let pass = self.pass();
+        let mut sessions: Vec<_> = sessions
+            .into_iter()
+            .filter_map(|s| self.project_in(&pass, agent, s))
+            .collect();
+        // Before discovery, the live provider lookup cannot answer. Filter
+        // these display-only roots with the current provider grant and the
+        // ownership store's deny-by-ID check, before grouping and counting.
+        if !preview.is_empty() {
+            for row in preview {
+                if self.preview_allowed(&pass, row)
+                    && !sessions.iter().any(|live| live.id == row.id)
+                {
+                    sessions.push(row.clone());
+                }
+            }
+            sessions.sort_by_key(|s| std::cmp::Reverse(s.updated_unix));
+        }
         v1::AgentSessionPage {
-            sessions: sessions
-                .into_iter()
-                .filter_map(|s| self.project_in(&pass, agent, s))
-                .collect(),
+            sessions,
             sections: sections
                 .into_iter()
                 .filter(|s| self.allowed(&pass, &s.provider))
@@ -1157,37 +1195,56 @@ impl<'a> AgentVisibility<'a> {
 
     /// A watching client's page, from the shared catalog, and that
     /// catalog's number.
-    #[allow(clippy::too_many_arguments)]
     fn catalog_page(
         &self,
         agent: &muster_agent::AgentService,
         watch: &muster_agent::CatalogWatch,
-        grouped: bool,
-        limit: usize,
-        visible: &[String],
-        provider_pages: bool,
+        request: &v1::AgentWatchRequest,
         shown_sessions: &mut std::collections::BTreeSet<String>,
-    ) -> Result<(u64, v1::AgentSessionPage), Error> {
-        let (generation, mut snapshot) = self.watched_snapshot(agent, watch);
+    ) -> Result<(u64, v1::AgentSessionPage, bool), Error> {
+        let (generation, shared) = agent.watched_catalog(watch);
+        let preview = if request.catalog_only {
+            shared.preview.as_deref().unwrap_or_default()
+        } else {
+            &[]
+        };
+        let mut snapshot = self.visible_page(
+            agent,
+            shared.sessions.iter().cloned(),
+            shared.sections.iter().cloned(),
+            preview,
+        );
         agent.merge_bound_transcripts(&mut snapshot.sessions);
         for row in &snapshot.sessions {
             session_ids(row, shown_sessions);
         }
-        if grouped {
-            let page = if provider_pages {
+        let page = if request.grouped {
+            let page = if request.provider_pages {
                 muster_agent::catalog::provider_page
             } else {
                 muster_agent::catalog::page
             };
-            Ok((
-                generation,
-                page(snapshot.sessions, snapshot.sections, "", "", visible)?,
-            ))
+            page(
+                snapshot.sessions,
+                snapshot.sections,
+                "",
+                "",
+                &request.visible_sessions,
+            )?
         } else {
-            let mut page = snapshot;
-            page.sessions.truncate(if limit == 0 { 200 } else { limit });
-            Ok((generation, page))
-        }
+            let limit = if request.catalog_only && request.limit != 0 {
+                request.limit.min(1000) as usize
+            } else {
+                200
+            };
+            snapshot.sessions.truncate(limit);
+            snapshot
+        };
+        Ok((
+            generation,
+            page,
+            request.catalog_only && shared.preview.is_some(),
+        ))
     }
 
     /// Newest sessions first, as `AgentService::list` pages them, from the
@@ -2698,30 +2755,12 @@ async fn dispatch(
             let mut shown_sessions = std::collections::BTreeSet::new();
             let filter = r.session.clone();
             let catalog_only = r.catalog_only && filter.is_empty();
-            let limit = if catalog_only {
-                if r.limit == 0 {
-                    200
-                } else {
-                    r.limit.min(1000) as usize
-                }
-            } else {
-                0
-            };
             // The watched session's provider, fixed for the stream's life.
             let mut provider = None;
             let mut _watch = None;
             let catalog_watch = agent.watch_catalog();
-            let catalog_page = |shown: &mut _| {
-                visible.catalog_page(
-                    &agent,
-                    &catalog_watch,
-                    r.grouped,
-                    limit,
-                    &r.visible_sessions,
-                    r.provider_pages,
-                    shown,
-                )
-            };
+            let catalog_page =
+                |shown: &mut _| visible.catalog_page(&agent, &catalog_watch, &r, shown);
             let catalog_grants = || {
                 (catalog_only && visible.peer.is_some()).then(|| {
                     muster_core::apps::agent_providers()
@@ -2734,22 +2773,34 @@ async fn dispatch(
             let mut last_page = None;
             // The shared catalog this client's page was last built from.
             let mut catalog_generation = 0;
+            let mut waiting_for_discovery = false;
             // Current state first so the watcher starts from a known view.
             if filter.is_empty() {
-                let (generation, page) = catalog_page(&mut shown_sessions)?;
+                let (generation, page, preview) = catalog_page(&mut shown_sessions)?;
                 catalog_generation = generation;
+                waiting_for_discovery = preview;
                 if catalog_only {
                     last_page = Some(page.clone());
                 }
-                events
-                    .send(v1::event::Ev::AgentEvent(v1::AgentEvent {
-                        ev: Some(v1::agent_event::Ev::ListChanged(page)),
-                    }))
-                    .await?;
-            } else {
-                for row in visible.watched_snapshot(&agent, &catalog_watch).1.sessions {
-                    session_ids(&row, &mut shown_sessions);
+                // Only confirm after normal per-caller visibility and paging.
+                // A stale digest or an older viewer receives the entire snapshot.
+                if catalog_only
+                    && r.catalog_digest.len() == 32
+                    && muster_proto::history::catalog_digest(&page) == r.catalog_digest
+                {
+                    events
+                        .send(v1::event::Ev::CatalogConfirmed(r.catalog_digest.clone()))
+                        .await?;
+                } else {
+                    events
+                        .send(v1::event::Ev::AgentEvent(v1::AgentEvent {
+                            ev: Some(v1::agent_event::Ev::ListChanged(page)),
+                        }))
+                        .await?;
                 }
+            } else {
+                // A single-session subscriber sees only this row and its
+                // permitted children. Do not clone the whole catalog on entry.
                 let session = agent.session(&filter).ok_or_else(|| {
                     Error::NotFound(muster_agent::display!(
                         daemon_errors::AGENT_SESSION_MISSING,
@@ -2761,6 +2812,7 @@ async fn dispatch(
                         daemon_errors::TASK_SESSION_UNAVAILABLE_AGENTS
                     ))
                 })?;
+                session_ids(&session, &mut shown_sessions);
                 provider = Some(session.provider.clone());
                 _watch = Some(agent.watch_session(&filter));
                 let refresh = agent.clone();
@@ -2783,6 +2835,8 @@ async fn dispatch(
             }
             const CATALOG_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
             let mut next_refresh = tokio::time::Instant::now() + CATALOG_REFRESH_INTERVAL;
+            // The first live page replaces startup labels immediately. Normal
+            // list churn still shares one throttled catalog build.
             loop {
                 let event = tokio::select! {
                     _ = events.cancelled().cancelled() => break,
@@ -2809,7 +2863,7 @@ async fn dispatch(
                             // only once the shared catalog is newer than this
                             // page: some event came since.
                             let refresh_due = catalog_only
-                                && tokio::time::Instant::now() >= next_refresh
+                                && (waiting_for_discovery || tokio::time::Instant::now() >= next_refresh)
                                 && agent.watched_catalog(&catalog_watch).0 != catalog_generation;
                             if grants == current_grants && !refresh_due {
                                 continue;
@@ -2839,11 +2893,6 @@ async fn dispatch(
                         Err(_) => break,
                     }
                 };
-                if !filter.is_empty() && matches!(event, muster_agent::Event::ListChanged) {
-                    for row in visible.watched_snapshot(&agent, &catalog_watch).1.sessions {
-                        session_ids(&row, &mut shown_sessions);
-                    }
-                }
                 // A grant narrowed since the watch opened ends it, or hides
                 // the sessions of providers switched off.
                 if !visible.allows(provider.as_deref())
@@ -2864,8 +2913,9 @@ async fn dispatch(
                 }
                 if catalog_only {
                     if matches!(event, muster_agent::Event::ListChanged) {
-                        let (generation, page) = catalog_page(&mut shown_sessions)?;
+                        let (generation, page, preview) = catalog_page(&mut shown_sessions)?;
                         catalog_generation = generation;
+                        waiting_for_discovery = preview;
                         next_refresh = tokio::time::Instant::now() + CATALOG_REFRESH_INTERVAL;
                         if last_page.as_ref() != Some(&page) {
                             last_page = Some(page.clone());
@@ -2887,7 +2937,10 @@ async fn dispatch(
                         .session(&filter)
                         .and_then(|s| visible.project(&agent, s))
                     {
-                        Some(session) => v1::agent_event::Ev::State(session),
+                        Some(session) => {
+                            session_ids(&session, &mut shown_sessions);
+                            v1::agent_event::Ev::State(session)
+                        }
                         None => continue,
                     },
                     muster_agent::Event::Message { session, message }
@@ -2902,6 +2955,7 @@ async fn dispatch(
                         let Some(session) = visible.project(&agent, *session) else {
                             continue;
                         };
+                        session_ids(&session, &mut shown_sessions);
                         v1::agent_event::Ev::State(session)
                     }
                     muster_agent::Event::Interaction(interaction)
@@ -2984,7 +3038,22 @@ async fn dispatch(
                     .transcript_image(&r.session, image)
                     .await?,
             ),
-            None => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+            None => {
+                let agent = agent_of(daemon)?;
+                if r.allow_preview
+                    && let Some(preview) = Box::pin(agent.history_preview(&r)).await
+                {
+                    if !AgentVisibility::new(daemon, ctx).session(agent, &r.session) {
+                        return Err(Error::Unauthorized(muster_agent::display!(
+                            daemon_errors::TASK_SESSION_UNAVAILABLE_AGENTS
+                        )));
+                    }
+                    events
+                        .send(v1::event::Ev::AgentHistoryPreview(preview))
+                        .await?;
+                }
+                Resp::AgentMessages(agent.history_page(&r).await?)
+            }
         },
         // End process (ADR 0008): no window and no Locked Use; a CLI
         // session also skipped the console reservation (independent).
@@ -6461,5 +6530,117 @@ mod named_error_tests {
                 message = muster_i18n::t!(daemon_errors::NODE_SHUTTING_DOWN)
             )
         );
+    }
+}
+
+#[cfg(test)]
+mod catalog_startup_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn startup_titles_require_current_grants_and_unclaimed_identity() {
+        use muster_store::multica::{NativeSession, Reservation, Task};
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::DaemonConfig::new(tmp.path().join("state"));
+        config.listen = false;
+        config.cloud = false;
+        config.terminal = None;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        config.agent = Some(muster_agent::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            ..Default::default()
+        });
+        let daemon = Daemon::start_with(
+            config,
+            Arc::new(crate::DefaultPlatform),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap();
+        let agent = daemon.agent().unwrap();
+        let id = "11111111-1111-4111-8111-111111111111";
+        let preview = [v1::AgentSession {
+            id: id.into(),
+            provider: "codex".into(),
+            read_only: true,
+            title: "Saved label".into(),
+            ..Default::default()
+        }];
+        let page = |ctx: &Context| {
+            AgentVisibility::new(&daemon, ctx)
+                .visible_page(agent, [], [], &preview)
+                .sessions
+        };
+        let local = Context::local();
+        assert_eq!(page(&local), preview);
+        let unknown = Context {
+            principal: Principal::Remote(DeviceId([7; 32])),
+            ..Context::local()
+        };
+        assert!(page(&unknown).is_empty());
+        let device = daemon.device_id().to_string();
+        daemon
+            .store()
+            .multica_reserve(&Reservation {
+                task: Task {
+                    device: device.clone(),
+                    service: "test-service".into(),
+                    workspace: "test-workspace".into(),
+                    task: "test-task".into(),
+                },
+                run: "run-1".into(),
+                role: "executor".into(),
+                profile: "desktop".into(),
+                generation: 1,
+                native: NativeSession {
+                    device,
+                    provider: "codex".into(),
+                    store: "test-store".into(),
+                    session: id.into(),
+                },
+                canonical_cwd: tmp.path().to_str().unwrap().into(),
+                requester: "local-test-owner".into(),
+                operation: "reserve-1".into(),
+                provider_request: "native-1".into(),
+            })
+            .unwrap();
+        assert!(agent.session_provider(id).is_none());
+        assert!(
+            page(&local).is_empty(),
+            "a new task owner must hide a stored label immediately"
+        );
+    }
+    #[tokio::test]
+    async fn tapping_a_saved_root_waits_for_live_discovery() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = muster_agent::AgentConfig {
+            history_cache: Some(tmp.path().join("cache")),
+            claude_home: Some(tmp.path().join("claude")),
+            codex_home: None,
+            deepseek_home: None,
+            claude_desktop: None,
+            offline_app_fixtures: true,
+            ..Default::default()
+        };
+        let dir = tmp.path().join("claude/projects/-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = "11111111-1111-4111-8111-111111111111";
+        std::fs::write(
+            dir.join(format!("{id}.jsonl")),
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"sample\"}}\n",
+        )
+        .unwrap();
+        let cold = muster_agent::AgentService::start(cfg.clone());
+        cold.rescan().await;
+        let warm = muster_agent::AgentService::start(cfg);
+        assert!(warm.pending_catalog_label(id).unwrap().read_only);
+        assert!(warm.session_provider(id).is_none());
+        wait_for_live_label(&warm, id).await;
+        assert!(warm.pending_catalog_label(id).is_none());
+        assert_eq!(warm.session_provider(id).as_deref(), Some("claude"));
+        assert!(!warm.session(id).unwrap().read_only);
     }
 }

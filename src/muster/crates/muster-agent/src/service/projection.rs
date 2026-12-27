@@ -511,6 +511,7 @@ impl AgentService {
         let mut sessions = self.list_locked(&inner, None, usize::MAX);
         sessions.retain(crate::catalog::listed);
         CatalogSnapshot {
+            preview: self.catalog_preview(&inner),
             sessions,
             sections: inner.sections.sections.clone(),
             notices: inner.sections.notices.clone(),
