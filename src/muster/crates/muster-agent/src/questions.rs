@@ -196,6 +196,8 @@ pub(crate) fn input_requests(bytes: &[u8], session: &str) -> Snapshot {
         // The desktop app offers an asynchronous question's controls only while
         // the turn that asked it runs (ADR 0006 §6): its end and the start of
         // a later turn both retire the question. Neither is an answer receipt.
+        // A user message alone does not: Codex records its own context notes
+        // as user messages, and a person can steer the running turn.
         if r["type"] == "event_msg"
             && matches!(
                 r["payload"]["type"].as_str(),
@@ -249,19 +251,6 @@ pub(crate) fn input_requests(bytes: &[u8], session: &str) -> Snapshot {
                     *asynchronous || Some(id.as_str()) != p["call_id"].as_str()
                 });
             } else if p["type"] == "message" && p["role"] == "user" {
-                let reply = p["content"].as_array().into_iter().flatten().any(|b| {
-                    b["text"]
-                        .as_str()
-                        .is_some_and(|t| t.contains("<send_user_message_question_reply>"))
-                });
-                if !reply {
-                    retired.extend(
-                        requests
-                            .iter()
-                            .filter(|(_, asynchronous, _)| *asynchronous)
-                            .map(|(_, _, q)| q.id.clone()),
-                    );
-                }
                 for b in p["content"].as_array().into_iter().flatten() {
                     let text = b["text"].as_str().unwrap_or("");
                     if let Some(body) = text
@@ -1089,24 +1078,42 @@ mod tests {
         let call = serde_json::json!({"type":"response_item","payload":{"type":"function_call","name":"functions.request_user_input_async","call_id":"optional","arguments":fixture().to_string()}});
         let current = snapshot(call.to_string().as_bytes(), crate::codex::PROVIDER, "s");
         assert!(current.pending.unwrap().optional);
-        for boundary in [
-            serde_json::json!({"type":"event_msg","payload":{"type":"task_started"}}),
-            serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"Continue with the next task"}]}}),
+        let start = serde_json::json!({"type":"event_msg","payload":{"type":"task_started"}});
+        let text = format!("{call}\n{start}");
+        let old = snapshot(text.as_bytes(), crate::codex::PROVIDER, "s");
+        assert!(old.pending.is_none());
+        assert!(old.retired.contains("question:optional"));
+        assert!(!old.resolved.contains("question:optional"));
+        let required = serde_json::json!({"type":"response_item","payload":{"type":"function_call","name":"functions.request_user_input","call_id":"required","arguments":fixture().to_string()}});
+        let text = format!("{text}\n{required}");
+        assert!(
+            !snapshot(text.as_bytes(), crate::codex::PROVIDER, "s")
+                .pending
+                .unwrap()
+                .optional
+        );
+    }
+
+    #[test]
+    fn a_user_message_within_the_turn_keeps_its_async_card() {
+        let call = serde_json::json!({"type":"response_item","payload":{"type":"function_call","name":"functions.request_user_input_async","call_id":"open","arguments":fixture().to_string()}});
+        let user = |text: &str| serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":text}]}});
+        let start = serde_json::json!({"type":"event_msg","payload":{"type":"task_started"}});
+        let mut text = call.to_string();
+        for message in [
+            "<codex_internal_context>note</codex_internal_context>",
+            "Check the logs too",
         ] {
-            let text = format!("{call}\n{boundary}");
-            let old = snapshot(text.as_bytes(), crate::codex::PROVIDER, "s");
-            assert!(old.pending.is_none());
-            assert!(old.retired.contains("question:optional"));
-            assert!(!old.resolved.contains("question:optional"));
-            let required = serde_json::json!({"type":"response_item","payload":{"type":"function_call","name":"functions.request_user_input","call_id":"required","arguments":fixture().to_string()}});
-            let text = format!("{text}\n{required}");
-            assert!(
-                !snapshot(text.as_bytes(), crate::codex::PROVIDER, "s")
-                    .pending
-                    .unwrap()
-                    .optional
-            );
+            text = format!("{text}\n{}", user(message));
+            let state = snapshot(text.as_bytes(), crate::codex::PROVIDER, "s");
+            assert_eq!(state.pending.unwrap().id, "question:open");
+            assert!(state.retired.is_empty());
         }
+        // The same message as the start of a new turn retires the card.
+        let text = format!("{call}\n{start}\n{}", user("Check the logs too"));
+        let state = snapshot(text.as_bytes(), crate::codex::PROVIDER, "s");
+        assert!(state.pending.is_none());
+        assert!(state.retired.contains("question:open"));
     }
     #[test]
     fn remaining_questions_must_be_unchanged_members_of_the_async_call() {

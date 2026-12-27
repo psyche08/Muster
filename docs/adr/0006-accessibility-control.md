@@ -276,10 +276,12 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 - **Codex asynchronous questions.** They are open while the turn that asked
   them runs, because the desktop offers their controls only then. The turn's
   end (`task_complete`, `turn_aborted`) or a later `task_started` retires
-  them; a provider answer record resolves them. Retirement is never an
-  answer receipt, and an answer still needs the native form proof. A retired
-  question stays readable in the conversation, and the person can reply with
-  an ordinary message (was 0028, amended 2026-12-27).
+  them; a provider answer record resolves them. A user message within the
+  running turn, from the person or a context note of Codex's own, does not
+  retire them. Retirement is never an answer receipt, and an answer still
+  needs the native form proof. A retired question stays readable in the
+  conversation, and the person can reply with an ordinary message (was 0028,
+  amended 2026-12-27).
 - **Editor preparation.** Shared Rust clears, refreshes, waits and writes
   once, rebinding the editor on every observation, within 2 s. An editor
   is empty when it reads empty, or shows its placeholder with a character
@@ -515,15 +517,24 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   completed turn it keeps only a question whose answer was begun in the app
   itself; that one is no longer offered on a client either. In the Codex
   records of one PC, 30 such questions were asked and 22 answered, every
-  answer before the turn ended. When they were answered the old rule offered
-  17 of the 22, and the new one offers the same 17. ADR 0028 saw a card
-  outlive its turn on a Mac in October; the current Mac app was not checked. An app that still keeps such a card
-  loses only the remote answer to it, and an ordinary message remains.
-  Sending an ordinary message in the reply format instead was rejected
-  again: it bypasses the native form proof. CLI sessions that Muster runs
-  keep such a question open, because there the next message is the answer
-  ([ADR 0008](0008-native-cli-sessions.md)). Verified by the `questions.rs`
-  unit tests; no answer was pressed on a device.
+  answer before the turn ended. ADR 0028 saw a card outlive its turn on a Mac
+  in October; the current Mac app was not checked. An app that still keeps
+  such a card loses only the remote answer to it, and an ordinary message
+  remains. Sending an ordinary message in the reply format instead was
+  rejected again: it bypasses the native form proof. CLI sessions that Muster
+  runs keep such a question open, because there the next message is the
+  answer ([ADR 0008](0008-native-cli-sessions.md)). Verified by the
+  `questions.rs` unit tests; no answer was pressed on a device.
+- 2026-12-27. A user message no longer retires an asynchronous Codex question;
+  only the turn's end or a later `task_started` does. Codex records its own
+  context notes (`codex_internal_context`) as user messages, and a person can
+  steer the running turn, while the app keeps the question open in both cases.
+  Of the 22 answered questions above, 5 had already been withdrawn on clients
+  that way. In the same records no user message followed the end of a turn
+  without a `task_started` before it, so the rule was not needed for a new
+  turn. Replayed over these records, the card is on offer for all 22 answers
+  and for no question whose turn has ended. Verified by the `questions.rs`
+  unit tests and that replay.
 - 2026-12-27. The Codex adapter also works in a covered window, and what a UI
   Automation action does to the foreground and to the last input is recorded
   (§10). Traced on a PC with a hook that reported injected keys only;
