@@ -61,6 +61,10 @@ internal static class Program
         NewSessionDialogTests.Run(captures);
         VoiceInputDialogTests.Run();
         GlossaryDialogTests.Run();
+        TranslationBarTests.Run(captures);
+        HandoffMenuTests.Run();
+        VoiceRecorderTests.Run(captures);
+        SpeechPlayerTests.Run();
         DesktopDiagnosticsTests.Run();
         const string host = "fixture-m";
         var row = new AgentCatalogRow {
