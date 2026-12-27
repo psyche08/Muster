@@ -68,6 +68,11 @@ internal sealed class Desktop : Form
     readonly SourcePreview preview = new() { Dock = DockStyle.Fill, Visible = false };
     readonly QueuedMessages queue = new();
     readonly LockedUseStatus lockedUse = new();
+    readonly TranslationBar translation = new();
+    readonly HandoffMenu handoff = new();
+    readonly ComposerVoice microphone;
+    readonly SpeechPlayer speech = new();
+    readonly ToolTip tips = new();
     readonly Panel column = new() { Name = "ReadingColumn", Dock = DockStyle.Fill };
     readonly ComposerSurface composerSurface = new();
     readonly Panel composerTools = new() { Dock = DockStyle.Bottom, Visible = false };
@@ -76,15 +81,12 @@ internal sealed class Desktop : Form
         ForeColor = WorkspaceStyle.Canvas, Font = new Font("Segoe UI", 14, FontStyle.Bold) }; // i18n: font name
     readonly Button attach = new WorkspaceButton { Name = "AddAttachment", Text = "+", AccessibleName = L.T("chat_add_attachments"),
         Dock = DockStyle.Left, AutoSize = false, Capsule = true, BackColor = WorkspaceStyle.Sidebar, ForeColor = WorkspaceStyle.Ink };
-    readonly Button voice = new WorkspaceButton { Name = "VoiceSetup", Text = "\uE720", // i18n: microphone glyph
-        AccessibleName = L.T("voice_set_up"), Dock = DockStyle.Right, AutoSize = false,
-        Font = new Font("Segoe MDL2 Assets", 12), BackColor = WorkspaceStyle.Canvas, ForeColor = WorkspaceStyle.Ink }; // i18n: font name
     readonly Button model = new WorkspaceButton { Name = "ChatModel", Dock = DockStyle.Left, AutoSize = false,
         BackColor = WorkspaceStyle.Canvas, ForeColor = WorkspaceStyle.Muted };
     readonly Label modelName = new() { Name = "ModelLabel", Dock = DockStyle.Fill, AutoEllipsis = true,
         TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Font = WorkspaceStyle.SecondaryFont, ForeColor = WorkspaceStyle.Muted };
     readonly ChatInput input =
-        new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true };
+        new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true, BackColor = WorkspaceStyle.Canvas };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 120 };
     readonly ConcurrentQueue<(ulong, Effect)> effects = new();
     readonly Core core;
@@ -95,7 +97,7 @@ internal sealed class Desktop : Form
     void UpdateComposerButtons()
     {
         foreach (var (button, needsText) in composerButtons)
-            button.Enabled = needsText ? input.CanSubmitPayload : input.TextLength == 0;
+            button.Enabled = button == sendDraft ? input.CanSend : needsText ? input.CanSubmitPayload : input.TextLength == 0;
     }
     ViewModel? pending, current;
     bool opening, ready, appActive, focusNetworkList;
@@ -206,16 +208,18 @@ internal sealed class Desktop : Form
         column.Controls.Add(body);
         column.Controls.Add(lockedUse);
         column.Controls.Add(queue);
-        composerTools.Height = sendDraft.Width = voice.Width = attach.Width = LogicalToDeviceUnits(32);
+        composerTools.Height = sendDraft.Width = handoff.Button.Width = attach.Width = LogicalToDeviceUnits(32);
         modelName.Padding = new Padding(LogicalToDeviceUnits(8), 0, 0, 0);
-        composerTools.Controls.AddRange([modelName, model, attach, voice, sendDraft]);
+        microphone = new ComposerVoice(input, Send, () => Submit());
+        composerTools.Controls.AddRange(ComposerTools);
         composerTools.Resize += (_, _) => SizeModel();
         model.TextChanged += (_, _) => SizeModel();
-        void SizeModel() => model.Width = Math.Min(Math.Max(0, composerTools.Width - LogicalToDeviceUnits(100)),
+        microphone.Button.SizeChanged += (_, _) => SizeModel();
+        void SizeModel() => model.Width = Math.Min(Math.Max(0, composerTools.Width - microphone.Button.Width - LogicalToDeviceUnits(100)),
             TextRenderer.MeasureText(model.Text, model.Font).Width + LogicalToDeviceUnits(18));
         model.Click += (_, _) =>
         {
-            if (current?.Chat is not { CanChooseModel: true, Session: not null } chat) return;
+            if (current?.Chat is not { ModelEditable: true, Session: not null } chat) return;
             using var dialog = new ChatOptionsDialog(chat, Send);
             chatOptions = dialog;
             try { dialog.ShowDialog(this); }
@@ -228,18 +232,24 @@ internal sealed class Desktop : Form
             menu.Items.Add(L.T("chat_paste_image"), null, (_, _) => PasteImage());
             menu.ShowBelow(attach);
         };
-        voice.Click += (_, _) =>
+        microphone.Setup += () =>
         {
             using var dialog = new VoiceInputDialog(current?.VoiceInput, Send);
             voiceSetup = dialog;
             try { dialog.ShowDialog(this); }
             finally { voiceSetup = null; }
         };
+        microphone.Changed += UpdateComposerButtons;
+        handoff.Intent += Send;
+        translation.Intent += Send;
+        translation.Adjust += () => AdjustTerm("", input.Text);
         sendDraft.Click += (_, _) => Submit();
         composerSurface.Controls.Add(input);
         composerSurface.Controls.Add(composerTools);
         column.Controls.Add(actions);
+        column.Controls.Add(translation);
         column.Controls.Add(composerSurface);
+        column.Controls.Add(microphone);
         column.Controls.Add(status);
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
@@ -335,12 +345,10 @@ internal sealed class Desktop : Form
             menu.Items.Add(LanguageMenu());
             menu.ShowBelow(tools);
         };
-        var tips = new ToolTip();
         tips.SetToolTip(attach, attach.AccessibleName);
         tips.SetToolTip(model, L.T("chat_model_and_effort"));
-        tips.SetToolTip(voice, voice.AccessibleName);
         tips.SetToolTip(sendDraft, L.T("chat_send"));
-        Disposed += (_, _) => { sendDraft.Font.Dispose(); voice.Font.Dispose(); };
+        Disposed += (_, _) => { sendDraft.Font.Dispose(); handoff.Dispose(); speech.Dispose(); };
         tips.SetToolTip(back, L.F("desktop_shortcut_tooltip", L.T("common_back"), "Alt+Left")); // i18n: key names
         Disposed += (_, _) => tips.Dispose();
         foreach (Button button in utilities.Controls.OfType<Button>().Concat(fileActions.Controls.OfType<Button>()).Append(back))
@@ -386,7 +394,7 @@ internal sealed class Desktop : Form
                     }
                 });
         };
-        input.TextChanged += (_, _) => UpdateComposerButtons();
+        input.TextChanged += (_, _) => { UpdateComposerButtons(); translation.Drafting(!string.IsNullOrWhiteSpace(input.Text)); };
         list.MouseClick += (_, e) =>
         {
             int index = list.IndexFromPoint(e.Location);
@@ -430,6 +438,9 @@ internal sealed class Desktop : Form
                 return;
             }
             timer.Stop();
+            // While the core still takes answers: neither a recording nor a waiting playback outlives the window.
+            microphone.Cancel();
+            speech.Dispose();
             core.Dispose();
         };
     }
@@ -719,6 +730,7 @@ internal sealed class Desktop : Form
 
     void Submit(string releaseToken = "")
     {
+        if (releaseToken.Length == 0 && microphone.SendWhenHeard()) return;
         if (input.Submission(releaseToken) is {} intent)
             Send(intent);
     }
@@ -808,6 +820,12 @@ internal sealed class Desktop : Form
             }
             return;
         }
+        else if (e.EfCase == Effect.EfOneofCase.PlaySpeech)
+        {
+            // Answered when the sound starts or cannot; Rust says so itself (ADR 0010).
+            speech.Play(e.PlaySpeech.ToByteArray(), ok => core.Answer(id, new() { Ok = ok }));
+            return;
+        }
         else
             result.Error = L.F("desktop_effect_unavailable", e.EfCase);
         if (!IsDisposed && !Disposing) core.Answer(id, result);
@@ -845,21 +863,32 @@ internal sealed class Desktop : Form
         if (column.Padding != padding) column.Padding = padding;
     }
 
+    Control[] ComposerTools => [modelName, model, handoff.Button, attach, microphone.Button, sendDraft];
+
     void DisplayComposer(ChatView? chat)
     {
+        translation.Display(chat);
+        handoff.Display(chat);
+        microphone.Display(chat);
         composerTools.Visible = chat != null;
         composerSurface.Height = LogicalToDeviceUnits(chat == null ? 52 : 136);
         if (chat == null) return;
         attach.Visible = input.CanImport;
-        voice.Visible = chat.Voice?.Setup == true;
+        bool editable = chat.ModelEditable && chat.Session != null;
         string label = chat.CurrentModel.Length != 0 ? chat.CurrentModel :
-            chat.CanChooseModel ? L.T("chat_model_and_effort") : chat.ProviderLabel;
+            editable ? L.T("chat_model_and_effort") : chat.ProviderLabel;
         if (chat.CurrentEffort.Length > 0) label += "  ·  " + chat.CurrentEffort;
-        bool editable = chat.CanChooseModel && chat.Session != null;
+        // A model its runtime fixes is shown, with the runtime's reason, but not offered.
+        string fixedNote = editable ? "" : chat.ChatOptions?.Note ?? "";
+        if (tips.GetToolTip(modelName) != fixedNote) tips.SetToolTip(modelName, fixedNote);
+        modelName.AccessibleDescription = fixedNote;
         model.Visible = editable;
         modelName.Visible = !editable;
         if (editable) model.Text = label + "  ▾";
         else modelName.Text = label;
+        // Windows puts a tool that is first shown later in front, and the docking order follows it.
+        int place = 0;
+        foreach (var tool in ComposerTools) composerTools.Controls.SetChildIndex(tool, place++);
     }
 
     internal void Render(ViewModel v)
@@ -1368,7 +1397,7 @@ internal sealed class Desktop : Form
                 lines.Add(chatView.LoadError);
                 if (chatView.ResponseError != chatView.Queue?.Error) lines.Add(chatView.ResponseError);
                 lines.Add(chatView.ComposerDisabledReason);
-                bool busy = chatView.Sending || chatView.Completing;
+                bool busy = chatView.Sending || chatView.Completing || chatView.HandoffBusy;
                 bool canSubmit = input.CanSubmit;
                 if (!input.FitsAttachmentLimits)
                     lines.Add(L.T("chat_attachment_limits_changed"));
@@ -1408,7 +1437,15 @@ internal sealed class Desktop : Form
                     lines.Add(i.Prompt);
                     if (chatView.ResponseUnknown || chatView.RespondingInteraction.Length > 0)
                         continue;
-                    if (i.Questions.Count > 0)
+                    bool wrapUp = chatView.CompactWrapUpIds.Contains(i.Id);
+                    if (wrapUp)
+                    {
+                        // The prompt is only the recap; the reply buttons answer this question.
+                        lines.Add(i.Questions[0].Prompt);
+                        foreach (var option in i.Questions[0].Options)
+                            Act(option.Label, () => Questions.Reply(i, option));
+                    }
+                    if (wrapUp ? i.Questions[0].AllowText : i.Questions.Count > 0)
                         AddAction(L.T("chat_answer_questions"),
                                   () =>
                                   {
@@ -1417,7 +1454,7 @@ internal sealed class Desktop : Form
                                           Send(new() { AgentRespond = new() { Interaction = i.Id,
                                                                               Answers = { dialog.Answers } } });
                                   });
-                    else
+                    else if (!wrapUp)
                         foreach (var action in i.Actions) // Rust supplies the labels; the id goes back
                             Act(action.Label, () => new() { AgentRespond = new() { Interaction = i.Id, Option = action.Id } });
                 }

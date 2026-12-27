@@ -287,6 +287,9 @@
   <data name="chat_file_diffs_menu" xml:space="preserve">
     <value>文件 diff…</value>
   </data>
+  <data name="chat_handoff" xml:space="preserve">
+    <value>交接此会话</value>
+  </data>
   <data name="chat_image_preview" xml:space="preserve">
     <value>图片预览</value>
   </data>
@@ -1964,6 +1967,9 @@
   <data name="translation_auto" xml:space="preserve">
     <value>自动翻译</value>
   </data>
+  <data name="translation_translating" xml:space="preserve">
+    <value>正在翻译，完成后发送…</value>
+  </data>
   <data name="translation_unavailable" xml:space="preserve">
     <value>请在被控电脑的“设置 → LLM API”中选择翻译网关和模型。</value>
   </data>
@@ -1979,6 +1985,9 @@
   <data name="voice_delete_key" xml:space="preserve">
     <value>删除 API 密钥</value>
   </data>
+  <data name="voice_discarded" xml:space="preserve">
+    <value>录音已丢弃，请重试。</value>
+  </data>
   <data name="voice_key_required" xml:space="preserve">
     <value>必填</value>
   </data>
@@ -1992,8 +2001,17 @@
   <data name="voice_language_placeholder" xml:space="preserve">
     <value>可选，如 zh 或 en；留空自动识别</value>
   </data>
+  <data name="voice_microphone_denied" xml:space="preserve">
+    <value>Muster 无权使用麦克风。请在“设置 › 隐私和安全性 › 麦克风”中允许桌面应用使用。</value>
+  </data>
   <data name="voice_model_placeholder" xml:space="preserve">
     <value>语音转文字模型</value>
+  </data>
+  <data name="voice_no_microphone" xml:space="preserve">
+    <value>未找到麦克风，请连接后重试。</value>
+  </data>
+  <data name="voice_open_privacy" xml:space="preserve">
+    <value>打开麦克风设置</value>
   </data>
   <data name="voice_service" xml:space="preserve">
     <value>服务</value>
@@ -2004,11 +2022,29 @@
   <data name="voice_show_microphone" xml:space="preserve">
     <value>在输入框显示麦克风</value>
   </data>
+  <data name="voice_start_failed" xml:space="preserve">
+    <value>麦克风无法开始录音。</value>
+  </data>
+  <data name="voice_starting" xml:space="preserve">
+    <value>正在打开麦克风</value>
+  </data>
+  <data name="voice_stop" xml:space="preserve">
+    <value>停止录音</value>
+  </data>
+  <data name="voice_stop_hint" xml:space="preserve">
+    <value>停止录音并转写</value>
+  </data>
   <data name="voice_test" xml:space="preserve">
     <value>测试连接</value>
   </data>
   <data name="voice_title" xml:space="preserve">
     <value>语音输入</value>
+  </data>
+  <data name="voice_too_short" xml:space="preserve">
+    <value>录音太短。</value>
+  </data>
+  <data name="voice_transcribing" xml:space="preserve">
+    <value>正在转写</value>
   </data>
   <data name="welcome_agents_description" xml:space="preserve">
     <value>在左侧选择一个 Claude 或 Codex 会话，查看进展并发送消息。</value>

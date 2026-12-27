@@ -7,7 +7,7 @@ internal static class ChatOptionsTests
     public static void Run()
     {
         var chat = new ChatView { DeviceId = "fixture-host", Session = new AgentSession { Id = "fixture-chat" },
-                                  CanChooseModel = true, ChatOptions = new AgentChatOptions {
+                                  CanChooseModel = true, ModelEditable = true, ChatOptions = new AgentChatOptions {
             Session = "fixture-chat", Effort = "Low", Note = "Fixture provider note",
             Models = { new AgentChatOption { Name = "Fast", Detail = "Low latency", Selected = true },
                        new AgentChatOption { Name = "Balanced", Detail = "Standard model" } },
@@ -54,7 +54,16 @@ internal static class ChatOptionsTests
                 Check(grid.Rows.Count == 0 && !apply.Enabled && report.Text == failed.ChatOptionsError, "Stale choices cleared");
                 refresh.PerformClick();
                 Check(sent.Count == 4 && sent[^1].ChatOptionsLoad != null, "Refresh after failure");
+                var fixedModel = chat.Clone();
+                fixedModel.ModelEditable = false;
+                dialog.Display(fixedModel);
+                grid.CurrentCell = grid.Rows[1].Cells[1];
+                typeof(DataGridView).GetMethod("OnCellDoubleClick", System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.NonPublic)!.Invoke(grid, [new DataGridViewCellEventArgs(1, 1)]);
+                Check(!apply.Enabled && grid.Enabled && grid.Rows.Count == 3 && sent.Count == 4
+                      && report.Text.Contains("Fixture provider note"), "A fixed model can be read, not changed");
                 dialog.Display(chat);
+                Check(apply.Enabled, "An editable model again");
                 var other = chat.Clone();
                 other.DeviceId = "other-host";
                 dialog.Display(other);

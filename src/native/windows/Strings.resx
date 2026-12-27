@@ -287,6 +287,9 @@
   <data name="chat_file_diffs_menu" xml:space="preserve">
     <value>File diffs…</value>
   </data>
+  <data name="chat_handoff" xml:space="preserve">
+    <value>Hand off this conversation</value>
+  </data>
   <data name="chat_image_preview" xml:space="preserve">
     <value>Image preview</value>
   </data>
@@ -1964,6 +1967,9 @@
   <data name="translation_auto" xml:space="preserve">
     <value>Auto-translate</value>
   </data>
+  <data name="translation_translating" xml:space="preserve">
+    <value>Translating before sending…</value>
+  </data>
   <data name="translation_unavailable" xml:space="preserve">
     <value>Choose the translation gateway and model on the host computer in Settings → LLM API.</value>
   </data>
@@ -1979,6 +1985,9 @@
   <data name="voice_delete_key" xml:space="preserve">
     <value>Delete API key</value>
   </data>
+  <data name="voice_discarded" xml:space="preserve">
+    <value>The recording was discarded; try again.</value>
+  </data>
   <data name="voice_key_required" xml:space="preserve">
     <value>Required</value>
   </data>
@@ -1992,8 +2001,17 @@
   <data name="voice_language_placeholder" xml:space="preserve">
     <value>Optional, such as zh or en; leave empty to detect automatically</value>
   </data>
+  <data name="voice_microphone_denied" xml:space="preserve">
+    <value>Muster may not use the microphone. Allow desktop apps to use it in Settings › Privacy &amp; security › Microphone.</value>
+  </data>
   <data name="voice_model_placeholder" xml:space="preserve">
     <value>Speech-to-text model</value>
+  </data>
+  <data name="voice_no_microphone" xml:space="preserve">
+    <value>No microphone was found. Connect one and try again.</value>
+  </data>
+  <data name="voice_open_privacy" xml:space="preserve">
+    <value>Open microphone settings</value>
   </data>
   <data name="voice_service" xml:space="preserve">
     <value>Service</value>
@@ -2004,11 +2022,29 @@
   <data name="voice_show_microphone" xml:space="preserve">
     <value>Show the microphone in the composer</value>
   </data>
+  <data name="voice_start_failed" xml:space="preserve">
+    <value>The microphone could not start recording.</value>
+  </data>
+  <data name="voice_starting" xml:space="preserve">
+    <value>Opening the microphone</value>
+  </data>
+  <data name="voice_stop" xml:space="preserve">
+    <value>Stop recording</value>
+  </data>
+  <data name="voice_stop_hint" xml:space="preserve">
+    <value>Stop recording and transcribe</value>
+  </data>
   <data name="voice_test" xml:space="preserve">
     <value>Test connection</value>
   </data>
   <data name="voice_title" xml:space="preserve">
     <value>Voice input</value>
+  </data>
+  <data name="voice_too_short" xml:space="preserve">
+    <value>The recording was too short.</value>
+  </data>
+  <data name="voice_transcribing" xml:space="preserve">
+    <value>Transcribing</value>
   </data>
   <data name="welcome_agents_description" xml:space="preserve">
     <value>Choose a Claude or Codex session on the left to follow it and send it messages.</value>

@@ -245,6 +245,7 @@ internal static class WorkspaceLayoutTests
                 Application.DoEvents();
             }
         }
+        ComposerLayoutTests.Run(form, vm, Capture);
         vm.MulticaWorkspace = new() { Visible = true };
         vm.Screen = Page.Files;
         form.Render(vm);
