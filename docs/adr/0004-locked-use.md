@@ -315,6 +315,13 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
 
+- 2026-12-27. Dispatch and scheduler grants accept folders on a Windows
+  host. The rule for a normalized path was POSIX only, so every grant there
+  was refused. It now takes a plain folder below a drive, and refuses a
+  drive's root, a share, a verbatim or drive-relative path and any name
+  Win32 reads as another one. Scope, quota and expiry are unchanged, and
+  creating a native session still needs a Mac. Verified with the
+  `grant_path`, `dispatch` and `scheduler` tests on Windows.
 - 2026-12-22. A Mac whose daemon was restarted while its standing unlock
   held stayed in quarantine: every later Locked Use, on 1.9.5 as well, was
   refused with "log out and log in". The stop asked the owner to end only
