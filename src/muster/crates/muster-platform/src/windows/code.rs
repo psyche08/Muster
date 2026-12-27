@@ -8,6 +8,8 @@
 use super::{
     chat::{self, Element},
     claude_code, link_clipboard, provider,
+    visit::{self, Visit},
+    work::Work,
 };
 use muster_agent::{
     Error,
@@ -117,10 +119,9 @@ fn unique<T>(stage: Stage, what: &str, items: impl IntoIterator<Item = T>) -> Re
         n => Err(stage.ambiguous(n).error(CODEX)),
     }
 }
+/// Codex's window during one operation.
 struct Surface {
-    identity: ProcessIdentity,
-    input: u64,
-    root: Element,
+    work: Work,
 }
 struct Tree {
     ax: AxTree,
@@ -331,14 +332,20 @@ impl Tree {
     }
 }
 impl Surface {
+    fn of(process: ProcessIdentity) -> Result<Self, Error> {
+        let root = chat::chat_window(process.pid)?;
+        let visit = Visit::new(root.window());
+        Ok(Self {
+            work: Work::new(CODEX, process, root, visit),
+        })
+    }
     fn tree(&self) -> Result<Tree, Error> {
         self.read_tree().map_err(LinkStop::error)
     }
     /// The window's snapshot; a read that stopped because a node went away
     /// is [`LinkStop::Changing`].
     fn read_tree(&self) -> Result<Tree, LinkStop> {
-        self.check()?;
-        let (ax, elements, read) = chat::measured(&self.root);
+        let (ax, elements, read) = self.work.snapshot(|| self.check())?;
         if !ax.complete || ax.nodes.is_empty() {
             let stop = Stage::Snapshot.missing(read.to_string());
             return Err(if read.redrawn() {
@@ -356,6 +363,16 @@ impl Surface {
             return Err(Stage::Dialog.fail(CODEX, format!("{dialogs} open")).into());
         }
         Ok(Tree { ax, elements })
+    }
+    /// Whether the composer holds nothing any more, which shows that Codex
+    /// took the prompt.
+    fn emptied(&self) -> bool {
+        let Ok((ax, elements, _)) = self.work.snapshot(|| Ok(())) else {
+            return false;
+        };
+        let tree = Tree { ax, elements };
+        tree.composer_node()
+            .is_some_and(|i| native_code_send::blank(&tree.ax.nodes[i].value))
     }
     /// Open the header's Chat actions menu. A button that went away or is
     /// off screen while Codex re-renders the thread is
@@ -396,11 +413,14 @@ impl Surface {
                 state.0
             ))));
         }
+        self.work.calm()?;
         self.check()?;
-        unsafe { pattern.Expand() }.map_err(|error| match changing(error) {
-            LinkStop::Changing(stop) => LinkStop::Opened(stop),
-            other => other,
-        })?;
+        self.work
+            .act(|| unsafe { pattern.Expand() })
+            .map_err(|error| match changing(error) {
+                LinkStop::Changing(stop) => LinkStop::Opened(stop),
+                other => other,
+            })?;
         Ok(pattern)
     }
     /// The header's Chat actions button in a fresh snapshot.
@@ -451,9 +471,7 @@ impl Surface {
         } && unsafe { pattern.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded)
             && self.check().is_ok()
         {
-            unsafe {
-                let _ = pattern.Collapse();
-            }
+            let _ = self.work.act(|| unsafe { pattern.Collapse() });
         }
     }
     /// The thread's link: from the page address, or else copied from the
@@ -504,14 +522,14 @@ impl Surface {
         {
             return Err(stage.fail(CODEX, "the menu is already open"));
         }
+        self.work.calm()?;
         self.check()?;
-        unsafe { pattern.Expand() }.map_err(uia)?;
+        self.work.act(|| unsafe { pattern.Expand() }).map_err(uia)?;
         Ok(pattern)
     }
     /// `address` is the kind of address the page shows, never the address.
     /// A header still being drawn is [`LinkStop::Changing`].
     fn copied_link(&self, tree: &Tree, address: &str) -> Result<String, LinkStop> {
-        let copy = ["Copy", "复制"];
         let index = match tree.headers()[..] {
             [one] => one,
             [] => {
@@ -523,7 +541,15 @@ impl Surface {
             ref many => return Err(Stage::ThreadLink.ambiguous(many.len()).error(CODEX).into()),
         };
         let title = tree.ax.nodes[index].title.as_str();
-        let opened = match self.open_menu(&tree.elements[index]) {
+        // The menu closes when another window gets the keyboard.
+        self.work.calm()?;
+        self.work
+            .hold(|| self.menu_link(&tree.elements[index], title))
+    }
+    /// The link that the header's menu copies.
+    fn menu_link(&self, header: &Element, title: &str) -> Result<String, LinkStop> {
+        let copy = ["Copy", "复制"];
+        let opened = match self.open_menu(header) {
             Ok(opened) => opened,
             Err(stop @ (LinkStop::Changing(_) | LinkStop::Opened(_) | LinkStop::MenuOpen)) => {
                 return Err(stop);
@@ -564,15 +590,14 @@ impl Surface {
                         "Codex did not expose the conversation deeplink action".into(),
                     )
                 })?;
-            Ok(link_clipboard::copied(self.identity.pid, || {
+            self.work.calm()?;
+            Ok(link_clipboard::copied(self.work.pid(), || {
                 self.check()?;
-                link.press().map_err(uia)
+                self.work.act(|| link.press()).map_err(uia)
             })?)
         })();
         if result.is_err() && self.check().is_ok() {
-            unsafe {
-                let _ = opened.Collapse();
-            }
+            let _ = self.work.act(|| unsafe { opened.Collapse() });
         }
         // Choosing the item closes the menu; let the button say so before
         // the next read opens it again (ADR 0005).
@@ -719,25 +744,21 @@ impl Window for Surface {
     type Editor = Element;
     type Submit = IUIAutomationInvokePattern;
     fn check(&self) -> Result<(), Error> {
-        control_guard::check()?;
-        chat::console_ready()?;
-        if !same_app(&self.root, self.identity)
-            || chat::target_input_generation(self.identity.pid) != self.input
-        {
-            return Err(Error::Conflict(muster_agent::display!(
-                agent_errors::DESKTOP_APP_CHANGED_OR_INPUT,
-                app = CODEX
-            )));
-        }
-        Ok(())
+        self.work.check()
     }
     fn navigate(&self, route: &str) -> Result<(), Error> {
-        launch_route(CODEX, provider::CODE_PACKAGE, route, || self.check())
+        self.work.open(provider::CODE_PACKAGE, route)
     }
     /// Wait for a steady header, then read; read again while Codex is still
     /// re-rendering the thread, for up to [`SETTLE`] (ADR 0005). Any other
     /// stop ends the read at once.
     fn thread_link(&self) -> Result<String, Error> {
+        // Input in Codex from here on could change what the link proves.
+        if !self.work.fenced() {
+            self.work.fence()?;
+        }
+        // A page that has to be drawn first gets its time all the same.
+        self.work.draw()?;
         let deadline = Instant::now() + SETTLE;
         self.steady(deadline)?;
         loop {
@@ -781,16 +802,10 @@ impl Window for Surface {
         ))
     }
     fn write(&self, editor: &Element, text: &str) -> Result<(), Error> {
-        write_blank(CODEX, editor, text, || self.check())
+        self.work.write(editor, text, || self.clear(editor, text))
     }
-    /// Only the process and its window are checked, not local input: input
-    /// that changed the composer leaves it alone, since its value then
-    /// differs from `text`.
     fn clear(&self, editor: &Element, text: &str) -> Result<(), Error> {
-        if !same_app(&self.root, self.identity) {
-            return Err(Error::Conflict("Codex changed".into()));
-        }
-        take_back(CODEX, editor, text, || Ok(()), |empty| empty())
+        self.work.take_back(text, || Ok(editor.clone()))
     }
     fn submit_control(&self, editor: &Element, text: &str) -> Result<Self::Submit, Error> {
         let tree = self.tree()?;
@@ -844,8 +859,10 @@ impl Window for Surface {
         .map_err(uia)
     }
     fn press(&self, button: &Self::Submit) -> Result<(), Error> {
-        self.check()?;
-        unsafe { button.Invoke() }.map_err(uia)
+        self.work.submit(
+            || unsafe { button.Invoke() }.map_err(uia),
+            || self.emptied(),
+        )
     }
 }
 
@@ -861,7 +878,7 @@ impl Cards for Surface {
     }
     fn press_control(&self, control: &Choice) -> Result<(), Error> {
         self.check()?;
-        control.element.press().map_err(uia)
+        self.work.act(|| control.element.press()).map_err(uia)
     }
     fn field_value(&self, control: &Choice) -> Result<String, Error> {
         Ok(
@@ -873,7 +890,15 @@ impl Cards for Surface {
     fn write_field(&self, control: &Choice, text: &str) -> Result<(), Error> {
         let value = value_of(&control.element).map_err(uia)?;
         self.check()?;
-        unsafe { value.SetValue(&BSTR::from(text)) }.map_err(uia)
+        self.work
+            .act(|| unsafe { value.SetValue(&BSTR::from(text)) })
+            .map_err(uia)
+    }
+    fn calm(&self) -> Result<(), Error> {
+        self.work.calm()
+    }
+    fn leave(&self) {
+        self.work.leave();
     }
 }
 
@@ -898,7 +923,13 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     };
     let root = chat::chat_window(pid).map_err(|e| e.to_string())?;
     let (ax, elements, read) = chat::measured(&root);
-    out.push_str(&format!("snapshot: {read}; complete: {}\n", ax.complete));
+    out.push_str(&format!(
+        "snapshot: {read}; complete: {}; drawn: {}; minimized: {}; in front: {}\n",
+        ax.complete,
+        visit::drawn(root.window()),
+        root.minimized(),
+        chat::in_front(pid)
+    ));
     if !ax.complete {
         return Ok(out);
     }
@@ -1048,15 +1079,9 @@ struct Code {
     pending: Arc<WriteGuard>,
 }
 impl Code {
-    /// The verified window of this controller's process, with the input
-    /// generation every press is checked against.
+    /// The verified window of this controller's process.
     fn surface(&self) -> Result<Surface, Error> {
-        let pid = self.process.pid;
-        Ok(Surface {
-            identity: self.process,
-            input: chat::target_input_generation(pid),
-            root: chat::chat_window(pid)?,
-        })
+        Surface::of(self.process)
     }
     fn stopped(&self, what: &str) -> Error {
         Error::Unavailable(format!("The {} desktop {what} stopped", self.to.name()).into())
@@ -1200,34 +1225,57 @@ impl Controller for Code {
 #[cfg(test)]
 mod device {
     use super::*;
+    use muster_agent::profile::CODEX_APP;
 
-    /// Run on the console of a PC where the Codex desktop app shows a
-    /// thread the tester owns, with an empty composer. Writes a prompt into
-    /// that composer, takes it back, and reads the composer again: the
-    /// take-back must work against Codex's own value provider (ADR 0005).
-    #[test]
-    #[ignore = "drives the Codex desktop app on a device"]
-    fn a_written_prompt_is_taken_back_out_of_the_composer() {
-        const TEXT: &str = "Muster take-back test; this is never sent";
+    fn surface() -> Surface {
         let [(pid, start)] = provider::code_windows()[..] else {
             panic!("open the Codex desktop app in one window");
         };
-        let surface = Surface {
-            identity: ProcessIdentity { pid, start },
-            input: chat::target_input_generation(pid),
-            root: chat::chat_window(pid).unwrap(),
-        };
+        Surface::of(ProcessIdentity { pid, start }).unwrap()
+    }
+
+    /// Run on the console of a PC with the Codex desktop app, with other
+    /// windows over it as well as in view. `MUSTER_CODEX_THREAD` names a
+    /// thread the tester owns, with an empty composer. Goes through every
+    /// step of a send but the press: it opens the thread, writes a prompt,
+    /// finds the enabled Send, takes the prompt back and reads the composer
+    /// again. The desktop must be as it was then.
+    #[test]
+    #[ignore = "drives the Codex desktop app on a device"]
+    fn a_written_prompt_is_ready_to_send_and_is_taken_back() {
+        const TEXT: &str = "Muster take-back test; this is never sent";
+        let thread = std::env::var("MUSTER_CODEX_THREAD").expect("name a thread of your own");
+        let to = Conversation::of(&CODEX_APP, &thread).unwrap();
+        let front = provider::foreground_pid();
+        let surface = surface();
+        eprintln!("drawn before: {}", surface.work.drawn());
+        let started = Instant::now();
+        surface.navigate(to.route()).unwrap();
+        while !to.shown_by(&surface.thread_link().unwrap()) {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "another thread"
+            );
+        }
         let (editor, draft) = surface.editor().unwrap();
         assert!(
             native_code_send::blank(&draft),
             "the composer holds a draft"
         );
         surface.write(&editor, TEXT).unwrap();
-        let (_, written) = surface.editor().unwrap();
-        assert_eq!(written, TEXT);
+        // From here on the prompt is taken back before anything fails.
+        let proven = surface.thread_link().map(|link| to.shown_by(&link));
+        let ready = surface.submit_control(&editor, TEXT).map(|_| ());
+        let waited = started.elapsed();
         surface.clear(&editor, TEXT).unwrap();
         let (_, left) = surface.editor().unwrap();
         assert!(native_code_send::blank(&left), "the prompt stayed");
+        ready.unwrap();
+        assert!(proven.unwrap(), "another thread after the write");
+        eprintln!("ready to send after {} ms", waited.as_millis());
+        drop(surface);
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(provider::foreground_pid(), front, "it kept the front");
     }
 
     /// Run on the console of a PC where the Codex desktop app shows a
@@ -1237,15 +1285,7 @@ mod device {
     #[test]
     #[ignore = "reads the Codex desktop app on a device"]
     fn the_open_thread_reads_as_a_question_tree_bounded_by_its_composer() {
-        let [(pid, start)] = provider::code_windows()[..] else {
-            panic!("open the Codex desktop app in one window");
-        };
-        let surface = Surface {
-            identity: ProcessIdentity { pid, start },
-            input: chat::target_input_generation(pid),
-            root: chat::chat_window(pid).unwrap(),
-        };
-        let tree = surface.question_tree().unwrap();
+        let tree = surface().question_tree().unwrap();
         let composers = tree.nodes.iter().filter(|n| n.composer).count();
         eprintln!("nodes: {}, composer nodes: {composers}", tree.nodes.len());
         assert!(composers >= 1);

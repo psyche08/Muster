@@ -197,8 +197,8 @@ operation ledger.
   to 128 MiB) and declining before the action when it cannot restore it. It
   waits up to 4 s for the selected thread to open, never overwrites an
   existing draft (it needs a blank composer), and stops on a changed target
-  or local input. Only ordinary text in a Code session takes this path (was
-  0281, 0398).
+  or on input in Codex. Only ordinary text in a Code session takes this path
+  (was 0281, 0398).
 - In the chat toolbar a marked conversation title identifies the menu
   even if another action expands. Multiple marked titles are ambiguous.
   Only a missing or collapsed menu before Copy can restart this lookup
@@ -213,8 +213,10 @@ operation ledger.
 - A question card is answered in the thread's own window, as the user would
   answer it: the window is the verified Codex process's, it shows the
   question's thread (the same identity check as a send), and every press
-  needs the same window, process and input generation and the same pending
-  question as when the answer started. The question engine that answers
+  needs the same window and process, no input in Codex since that check, and
+  the same pending question as when the answer started. Muster waits for a
+  pause before it looks at the question for the last time, so nothing waits
+  between that look and the press. The question engine that answers
   cards on a Mac decides which controls answer which question; the composer
   bounds every card, and a window where no composer is found answers
   nothing. An answer field that holds other text is left as it is. Only
@@ -239,27 +241,43 @@ operation ledger.
 - A Claude session that is on screen already is not opened again.
   Otherwise the app's own link opens it. The link goes only to the package
   of the verified running app; Muster does not start the app.
-- A page is read and written only while Chromium draws it
-  (`windows/visit.rs`). When other windows cover Claude completely, or the
-  display is off, Chromium stops drawing: UI Automation keeps reporting the
-  old page, and a prompt written then arrives unseen, so that it can be
-  neither proven nor taken back. Chromium keeps the child window
-  `Chrome_RenderWidgetHostHWND` over every page it draws, and only then;
-  that is the test. Muster keeps an undrawn window on top of the others,
-  without activating it, until Claude took the prompt, and asks Windows for
-  the display. It comes down again while Muster waits for a person to pause.
-  A page that is undrawn before the write refuses the send with nothing
-  written.
-- Claude's link and every write activate its window. Each waits, for up to
-  10 s, until nobody has typed or pointed on the PC for 250 ms, in any app;
-  else nothing is written. Taking a prompt back waits for 2 s at most and
-  then goes ahead. Right after each step the keyboard goes back to the
-  window that a person used last, and in the end Claude's window goes back
-  below all that covered it. A person who gives Claude the keyboard keeps it
-  there, except within 1 s of a link or a write: Claude may only then be
-  carrying that out. Windows may refuse to hand the keyboard back to
-  a program in the background within its foreground lock timeout (200 s by
-  default) of the last input; Claude then stays in front and the log says so.
+- Both adapters read and write a page only while Chromium draws it, by the
+  same steps (`windows/work.rs`, `windows/visit.rs`). When other windows
+  cover the app completely, or the display is off, Chromium stops drawing:
+  UI Automation keeps reporting the old page, and a prompt written then
+  arrives unseen, so that it can be neither proven nor taken back. A
+  composer that still reads empty even looks as if the prompt had been taken
+  back. Chromium keeps the child window `Chrome_RenderWidgetHostHWND` over
+  every page it draws. It normally takes it away from a covered page, but
+  Claude's covered page may keep it and is not brought up to date all the
+  same. So a page counts as drawn when that child window is shown and the
+  windows above leave some part of the app's window free, by the frame that
+  Windows draws (`DWMWA_EXTENDED_FRAME_BOUNDS`). Muster keeps an undrawn
+  window on top of the others, without activating it, until the app took the
+  prompt or the card its last press, and asks Windows for the display. A new
+  order of windows is no event for Chromium, so Muster announces a change of
+  the window. The window comes down again while Muster waits for a person to
+  pause. A page that is undrawn before the write refuses the send with
+  nothing written. A look during which the page stopped being drawn is
+  repeated.
+- A link and every action on a control activate the app's window. A link, a
+  write, a menu and a press on a question card each wait, for up to 10 s,
+  until nobody has typed or pointed on the PC for 250 ms, in any app; else
+  nothing is written. Taking a prompt back waits for 2 s at most and then
+  goes ahead. Right after each step the keyboard goes back to the window that
+  a person used last, and in the end the app's window goes back below all
+  that covered it. A person who gives the app the keyboard keeps it there,
+  except within 1 s of a step: the app may only then be carrying that out.
+  Windows may refuse to hand the keyboard back to a program in the background
+  within its foreground lock timeout (200 s by default) of the last input;
+  the app then stays in front and the log says so.
+- Codex's title menu closes when another window gets the keyboard. The
+  keyboard therefore stays with Codex from opening that menu until its link
+  is copied, about 1 s, and input during that time stops the operation.
+- Where a program in the background may not activate a window, UI Automation
+  presses a key without a meaning first (`0xB9`). Windows counts it as input.
+  Muster takes the last input on the PC for its own when one of its actions
+  activated the window and that input came during the action.
 - A prompt that was written, not sent and could not be taken back is told as
   such, because it stops the next send as a draft. So is one that typed text
   has joined: Muster leaves that composer as it is.
@@ -267,8 +285,9 @@ operation ledger.
   records that at once. A draft in the composer does, on Windows also for
   Claude: it is preserved and nothing is sent. So does a question card that
   waits for an answer.
-- Local input stops a Claude send only while Claude is in front, from the
-  moment the composer is read. While another app has the keyboard, typing
+- Local input stops an operation only while the app is in front: in Claude
+  from the moment the composer is read, in Codex from the first proof of the
+  thread. While another app has the keyboard, typing
   there cannot reach the composer, and UI Automation acts on the controls
   wherever the keyboard is.
 - The button is checked again right before the press: still Send, still
@@ -378,7 +397,10 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
   (`a_window_snapshot_is_a_tree_bounded_by_either_composer`); on a device,
   `muster-platform/src/windows/code.rs`
   (`the_open_thread_reads_as_a_question_tree_bounded_by_its_composer`) and
-  the question card counts of `muster debug ax-code`.
+  the question card counts of `muster debug ax-code`. The pause before a
+  press and the end of the work: `native_code_answer.rs`
+  (`a_question_answered_while_muster_waits_for_a_pause_gets_no_press`,
+  `the_window_is_let_go_of_before_codex_records_the_answer`).
 - Windows sends: `muster-agent/src/native_code_send.rs` tests, run for both
   apps (`a_claude_window_shows_the_conversations_composer_and_send`,
   `only_the_conversations_own_composer_takes_a_prompt`,
@@ -389,13 +411,18 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
   `a_prompt_that_stays_behind_is_told`);
   `muster-platform/src/windows/visit.rs`
   (`a_page_is_drawn_while_its_child_window_is_shown`,
+  `a_covered_page_is_not_drawn_although_its_child_window_is_shown`,
+  `a_part_that_no_window_covers_is_in_view`,
   `a_raised_window_goes_back_below_all_that_covered_it`,
-  `a_window_left_on_top_by_a_killed_daemon_comes_down`);
+  `a_window_left_on_top_by_a_killed_daemon_comes_down`,
+  `the_keyboard_is_not_given_back_between_held_actions`,
+  `only_input_made_up_for_an_action_is_not_a_persons`);
   `musterd/src/agent_bridge.rs`
   (`a_windows_host_has_an_adapter_for_what_it_offers`); on a device,
   `muster-platform/src/windows/claude_code.rs`
   (`the_open_session_reads_as_one_composer`,
-  `a_written_prompt_is_ready_to_send_and_is_taken_back`).
+  `a_written_prompt_is_ready_to_send_and_is_taken_back`) and the test of the
+  latter name in `muster-platform/src/windows/code.rs`.
 - Writers: `codex_writer.rs` (`sends_once_on_original_connection_without_resume`,
   `no_owner_or_unverified_peer_never_gets_a_prompt`), `codex_resume.rs`
   (`a_lost_or_refused_turn_is_unknown_and_never_resent`),
@@ -448,6 +475,42 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 | [0543](archive/0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | In force: §1, §2 |
 
 ## Amendments
+
+- 2026-12-27. The Codex adapter works in a covered ChatGPT window by the same
+  steps as the Claude adapter (§8), which moved to `windows/work.rs`. It
+  relied on its link to bring the app to the front. Measured on a PC with
+  that adapter, a window over the whole screen and an own test thread:
+  - The link does bring the app up, and a window that Windows may not
+    activate is at least drawn. Behind an ordinary window and one that always
+    stays on top every step of a send but the press worked, but the app kept
+    the front afterwards.
+  - When the other window came back right after the write, the prompt was
+    reported as taken back and stayed in the composer, where it stops the
+    next send as a draft.
+  - When Windows did not let the app come to the front
+    (`LockSetForegroundWindow`), the key that UI Automation presses counted
+    as a person's input. The send was refused before the write, and the title
+    menu stayed open.
+
+  With the shared steps the prompt was written, proven, ready to send and
+  taken back in each of these cases and from a minimized window, with the
+  keyboard and the window order as before. One approved prompt was sent from
+  behind another window; Codex recorded it within 5 s. An answer to a
+  question card is not verified on a device: this ChatGPT build showed the
+  question of `request_user_input_async` as text without options, and the
+  adapter refused it with nothing pressed. The press that a card uses did
+  reach a button of the covered page. A display that is off, and the real
+  foreground lock timeout instead of the call that locks it, are not tested.
+
+  Repeating the Claude test found a covered page that kept its child window,
+  in a maximized window of Claude 20.3155.1. The adapter took it for drawn:
+  one prompt was reported as not written and appeared in the composer later,
+  and another as kept after it had been taken back. A page now also has to be
+  in view (§8). After that nine prompts of nine were ready to send within
+  0.7 s and taken back, three each behind an ordinary window, behind one that
+  always stays on top and with the foreground locked. What makes Claude keep
+  the child window is not known; the same version took it away in the tests
+  of the entry below.
 
 - 2026-12-27. A Windows host sends to Claude Code sessions of the Claude
   desktop app (§1, §8). It offered the prompt before, but only Codex had an

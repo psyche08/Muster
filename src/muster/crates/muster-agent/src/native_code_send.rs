@@ -287,17 +287,14 @@ pub fn blank(value: &str) -> bool {
 
 /// What the user is told about a prompt that was written and not sent:
 /// `error`, or that the prompt could not be taken back.
-pub fn not_sent(to: &Conversation, error: Error, taken_back: Result<(), Error>) -> Error {
+pub fn not_sent(app: &str, error: Error, taken_back: Result<(), Error>) -> Error {
     let Err(left) = taken_back else {
         return error;
     };
-    log::warn!(
-        "{} desktop kept a prompt it did not send ({error}): {left}",
-        to.name()
-    );
+    log::warn!("{app} desktop kept a prompt it did not send ({error}): {left}");
     Error::Conflict(crate::display!(
         agent_errors::DESKTOP_APP_PROMPT_LEFT,
-        app = to.name()
+        app = app
     ))
 }
 
@@ -344,7 +341,7 @@ pub fn send(
         Err(error) => {
             // Nothing was submitted: the prompt must neither linger as a
             // draft nor stop the next send as one.
-            return Err(not_sent(to, error, window.clear(&editor, text)));
+            return Err(not_sent(to.name(), error, window.clear(&editor, text)));
         }
     };
     let _ = window.press(&submit);

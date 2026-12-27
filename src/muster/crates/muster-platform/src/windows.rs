@@ -7,6 +7,7 @@ pub(crate) mod code;
 mod link_clipboard;
 mod provider;
 mod visit;
+mod work;
 pub use provider::signed_codex_cli;
 pub mod secret;
 pub mod terminal;

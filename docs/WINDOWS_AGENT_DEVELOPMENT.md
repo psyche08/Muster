@@ -705,7 +705,8 @@ window:
 
 `ax-code` prints counts and flags only:
 - the verified Codex processes and top-level windows;
-- the snapshot and whether it is complete;
+- the snapshot, whether it is complete, and whether the window is drawn,
+  minimized or in front;
 - open dialogs;
 - the kinds of the page addresses;
 - the editors, the composer verdict, and whether the composer holds a
@@ -766,12 +767,31 @@ clipboard holds:
 A send that stops after writing its prompt takes the prompt back out of
 the composer, unless the composer changed (ADR 0005).
 
-Send the approved test text once, read the same thread's history again, and
-check the new user message. Record the delivery receipt and the later model
-reply separately. If the result is not confirmed, query the original
-operation and check the provider's history and draft before deciding to
-send again. A failed send names its stage in the error the client shows and
-in one WARN line of `musterd.log`,
+Go through every step of a send but the press with the ignored device test. It
+opens the thread that `MUSTER_CODEX_THREAD` names, so use a thread the operator
+named, with an empty composer:
+
+```powershell
+$env:MUSTER_CODEX_THREAD = "<thread id>"
+```
+
+```powershell
+cargo test -p muster-platform --lib -- --ignored --nocapture --exact windows::code::device::a_written_prompt_is_ready_to_send_and_is_taken_back
+```
+
+Run it with the ChatGPT window in view, completely covered by another window
+(it then prints `drawn before: false`), and minimized. Each time the window
+that was in front must have the keyboard and its place again. To see what
+happens where Windows does not let a program in the background come to the
+front, have the covering window call `LockSetForegroundWindow(LSFW_LOCK)`
+while it is in front.
+
+Send the approved test text once, with ChatGPT behind another window, read the
+same thread's history again, and check the new user message. Record the
+delivery receipt and the later model reply separately. If the result is not
+confirmed, query the original operation and check the provider's history and
+draft before deciding to send again. A failed send names its stage in the error
+the client shows and in one WARN line of `musterd.log`,
 `codex desktop stopped stage=<Stage> ambiguous=<bool> <detail>`; record both.
 The device report names the version of the running musterd; the version
 the shortcut points to may have been updated earlier.
@@ -803,7 +823,9 @@ cargo test -p muster-platform --lib -- --ignored --nocapture --exact windows::cl
 
 The second one writes a test prompt, waits for the enabled Send, and takes
 the prompt back. `MUSTER_CLAUDE_SESSION` names another session, which is then
-opened. Record how the composer reads the prompt back.
+opened. Record how the composer reads the prompt back. Run it also with
+Claude maximized and completely covered by another window: it then prints
+`drawn before: false`, and the composer must be empty afterwards.
 
 On the installed build, run `debug ax-code Claude`. It prints counts and
 flags only:
@@ -841,7 +863,12 @@ nothing:
 cargo test -p muster-platform --lib the_open_thread_reads_as_a_question_tree_bounded_by_its_composer -- --ignored --nocapture
 ```
 
-On the paired Mac or phone, pick an option and send the answer once. The
+A question that Codex asks without waiting for the answer
+(`request_user_input_async`) may show in the thread as text only, without
+options. The adapter then refuses the answer and presses nothing.
+
+On the paired Mac or phone, with ChatGPT behind another window on the PC,
+pick an option and send the answer once. The
 adapter opens the thread, checks its link, presses the choice and Submit, and
 reports the answer only after Codex's rollout records it. Check that the card
 is gone in the Codex app and that the thread's history shows the answer. A

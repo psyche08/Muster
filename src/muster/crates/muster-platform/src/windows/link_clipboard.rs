@@ -208,11 +208,12 @@ pub(super) fn copied(
                 return Err(unavailable());
             }
             let value = link();
-            // Local input may have made the owner's own copy in Codex: that
-            // copy is kept. A clipboard that still holds the thread link is
-            // put back either way, and the interruption reported (ADR 0005).
-            let interrupted = super::chat::target_input_generation(pid) != input;
-            if interrupted && value.is_err() {
+            // Input may have made the owner's own copy in Codex: that copy is
+            // kept. Windows may count Muster's own press as input, too (ADR
+            // 0006), so input says nothing about a clipboard that holds the
+            // thread link: that is put back, and the caller checks for input
+            // in Codex.
+            if value.is_err() && super::chat::target_input_generation(pid) != input {
                 return Err(unavailable());
             }
             if unsafe { EmptyClipboard() } == 0 {
@@ -226,7 +227,7 @@ pub(super) fn copied(
                     slot.1 = ptr::null_mut();
                 }
             }
-            if !restored || interrupted {
+            if !restored {
                 return Err(unavailable());
             }
             action?;

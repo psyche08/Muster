@@ -374,11 +374,19 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   `desktop_chat::toggle_disclosure`, and refuse an elevated target ("the
   app runs as administrator") (was 0414).
 - A Chromium window that is fully covered, or behind a display that is off,
-  does not update what UI Automation reads. The Claude adapter puts it above
-  the others for the time of a send, without activating it, and then puts
+  does not update what UI Automation reads. Both adapters put it above the
+  others for the time of an operation, without activating it, and then put
   the order and the keyboard back
-  ([ADR 0005](0005-desktop-writers.md) §8). The Codex adapter does not yet:
-  its link normally brings the app to the front.
+  ([ADR 0005](0005-desktop-writers.md) §8).
+- An action through UI Automation activates the window it acts in, also from
+  a program in the background. The front window that Windows then reports may
+  be the page inside the app's window, so windows are compared by their root.
+  Where Windows locks the foreground, UI Automation first presses the unused
+  key `0xB9`, which resets the PC's last input. That input is Muster's own
+  and neither stops an operation nor counts as a person's.
+- `ExpandCollapse.Collapse` succeeds on Codex's title menu without closing
+  it. The menu closes when its item is chosen or another window gets the
+  keyboard.
 
 ## Alternatives
 
@@ -496,6 +504,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-27. The Codex adapter also works in a covered window, and what a UI
+  Automation action does to the foreground and to the last input is recorded
+  (§10). Traced on a PC with a hook that reported injected keys only;
+  [ADR 0005](0005-desktop-writers.md) has the results.
 
 - 2026-12-25. Prefer the UUID in a single bound window because generated titles
   drift or disappear. Verify the navigation fixtures for stale titles,

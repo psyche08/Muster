@@ -18,7 +18,7 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::*,
-        Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+        Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
         System::Power::{ES_DISPLAY_REQUIRED, SetThreadExecutionState},
         UI::{Accessibility::NotifyWinEvent, WindowsAndMessaging::*},
     },
@@ -39,12 +39,17 @@ const SETTLED: Duration = Duration::from_millis(400);
 /// for it.
 pub(super) const ACTIVATES: Duration = Duration::from_secs(1);
 
-/// The child window that Chromium keeps over every page it draws and takes
-/// away from a page that is not drawn.
+/// The child window that Chromium keeps over every page it draws and, as a
+/// rule, takes away from a page that is not drawn.
 const PAGE: &str = "Chrome_RenderWidgetHostHWND";
 
-/// Whether the app draws a page in this window now.
+/// Whether the app draws a page in this window now. A covered page may keep
+/// its child window, as Claude's does at times; it is not brought up to date
+/// all the same.
 pub(super) fn drawn(window: isize) -> bool {
+    shows_page(window) && in_view(window)
+}
+fn shows_page(window: isize) -> bool {
     unsafe extern "system" fn page(child: HWND, found: LPARAM) -> BOOL {
         // SAFETY: a live child handle and the caller's flag.
         unsafe {
@@ -61,6 +66,61 @@ pub(super) fn drawn(window: isize) -> bool {
         EnumChildWindows(window as HWND, Some(page), &mut found as *mut _ as LPARAM);
     }
     found
+}
+
+/// Whether some part of the window can be seen.
+fn in_view(window: isize) -> bool {
+    let over = || {
+        walk(window, GW_HWNDPREV)
+            .filter(|above| hides(*above as HWND))
+            .filter_map(bounds)
+            .collect::<Vec<_>>()
+    };
+    seen(window as HWND)
+        && !cloaked(window as HWND)
+        && bounds(window).is_none_or(|own| shows_beside(own, &over()))
+}
+/// Whether `others` leave a part of `own` free. The top left corner of such
+/// a part is on an edge of each direction.
+fn shows_beside(own: RECT, others: &[RECT]) -> bool {
+    let right = others.iter().map(|o| o.right);
+    let below = others.iter().map(|o| o.bottom);
+    let xs: Vec<i32> = right.chain([own.left]).collect();
+    let ys: Vec<i32> = below.chain([own.top]).collect();
+    let inside = |x, y, r: &RECT| (r.left..r.right).contains(&x) && (r.top..r.bottom).contains(&y);
+    xs.iter().any(|x| {
+        ys.iter()
+            .any(|y| inside(*x, *y, &own) && !others.iter().any(|other| inside(*x, *y, other)))
+    })
+}
+/// Whether nothing below the window shows through it.
+fn hides(window: HWND) -> bool {
+    // SAFETY: plain calls on a window handle, with out-pointers.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+        let (mut alpha, mut flags) = (u8::MAX, 0);
+        let solid = style & WS_EX_LAYERED == 0
+            || GetLayeredWindowAttributes(window, std::ptr::null_mut(), &mut alpha, &mut flags)
+                != 0
+                && flags & LWA_COLORKEY == 0
+                && (flags & LWA_ALPHA == 0 || alpha == u8::MAX);
+        seen(window) && !cloaked(window) && style & WS_EX_TRANSPARENT == 0 && solid
+    }
+}
+/// Where the window is on the desktop, without the borders that nobody sees:
+/// those of a maximized window reach beyond the screen.
+fn bounds(window: isize) -> Option<RECT> {
+    let mut bounds = RECT::default();
+    // SAFETY: an out-pointer whose size is stated.
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            window as HWND,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            &mut bounds as *mut _ as *mut _,
+            size_of::<RECT>() as u32,
+        )
+    };
+    (read == 0).then_some(bounds)
 }
 
 /// Which window has the keyboard, and the last input on this PC.
@@ -112,6 +172,10 @@ pub(super) struct Visit {
     above: RefCell<Vec<isize>>,
     /// Set while Muster keeps the window on top of the others.
     raised: Cell<bool>,
+    /// Set while the keyboard stays with the window between steps.
+    held: Cell<bool>,
+    /// The last input that Windows made up for an action of Muster's.
+    own: Cell<Option<u64>>,
 }
 
 impl Visit {
@@ -123,6 +187,8 @@ impl Visit {
             above: RefCell::default(),
             // A daemon that was killed during a send left it so.
             raised: Cell::new(marked(window)),
+            held: Cell::new(false),
+            own: Cell::new(None),
         }
     }
     /// A window that Muster just had the app show, over the one that had
@@ -166,6 +232,9 @@ impl Visit {
             announce(self.window);
             thread::sleep(POLL);
         }
+        // A page that kept its child window looks drawn as soon as it is in
+        // view, before Chromium knows that it is.
+        announce(self.window);
         thread::sleep(SETTLED);
         Ok(true)
     }
@@ -200,7 +269,7 @@ impl Visit {
         if before.front == self.window {
             // From an earlier step of Muster's, or because a person gave it
             // since.
-            if before.input != self.before.get().input {
+            if before.input != self.before.get().input && !self.own(before.input) {
                 self.before.set(before);
             }
         } else if before.front != 0 {
@@ -213,11 +282,53 @@ impl Visit {
         self.give_back();
         done
     }
+    /// One action on a control, else a [`Visit::step`]. Windows activates the
+    /// window for it. Where a program in the background may not do that,
+    /// it presses a key without a meaning first, which counts as input on
+    /// this PC but is none of a person's.
+    pub(super) fn act<T>(&self, late: Duration, act: impl FnOnce() -> T) -> T {
+        let act = || {
+            let before = Keyboard::now();
+            let done = act();
+            let now = Keyboard::now();
+            let activated = before.front != self.window && now.front == self.window;
+            if activated && now.input != before.input {
+                self.own.set(Some(now.input));
+            }
+            done
+        };
+        if self.held.get() {
+            act()
+        } else {
+            self.step(late, act)
+        }
+    }
+    /// Whether `input`, the last one on this PC, came from an action of
+    /// Muster's.
+    pub(super) fn own(&self, input: u64) -> bool {
+        self.own.get() == Some(input)
+    }
+    /// Several actions between which the window keeps the keyboard, such as
+    /// those in a menu that closes without it.
+    pub(super) fn hold<T>(&self, acts: impl FnOnce() -> T) -> T {
+        self.step(ACTIVATES, || {
+            self.held.set(true);
+            let done = acts();
+            self.held.set(false);
+            done
+        })
+    }
+    pub(super) fn held(&self) -> bool {
+        self.held.get()
+    }
     /// Give the keyboard back when Muster's last step took it. A person who
     /// typed or pointed since the app could still take it for that step
     /// keeps it here. Returns whether another window has the keyboard.
     pub(super) fn give_back(&self) -> bool {
         let now = Keyboard::now();
+        if self.held.get() {
+            return now.front != self.window;
+        }
         if now.front != self.window {
             if now.front != 0 {
                 self.before.set(now);
@@ -226,7 +337,9 @@ impl Visit {
         }
         let before = self.before.get();
         if before.front == self.window
-            || (before.input != now.input && Instant::now() >= self.activates.get())
+            || (before.input != now.input
+                && !self.own(now.input)
+                && Instant::now() >= self.activates.get())
         {
             return false;
         }
@@ -294,10 +407,11 @@ impl Drop for Visit {
     }
 }
 
-/// The window that has the keyboard, 0 while none has.
+/// The window that has the keyboard, 0 while none has. UI Automation activates
+/// the page inside an app's window: Windows then names that child window.
 fn front() -> isize {
-    // SAFETY: a plain call.
-    unsafe { GetForegroundWindow() as isize }
+    // SAFETY: plain calls; a null window has no ancestor.
+    unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) as isize }
 }
 fn activate(window: isize) -> bool {
     // SAFETY: a plain call on a window handle.
@@ -444,6 +558,12 @@ mod tests {
             }
             Self(top)
         }
+        /// Moved to the side, so that a part of what is below shows.
+        fn aside(self) -> Self {
+            let keep = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+            unsafe { SetWindowPos(self.0, std::ptr::null_mut(), -29995, -30000, 0, 0, keep) };
+            self
+        }
     }
     impl Drop for Own {
         fn drop(&mut self) {
@@ -485,10 +605,61 @@ mod tests {
     }
 
     #[test]
-    fn a_window_that_is_drawn_keeps_its_place() {
+    fn a_covered_page_is_not_drawn_although_its_child_window_is_shown() {
         let _alone = alone();
         let under = Own::new(Some(PAGE), true);
         let over = Own::new(None, false);
+        let (window, cover) = (under.0 as isize, over.0 as isize);
+        place(window, over.0);
+        assert!(shows_page(window) && !drawn(window));
+        let visit = Visit::new(window);
+        assert_eq!(visit.draw(|| Ok::<_, ()>(())), Ok(true));
+        assert!(drawn(window) && !above(cover, window));
+        drop(visit);
+        assert!(above(cover, window));
+    }
+
+    #[test]
+    fn a_part_that_no_window_covers_is_in_view() {
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let own = rect(0, 0, 100, 100);
+        let (left, right) = (rect(-9, 0, 50, 100), rect(50, 0, 100, 100));
+        for (others, expected) in [
+            (vec![], true),
+            (vec![own], false),
+            (vec![rect(-7, -7, 107, 107)], false),
+            (vec![left], true),
+            (vec![left, right], false),
+            // A gap of one pixel, between the two and at the bottom.
+            (vec![left, rect(51, 0, 100, 100)], true),
+            (vec![left, rect(50, 0, 100, 99)], true),
+            // A hole in the middle, and windows elsewhere.
+            (
+                vec![
+                    rect(0, 0, 100, 40),
+                    rect(0, 60, 100, 100),
+                    rect(0, 0, 40, 100),
+                    rect(60, 0, 100, 100),
+                ],
+                true,
+            ),
+            (vec![rect(200, 0, 300, 100)], true),
+        ] {
+            assert_eq!(shows_beside(own, &others), expected);
+        }
+        assert!(!shows_beside(rect(0, 0, 0, 0), &[]));
+    }
+
+    #[test]
+    fn a_window_that_is_drawn_keeps_its_place() {
+        let _alone = alone();
+        let under = Own::new(Some(PAGE), true);
+        let over = Own::new(None, false).aside();
         let (window, cover) = (under.0 as isize, over.0 as isize);
         place(window, over.0);
         let visit = Visit::new(window);
@@ -573,5 +744,34 @@ mod tests {
         assert_eq!(visit.draw(|| Err("stopped")), Err("stopped"));
         drop(visit);
         assert!(above(cover, window));
+    }
+
+    #[test]
+    fn the_keyboard_is_not_given_back_between_held_actions() {
+        let _alone = alone();
+        let own = Own::new(None, false);
+        let visit = Visit::new(own.0 as isize);
+        assert!(!visit.held());
+        let inside = visit.hold(|| {
+            let before = visit.before.get().front;
+            // Not a step of its own: that would end the hold.
+            visit.act(ACTIVATES, || ());
+            (visit.held(), visit.before.get().front == before)
+        });
+        assert_eq!(inside, (true, true));
+        assert!(!visit.held());
+    }
+
+    #[test]
+    fn only_input_made_up_for_an_action_is_not_a_persons() {
+        let _alone = alone();
+        let own = Own::new(None, false);
+        let visit = Visit::new(own.0 as isize);
+        let input = Keyboard::now().input;
+        // The action did not activate the window, so nothing was made up.
+        visit.act(ACTIVATES, || ());
+        assert!(!visit.own(input));
+        visit.own.set(Some(input));
+        assert!(visit.own(input) && !visit.own(input + 1));
     }
 }

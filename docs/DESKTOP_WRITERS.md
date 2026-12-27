@@ -19,7 +19,7 @@ builds.
 | Muster's own app-server child | `muster-agent/src/codex_resume.rs`; `musterd/src/agent_bridge.rs` (`closed_app_thread`) |
 | Claude history and worker inspection | `muster-agent/src/claude_peer.rs`, `claude_peer/registry.rs` |
 | AX send (macOS) | `muster-agent/src/native_send.rs`, `native_code_send.rs`; [AGENT_CONTROL_DESIGN.md](AGENT_CONTROL_DESIGN.md) |
-| UI Automation send (Windows) | `muster-agent/src/native_code_send.rs` (the steps, for both apps); `muster-platform/src/windows/code.rs` and `link_clipboard.rs` (Codex), `claude_code.rs` (Claude) |
+| UI Automation send (Windows) | `muster-agent/src/native_code_send.rs` (the steps, for both apps); `muster-platform/src/windows/code.rs` and `link_clipboard.rs` (Codex), `claude_code.rs` (Claude), `work.rs` and `visit.rs` (a covered window, the keyboard and the window order, for both) |
 | Question cards (Windows) | `muster-agent/src/native_code_answer.rs`; `muster-platform/src/windows/code.rs` (`Cards for Surface`) |
 | Receipts and the unconfirmed latch | `muster-agent/src/receipt.rs`, `unconfirmed.rs`, `control_guard.rs` |
 | Ledger RPCs | `handler.rs` (`AgentSendStatus`, `AgentConfirmDelivered`); `muster-store` ledger |
@@ -289,7 +289,7 @@ types: it reads the conversation's Copy deeplink result from the verified
 Codex process, keeping and restoring the clipboard (up to 128 MiB) and
 declining before the action when it cannot restore it. It waits up to 4 s
 for the selected thread to open, never overwrites an existing draft, and
-stops on a changed target or local input. Only ordinary text takes this
+stops on a changed target or on input in Codex. Only ordinary text takes this
 path.
 
 On builds with two expandable toolbar actions, the adapter looks for one
@@ -297,8 +297,17 @@ enabled, expandable `text-conversation-title` button in the chat toolbar.
 If a marked title is unavailable it never substitutes the adjacent action.
 Without a marker the legacy Chat actions and unique dynamic menu checks
 still apply. If the title menu disappears before Copy appears, the link
-read can restart within the existing settling window. Local input or a
+read can restart within the existing settling window. Input in Codex or a
 changed target stops the operation. This never retries a submission.
+
+The ChatGPT window may be covered, minimized or behind the window in use. It
+must be drawn to be read, so Muster shows it above the others while it works
+there and then puts the window order and the keyboard back, as it does with
+[Claude's window](#claude-on-windows-through-ui-automation). The link, the
+title menu, the write and each press on a question card wait for a moment
+without typing or pointing. The title menu needs the keyboard for about a
+second. If the window still is not drawn, such as on another virtual desktop,
+nothing is written and the message says so.
 
 Windows offers a prompt for desktop app sessions, and for a Codex thread
 also the answers to its question cards. It does not advertise the
@@ -315,7 +324,8 @@ A question card is answered in the thread's window as the user would answer
 it. The adapter opens the thread and checks its identity as for a send, then
 the question engine that answers cards on a Mac picks the controls: the
 choices, Other and its answer field, Next and Submit. Every press needs the
-same window, process and input generation and the same pending question.
+same window and process, no input in Codex since the thread was checked, and
+the same pending question.
 The composer bounds every card. An answer field that already holds other
 text is left as it is. The answer counts only once Codex's rollout records
 it; otherwise the outcome is unknown and nothing is pressed again.

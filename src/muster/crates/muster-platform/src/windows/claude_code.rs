@@ -8,9 +8,10 @@
 //! Mac uses (`native_code_send::shown_controls`).
 use super::{
     chat::{self, Element},
-    code::{launch_route, same_app, take_back, value_of, write_blank},
+    code::{launch_route, value_of},
     provider,
     visit::{self, Keyboard, Visit},
+    work::{QUIET_BUDGET, Work, changed, quiet},
 };
 use muster_agent::{
     Error, control_guard,
@@ -37,20 +38,8 @@ const POLL: Duration = Duration::from_millis(60);
 /// How long to look again while the app draws its page anew: a node goes
 /// away during the read, or the composer is not there for a moment.
 const REDRAW: Duration = Duration::from_secs(1);
-/// How long to look for the sign that the app took a prompt it was told to
-/// send.
-const TAKEN: Duration = Duration::from_secs(1);
-/// How long the person at the PC must not have typed or moved the mouse
-/// before Claude's window may come to the front, and how long to wait for
-/// that. They may be the one who just sent the prompt from this PC.
-const QUIET: Duration = Duration::from_millis(250);
-const QUIET_BUDGET: Duration = Duration::from_secs(10);
 /// How long a window may take to come back from the notification area.
 const COMES_UP: Duration = Duration::from_secs(10);
-/// How long to wait for a pause before a prompt is taken back.
-const TAKE_BACK_QUIET: Duration = Duration::from_secs(2);
-/// How long an app may take to answer again after a write that failed.
-const ANSWERS: Duration = Duration::from_secs(5);
 
 /// The one running Claude app, with its window on screen. A window closed
 /// to the notification area is brought back by the link to `to`; an app
@@ -101,22 +90,6 @@ fn window(to: &Conversation, process: ProcessIdentity) -> Result<(Element, Visit
     Ok((window, visit))
 }
 
-/// Wait until nobody types or points on this PC, in any app: what follows
-/// may put Claude's window in front of the one they use.
-fn quiet(budget: Duration, check: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
-    let deadline = Instant::now() + budget;
-    while chat::input_idle() < QUIET {
-        check()?;
-        if Instant::now() >= deadline {
-            return Err(Error::Conflict(muster_agent::display!(
-                agent_errors::APP_BEING_USED_LOCALLY_NOTHING_WRITTEN
-            )));
-        }
-        thread::sleep(POLL);
-    }
-    Ok(())
-}
-
 /// The package whose handler opens Claude's links. A link goes to the
 /// verified app only through it, so an install without one opens nothing.
 fn family<'a>(app: &str, family: Option<&'a str>) -> Result<&'a str, Error> {
@@ -130,27 +103,12 @@ fn family<'a>(app: &str, family: Option<&'a str>) -> Result<&'a str, Error> {
         })
 }
 
-fn changed(app: &str) -> Error {
-    Error::Conflict(muster_agent::display!(
-        agent_errors::DESKTOP_APP_CHANGED_OR_INPUT,
-        app = app
-    ))
-}
-
 /// Claude's window during one send.
 struct Surface<'a> {
     to: &'a Conversation,
     questions: &'a questions::Source,
-    identity: ProcessIdentity,
     family: Option<String>,
-    root: Element,
-    /// The last input that was not for this composer, from the moment it is
-    /// read. Input after that while Claude is in front stops the send: it
-    /// may be meant for the composer. Input anywhere else is not, and UI
-    /// Automation acts on the controls themselves, wherever the keyboard is.
-    input: Cell<Option<u64>>,
-    /// The window's place on the desktop, put back when the send is over.
-    visit: Visit,
+    work: Work,
 }
 
 struct Look {
@@ -175,45 +133,17 @@ impl Surface<'_> {
     fn name(&self) -> &'static str {
         self.to.name()
     }
-    fn refused(&self, error: windows::core::Error) -> Error {
-        Stage::Automation.fail(
-            self.name(),
-            format!("call refused {:#010x}", error.code().0 as u32),
-        )
-    }
     fn look(&self) -> Result<Look, Error> {
-        self.look_while(|| self.check())
-    }
-    /// Have the app draw its page, which is read as it was otherwise. The
-    /// window may have to go above the others for that; it goes back when
-    /// the send is over.
-    fn draw(&self, budget: Duration, check: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
-        // The look itself tells when the app does not answer.
-        if self.visit.drawn() || provider::hung(self.root.window()) {
-            return Ok(());
-        }
-        // A click meant for the window in front would land in this one.
-        self.quiet(budget, &check)?;
-        if self.visit.draw(check)? {
-            return Ok(());
-        }
-        Err(self.undrawn())
-    }
-    fn undrawn(&self) -> Error {
-        Error::Unavailable(muster_agent::display!(
-            agent_errors::DESKTOP_APP_WINDOW_NOT_DRAWN,
-            app = self.name()
-        ))
+        self.look_while(|| self.work.check())
     }
     /// One whole snapshot of the window. A read that stopped because a node
     /// went away is repeated for [`REDRAW`]; `check` runs before each.
     fn look_while(&self, check: impl Fn() -> Result<(), Error>) -> Result<Look, Error> {
-        self.visit.give_back();
-        self.draw(QUIET_BUDGET, &check)?;
-        let deadline = Instant::now() + REDRAW;
+        let mut deadline = None;
         loop {
-            check()?;
-            let (tree, elements, read) = chat::measured(&self.root);
+            let (tree, elements, read) = self.work.snapshot(&check)?;
+            // A page that has to be drawn first gets its time all the same.
+            let deadline = *deadline.get_or_insert_with(|| Instant::now() + REDRAW);
             if tree.complete && !tree.nodes.is_empty() {
                 return Ok(Look { tree, elements });
             }
@@ -225,7 +155,7 @@ impl Surface<'_> {
     }
     /// A look once the window holds pages with something in them.
     fn ready(&self) -> Result<Look, Error> {
-        self.draw(QUIET_BUDGET, || self.check())?;
+        self.work.draw()?;
         let deadline = Instant::now() + READY;
         loop {
             let look = self.look()?;
@@ -241,89 +171,26 @@ impl Surface<'_> {
     fn controls(&self, look: &Look) -> Result<Shown, Stop> {
         native_code_send::shown_controls(self.to, &look.tree)
     }
-    /// Wait until nobody types or points on this PC. Meanwhile the window
-    /// does not stay on top of the one they use.
-    fn quiet(&self, budget: Duration, check: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
-        quiet(budget, || {
-            if self.visit.raised() {
-                self.visit.end();
-            } else {
-                self.visit.give_back();
-            }
-            check()
-        })
-    }
-    /// Wait until the page is drawn while nobody types or points.
-    fn calm(&self, budget: Duration, check: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
-        let deadline = Instant::now() + budget;
-        let left = || deadline.saturating_duration_since(Instant::now());
-        loop {
-            self.draw(left(), &check)?;
-            if chat::input_idle() >= QUIET {
-                return Ok(());
-            }
-            self.quiet(left(), &check)?;
-        }
-    }
-    /// Wait until nobody types or points, and fence input to Claude's
-    /// window from here on.
-    fn fence(&self) -> Result<(), Error> {
-        self.quiet(QUIET_BUDGET, || self.check())?;
-        let input = chat::target_input_generation(self.identity.pid);
-        self.input.set(Some(input));
-        Ok(())
-    }
 }
 
 impl Window for Surface<'_> {
     type Editor = Element;
     type Submit = Send;
     fn check(&self) -> Result<(), Error> {
-        control_guard::check()?;
-        chat::console_ready()?;
-        // The app may activate its window a moment after the step for which
-        // it does so.
-        self.visit.give_back();
-        let pid = self.identity.pid;
-        let interrupted = self.input.get().is_some_and(|since| {
-            let input = chat::target_input_generation(pid);
-            if !chat::in_front(pid) {
-                self.input.set(Some(input));
-                return false;
-            }
-            input != since
-        });
-        if interrupted || !same_app(&self.root, self.identity) {
-            return Err(changed(self.name()));
-        }
-        Ok(())
+        self.work.check()
     }
     fn already_shows(&self, to: &Conversation) -> Result<bool, Error> {
         // A minimized window keeps its page but shows no composer; the
         // link restores it.
-        if self.root.minimized() {
+        if self.work.root().minimized() {
             return Ok(false);
         }
         let look = self.ready()?;
         Ok(native_code_send::pages_of(to, &look.tree).len() == 1)
     }
-    /// The link may bring Claude to the front, so nobody may be typing
-    /// then: in Claude, the page would change under their hands, and in
-    /// another app the rest would go to Claude (ADR 0006).
     fn navigate(&self, route: &str) -> Result<(), Error> {
-        let family = family(self.name(), self.family.as_deref())?;
-        self.quiet(QUIET_BUDGET, || self.check())?;
-        let opened = self.visit.step(visit::ACTIVATES, || {
-            launch_route(self.name(), family, route, || {
-                self.visit.give_back();
-                self.check()
-            })
-        });
-        if opened.is_err() {
-            // The app may have the link all the same.
-            self.visit.settle();
-        }
-        opened
+        self.work
+            .open(family(self.name(), self.family.as_deref())?, route)
     }
     /// The address of the page that shows the conversation, else none: a
     /// page still loading has no address yet, which is waited out.
@@ -337,9 +204,9 @@ impl Window for Surface<'_> {
     }
     fn editor(&self) -> Result<(Element, String), Error> {
         native_code_send::no_card_waits(self.name(), self.questions)?;
-        self.fence()?;
+        self.work.fence()?;
         // A page that just opened draws its composer a moment later.
-        self.draw(QUIET_BUDGET, || self.check())?;
+        self.work.draw()?;
         let deadline = Instant::now() + READY;
         let (look, shown) = loop {
             let look = self.look()?;
@@ -352,102 +219,54 @@ impl Window for Surface<'_> {
             }
         };
         let editor = look.elements[shown.composer].clone();
-        let control = editor.control().map_err(|e| self.refused(e))?;
+        let control = editor.control().map_err(|e| self.work.refused(e))?;
         if unsafe { control.CurrentIsOffscreen() }
-            .map_err(|e| self.refused(e))?
+            .map_err(|e| self.work.refused(e))?
             .as_bool()
         {
             return Err(Stage::Composer.fail(self.name(), "it is not on screen"));
         }
-        let value = value_of(&editor).map_err(|e| self.refused(e))?;
+        let value = value_of(&editor).map_err(|e| self.work.refused(e))?;
         if unsafe { value.CurrentIsReadOnly() }
-            .map_err(|e| self.refused(e))?
+            .map_err(|e| self.work.refused(e))?
             .as_bool()
         {
             return Err(Stage::Composer.fail(self.name(), "it is read-only"));
         }
         let draft = unsafe { value.CurrentValue() }
-            .map_err(|e| self.refused(e))?
+            .map_err(|e| self.work.refused(e))?
             .to_string();
         Ok((editor, draft))
     }
     fn write(&self, editor: &Element, text: &str) -> Result<(), Error> {
-        self.calm(QUIET_BUDGET, || self.check())?;
-        let tried = Cell::new(false);
-        // Chromium activates the window it writes into.
-        let written = self.visit.step(visit::ACTIVATES, || {
-            write_blank(self.name(), editor, text, || {
-                self.check()?;
-                tried.set(true);
-                Ok(())
-            })
-        });
-        let Err(error) = written else {
-            return Ok(());
-        };
-        if !tried.get() {
-            return Err(error);
-        }
-        // The app may still carry the write out.
-        let deadline = Instant::now() + ANSWERS;
-        while provider::hung(self.root.window()) && Instant::now() < deadline {
-            thread::sleep(POLL);
-        }
-        let taken_back = self.clear(editor, text);
-        Err(native_code_send::not_sent(self.to, error, taken_back))
+        self.work.write(editor, text, || self.clear(editor, text))
     }
     fn clear(&self, editor: &Element, text: &str) -> Result<(), Error> {
-        if !same_app(&self.root, self.identity) {
-            return Err(changed(self.name()));
-        }
-        // The prompt goes in any case: left there, it stops the next send.
-        let seen = || {
-            self.visit.give_back();
-            match self.visit.draw(|| Ok::<_, Error>(()))? {
-                true => Ok(()),
-                false => Err(self.undrawn()),
-            }
-        };
-        let until = Instant::now() + TAKE_BACK_QUIET;
-        let calm = || {
-            let left = until.saturating_duration_since(Instant::now());
-            if !left.is_zero() {
-                let _ = self.calm(left, || Ok(()));
-            }
-            seen()
-        };
-        calm()?;
-        let take_back = |editor: &Element| {
-            let taken = take_back(self.name(), editor, text, seen, |empty| {
-                calm()?;
-                self.visit.step(visit::ACTIVATES, empty)
-            });
-            self.visit.settle();
-            taken
-        };
         // The editor may have been drawn again around the write: the one
         // the conversation shows now is the one that holds the prompt.
-        let deadline = Instant::now() + REDRAW;
-        loop {
-            let look = match self.look_while(|| Ok(())) {
-                Ok(look) => look,
-                // What an undrawn page reports is not what it holds.
-                Err(error) if !self.visit.drawn() => return Err(error),
-                Err(_) => return take_back(editor),
-            };
-            if let Ok(shown) = self.controls(&look) {
-                return take_back(&look.elements[shown.composer]);
-            }
-            if Instant::now() >= deadline {
-                // Another conversation is on screen: the editor may be its
-                // own now, with a draft that is not Muster's.
-                if native_code_send::pages_of(self.to, &look.tree).is_empty() {
-                    return Err(changed(self.name()));
+        self.work.take_back(text, || {
+            let deadline = Instant::now() + REDRAW;
+            loop {
+                let look = match self.look_while(|| Ok(())) {
+                    Ok(look) => look,
+                    // What an undrawn page reports is not what it holds.
+                    Err(error) if !self.work.drawn() => return Err(error),
+                    Err(_) => return Ok(editor.clone()),
+                };
+                if let Ok(shown) = self.controls(&look) {
+                    return Ok(look.elements[shown.composer].clone());
                 }
-                return take_back(editor);
+                if Instant::now() >= deadline {
+                    // Another conversation is on screen: the editor may be
+                    // its own now, with a draft that is not Muster's.
+                    if native_code_send::pages_of(self.to, &look.tree).is_empty() {
+                        return Err(changed(self.name()));
+                    }
+                    return Ok(editor.clone());
+                }
+                thread::sleep(POLL);
             }
-            thread::sleep(POLL);
-        }
+        })
     }
     /// The one enabled Send of this conversation's composer, once the
     /// composer reads back exactly as the prompt.
@@ -458,7 +277,7 @@ impl Window for Surface<'_> {
             native_code_send::no_card_waits(self.name(), self.questions)?;
             // A page that has to be drawn first gets its time all the same.
             let undrawn = Instant::now();
-            self.draw(QUIET_BUDGET, || self.check())?;
+            self.work.draw()?;
             started += undrawn.elapsed();
             let look = self.look()?;
             // The write may make the app draw its composer anew: one that
@@ -482,7 +301,7 @@ impl Window for Surface<'_> {
             match wait.observe(started.elapsed(), echoed, submits, enabled) {
                 Readiness::Ready => {
                     if let Some(index) = submit {
-                        return Send::of(&look.elements[index]).map_err(|e| self.refused(e));
+                        return Send::of(&look.elements[index]).map_err(|e| self.work.refused(e));
                     }
                 }
                 Readiness::Focus => {
@@ -490,7 +309,7 @@ impl Window for Surface<'_> {
                     // only to a window that is there already (ADR 0006).
                     if native_send::may_focus(
                         chat::FOCUS_TAKES_FOREGROUND,
-                        chat::in_front(self.identity.pid),
+                        chat::in_front(self.work.pid()),
                         false,
                     ) {
                         if let Ok(shown) = &shown {
@@ -525,9 +344,10 @@ impl Window for Surface<'_> {
     fn still_sends(&self, submit: &Send) -> Result<(), Error> {
         self.check()?;
         let name = unsafe { submit.control.CurrentName() }
-            .map_err(|e| self.refused(e))?
+            .map_err(|e| self.work.refused(e))?
             .to_string();
-        let enabled = unsafe { submit.control.CurrentIsEnabled() }.map_err(|e| self.refused(e))?;
+        let enabled =
+            unsafe { submit.control.CurrentIsEnabled() }.map_err(|e| self.work.refused(e))?;
         let sends = self
             .to
             .app()
@@ -539,28 +359,20 @@ impl Window for Surface<'_> {
         Ok(())
     }
     fn press(&self, submit: &Send) -> Result<(), Error> {
-        let pressed = self.visit.step(Duration::ZERO, || {
-            unsafe { submit.invoke.Invoke() }.map_err(|e| self.refused(e))
-        });
-        // The transcript tells the rest. An emptied composer shows that the
-        // app took the prompt: the window need not stay on top any longer.
-        let deadline = Instant::now() + TAKEN;
-        while pressed.is_ok() && self.visit.drawn() && Instant::now() < deadline {
-            let taken = self.look_while(|| Ok(())).is_ok_and(|look| {
-                self.controls(&look).is_ok_and(|shown| {
-                    native_code_send::blank(&native_code_send::composer_holds(
-                        &look.tree,
-                        shown.composer,
-                    ))
+        self.work.submit(
+            || unsafe { submit.invoke.Invoke() }.map_err(|e| self.work.refused(e)),
+            // An emptied composer shows that the app took the prompt.
+            || {
+                self.look_while(|| Ok(())).is_ok_and(|look| {
+                    self.controls(&look).is_ok_and(|shown| {
+                        native_code_send::blank(&native_code_send::composer_holds(
+                            &look.tree,
+                            shown.composer,
+                        ))
+                    })
                 })
-            });
-            if taken {
-                break;
-            }
-            thread::sleep(POLL);
-        }
-        self.visit.end();
-        pressed
+            },
+        )
     }
 }
 
@@ -583,13 +395,10 @@ fn surface<'a>(
 ) -> Result<Surface<'a>, Error> {
     let (root, visit) = window(to, process)?;
     Ok(Surface {
-        visit,
-        root,
+        work: Work::new(to.name(), process, root, visit),
         to,
         questions,
-        identity: process,
         family: provider::package_family(process.pid),
-        input: Cell::new(None),
     })
 }
 
@@ -757,7 +566,7 @@ mod device {
         ] {
             let front = provider::foreground_pid();
             let surface = surface(&to, process(&to).unwrap(), &none).unwrap();
-            eprintln!("drawn before: {}", surface.visit.drawn());
+            eprintln!("drawn before: {}", surface.work.drawn());
             if !surface.already_shows(&to).unwrap() {
                 surface.navigate(to.route()).unwrap();
                 thread::sleep(Duration::from_secs(2));
@@ -772,7 +581,7 @@ mod device {
             thread::sleep(Duration::from_millis(300));
             eprintln!(
                 "after the write: drawn {}, keyboard where it was {}",
-                surface.visit.drawn(),
+                surface.work.drawn(),
                 provider::foreground_pid() == front
             );
             // The composer was blank, so this can only be the test's text.
@@ -790,7 +599,6 @@ mod device {
             let ready = surface.submit_control(&editor, text).map(|_| ());
             let waited = started.elapsed();
             surface.clear(&editor, text).unwrap();
-            surface.input.set(None);
             let (_, left) = surface.editor().unwrap();
             assert!(native_code_send::blank(&left), "the prompt stayed");
             ready.unwrap();

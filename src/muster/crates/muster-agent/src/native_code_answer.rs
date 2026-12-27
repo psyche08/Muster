@@ -42,6 +42,14 @@ pub trait Cards: native_code_send::Window {
     fn field_value(&self, control: &Self::Control) -> Result<String, Error>;
     /// Put `text` into a card's answer field.
     fn write_field(&self, control: &Self::Control, text: &str) -> Result<(), Error>;
+    /// Wait until an action disturbs nobody at the PC. It comes before the
+    /// last look at the question, so nothing waits between that look and
+    /// the action.
+    fn calm(&self) -> Result<(), Error> {
+        Ok(())
+    }
+    /// The card has had its last press: the window is not needed any more.
+    fn leave(&self) {}
 }
 
 /// How long a card's controls may take to appear, and again after the
@@ -130,6 +138,7 @@ pub fn answer(
             card.presses.get()
         );
     }
+    window.leave();
     recorded(source, interaction)
 }
 
@@ -176,6 +185,7 @@ impl<W: Cards> Card<'_, W> {
     }
 
     fn press(&self, control: &W::Control) -> Result<(), Error> {
+        self.window.calm()?;
         self.live()?;
         // From here an abort can no longer be reported as not started.
         control_guard::delivery_attempt();
@@ -294,6 +304,7 @@ impl<W: Cards> Card<'_, W> {
                         agent_errors::CODEX_QUESTION_ANSWER_FIELD_HOLDS_TEXT
                     )));
                 }
+                self.window.calm()?;
                 self.live()?;
                 control_guard::delivery_attempt();
                 self.window.write_field(control, &plan.text)?;
@@ -362,6 +373,11 @@ mod tests {
         /// Codex records the answer when Submit is pressed (or an optional
         /// suggestion is chosen).
         records: bool,
+        /// Someone answers the question elsewhere while Muster waits for a
+        /// pause.
+        answered_meanwhile: bool,
+        /// The window was let go of.
+        left: Mutex<bool>,
     }
 
     /// Node identities in the fake tree.
@@ -530,6 +546,15 @@ mod tests {
             self.state.lock().unwrap().field = text.into();
             Ok(())
         }
+        fn calm(&self) -> Result<(), Error> {
+            if self.answered_meanwhile {
+                self.state.lock().unwrap().resolved = true;
+            }
+            Ok(())
+        }
+        fn leave(&self) {
+            *self.left.lock().unwrap() = true;
+        }
     }
 
     fn question(optional: bool, allow_text: bool) -> PendingInteraction {
@@ -569,6 +594,8 @@ mod tests {
             presses: Mutex::default(),
             writes: Mutex::default(),
             records: true,
+            answered_meanwhile: false,
+            left: Mutex::default(),
         }
     }
 
@@ -611,6 +638,28 @@ mod tests {
         answer_with(&fake, choose("1")).unwrap();
         assert_eq!(*fake.presses.lock().unwrap(), ["choice", "submit"]);
         assert_eq!(fake.state.lock().unwrap().selected, [false, true]);
+    }
+
+    #[test]
+    fn a_question_answered_while_muster_waits_for_a_pause_gets_no_press() {
+        let mut fake = fake(question(false, false));
+        fake.answered_meanwhile = true;
+        assert!(matches!(
+            answer_with(&fake, choose("1")),
+            Err(Error::Conflict(_))
+        ));
+        assert!(fake.presses.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_window_is_let_go_of_before_codex_records_the_answer() {
+        let mut fake = fake(question(false, false));
+        fake.records = false;
+        assert!(matches!(
+            answer_with(&fake, choose("1")),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert!(*fake.left.lock().unwrap());
     }
 
     #[test]
