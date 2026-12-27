@@ -115,6 +115,10 @@ note = "Under the preset picker. The path is a literal."
 en = "Could not save the auto-translation setting. It still applies in this session."
 zh-Hans = "自动翻译设置未能保存，本次会话中仍然生效。"
 
+[system_translation_failed]
+en = "On-device translation failed. Check the English and Chinese language downloads or choose the remote gateway."
+zh-Hans = "设备翻译失败。请检查英文和中文语言包是否已下载，或切换到Remote 网关。"
+
 [translation_stopped]
 en = "Translation stopped. Nothing was sent. Check the gateway and try again."
 zh-Hans = "翻译已停止，消息未发送。请检查网关后重试。"

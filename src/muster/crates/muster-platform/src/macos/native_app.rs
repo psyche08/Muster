@@ -90,6 +90,17 @@ fn draft_value(composer: &Element, text: &str) -> Result<(), ax::AXError> {
     composer.set_string("AXValue", text)
 }
 
+pub(super) fn exact_echo(composer: &Element, value: Option<&str>, text: &str) -> bool {
+    muster_agent::native_send::exact_echo(value, text, || {
+        let length = usize::try_from(composer.number("AXNumberOfCharacters")?).ok()?;
+        if length == 0 || length > 64 * 1024 + 2 {
+            return None;
+        }
+        let read = composer.string_for_range(0, length)?;
+        (composer.number("AXNumberOfCharacters")? == length as i64).then_some((length, read))
+    })
+}
+
 /// One attempt to empty an editor. Shared Rust chose the mechanism and
 /// confirms the result; this performs the OS calls and rechecks authority and
 /// local input between them. Nothing here can submit.
@@ -946,36 +957,14 @@ pub async fn select_session(
             routed: false.into(),
         };
         use muster_agent::native_navigation::Host as _;
-        let initial = host.generation();
-        let select = || muster_agent::native_navigation::select(&host, Default::default());
-        let (surface, generation) = match select().await {
-            Ok(found) => found,
-            Err(error) => {
-                host.check()?;
-                host.check_navigation()?;
-                muster_agent::native_navigation::check_generation(initial, host.generation())?;
-                let dispatched = host.dispatched.load(std::sync::atomic::Ordering::Acquire);
-                let stage = if dispatched {
-                    Stage::Receipt
-                } else {
-                    Stage::Navigation
-                };
-                let Some(_) = ax_recovery::request(profile.provider(), &session, stage, 0).await
-                else {
-                    return Err(error);
-                };
-                host.check()?;
-                host.check_navigation()?;
-                muster_agent::native_navigation::check_generation(initial, host.generation())?;
-                host.refresh_renderer(ax::WALK_BUDGET)?;
-                if dispatched {
-                    // Even a failed press might already have navigated.
-                    (host.surface()?.ok_or(error)?, initial)
-                } else {
-                    select().await?
-                }
-            }
-        };
+        let (surface, generation) = muster_agent::native_navigation::select_with_recovery(
+            &host,
+            profile.provider(),
+            &session,
+            || host.dispatched.load(std::sync::atomic::Ordering::Acquire),
+            Default::default(),
+        )
+        .await?;
         // Includes the advisor's read-only recovery after a possible dispatch.
         if host.routed.load(std::sync::atomic::Ordering::Acquire) {
             host.check()?;
@@ -1999,35 +1988,67 @@ impl NativeAppController {
                 && self.input_generation() == generation
                 && muster_agent::control_guard::check().is_ok()
         };
-        if !live() {
-            return None;
+        loop {
+            if !live() {
+                return None;
+            }
+            let tool =
+                ax_recovery::request(self.profile.provider(), &self.session, stage, nodes).await?;
+            if !live() {
+                return None;
+            }
+            // A user task may have started during a background model turn.
+            // Do not keep the write permit across the network request.
+            let _idle = if stage == Stage::Observation {
+                Some(self.write.try_lock().ok()?)
+            } else {
+                None
+            };
+            self.app.enable_manual_accessibility();
+            let area = self.surface.lock().unwrap().web_area.clone();
+            if self.operation_root().is_ok_and(|root| root.contains(&area))
+                && (self.resolver)(&WebAreaKey::of(&area)).as_deref() == Some(self.session.as_str())
+            {
+                self.app.query_renderer(&area);
+            }
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            if !live() {
+                return None;
+            }
+            let fresh = match self.fresh_surface() {
+                Ok(fresh) => fresh,
+                Err(Error::NotFound(_) | Error::Unavailable(_)) if ax_recovery::sending() => {
+                    continue;
+                }
+                Err(_) => return None,
+            };
+            if !live() || self.operation_root().ok()? != fresh.root {
+                return None;
+            }
+            *self.surface.lock().unwrap() = fresh;
+            return Some(tool);
         }
-        let tool =
-            ax_recovery::request(self.profile.provider(), &self.session, stage, nodes).await?;
-        if !live() {
-            return None;
+    }
+
+    /// Re-run only a read. A focus, clear, draft or press must never be
+    /// inside this closure. Every pass uses the same input generation.
+    async fn read_for_send<T>(
+        &self,
+        stage: Stage,
+        generation: u64,
+        mut read: impl FnMut() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        loop {
+            let error = match read() {
+                Err(e @ (Error::Unavailable(_) | Error::NotFound(_))) if ax_recovery::sending() => {
+                    e
+                }
+                result => return result,
+            };
+            if self.recover_view(stage, generation, 0).await.is_none() {
+                return Err(error);
+            }
         }
-        // A user task may have started during a background model turn.
-        // Do not keep the write permit across the network request.
-        let _idle = if stage == Stage::Observation {
-            Some(self.write.try_lock().ok()?)
-        } else {
-            None
-        };
-        self.app.enable_manual_accessibility();
-        let area = self.surface.lock().unwrap().web_area.clone();
-        if self.operation_root().ok()?.contains(&area)
-            && (self.resolver)(&WebAreaKey::of(&area)).as_deref() == Some(self.session.as_str())
-        {
-            self.app.query_renderer(&area);
-        }
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        let fresh = self.fresh_surface().ok()?;
-        if !live() || self.operation_root().ok()? != fresh.root {
-            return None;
-        }
-        *self.surface.lock().unwrap() = fresh;
-        Some(tool)
     }
 
     fn operation_root(&self) -> Result<Element, Error> {
@@ -2654,21 +2675,24 @@ impl NativeAppController {
                 },
             )
         };
-        let ((mut action, composer, working_view), generation) = match prepare().await {
-            Err(error @ Error::Unavailable(_)) => {
-                if self
-                    .recover_view(Stage::Composer, initial, 0)
-                    .await
-                    .is_none()
-                {
-                    return Err(error);
-                }
-                prepare().await?
+        let mut recovered_preparation = false;
+        let ((mut action, composer, working_view), generation) = loop {
+            let error = match prepare().await {
+                Err(error @ (Error::Unavailable(_) | Error::NotFound(_))) => error,
+                result => break result?,
+            };
+            if self
+                .recover_view(Stage::Composer, initial, 0)
+                .await
+                .is_none()
+            {
+                return Err(error);
             }
-            result => result?,
+            recovered_preparation = true;
         };
         muster_agent::control_guard::check()?;
-        if self.input_generation() != generation
+        if (recovered_preparation && generation != initial)
+            || self.input_generation() != generation
             || required_generation.is_some_and(|g| g != generation)
         {
             return Err(Error::Conflict(
@@ -2679,21 +2703,42 @@ impl NativeAppController {
             // Activate the editor before replacing its whole value. Focus can
             // rebuild it; resolve the same session again before any text write.
             trace.stage("focus_draft");
-            composer.set_bool("AXFocused", true).map_err(|code| {
-                Error::Unavailable(format!("AX composer focus failed ({code}); not sent").into())
-            })?;
-            let fresh = self.fresh_surface()?;
-            let current = fresh.composer.clone().ok_or_else(|| {
-                Error::Unavailable("The native prompt is not visible after focus; not sent".into())
-            })?;
-            self.check_write_surface(&fresh.web_area, &current)?;
-            action = draft_action(
-                self.profile,
-                current.string("AXValue").as_deref(),
-                text,
-                on_draft,
-            )?;
-            *self.surface.lock().unwrap() = fresh;
+            let focus = composer.set_bool("AXFocused", true);
+            if let Err(code) = focus
+                && (!ax_recovery::sending()
+                    || self
+                        .recover_view(Stage::Focus, generation, 0)
+                        .await
+                        .is_none())
+            {
+                return Err(Error::Unavailable(
+                    format!("AX composer focus failed ({code}); not sent").into(),
+                ));
+            }
+            action = self
+                .read_for_send(Stage::Focus, generation, || {
+                    let fresh = self.fresh_surface()?;
+                    let current = fresh.composer.as_ref().ok_or_else(|| {
+                        Error::Unavailable(
+                            "The native prompt is not visible after focus; not sent".into(),
+                        )
+                    })?;
+                    self.check_write_surface(&fresh.web_area, current)?;
+                    if focus.is_err() && current.bool("AXFocused") != Some(true) {
+                        return Err(Error::Unavailable(
+                            "AX composer focus was not confirmed; not sent".into(),
+                        ));
+                    }
+                    let action = draft_action(
+                        self.profile,
+                        current.string("AXValue").as_deref(),
+                        text,
+                        on_draft,
+                    )?;
+                    *self.surface.lock().unwrap() = fresh;
+                    Ok(action)
+                })
+                .await?;
             muster_agent::control_guard::check()?;
             if self.input_generation() != generation {
                 return Err(Error::Conflict(
@@ -2704,17 +2749,61 @@ impl NativeAppController {
                 // Start from an empty composer: a write over a draft is
                 // merged, never replaced, so the echo below could not match.
                 trace.stage("clear_draft");
-                let current = self
+                let current = match self
                     .empty_composer(&trace, generation, expected, false)
-                    .await?
-                    .ok_or_else(|| {
+                    .await
+                {
+                    Err(error @ (Error::Unavailable(_) | Error::NotFound(_)))
+                        if ax_recovery::sending() =>
+                    {
+                        // A clear may already have applied. Only prove emptiness,
+                        // never start another sequence of edits.
+                        if self
+                            .recover_view(Stage::Clear, generation, 0)
+                            .await
+                            .is_none()
+                        {
+                            return Err(error);
+                        }
+                        self.read_for_send(Stage::Clear, generation, || {
+                            let fresh = self.fresh_surface()?;
+                            let editor = fresh
+                                .composer
+                                .filter(|c| {
+                                    c.string("AXValue")
+                                        .is_some_and(|v| self.profile.is_empty(&v))
+                                })
+                                .ok_or_else(|| {
+                                    Error::Unavailable(
+                                        "The composer is not confirmed empty; not sent".into(),
+                                    )
+                                })?;
+                            self.check_write_surface(&fresh.web_area, &editor)?;
+                            Ok(editor)
+                        })
+                        .await?
+                    }
+                    result => result?.ok_or_else(|| {
                         Error::Unavailable("The native prompt is not visible; not sent".into())
-                    })?;
+                    })?,
+                };
                 trace.stage("write_draft");
                 self.composer_question_guard(expected)?;
-                draft(self.profile, &current, text).map_err(|code| {
-                    Error::Unavailable(format!("AX draft write failed ({code}); not sent").into())
-                })?;
+                muster_agent::native_navigation::check_generation(
+                    generation,
+                    self.input_generation(),
+                )?;
+                if let Err(code) = draft(self.profile, &current, text)
+                    && (!ax_recovery::sending()
+                        || self
+                            .recover_view(Stage::Echo, generation, 0)
+                            .await
+                            .is_none())
+                {
+                    return Err(Error::Unavailable(
+                        format!("AX draft write failed ({code}); not sent").into(),
+                    ));
+                }
             }
         }
         log::info!(
@@ -2723,17 +2812,27 @@ impl NativeAppController {
             action
         );
         trace.record(format_args!("draft_action={action:?}"));
+        let link_runs = self.profile.controls().draft_link_breaks
+            && action == DraftAction::Write
+            && expected.is_none();
+        let echoed_draft =
+            |value: &str| muster_agent::native_send::draft_echo(value, text, link_runs);
+        // Both readiness and final validation use the same two proofs.
+        let verified_echo = |node: &Element, value: Option<&str>| {
+            value.is_some_and(echoed_draft) || exact_echo(node, value, text)
+        };
         trace.stage("draft_echo");
         // Setting AXValue can rebuild Electron's composer and send button.
         // Re-resolve only this verified session, then confirm the exact draft.
-        let mut started = std::time::Instant::now();
+        let started = std::time::Instant::now();
+        let mut sought_help = false;
         let mut readiness = muster_agent::native_send::DraftWait::default();
         // Content-free evidence for an unconfirmed draft: how the value differs
         // and whether Electron replaced the composer element meanwhile.
         let mut previous_composer: Option<Element> = None;
         let mut composer_changes = 0usize;
         let mut last_miss: Option<&'static str> = None;
-        let (web_area, composer, send) = loop {
+        let (web_area, composer, send, before_press, receipt, admission) = loop {
             use muster_agent::native_send::Readiness;
             muster_agent::control_guard::check()?;
             if self.input_generation() != generation {
@@ -2741,34 +2840,37 @@ impl NativeAppController {
                     "local input changed; the draft was preserved, not sent".into(),
                 ));
             }
-            self.check_identity()?;
             self.composer_question_guard(expected)?;
-            // Do not wait on the cached element: Electron may retain an old
-            // composer in its tree while replacing the active editor.
-            let mut fresh = self.fresh_surface()?;
-            // A covered Chromium renderer may leave both AXValue and Send in
-            // the browser cache after a successful write. Ask the renderer for
-            // a read-only update, then resolve the exact session again. Never
-            // rewrite the draft or use the hit-test result as an action target.
-            let cached_echo = fresh
-                .composer
-                .as_ref()
-                .and_then(|node| node.string("AXValue"))
-                .is_some_and(|value| value.trim_end() == text.trim_end());
-            if !cached_echo && started.elapsed() < muster_agent::native_send::ECHO_DEADLINE {
-                let queried = self.app.query_renderer(&fresh.web_area);
-                trace.record(format_args!("draft_renderer_query accepted={queried}"));
-                fresh = self.fresh_surface()?;
-            }
+            // Re-read after a renderer wake-up, including a failed nested
+            // read. This never returns to the draft write.
+            let fresh = self
+                .read_for_send(Stage::Echo, generation, || {
+                    self.check_identity()?;
+                    let fresh = self.fresh_surface()?;
+                    let cached_echo = fresh
+                        .composer
+                        .as_ref()
+                        .and_then(|node| node.string("AXValue"))
+                        .as_deref()
+                        .is_some_and(echoed_draft);
+                    if !cached_echo && started.elapsed() < muster_agent::native_send::ECHO_DEADLINE
+                    {
+                        let queried = self.app.query_renderer(&fresh.web_area);
+                        trace.record(format_args!("draft_renderer_query accepted={queried}"));
+                        return self.fresh_surface();
+                    }
+                    Ok(fresh)
+                })
+                .await?;
             let current = fresh.composer.clone();
             if previous_composer.is_some() && previous_composer != current {
                 composer_changes += 1;
             }
             previous_composer = current.clone();
             let value = current.as_ref().and_then(|node| node.string("AXValue"));
-            let echoed = value
-                .as_deref()
-                .is_some_and(|v| v.trim_end() == text.trim_end());
+            let echoed = current
+                .as_ref()
+                .is_some_and(|c| verified_echo(c, value.as_deref()));
             if !echoed {
                 let miss = if current.is_none() {
                     "no_composer"
@@ -2808,14 +2910,79 @@ impl NativeAppController {
                     let current = current.ok_or_else(|| {
                         Error::Unavailable("The native prompt is not visible; not sent".into())
                     })?;
-                    break (fresh.web_area.clone(), current, buttons[0].clone());
+                    trace.stage("validate_before_send");
+                    let send = &buttons[0];
+                    muster_agent::native_navigation::check_generation(
+                        generation,
+                        self.input_generation(),
+                    )?;
+                    let before_press = find_controls(self.profile, &fresh.web_area);
+                    if self.check_write_surface(&fresh.web_area, &current).is_ok()
+                        && before_press.send.as_slice() == std::slice::from_ref(send)
+                        && fresh.web_area.contains(send)
+                        && verified_echo(&current, current.string("AXValue").as_deref())
+                    {
+                        // Until the final press, discard unarmed receipt baselines
+                        // if the renderer changes its button during store reads.
+                        trace.stage("prepare_receipt");
+                        let receipt = (self.send_receipt_source)(text)?;
+                        let admission = if self.profile.controls().queue.is_some() {
+                            muster_agent::queue::Admission::new(
+                                self.queue_source.clone(),
+                                self.profile.app.provider,
+                                text,
+                            )
+                            .ok()
+                        } else {
+                            None
+                        };
+                        self.composer_question_guard(expected)?;
+                        let controls = self.profile.controls();
+                        let button = names(send, send.role());
+                        if controls.send.matches(&button)
+                            && !controls.stop.matches(&button)
+                            && send.bool("AXEnabled") == Some(true)
+                        {
+                            break (
+                                fresh.web_area.clone(),
+                                current,
+                                send.clone(),
+                                before_press,
+                                receipt,
+                                admission,
+                            );
+                        }
+                    }
+                    if ax_recovery::sending()
+                        && self
+                            .recover_view(Stage::Send, generation, buttons.len())
+                            .await
+                            .is_some()
+                    {
+                        readiness.recovered(started.elapsed());
+                        continue;
+                    }
+                    return Err(Error::Conflict(
+                        "draft or send control changed; not sent".into(),
+                    ));
                 }
                 Readiness::Focus => {
                     let current = current.ok_or_else(|| {
                         Error::Unavailable("The native prompt is not visible; not sent".into())
                     })?;
                     trace.stage("wait_send_ready");
-                    self.check_write_surface(&fresh.web_area, &current)?;
+                    if let Err(error) = self.check_write_surface(&fresh.web_area, &current) {
+                        if ax_recovery::sending()
+                            && self
+                                .recover_view(Stage::Focus, generation, 0)
+                                .await
+                                .is_some()
+                        {
+                            readiness.recovered(started.elapsed());
+                            continue;
+                        }
+                        return Err(error);
+                    }
                     muster_agent::control_guard::check()?;
                     if self.input_generation() != generation {
                         return Err(Error::Conflict(
@@ -2825,16 +2992,42 @@ impl NativeAppController {
                     let focus = current.set_bool("AXFocused", true);
                     readiness.focus_completed(started.elapsed());
                     trace.record(format_args!("focus_once_result={focus:?}"));
+                    if focus.is_err()
+                        && ax_recovery::sending()
+                        && self
+                            .recover_view(Stage::Focus, generation, 0)
+                            .await
+                            .is_some()
+                    {
+                        readiness.recovered(started.elapsed());
+                    }
+                }
+                Readiness::Wait
+                    if !sought_help
+                        && ax_recovery::sending()
+                        && started.elapsed() >= muster_agent::native_send::RECOVERY_AFTER =>
+                {
+                    sought_help = true;
+                    let stage = if echoed { Stage::Send } else { Stage::Echo };
+                    if self
+                        .recover_view(stage, generation, buttons.len())
+                        .await
+                        .is_some()
+                    {
+                        readiness.recovered(started.elapsed());
+                        continue;
+                    }
                 }
                 Readiness::Wait => {}
                 failure => {
+                    let stage = if echoed { Stage::Send } else { Stage::Echo };
                     if self
-                        .recover_view(Stage::Send, generation, buttons.len())
+                        .recover_view(stage, generation, buttons.len())
                         .await
                         .is_some()
                     {
                         // Re-read the existing echo. Never type the draft a second time.
-                        started = std::time::Instant::now();
+                        readiness.recovered(started.elapsed());
                         continue;
                     }
                     let message = match failure {
@@ -2863,68 +3056,6 @@ impl NativeAppController {
             }
             tokio::time::sleep(ECHO_POLL).await;
         };
-        let send = &send;
-        muster_agent::control_guard::check()?;
-        trace.stage("validate_before_send");
-        self.check_write_surface(&web_area, &composer)
-            .map_err(|error| {
-                log::warn!(
-                    "native_app send to {}: surface check rejected before press: {error}",
-                    &self.session[..8.min(self.session.len())]
-                );
-                Error::Conflict("session view changed; draft preserved, not sent".into())
-            })?;
-        let before_press = find_controls(self.profile, &web_area);
-        let current_buttons = &before_press.send;
-        if current_buttons.as_slice() != std::slice::from_ref(send)
-            || send.bool("AXEnabled") != Some(true)
-            || !web_area.contains(send)
-            || !composer
-                .string("AXValue")
-                .is_some_and(|v| v.trim_end() == text.trim_end())
-        {
-            return Err(Error::Conflict(
-                "draft or send control changed; not sent".into(),
-            ));
-        }
-        let current_generation = self.input_generation();
-        if current_generation != generation {
-            log::warn!(
-                "native_app send to {}: local input changed before press ({generation} -> {current_generation}); not sent",
-                &self.session[..8.min(self.session.len())]
-            );
-            return Err(Error::Conflict(
-                "local input changed; draft preserved, not sent".into(),
-            ));
-        }
-        muster_agent::control_guard::check()?;
-        // Only the final press can submit a message. Pre-press failures retain
-        // a draft, not an unknown submission. Never automatically press again.
-        trace.stage("prepare_receipt");
-        let receipt = (self.send_receipt_source)(text)?;
-        let admission = if self.profile.controls().queue.is_some() {
-            muster_agent::queue::Admission::new(
-                self.queue_source.clone(),
-                self.profile.app.provider,
-                text,
-            )
-            .ok()
-        } else {
-            None
-        };
-        self.composer_question_guard(expected)?;
-        // An Electron button can keep its AX identity while changing action
-        // during the provider store reads. Never invoke a control now showing Stop.
-        let button = names(send, send.role());
-        let controls = self.profile.controls();
-        if !controls.send.matches(&button)
-            || controls.stop.matches(&button)
-            || send.bool("AXEnabled") != Some(true)
-        {
-            return Err(Error::Conflict(
-                "The send control changed before submit; not sent".into(),
-            ));
-        }
         muster_agent::control_guard::check()?;
         if self.input_generation() != generation
             || required_generation.is_some_and(|g| g != generation)
@@ -2974,6 +3105,10 @@ impl NativeAppController {
                     &self.session[..8.min(self.session.len())],
                     receipt_budget.as_millis()
                 );
+                self.unconfirmed.reconcile();
+                if self.unconfirmed.confirmed_operation(&token) {
+                    break;
+                }
                 if ax_recovery::request(self.profile.provider(), &self.session, Stage::Receipt, 0)
                     .await
                     == Some(Tool::Verify)
@@ -3039,7 +3174,7 @@ impl Controller for NativeAppController {
         let surface = self.surface.lock().unwrap();
         Some(Arc::new((surface.root.clone(), surface.web_area.clone())))
     }
-    fn native_surface_ready(&self) -> Result<bool, Error> {
+    async fn native_surface_ready(&self) -> Result<bool, Error> {
         muster_agent::control_guard::check()?;
         if !ax::trusted()
             || screen_locked()
@@ -3069,6 +3204,14 @@ impl Controller for NativeAppController {
                 surface
             }
             Ok(_) | Err(Error::NotFound(_)) => return Ok(false),
+            Err(error @ Error::Unavailable(_)) if ax_recovery::sending() => {
+                // A stale retained controller used to fail preparation before
+                // selection could consult the agent.
+                self.recover_view(Stage::Frame, generation, 0)
+                    .await
+                    .ok_or(error)?;
+                return Ok(self.surface.lock().unwrap().composer.is_some());
+            }
             Err(error) => return Err(error),
         };
         muster_agent::control_guard::check()?;

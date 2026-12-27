@@ -44,18 +44,38 @@ message is [ADR 0015](0015-terminals.md).
   title. Full arguments and output stay in the row's details. Codex
   reasoning summaries and Claude's displayable thinking are read. (was 0197)
 - **Work visibility.** Shared Rust stores separate local Working and
-  Worked preferences, using completion of each group. New readers follow
-  the latest step while running and see one summary line on completion.
+  Worked preferences, using completion of each group. New readers use
+  By message type for both phases.
   Existing saved choices survive. Live steps can also form a compact list.
   Either phase can show only recorded issues. Completed reviews combine
   changed files with command outcomes. Optional counts on outline spans
   let the viewer summarize unloaded work without fetching tool arguments.
   Older spans retain a disclosure when the outcome is unknown.
-  With Collapse commands, the outer Working and Worked groups start open
-  even for unloaded outlines and prose alone. This lets the visible row
-  request its steps. Reasoning, changed-file summaries and activity
-  groups containing shell commands start collapsed, including mixed groups.
-  Other activity starts expanded. Show all steps opens work, reasoning
+  By message type (the existing Collapse commands wire value) opens the
+  turn so visible outlines can request details. Persist seven local row
+  preferences alongside the two phase choices. Direct has no disclosure.
+  Expanded and Collapsed specify its initial state. Default to direct user
+  prose, assistant prose and recorded reasoning across Codex, Claude and
+  DSH. Keep reads expanded. Collapse searches, shell commands and other
+  calls separately by default so repeated searches occupy one line.
+  Store an independent local merge preference for reasoning, intermediate
+  assistant updates, commands, searches, reads and other tools. Keep each
+  step separate, group consecutive calls by type, or assign types to a
+  shared disclosure. Use six stable slots for the six eligible types.
+  Retain the original three IDs and assignments on upgrade. Keep editable
+  names and heading formats independent of disclosure identity. Deleting
+  a group returns just its members to separate display. A group can
+  override the initial expansion preference. In Shared Rust, preview and
+  render the same bounded format using the group name, localized type
+  names, step counts and completion. Validate both conditional branches
+  before storing a format. Keep preview drafts out of durable settings.
+  Apply grouping only after pairing results and
+  computing compact previews. A single step keeps its presentation.
+  Preserve prompt, answer, turn, interaction, card and notice boundaries.
+  Keep native work children flat with stable member IDs, a shared disclosure
+  ID and a heading on the first member. A CLI run uses a top-level work
+  heading. Keep tool details, translations and the original order intact. Keep the provider in the
+  projected timeline cache key. Show all steps opens work, reasoning
   and tool groups. Final output only omits intermediate work, tool rows
   and usage footers. Keep user prompts, final replies, interactions,
   notices and the live activity marker. The presentation choice never
@@ -102,6 +122,10 @@ message is [ADR 0015](0015-terminals.md).
   turn is never collapsed. The outline and the timeline use one
   classification, so a collapsed turn and a loaded one render the same
   blocks with the same ids. (was 0160)
+- **First display.** After a matching authorized State, a viewer may show
+  cached history or a bounded recent Codex outline while the full viewer
+  loads. Only the final response completes reconciliation or updates the
+  durable history proof. Late or cancelled previews cannot overwrite it.
 - **Turn pages.** `AgentMessagesRequest.turns` asks for outline pages: the
   last ten turns before `before_id`, at most `tail` records (200 when
   unset). A daemon that pages the outline sets `AgentMessagePage.outline`.
@@ -144,6 +168,14 @@ message is [ADR 0015](0015-terminals.md).
   caches a recycled item's height at its width and measures again on a
   content, reuse, attachment, intrinsic-size or width change. (was 0041,
   0139)
+- **Long turns.** On macOS lay out the children of large expanded work
+  groups as reusable rows under their original disclosure path. Pin the
+  header across a toggle. Invalidate the changed row's preferred height
+  when SwiftUI content grows. At the end of a scroll, check the visible
+  area for unmounted edge rows before the delayed diagnostic pass.
+  Reconcile a settled blank or displaced
+  viewport once per incident using the existing snapshot and anchors,
+  without loading history. Keep the interaction host and disclosure store.
 - **One reading-anchor policy on both platforms.** The anchors are the
   visible rows in order with their screen offsets, rows starting at or below
   the top first. A projection change is a geometry transaction, reconciled
@@ -225,6 +257,24 @@ message is [ADR 0015](0015-terminals.md).
 
 ### 5a. Gateway routes and bilingual translation
 
+The viewer stores the translation engine and display mode separately from
+the per-session switch. Preserve the existing host gateway and bilingual
+comparison by default. Apple viewers may explicitly select the system
+translator on iOS 18 or macOS 15 and later. A local selection works without
+a configured gateway and never falls back to one. Switching engines cancels
+outstanding translations and discards their context. Changing presentation
+reuses the current result without another translation.
+
+Shared Rust prepares ordered prose segments and retains literals, Markdown
+delimiters and line boundaries. A typed shell effect runs Apple's English
+and Simplified Chinese language pair in the requested direction. The app
+root owns this task so recycling a row cannot cancel the translation. The
+OS may offer language downloads. Validate the returned direction, segment
+count and content before restoring the original structure. On failure
+retain the draft and show the error. System results exist only in the
+current viewer state. Only the host gateway uses the persistent cache,
+model review and glossary. Sending still requires ordinary admission.
+
 The desktop owner configures independent AX, translation, ASR and TTS
 routes on the host computer, a Mac or a Windows PC. One record holds
 profiles, keys, glossary and a random revision: a Keychain item on a Mac, a
@@ -236,6 +286,10 @@ every save until the owner clears it. After a refused save the Windows
 editor reads the settings once more, so an older revision cannot block every
 later save; it keeps an edited draft and asks for a reload. The Apple form
 would replace the edits, so it reads them when it is opened again.
+For speech only, the normalized official DeepSeek API root selects
+model-free ASR and TTS tools. Use multipart file input and WAV output,
+with stella or tide selected on the host. Custom roots keep the OpenAI
+protocol. Never choose a destination from a model or display name.
 Only a Mac runs the AX agent, so the AX route does nothing on Windows.
 AX uses the host's separate admission and proxy rules ([ADR 0024](0024-add-ons.md)).
 
@@ -251,38 +305,59 @@ gateways has none, so drafts go to it as they are; a host that could not be
 asked stops them. The viewer keeps drafts on
 failed translation. A separate send still requires ordinary admission.
 
-On iOS, Default for read-aloud uses system voices so reading a reply
-needs neither a server nor a connection to a Mac. Shared Rust validates
+On macOS and iOS, read-aloud uses system voices when no TTS route is
+selected. The device can synthesize a reply locally. Shared Rust validates
 the visible assistant message, selects its text and groups Chinese and
 English into ordered runs. The Apple shell maps each locale to a system
 voice and queues the utterances. A new request replaces playback. Missing
 voices fail locally. An explicit TTS gateway keeps its existing behavior
 and never falls back to a second provider on error.
 
-Shared Rust gives each open Codex or Claude conversation an independent
+Shared Rust gives each open Codex, Claude or DSH conversation an independent
 in-memory translation history scoped to its history key, device, provider
 and session. Translation is opt-in because user and assistant prose, recent
 translation pairs and terminology go to the selected service. On Send,
 translate a draft containing Han characters into English before admitting
 the ordinary send. Preserve the original draft and receipt semantics and
 never fall back to sending the source on translation failure. Discard
-stale results after navigation, draft or configuration changes. Send
+stale draft results after navigation, draft or configuration changes. Send
 non-Chinese drafts unchanged. The reply direction has a separate
 `TRANSLATE_TO_CHINESE` operation so the English request of an older
 viewer cannot be mistaken for a Chinese translation. Detect the source
-language and translate assistant prose into Simplified Chinese. Leave
-Chinese-only paragraphs alone.
+language and translate assistant prose into Simplified Chinese. Shared
+Rust selects prose before either engine is called. Check mixed lines
+and table cells at sentence boundaries outside inline code. Treat Han
+prose with embedded Latin names as Chinese, while kana and Hangul
+distinguish Japanese and Korean. Skip sentences already in the target
+language. Drop superseded work when a streaming update makes the
+sentence ineligible. Include provider-recorded reasoning prose
+under the same rules. Exclude questions, tools and decisions. A visible
+row outside the bounded live scan can request translation by ID. Resolve
+it against loaded source records in the selected session, deduplicate
+work and use the selected engine. A separate bounded list of visible
+IDs gives these records priority after a manual refresh even when the
+live queue is full. Revalidate them before translating. Retry transient
+host capability lookup failures and expose reconnect on failure.
+Keep turn actions on final answers.
 
 Pair each paragraph with its translation underneath. Keep the original
 local Chinese draft above the actual English user message when it can
 be matched to that turn. Keep the provider's original reply above the
-Chinese translation. A translation is plain text and cannot create a
-command, link or attachment. Raw mode shows the provider source.
+Chinese translation. Translation only replaces completed reply paragraphs
+and tables when the result is available. Preserve the submitted user
+message and fall back to source wherever a result is missing. Render
+translations as display-only Markdown with URL opening disabled. Never
+derive commands, executable diagrams or attachments from a translation.
+Raw mode shows the complete unparsed text in the selected languages.
 Shared Rust excludes fenced and indented code and recognizable command
 lines from the translation request and history, and restores inline code
 from ordered placeholders. This preserves command bytes and execution
 handles across language changes. Only an explicit read-aloud action
-calls TTS. Local term edits update the host glossary. Remote edits add an
+calls TTS. Shared Rust exposes the action row once under the last
+top-level assistant answer in a finished turn. Keep inline translations
+inside work and streaming messages without controls. The Apple viewer
+uses labeled icon buttons and places term editing under More actions.
+Local term edits update the host glossary. Remote edits add an
 example only to the current conversation's in-memory translation history.
 
 The Apple new-session form and the conversation expose Auto-translate.
@@ -291,15 +366,15 @@ visible during editing. On iOS the conversation actions menu owns the
 toggle, including when the composer is read-only. Mobile model and
 effort choices stay in the composer to avoid a duplicate menu entry.
 Shared Rust stores a local preference per network, device, provider and
-session. A configured translator defaults on for Codex and Claude desktop
+session. A configured translator defaults on for Codex, Claude and DSH desktop
 sessions. Their native CLI sessions require explicit opt-in because their
 transcripts were previously excluded. A disabled switch drops pending
 translation results, local translated rows and context. The switch remains
-visible but unavailable without a translation gateway. A first prompt has
+visible but unavailable if the selected engine is unavailable. A first prompt has
 no session yet. Use an empty translation history and attach the first pair
 only to the confirmed session ID ([ADR 0007](0007-native-desktop-sessions.md)).
 
-Both translation paths use ordered source segments. The model receives
+Both gateway directions use ordered source segments. The model receives
 source, terminology and history as JSON data. The daemon rejects malformed,
 truncated or tool responses, missing segments and dropped numeric tokens.
 The composer uses a distinct `TRANSLATE_DRAFT` operation so an older daemon
@@ -321,6 +396,23 @@ Cancel work with its owner and skip obsolete streaming retries so a failed
 partial reply cannot block the latest text. On Windows, work continues while
 another app is in front: Windows reports the background then, macOS only
 once no window is left.
+
+Drive reply translation from authorized assistant events before display
+compaction. Catch up from the live tail independently of scrolling, then
+use remaining slots in the bounded scan for older prose on the open page.
+Queue distinct manual refreshes while busy and revalidate the original
+message on the open page before dispatch. Use the same Markdown paragraph
+boundaries before and after a translation arrives. Keep the original pipe table in one
+Markdown part. Translate reply cells as separate prose units, restoring
+literals and separators locally. Display a complete changed translation
+as a grid with inline formatting and no active links. Measure each cell
+at the wrapping width before choosing a row height.
+On desktop, retain up to four recently enabled conversations after navigation.
+Subscribe to the original host and session, verify provider and identity,
+then read one bounded tail to cover the transition. Each session coalesces
+updates by message ID. Stop the follow on loss of the subscription, access,
+network identity, settings, opt-out, eviction or exit. Keep the phone's
+background suspension. Never open arbitrary catalog entries for translation.
 
 ### 5b. Host translation cache
 
@@ -347,6 +439,13 @@ is a miss. A hit returns text only and confers no delivery authority.
   and returns `SpeechFacts`; Rust words the transcript or the error. The
   shell asks for the microphone and then Speech Recognition before it
   records. (was 0503)
+- **One ASR choice.** The Mac editor offers local recognition, standalone
+  presets and named gateways in the same picker. A combined edit sends
+  local microphone changes only to the local voice service. Complete that
+  save before changing gateway routes so a failed recognizer edit cannot
+  reactivate a previous endpoint. Each store reports its own result.
+  When the host routes ASR the composer setup offers microphone activation
+  and points to the host editor, without a competing service picker.
 - **Cloud presets.** DeepSeek, OpenAI and a custom OpenAI-compatible
   endpoint are desktop options. iOS offers the system recognizer and
   ignores previously saved custom endpoints. A configured host ASR
@@ -498,7 +597,7 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0246](archive/0246-desktop-chat-history-availability.md) | Distinguish unobserved desktop chat history from an empty conversation | In force: §8 |
 | [0302](archive/0302-codex-transcript-question-cards.md) | Render Codex questions at their transcript position | In force: §1 |
 | [0342](archive/0342-codex-typography-tokens.md) | Codex typography tokens for the Agent-session surfaces | In force: §7 |
-| [0352](archive/0352-reasoning-collapsed-by-default.md) | Reasoning starts collapsed in a session | In force: §1 |
+| [0352](archive/0352-reasoning-collapsed-by-default.md) | Reasoning starts collapsed in a session | Amended by §1, default is now Direct |
 | [0365](archive/0365-live-macos-transcript-items.md) | Update live macOS transcript items in place | In force: §3 |
 | [0375](archive/0375-turn-usage-for-new-conversations.md) | Show per-turn usage for new conversations | In force: §4 |
 | [0377](archive/0377-orca-style-composer-model-and-voice.md) | Name the model in the composer and add voice input | In force: §5, §6. Speech framework rejection reversed by 0503; option loading amended in [ADR 0008](0008-native-cli-sessions.md) (was 0540), which also owns CLI options |
@@ -525,6 +624,52 @@ is a miss. A hit returns text only and confers no delivery authority.
   stale revisions with the `llm::`, `voice::` and `secret::` tests, and
   viewer behavior with the app-core `translation::` tests. A real gateway,
   a real recording and an installed PC remain open.
+
+- 2026-12-26. Allowed a provisional recent outline after subscription, before accounting completes. The authoritative response still supplies the history proof. Checked cancellation, late delivery and final replacement in the shared reducer.
+
+- 2026-12-26. Apply the same source-language check before queueing,
+  selecting gateway segments and requesting on-device translation.
+  Embedded Latin names had caused Chinese sentences to be translated
+  again. Cover mixed drafts, streaming prefixes, retries, table cells,
+  long replies and both comparison modes in the shared-core tests.
+
+- 2026-12-25. Add an explicit on-device translation path and independent
+  language display preference. Preserve the gateway cache boundary and
+  prioritize visible reasoning when the live queue is full. Verify with
+  local effect, route change, queue, raw text and wrapped table tests.
+
+- 2026-12-25. Give merged steps editable names, conditional headings and
+  initial expansion so readers can identify the work behind a disclosure.
+  Verify format limits, preview isolation, saved assignments, deletion,
+  stable identifiers and real transcript disclosure replay.
+
+- 2026-12-25. Let readers choose consecutive step groups while preserving
+  the existing defaults for older preferences. Verify boundaries, result
+  pairing, persistence, scrolling and disclosure changes in Rust and Mac tests.
+
+- 2026-12-25. Include recorded reasoning and DSH in bilingual rendering.
+  Recover visible history beyond the live scan by message ID. Test the
+  original, translation, controls and duplicate requests for all three providers.
+
+- 2026-12-25. Separate reasoning from tools to keep it readable and fold
+  repeated searches. Add local row preferences, table comparisons, a single
+  voice picker and native Mac playback. Verify with core and Apple tests
+  and local transcript replay.
+
+- 2026-12-25. Isolate provider work presentation, avoid measuring entire
+  expanded turns and keep translation slots stable during catch-up.
+  Verify with reversed results, a busy translation queue, macOS viewport
+  tests and the private disclosure replay described in Diagnostics.
+
+- 2026-12-25. Place translation and speech controls once per completed
+  turn to avoid repeating them below each progress update. Test nested
+  work, adjacent answers, turn boundaries and streaming tails.
+
+- 2026-12-25. Use session output events so hidden replies can translate
+  immediately. Group interleaved Codex reasoning and tools and support the
+  DeepSeek speech protocols. Verified with a detached local RPC stream,
+  timeline and cancellation tests, local HTTP fixtures and Swift settings
+  tests. Physical provider acceptance remains separate.
 
 - 2026-12-25. Open the outer work disclosure so unloaded history honors
   Collapse commands. Give transient translation failures a bounded retry

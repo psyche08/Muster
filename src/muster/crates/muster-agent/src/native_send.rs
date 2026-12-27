@@ -257,6 +257,34 @@ pub const ECHO_DEADLINE: Duration = Duration::from_secs(4);
 /// After the echo, the composer's submit control must settle within this.
 pub const SUBMIT_DEADLINE: Duration = Duration::from_secs(2);
 
+/// Codex exposes an inline link as a separate AX run with an extra LF.
+/// Accept this rendering only after our own plain-text write. Never fold
+/// whitespace in existing drafts, structured replies, or delivery receipts.
+pub fn draft_echo(value: &str, text: &str, allow_link_breaks: bool) -> bool {
+    let (value, text) = (value.trim_end(), text.trim_end());
+    if value == text {
+        return true;
+    }
+    if !allow_link_breaks || value.len() <= text.len() {
+        return false;
+    }
+    let mut actual = value.bytes().peekable();
+    for (i, byte) in text.bytes().enumerate() {
+        if byte == b'h'
+            && i > 0
+            && text.as_bytes()[i - 1] == b' '
+            && actual.peek() == Some(&b'\n')
+            && (text[i..].starts_with("https://") || text[i..].starts_with("http://"))
+        {
+            actual.next();
+        }
+        if actual.next() != Some(byte) {
+            return false;
+        }
+    }
+    actual.next().is_none()
+}
+
 /// Content-free description of a composer value that does not echo the
 /// draft, for diagnostics only. It never relaxes the exact echo check.
 pub fn echo_mismatch(value: Option<&str>, text: &str) -> &'static str {
@@ -278,6 +306,26 @@ pub fn echo_mismatch(value: Option<&str>, text: &str) -> &'static str {
     }
 }
 
+/// Some rich editors serialize spaces differently in AXValue. Never
+/// accept a whitespace-folded comparison as proof. Require the complete
+/// UTF-16 range to echo the original text, including all interior spacing.
+pub fn exact_echo(
+    value: Option<&str>,
+    text: &str,
+    range: impl FnOnce() -> Option<(usize, String)>,
+) -> bool {
+    let Some(value) = value else { return false };
+    value.trim_end() == text.trim_end()
+        || (value.split_whitespace().eq(text.split_whitespace())
+            && range().is_some_and(|(length, read)| {
+                length == read.encode_utf16().count() && read.trim_end() == text.trim_end()
+            }))
+}
+
+/// Start resolving a stalled renderer while the grant still has time
+/// for the next step. A miss here is not the final echo deadline.
+pub const RECOVERY_AFTER: Duration = Duration::from_millis(900);
+
 /// Whether the send-readiness Focus step may focus the composer (ADR
 /// 0006). Where focusing a control can bring the app to the front (UIA
 /// `SetFocus` on Windows), it runs only when the target is already in
@@ -296,6 +344,12 @@ pub struct DraftWait {
 }
 
 impl DraftWait {
+    /// Allow one short settling window per admitted agent read. Keep
+    /// elapsed time monotonic and never grant a second focus action.
+    pub fn recovered(&mut self, elapsed: Duration) {
+        self.ready_deadline = Some(elapsed + SUBMIT_DEADLINE);
+    }
+
     /// Focus is a separate OS action. Start send readiness after it returns,
     /// once only; repeated observations cannot prolong this step.
     pub fn focus_completed(&mut self, elapsed: Duration) {
@@ -1519,6 +1573,87 @@ mod tests {
             wait.observe(ms(4000), true, 1, true),
             Readiness::EchoTimeout
         );
+    }
+
+    #[test]
+    fn whitespace_differences_need_a_complete_exact_range() {
+        let prompt = "one  two\n  🦀";
+        let rendered = "one\u{a0} two\n  🦀";
+        let count = prompt.encode_utf16().count();
+        assert!(exact_echo(Some(prompt), prompt, || unreachable!()));
+        assert!(exact_echo(Some(rendered), prompt, || Some((
+            count,
+            prompt.into()
+        ))));
+        assert!(!exact_echo(Some(rendered), prompt, || Some((
+            count + 1,
+            prompt.into()
+        ))));
+        assert!(!exact_echo(Some(rendered), prompt, || Some((
+            count,
+            rendered.into()
+        ))));
+        assert!(!exact_echo(Some(rendered), prompt, || None));
+        assert!(!exact_echo(Some("different"), prompt, || unreachable!()));
+        assert!(!exact_echo(None, prompt, || unreachable!()));
+    }
+
+    #[test]
+    fn recovered_draft_gets_a_fresh_deadline_but_never_refocuses() {
+        let mut wait = DraftWait::default();
+        assert_eq!(wait.observe(ms(20), true, 0, false), Readiness::Focus);
+        wait.focus_completed(ms(30));
+        assert_eq!(
+            wait.observe(ms(2100), true, 0, false),
+            Readiness::MissingButton
+        );
+        wait.recovered(ms(4000));
+        assert_eq!(wait.observe(ms(4100), true, 0, false), Readiness::Wait);
+        assert_eq!(wait.observe(ms(4300), true, 1, true), Readiness::Ready);
+        assert_eq!(
+            wait.observe(ms(6000), true, 1, true),
+            Readiness::SubmitTimeout
+        );
+    }
+
+    #[test]
+    fn long_bilingual_drafts_match_only_complete_codex_link_echoes() {
+        let paragraph = "中文与 English · 🧪 https://example.invalid/data?q=1\n\n\
+                         \tprint(\"C:\\\\sample\")\nMore http://example.invalid/second\n";
+        for size in [4096, 12 * 1024, 32 * 1024, 65535, 65536] {
+            let mut draft = paragraph.repeat((size - 4) / paragraph.len());
+            draft.push_str(&"x".repeat(size - 4 - draft.len()));
+            draft.push_str("末!");
+            assert_eq!(draft.len(), size);
+            let text = composer_text(&draft, false).unwrap();
+            let ax = draft.replace(" http", " \nhttp");
+            assert!(draft_echo(&ax, &text, true));
+            assert!(!draft_echo(&ax, &text, false));
+            assert!(!draft_echo(&ax[..ax.len() - 1], &text, true));
+            assert!(!draft_echo(&ax.replace("末!", "末?"), &text, true));
+            assert!(!draft_echo(&ax.replacen("\t", " ", 1), &text, true));
+            assert!(!draft_echo(&format!("{ax}x"), &text, true));
+        }
+        assert!(composer_text(&"x".repeat(65537), false).is_err());
+    }
+
+    #[test]
+    fn codex_ax_link_runs_are_not_general_whitespace_equivalence() {
+        let draft = "文档 https://example.invalid/a and http://example.invalid/b\n  next";
+        let ax = "文档 \nhttps://example.invalid/a and \nhttp://example.invalid/b\n  next";
+        assert!(draft_echo(ax, draft, true));
+        assert!(!draft_echo(ax, draft, false));
+        assert!(draft_echo(draft, draft, false));
+        for changed in [
+            ax.replace("/a", "/c"),
+            ax.replace("  next", " next"),
+            ax.replace(" \n", "\n"),
+            ax.replace(" \n", " \n\n"),
+            ax.replace(" and", " \nand"),
+        ] {
+            assert!(!draft_echo(&changed, draft, true));
+        }
+        assert!(!draft_echo(draft, ax, true));
     }
 
     #[test]

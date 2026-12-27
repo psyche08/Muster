@@ -5,7 +5,7 @@ use muster_proto::v1::{CacheExpiry, TurnProgress, TurnUsage};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Tracker {
     model: String,
     tier: String,
@@ -312,22 +312,29 @@ impl Tracker {
         }
         sum.changes = self.changes.snapshot(&self.cwd);
         sum.changes_incomplete = self.changes.incomplete();
-        Some(Message {
-            id: format!("{id}:usage"),
-            role: Role::System,
-            kind: MessageKind::TurnSummary,
-            text: String::new(),
-            ts_unix: ts,
-            usage: Some(sum),
-            phase: String::new(),
-            tool_name: String::new(),
-            tool_call_id: String::new(),
-            questions: Vec::new(),
-            preview_jpegs: Vec::new(),
-            text_text: None,
-            tool_status: String::new(),
-        })
+        Some(summary(format!("{id}:usage"), ts, sum))
     }
+}
+
+pub(crate) fn summary(id: String, ts: u64, sum: TurnUsage) -> Message {
+    Message {
+        id,
+        role: Role::System,
+        kind: MessageKind::TurnSummary,
+        text: String::new(),
+        ts_unix: ts,
+        usage: Some(sum),
+        phase: String::new(),
+        tool_name: String::new(),
+        tool_call_id: String::new(),
+        questions: Vec::new(),
+        preview_jpegs: Vec::new(),
+        text_text: None,
+        tool_status: String::new(),
+    }
+}
+
+impl Tracker {
     pub fn codex(&mut self, offset: u64, record: &Value) -> Option<Message> {
         let p = &record["payload"];
         let ts = record["timestamp"].as_str().map(parse_ts).unwrap_or(0);

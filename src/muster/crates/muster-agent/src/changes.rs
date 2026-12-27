@@ -8,7 +8,7 @@ use serde_json::Value;
 const MAX_DIFF: usize = 32 * 1024;
 const MAX_FILES: usize = 32;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Changes {
     files: BTreeMap<String, TurnFileChange>,
     pending: HashMap<String, Vec<TurnFileChange>>,

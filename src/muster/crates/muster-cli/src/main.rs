@@ -94,8 +94,9 @@ enum Command {
     Rpc {
         #[arg(long)]
         request: PathBuf,
-        #[arg(long, default_value_t = 30)]
-        timeout: u64,
+        /// Total seconds, including read-only confirmation (60 for sends, 30 otherwise).
+        #[arg(long)]
+        timeout: Option<u64>,
     },
     /// Print the authoritative shared RPC schema without connecting to a daemon.
     Schema,
@@ -584,10 +585,70 @@ fn chat_provider(label: &str) -> Result<String, String> {
         })
 }
 
-async fn json_rpc(client: &Client, path: &std::path::Path, timeout: u64) -> anyhow::Result<()> {
+// A remote deadline can expire after the submit press. Keep a real
+// rejection distinct from a delayed acknowledgement.
+fn send_response(result: Result<Resp, muster_rpc::Error>) -> Result<Resp, muster_rpc::Error> {
+    match result {
+        Err(muster_rpc::Error::Remote {
+            code: v1::error::Code::Timeout,
+            ..
+        }) => Ok(Resp::OpResult(v1::OpResult {
+            status: v1::op_result::Status::Unknown as i32,
+            message: "Receipt pending; do not resend".into(),
+            ..Default::default()
+        })),
+        other => other,
+    }
+}
+
+/// A send may already have reached the provider. The only follow-up RPC
+/// allowed here carries the same operation ID, session and complete body.
+async fn follow_send(
+    client: &Client,
+    request: &v1::AgentSendRequest,
+    original: Resp,
+    deadline: tokio::time::Instant,
+) -> Resp {
+    use std::time::Duration;
+    use v1::op_result::Status;
+    if request.op_id.is_empty()
+        || !matches!(&original, Resp::OpResult(r) if r.status == Status::Unknown as i32)
+    {
+        return original;
+    }
+    let poll = async {
+        loop {
+            match client.call(Req::AgentSendStatus(request.clone())).await {
+                Ok(Resp::OpResult(r)) if r.status == Status::Unknown as i32 => {}
+                Err(muster_rpc::Error::Remote {
+                    code:
+                        v1::error::Code::Timeout | v1::error::Code::Unavailable | v1::error::Code::Busy,
+                    ..
+                }) => {}
+                Ok(Resp::OpResult(r)) => return Some(Resp::OpResult(r)),
+                // A status lookup cannot turn a lost receipt into a rejection.
+                _ => return None,
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
+    let until = deadline.min(tokio::time::Instant::now() + Duration::from_secs(30));
+    tokio::select! {
+        biased;
+        _ = tokio::time::sleep_until(until) => original,
+        _ = tokio::signal::ctrl_c() => original,
+        result = poll => result.unwrap_or(original),
+    }
+}
+
+async fn json_rpc(
+    client: &Client,
+    path: &std::path::Path,
+    timeout: Option<u64>,
+) -> anyhow::Result<()> {
     use std::io::Read;
     anyhow::ensure!(
-        (1..=3600).contains(&timeout),
+        timeout.is_none_or(|s| (1..=3600).contains(&s)),
         "timeout must be 1..3600 seconds"
     );
     let mut input: Box<dyn Read> = if path == std::path::Path::new("-") {
@@ -602,6 +663,11 @@ async fn json_rpc(client: &Client, path: &std::path::Path, timeout: u64) -> anyh
         .read_to_end(&mut bytes)?;
     anyhow::ensure!(bytes.len() <= 8 * 1024 * 1024, "JSON request exceeds 8 MiB");
     let request: Req = serde_json::from_slice(&bytes)?;
+    let send = match &request {
+        Req::AgentSend(r) if !r.op_id.is_empty() => Some(r.clone()),
+        _ => None,
+    };
+    let timeout = timeout.unwrap_or(if send.is_some() { 60 } else { 30 });
     let mut call = client.start(request).await?;
     let deadline = tokio::time::sleep(std::time::Duration::from_secs(timeout));
     tokio::pin!(deadline);
@@ -613,6 +679,9 @@ async fn json_rpc(client: &Client, path: &std::path::Path, timeout: u64) -> anyh
             },
             _ = &mut deadline => {
                 call.cancel().await;
+                if let Some(r) = &send {
+                    anyhow::bail!("receipt pending for {:?}; check agent_send_status with the original request, do not resend", r.op_id);
+                }
                 anyhow::bail!("RPC timed out and was cancelled; do not automatically retry a mutation");
             }
             _ = tokio::signal::ctrl_c() => {
@@ -621,10 +690,27 @@ async fn json_rpc(client: &Client, path: &std::path::Path, timeout: u64) -> anyh
             }
         }
     }
-    match call.finish().await {
+    let result = call.finish().await;
+    match if send.is_some() {
+        send_response(result)
+    } else {
+        result
+    } {
         Ok(response) => {
+            let response = match &send {
+                Some(r) => follow_send(client, r, response, deadline.deadline()).await,
+                None => response,
+            };
             out!("{}", serde_json::json!({"response": response}));
             if let Resp::OpResult(result) = response {
+                if let Some(r) = &send
+                    && result.status == v1::op_result::Status::Unknown as i32
+                {
+                    anyhow::bail!(
+                        "receipt pending for {:?}; check agent_send_status with the original request, do not resend",
+                        r.op_id
+                    );
+                }
                 anyhow::ensure!(
                     matches!(result.status, 0 | 1),
                     "operation rejected or unconfirmed: {}",
@@ -1433,17 +1519,22 @@ async fn main() -> anyhow::Result<()> {
                 print_chat_options(&o);
             }
         }
-        Command::Send { session, input } => print_op(
-            client
-                .call(Req::AgentSend(v1::AgentSendRequest {
-                    attachments: Vec::new(),
-                    op_id: op_id(),
-                    session,
-                    text: input.read(std::io::stdin().lock())?,
-                    release_unconfirmed: String::new(),
-                }))
-                .await?,
-        )?,
+        Command::Send { session, input } => {
+            let request = v1::AgentSendRequest {
+                op_id: op_id(),
+                session,
+                text: input.read(std::io::stdin().lock())?,
+                ..Default::default()
+            };
+            let response = send_response(client.call(Req::AgentSend(request.clone())).await)?;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+            let response = follow_send(&client, &request, response, deadline).await;
+            if matches!(&response, Resp::OpResult(r) if r.status == v1::op_result::Status::Unknown as i32)
+            {
+                anyhow::bail!("receipt pending for {:?}; do not resend", request.op_id);
+            }
+            print_op(response)?;
+        }
         Command::Respond {
             interaction,
             option,
@@ -1661,6 +1752,86 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn pending_send_polls_only_the_identical_request_and_never_replays_it() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        use v1::op_result::Status;
+        struct Server {
+            expected: v1::AgentSendRequest,
+            queries: AtomicUsize,
+        }
+        impl muster_rpc::Handler for Server {
+            fn call(
+                &self,
+                _: muster_rpc::Context,
+                req: Req,
+                _: muster_rpc::EventSink,
+            ) -> muster_rpc::HandlerFuture<'_> {
+                Box::pin(async move {
+                    let Req::AgentSendStatus(request) = req else {
+                        panic!("only read-only status is allowed")
+                    };
+                    assert_eq!(request, self.expected);
+                    let n = self.queries.fetch_add(1, Ordering::SeqCst);
+                    Resp::OpResult(v1::OpResult {
+                        status: if n == 0 {
+                            Status::Unknown
+                        } else {
+                            Status::Applied
+                        } as i32,
+                        result_id: request.session,
+                        ..Default::default()
+                    })
+                })
+            }
+        }
+        let request = v1::AgentSendRequest {
+            session: "example-session".into(),
+            op_id: "example-operation".into(),
+            text: "example message".into(),
+            release_unconfirmed: "previous".into(),
+            ..Default::default()
+        };
+        let server = Arc::new(Server {
+            expected: request.clone(),
+            queries: 0.into(),
+        });
+        let (a, b) = tokio::io::duplex(8192);
+        let client = Client::new(a);
+        let task = tokio::spawn(muster_rpc::serve(
+            b,
+            muster_rpc::Principal::Local,
+            server.clone(),
+        ));
+        let end = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        let response = |status: Status| {
+            Resp::OpResult(v1::OpResult {
+                status: status as i32,
+                ..Default::default()
+            })
+        };
+        for status in [Status::Rejected, Status::Applied, Status::Duplicate] {
+            let reply = follow_send(&client, &request, response(status), end).await;
+            assert!(matches!(reply, Resp::OpResult(r) if r.status == status as i32));
+        }
+        assert_eq!(server.queries.load(Ordering::SeqCst), 0);
+        let timed_out = send_response(Err(muster_rpc::Error::Remote {
+            code: v1::error::Code::Timeout,
+            message: "reply lost".into(),
+            text: None,
+        }))
+        .unwrap();
+        let reply = follow_send(&client, &request, timed_out, end).await;
+        assert!(
+            matches!(reply, Resp::OpResult(r) if r.status == Status::Applied as i32 && r.result_id == request.session)
+        );
+        assert_eq!(server.queries.load(Ordering::SeqCst), 2);
+        task.abort();
+    }
+
     #[test]
     fn agent_and_terminal_accept_one_literal_input_source() {
         let payload = "  中文 '\" $(value) \x60code\x60 \\n\r\n\t\\path\\\n";

@@ -374,10 +374,10 @@ impl AgentService {
     }
 
     /// Clone before OS calls: never hold the catalog mutex across Accessibility IPC.
-    pub fn native_surface_ready(&self, id: &str) -> Result<bool, Error> {
+    pub async fn native_surface_ready(&self, id: &str) -> Result<bool, Error> {
         let controller = self.inner.lock().unwrap().controllers.get(id).cloned();
         match controller {
-            Some(c) if c.kind() == ControllerKind::NativeApp => c.native_surface_ready(),
+            Some(c) if c.kind() == ControllerKind::NativeApp => c.native_surface_ready().await,
             _ => Ok(false),
         }
     }

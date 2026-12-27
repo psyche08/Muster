@@ -1,4 +1,4 @@
-//! Settings › Integrations › AX agent (archived ADR 0534 D5): the LLM endpoint the
+//! Settings › Agent › AX Agent (archived ADR 0534 D5): the LLM endpoint the
 //! AX agent addon reaches through musterd's loopback gateway, and the apps
 //! it may drive. The settings live with this Mac's musterd, as the voice
 //! input settings do (ADR 0010): the API key goes out once in SAVE and never
@@ -168,6 +168,7 @@ mod tests {
             gateway: "catboss".into(),
             if_unset: true,
             allowlist_enabled: Some(true),
+            recovery_images: Some(true),
         }
     }
 
@@ -445,13 +446,13 @@ mod tests {
         }
     }
 
-    fn open_integrations(state: &mut State, ctx: &Ctx) {
+    fn open_ax_agent(state: &mut State, ctx: &Ctx) {
         crate::update::intent(
             state,
             ctx,
             app::Intent {
                 it: Some(It::OpenSettings(app::OpenSettings {
-                    section: app::SettingsSection::Integrations as i32,
+                    section: app::SettingsSection::AxAgent as i32,
                 })),
             },
         );
@@ -467,7 +468,7 @@ mod tests {
 
         let mut state = fixtures::desktop();
         state.screen = Screen::Agents;
-        open_integrations(&mut state, &ctx);
+        open_ax_agent(&mut state, &ctx);
         assert_eq!(state.screen, Screen::Settings);
         assert!(state.ax_agent.busy, "a GET is outstanding");
         assert!(crate::render::view_model(&state).ax_agent.unwrap().busy);
@@ -482,7 +483,7 @@ mod tests {
 
         let mut phone = State::new(true, Some("phone".into()));
         phone.screen = Screen::Agents;
-        open_integrations(&mut phone, &ctx);
+        open_ax_agent(&mut phone, &ctx);
         assert_eq!(phone.screen, Screen::Settings);
         assert!(!phone.ax_agent.busy);
     }

@@ -84,7 +84,7 @@ pub(crate) async fn native_apps(
                         daemon.clone(),
                         profile.provider(),
                         &session,
-                        true,
+                        muster_agent::ax_recovery::Purpose::Background,
                     );
                     match run
                         .scope(NativeAppController::attach(
@@ -913,14 +913,16 @@ pub async fn ensure_native(
     let visible = {
         let agent = agent.clone();
         let session = session.to_owned();
-        muster_agent::control_guard::spawn_blocking(move || agent.native_surface_ready(&session))
-            .await
-            .map_err(|e| {
-                crate::Error::Unavailable(muster_agent::display!(
-                    daemon_errors::AX_PREPARATION_FAILED,
-                    e = e
-                ))
-            })??
+        muster_agent::control_guard::spawn_blocking_async(async move {
+            agent.native_surface_ready(&session).await
+        })
+        .await
+        .map_err(|e| {
+            crate::Error::Unavailable(muster_agent::display!(
+                daemon_errors::AX_PREPARATION_FAILED,
+                e = e
+            ))
+        })??
     };
     #[cfg(target_os = "macos")]
     if visible {

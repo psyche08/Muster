@@ -191,8 +191,9 @@ to the original page the operation rechecks input, ownership and window
 before collapsing its borrowed sidebar. Unknown layouts are left alone.
 
 **Window and sidebar recovery.** A session selection with no usable frame
-can request one Frame turn before navigation. For a missing or unreadable
+can request a Frame read before navigation. For a missing or unreadable
 window, refresh immediately and up to six more times at 150 ms intervals.
+An explicit send can request a second turn and up to six further reads.
 Check ownership, process lifetime, input and the live grant throughout.
 No activation, window change or submission retry is allowed. During a
 Regions rescan in one Codex window, a complete single sidebar can repeat
@@ -412,6 +413,9 @@ are [ADR 0005](adr/0005-desktop-writers.md).
 
 **Claude.** A permission card is a group whose name starts with a profile
 prefix (`Permission request:`, or `Claude wants to use ` for computer use).
+For an unnamed command panel, match the exact command question and
+the smallest container with unique Deny and Allow controls. Show the
+request and scope verbatim. Do not infer menu options in this layout.
 Rust picks the card's exact enabled buttons, projects its request text, and
 binds the interaction id to the content and the elements. The card is read
 again before an answer. A named permission card takes priority over a
@@ -539,20 +543,48 @@ keeps profile strings and replaces other text, and are kept as fixtures in
 
 ## Native AX agent recovery
 
-A native Codex or Claude operation may ask the configured AX agent for
-one recovery tool. The native controller re-reads the target and enforces
-its original guards. The model cannot supply text, answers, coordinates
-or a different session. After possible delivery only evidence is checked.
-A diagnostic records the stage, decision and outcome without window content.
-Background observation is read-only and rate limited.
+When direct AX cannot resolve a native Codex or Claude send, the built-in
+AX agent selects a read strategy for the failed step. Existing and new
+conversations have up to two recovery turns per stage, eight in total
+before submission and one separate receipt check. Worker threads share
+these limits. A navigation that may have run permits only destination
+verification. A possible message submission permits only checking its
+original receipt. The controller checks the grant, input generation,
+process, window and session or creation binding throughout. The model
+cannot supply text, answers, coordinates or a different session.
+
+A stalled echo or Send control requests help after 900 ms. An explicit
+send allows two seconds to settle after each admitted recovery, without
+repeating focus or typing. A Regions read can spend four seconds on
+draft preparation. AXValue must echo the draft. For a whitespace-only
+discrepancy the controller can instead verify the entire UTF-16 range
+against the draft, preserving interior whitespace and line breaks.
+
+The advisor waits up to 2 s per step, 2.5 s for a creation form or
+project and 500 ms for destination or receipt verification. Total model
+wait is capped at 5 s and leaves 2 s of a known console grant for the
+controller. A short covered receipt check adds no model wait. On timeout,
+exhausted budget or transient transport or server failure the local
+strategy reads Regions, Form or Verify as appropriate. Invalid replies,
+Stop and unavailable configuration end advice. Diagnostics record stage,
+attempt, budget and elapsed time without window content. Background
+observation is read-only and rate limited.
+
+**Settings → Agent → Include window image on AX errors** defaults off.
+With existing Screen Recording access, a foreground failure can send at most one
+JPEG of the signed provider window per operation to the configured AX gateway. This
+includes visible conversation content. Require one matching visible window,
+a complete AX read without secure fields or dialogs, stable input, and an
+unlocked, uncovered console. Skip the image on failed checks. The capture
+wait is at most 700 ms. The image is at most 1280 pixels on its longer
+edge and 512 KiB. Muster keeps no image file or image log.
+
 When Codex has no usable project or picker action, the creation
 advisor can request a new read of a uniquely identified collapsed
 Projects section. Muster verifies the same heading before expansion,
 selects only the registered project inside it and confirms restoration
-before writing. This consumes the same single recovery turn. For this
-heading and the registered project's Location inspection only, a
-four-second advisor timeout selects Form locally after the operation
-and delivery guards pass again. An advisor error or Stop ends recovery.
+before writing. The registered project's Location inspection must still
+verify the selected execution context, including after a local Form read.
 
 Creation uses the ledger operation until a session exists. A stalled form
 asks for recovery while the original console grant is live. The admitted

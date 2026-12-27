@@ -79,6 +79,13 @@ ordinary prompts before comparing a draft, writing or matching receipts.
 A lone carriage return and controls other than tabs and line feeds are
 rejected. Structured answers receive no line-ending conversion.
 
+When macOS Codex exposes an inline URL as a separate Accessibility run,
+its readback adds a line feed between a space and the HTTP or HTTPS URL.
+Only after Muster writes a plain draft does it accept this extra line
+feed during readiness and the final comparison before pressing Send.
+Existing drafts, structured answers and provider receipts retain their
+ordinary comparisons. No draft write or press is repeated.
+
 ## Delivery ledger and receipts
 
 - **Pending before dispatch.** The ledger row opens before preparation. A
@@ -98,7 +105,17 @@ rejected. Structured answers receive no line-ending conversion.
   ignored. Turn-end records, tool results and sidechains never confirm or
   disprove a send. Codex receipts follow each thread's paginated rollout.
 - **After relock.** A receipt that arrives after Locked Use relocked still
-  settles the send, read-only.
+  settles the send, read-only. After native cleanup, Claude sends poll the
+  existing guard and ledger every 500 ms for up to 30 seconds. Other native
+  sends keep their 18-second ledger wait. Neither path extends console use.
+- **Late acknowledgements.** The app journals the complete request before
+  sending. An unknown result remains pending across navigation. While in
+  the foreground the app checks the original request with `AgentSendStatus`
+  until settlement or loss of access. The CLI also checks an unknown or
+  remotely timed-out send for up to 30 more seconds. JSON RPC sends
+  default to 60 seconds total, including confirmation. An explicit
+  `--timeout` remains a hard limit. A pending result authorizes only a
+  status lookup with the same request body and operation ID.
 - **The unconfirmed latch.** An unconfirmed native write blocks every later
   write to the same session until a matching record settles it. The viewer
   offers three ways out: the person confirms delivery

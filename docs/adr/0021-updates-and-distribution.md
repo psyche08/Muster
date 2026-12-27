@@ -56,7 +56,10 @@ bullets that come from them cite those numbers.
   already installed validation build 344 and starts at 345. The release
   record merge for 26.12.25 build 360 and the following review add-on
   produced no app binaries. Count from the add-on merge at 360 so the
-  first fix integration takes 361.
+  first fix integration takes 361. Private Mac builds and the iOS OTA
+  on the release branch used numbers through 370. The stable 26.12.26
+  integration starts at 371. The combined 26.12.27 integration resumes
+  at 375 because private desktop validation consumed builds through 374.
   (was 0402, 0403, 0407, 0453)
 - Different sources may share a marketing version. Never reuse a build
   number or a published update package version for different source.
@@ -494,6 +497,15 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
   key without a PIN: the script refused that key, and with the check taken
   out OpenSSL accepted the signature. Open: the PIN dialog, turning the
   permission on through UAC, and an installed test version.
+
+- 2026-12-27. Preserve the Apple candidate and AX verification build
+  numbers when joining the two branches. Check that the integration and
+  the next first-parent build stamp as 375 and 376.
+
+- 2026-12-26. Reserve the builds used on the candidate branch through
+  iOS OTA build 370 so the stable integration cannot reuse them. Test the
+  preceding main build, the next stamp, the integrated build and its
+  successor in the shared version tests.
 
 - 2026-12-25. Use 26.12.26-fix.362 for private verification after the stable
   26.12.25 feed replaced 26.12.25-fix.361. Check milestone ordering, the

@@ -42,15 +42,16 @@ else `/Applications/Muster.app/Contents/Helpers/muster`.
 
 ## Setup
 
-To use a named gateway, open Settings → General → LLM API gateway,
+To use a named gateway, open Settings → Agent → API gateways,
 add a root and key, then choose the gateway and model for AX agent.
 Choose the x-api-key option for an Anthropic key, or leave it off for
 bearer authentication. This choice takes precedence for new sessions.
-Keep managing allowed apps in Integrations. Selecting Default restores
-the standalone endpoint below.
+Manage allowed apps in **Settings → Agent**. Select **Custom endpoint** and save the gateway settings to use the
+standalone endpoint below.
 
-In Muster on the Mac, open the Integrations page and its **AX agent**
-section:
+In Muster on the Mac, open **Settings → Agent**. The optional window
+image switch is for [native recovery](../../docs/AGENT_CONTROL_DESIGN.md#native-ax-agent-recovery)
+only. It does not provide a screenshot tool to this add-on.
 
 1. **Base URL**: the API root, `https://api.anthropic.com` by default, or
    any Anthropic-compatible endpoint (HTTPS, or HTTP to loopback). Enter
@@ -374,8 +375,9 @@ AX agent configured.
 
 ## Native recovery
 
-The macOS daemon uses the same AX agent gateway for a constrained recovery
-turn on native provider failures. It offers only tools specific to the
-failed stage. The standalone CLI's deny list still covers provider apps.
+The macOS daemon uses the same AX agent gateway for constrained recovery
+on native provider failures. A send or creation can request recovery at
+successive steps within [bounded waits](../../docs/adr/0030-native-ax-recovery.md).
+Only the tools for the failed stage are offered. The standalone CLI's deny list still covers provider apps.
 No installation of the Python CLI or change to its app list is needed for
 the built-in tools. See [ADR 0006](../../docs/adr/0006-accessibility-control.md).

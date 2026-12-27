@@ -98,9 +98,18 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
 
 ### 4. Discovery and its cost
 
-- **Incremental discovery.** The daemon scans fully at start, then updates
-  from file-watcher paths. While watcher coverage is healthy there is no
-  periodic full scan. One discovery runs at a time while live polling
+- **Startup list.** A host may reuse a bounded, private SQLite checkpoint
+  of recent independent Codex and Claude roots for display. The cache
+  belongs to the configured stores and contains labels and source hints.
+  Its entries stay outside the live session registry. Catalog-only watches
+  filter them through current provider grants and task ownership before
+  pagination. Other watches, history, and control require live discovery.
+  This lets the viewer see recent work without waiting for every transcript.
+- **Incremental discovery.** The daemon reads saved sources first, or
+  prioritizes the paginated store and recent files on a cache miss. It
+  reconciles the complete inventory in the background to cover changes
+  while stopped, then updates from file-watcher paths. Healthy watcher
+  coverage removes the need for periodic full scans. One discovery runs at a time while live polling
   continues, and file I/O runs on the blocking pool. (was 0142)
 - **Reused reads.**
   - Transcript heads are cached by modification time and size
@@ -134,10 +143,17 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   `AgentService::watched_catalog` keeps one shared build and rebuilds it
   only after a list change, a state change or a lag. Each client still
   projects it through its own visibility pass. (was 0514)
-- **Pacing.** A catalog watch sends at most one page every five seconds,
-  and only a changed page. A grant or ownership change skips the wait.
+- **Pacing.** After startup a catalog watch sends at most one page every
+  five seconds, and only a changed page. The transition to live discovery
+  and changes in grants or ownership skip the wait.
   (was 0168, 0514)
-- **Entering a session.** The client subscribes first and applies state
+- **First page.** A client may present a digest of the saved page on a
+  catalog watch. The host first applies current ownership, grants and paging.
+  Only equality with that entire projection admits a cache hit. A change
+  or an older client or server uses the ordinary full page.
+- **Entering a session.** A watch opened from a visible saved label can
+  wait up to two seconds for the live row before normal authorization.
+  The client subscribes first and applies state
   before history. A history snapshot has 15 s. One extra reconciliation on
   the same subscription covers a snapshot race. (was 0110, 0145)
 - **State on the right session.** Polling I/O runs outside the catalog lock.
@@ -195,6 +211,12 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   takes them from the open file: volume, file index, size, write and change
   time. It also stores each completed turn's work span for turn pages
   ([ADR 0010](0010-conversation-view.md)). (was 0153)
+- **Paginated Codex.** An opt-in first history request can receive a
+  bounded, display-only preview before the authoritative response. On
+  Unix a private SQLite checkpoint stores usage and turn summaries through
+  the last complete rollout line. Reuse requires a matching source prefix,
+  session, file path, reader binary and pricing revision. It shares the
+  projection budget. The original provider store remains authoritative.
 - **Client cache.** `view-cache-v1` keeps normalized records, not raw logs,
   scoped by network, source host and session. The recent cache of 200
   records is separate from older pages. Memory and disk are each bounded to
@@ -347,3 +369,10 @@ entry here: what changed, why, and how it was verified.
   rewritten within one clock tick could stay cached; and an edited file did
   not open when the session folder had a verbatim prefix. Verified with the
   `muster-agent` tests on Windows; the running Claude app was not read.
+
+- 2026-12-26. Prioritized recent roots and added a display-only checkpoint
+  so the first list no longer depends on the full inventory. Verified
+  restart, new and missing sources, title changes, current grants, task
+  ownership, and cold and warm startup against a local session library.
+
+- 2026-12-26. Added an optional catalog confirmation and an early Codex outline to reduce cold mobile waits. A source-checked usage index avoids recounting complete records across opens. Exercised changed catalog rows, a partial final record, same-length rewrites and a long thread replay.

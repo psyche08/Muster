@@ -26,11 +26,46 @@ A possible submission permits only receipt verification. Log the attempt
 and outcome without a path, draft, UI text or credentials.
 
 Before a session window binds, an empty or transiently unreadable frame
-may spend the operation's advisor turn on fresh window metadata. An
+can request fresh window metadata. An
 application object returned as its own window is no window. Recheck
 the process, console, input and operation across the wait. Never switch
 Spaces or activate the app. Stop for lost permission, a lock, dialogs
 or minimized windows. Keep the original binding once established.
+
+### Recovery during a native prompt
+
+For Codex and Claude sends and new conversations, consult the built-in
+AX agent at a failed read while the controller still owns the operation.
+A transient failure during recovery, or a later failure in the same
+operation, can request another read. Allow up to two turns per stage
+and eight before submission, plus a separate receipt check. Other
+operations keep the single turn and background rate limits. The external
+AX add-on still cannot drive provider apps.
+
+Share five seconds of model wait across the operation. Reserve at least
+the last two seconds of a known console grant for controller work.
+The model can only select a read offered for this stage. On timeout,
+exhausted wait budget or a transient transport or upstream server failure,
+use the stage's local read after rechecking admission. A refusal, invalid
+reply or unavailable configuration ends advice. Keep each turn serialized
+across blocking workers and log the stage, attempt and timing.
+
+A dispatched navigation permits observation of the destination only.
+A failed focus, clear or draft write may have taken effect. Require
+positive evidence before continuing and never replay the failed edit.
+When AXValue differs only in whitespace, a complete AXStringForRange
+read can establish the exact echo. Whitespace equivalence alone cannot.
+A possible submit permits only checking the existing receipt.
+
+Only after local opt-in may a foreground Codex or Claude failure attach
+one in-memory JPEG to that advisory request. Require existing screen
+capture permission, a live uncovered console, a stable signed foreground
+process and a unique visible window matching the inspected title. Skip
+incomplete AX snapshots, secure fields and dialogs. Bound capture time,
+edge length and bytes. Never request a display image or persist frames.
+Treat all visible content as untrusted evidence. Allow a single capture attempt across the entire operation, including
+later stages and timeouts. All further requests use text metadata. The
+same tool parser, admission checks and time budgets apply.
 
 ## Alternatives and consequences
 
@@ -56,26 +91,39 @@ press that disclosure once, use one exact registered project action
 inside the section and restore the disclosure before any draft. The
 advisor cannot choose a project, press Send or restart the operation.
 
-The same creation turn can inspect a compact form whose old project
+The same creation operation can inspect a compact form whose old project
 selectors retain a local selection (ADR 0007). Open only its Location
 control and read the selected row from its own list. Close the same
 dialog without pressing any option. No recovery is allowed after a new
 input, a conflicting location, or a change of route.
 
-On the registered Codex project route only, if the four-second advisor
-deadline expires during the disclosure or Location inspection, use Form
-for that same turn. Recheck the live operation, console, input and
-pre-submission state. The controller still has to prove the entire
-project binding. A returned refusal, error or invalid tool stops recovery.
-Record the timeout separately from a model-selected tool.
+A local Form read after an advisor timeout still requires proof of the
+entire registered project binding. Record local decisions separately
+from model selections.
 
 ## Verification
 
-Test task binding, cancellation, background isolation, one turn per
-operation and no replay. Check creation, session operations and gateway
-outcomes separately on a paired installation.
+Test task binding, cancellation, background isolation, consecutive
+failed reads, per-stage and total limits, alternate echo evidence and
+one dispatch. Check creation, session operations and gateway outcomes
+separately on a paired installation.
 
 ## Amendments
+
+- 2026-12-27. Keep one optional capture opportunity across all recovery
+  turns. Repeating capture after a timeout could expose more window
+  content. Test that another stage and a retry cannot acquire it.
+
+- 2026-12-27 — An earlier lookup exhausted recovery before a later
+  composer or Send failure. Bound advisor turns by stage and operation,
+  reserve receipt verification and continue only from verified controls.
+  Regression cases cover repeated lookup failures, stale input, deadlines,
+  ledger changes and the single navigation press. Installed delivery
+  still requires separate paired acceptance.
+
+- 2026-12-25. Allow an optional window image to diagnose a failed native
+  step. Verify provider and stage restrictions and the image envelope in
+  unit tests. Live capture requires opt-in and Screen Recording access.
 
 - 2026-12-23 — Repeated advisor timeouts prevented even reading the
   project list. Keep the same deadline and restrict the local Form

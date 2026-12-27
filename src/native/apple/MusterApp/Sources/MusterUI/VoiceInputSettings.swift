@@ -2,38 +2,130 @@
 import MusterCore
 import SwiftUI
 
-/// Rust offers the device recognizer on iOS and additional service
-/// presets on Mac. Host gateway credentials never reach this editor.
+/// Write-only credentials live only in this local form.
+struct VoiceDraft {
+    var preset = "custom"
+    var format = "openai"
+    var baseURL = ""
+    var model = ""
+    var language = ""
+    var apiKey = ""
+    var enabled = true
+    var loaded = false
+
+    mutating func choose(_ id: String, in status: Muster_V1_VoiceInputStatus) {
+        preset = id
+        guard let chosen = status.presets.first(where: { $0.id == id }) else { return }
+        format = chosen.apiFormat.isEmpty ? "openai" : chosen.apiFormat
+        if chosen.onDevice { baseURL = "" }
+        if chosen.onDevice || (!chosen.baseURL.isEmpty && chosen.baseURL != baseURL) { apiKey = "" }
+        if !chosen.baseURL.isEmpty { baseURL = chosen.baseURL }
+        if id != "custom" { model = chosen.model }
+        if format == "deepseek" { language = "" }
+    }
+
+    mutating func load(_ status: Muster_V1_VoiceInputStatus) {
+        guard !loaded, !status.presets.isEmpty else { return }
+        loaded = true
+        enabled = status.enabled
+        let saved = status.presets.first { $0.onDevice && $0.apiFormat == status.apiFormat }
+        guard saved != nil || status.keyStored || !status.baseURL.isEmpty else {
+            choose(status.presets.first?.id ?? "custom", in: status)
+            return
+        }
+        format = status.apiFormat.isEmpty ? "openai" : status.apiFormat
+        baseURL = status.baseURL
+        model = status.model
+        language = status.language
+        preset = saved?.id ?? status.presets.first {
+            !$0.onDevice && $0.id != "custom" && $0.apiFormat == format && $0.baseURL == baseURL
+        }?.id ?? "custom"
+    }
+
+    func changes(from status: Muster_V1_VoiceInputStatus, usingGateway: Bool) -> Muster_V1_VoiceInputRequest? {
+        guard loaded else { return nil }
+        var value = Muster_V1_VoiceInputRequest()
+        value.action = .save
+        value.enabled = enabled
+        // Editing a gateway must not replace the saved local service or send
+        // a key typed for a different, no longer selected preset.
+        value.apiFormat = usingGateway ? status.apiFormat : format
+        value.baseURL = usingGateway ? status.baseURL : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        value.model = usingGateway ? status.model : model.trimmingCharacters(in: .whitespacesAndNewlines)
+        value.language = usingGateway ? status.language : language.trimmingCharacters(in: .whitespacesAndNewlines)
+        value.apiKey = usingGateway ? "" : apiKey
+        guard value.enabled != status.enabled || value.apiFormat != status.apiFormat ||
+                value.baseURL != status.baseURL || value.model != status.model ||
+                value.language != status.language || !value.apiKey.isEmpty else { return nil }
+        return value
+    }
+}
+
 struct VoiceInputSettings: View {
     let core: MusterCore
     let status: Muster_V1_VoiceInputStatus
-    @State private var preset = "custom"
-    @State private var format = "openai"
-    @State private var baseURL = ""
-    @State private var model = ""
-    @State private var language = ""
-    @State private var apiKey = ""
-    @State private var enabled = true
-    @State private var loaded = false
+    @State private var draft = VoiceDraft()
+    var body: some View {
+        VoiceEditor(core: core, status: status, draft: $draft)
+    }
+}
+
+struct VoiceEditor: View {
+    let core: MusterCore
+    let status: Muster_V1_VoiceInputStatus
+    @Binding var draft: VoiceDraft
+    var config: Binding<Muster_V1_LlmConfig>?
+    private var usingGateway: Bool { !(config?.wrappedValue.asrGateway.isEmpty ?? true) }
+    private var current: Muster_V1_VoiceInputPreset? { status.presets.first { $0.id == draft.preset } }
+    private var onDevice: Bool { current?.onDevice == true }
+    private var urlPrompt: String {
+        guard let url = current?.baseURL, !url.isEmpty else { return "https://example.com/v1" } // i18n: example URL
+        return url
+    }
+
+    private enum Service: Hashable { case preset(String), gateway(String) }
+    private var service: Binding<Service> {
+        Binding(get: {
+            if let id = config?.wrappedValue.asrGateway, !id.isEmpty { return .gateway(id) }
+            return .preset(draft.preset)
+        }, set: { choice in
+            switch choice {
+            case .gateway(let id):
+                config?.wrappedValue.asrGateway = id
+            case .preset(let id):
+                config?.wrappedValue.asrGateway = ""
+                draft.choose(id, in: status)
+            }
+        })
+    }
 
     var body: some View {
         if status.supported {
             Section {
-                Picker("Service", selection: Binding(get: { preset }, set: { choose($0) })) {
-                    ForEach(status.presets, id: \.id) { Text($0.label).tag($0.id) }
+                Picker("Service", selection: service) {
+                    ForEach(status.presets, id: \.id) { Text($0.label).tag(Service.preset($0.id)) }
+                    if let config, !config.wrappedValue.gateways.isEmpty {
+                        Divider()
+                        ForEach(config.wrappedValue.gateways, id: \.id) { entry in
+                            Label(entry.name.isEmpty ? String(localized: "New gateway") : entry.name,
+                                  systemImage: "network").tag(Service.gateway(entry.id))
+                        }
+                    }
                 }
                 .accessibilityIdentifier("voice-preset")
-                if onDevice {
+                if usingGateway, let config {
+                    TextField("Model", text: config.asrModel)
+                } else if onDevice {
                     languageField(Text("Optional, e.g. zh or en; leave empty to follow the app language"))
                 } else {
-                    TextField("API URL", text: $baseURL, prompt: Text(urlPrompt))
+                    TextField("API URL", text: $draft.baseURL, prompt: Text(urlPrompt))
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never).keyboardType(.URL)
                         #endif
                         .accessibilityIdentifier("voice-base-url")
-                    if format == "openai" {
-                        TextField("Model", text: $model, prompt: Text("Speech-to-text model"))
+                    if draft.format == "openai" {
+                        TextField("Model", text: $draft.model, prompt: Text("Speech-to-text model"))
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
@@ -41,53 +133,72 @@ struct VoiceInputSettings: View {
                             .accessibilityIdentifier("voice-model")
                         languageField(Text("Optional, e.g. zh or en; leave empty to auto-detect"))
                     }
-                    SecureField("API Key", text: $apiKey,
+                    SecureField("API Key", text: $draft.apiKey,
                                 prompt: status.keyStored ? Text("Saved; leave empty to keep") : Text("Required"))
                         .accessibilityIdentifier("voice-api-key")
                 }
-                Toggle("Show microphone in the input field", isOn: $enabled)
+                Toggle("Show microphone in the input field", isOn: $draft.enabled)
                     .accessibilityIdentifier("voice-enabled")
-                HStack {
-                    Button("Save") { save() }.disabled(status.busy)
-                    if !onDevice {
-                        Button("Test connection") { core.voiceInput(.with { $0.action = .test }) }
-                            .disabled(status.busy || !status.keyStored || status.baseURL.isEmpty)
-                    }
-                    if status.keyStored {
-                        Button("Delete API Key", role: .destructive) {
-                            apiKey = ""
-                            // Only a service needs the key; the recognizer stays on.
-                            if !onDevice { enabled = false }
-                            core.voiceInput(.with { $0.action = .clearKey })
-                        }.disabled(status.busy)
-                    }
-                    if status.busy { ProgressView().controlSize(.small) }
-                }
+                controls
                 if !status.message.isEmpty {
-                    Text(status.message)
-                        .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(status.message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                         .accessibilityIdentifier("voice-message")
                 }
             } header: {
-                Text("Voice input")
+                Label("Voice input (ASR)", systemImage: "mic")
             } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("An ASR gateway selected in General overrides this service for recordings. Test connection checks this service only.")
-                    if let hint = current?.hint, !hint.isEmpty { Text(hint) }
-                    if onDevice {
-                        Text("Tap the microphone in the input field to record, up to 120 seconds; the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or what you said to logs.")
-                    } else {
-                        Text("Tap the microphone in the input field to record, up to 120 seconds. The recording is sent as 16 kHz mono WAV to the service above for transcription, and the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or the API Key to logs. The API Key is write-only: on Mac it's stored in musterd's own keychain item, and on iPhone and iPad in the Muster app's own keychain; it stays on this device. Test connection uses the saved settings.")
+                if usingGateway {
+                    Text("Recordings go to the selected gateway. Leave Model empty for DeepSeek.")
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let hint = current?.hint, !hint.isEmpty { Text(hint) }
+                        if onDevice {
+                            Text("Tap the microphone in the input field to record, up to 120 seconds; the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or what you said to logs.")
+                        } else {
+                            Text("Tap the microphone in the input field to record, up to 120 seconds. The recording is sent as 16 kHz mono WAV to the service above for transcription, and the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or the API Key to logs. The API Key is write-only: on Mac it's stored in musterd's own keychain item, and on iPhone and iPad in the Muster app's own keychain; it stays on this device. Test connection uses the saved settings.")
+                        }
                     }
                 }
             }
-            .onAppear { load() }
-            .onChange(of: status) { _, _ in load() }
+            .onAppear { draft.load(status) }
+            .onChange(of: status) { _, next in draft.load(next) }
         }
     }
 
+    @ViewBuilder private var controls: some View {
+        if config == nil || status.busy || (!usingGateway && (!onDevice || status.keyStored)) {
+            buttons
+        }
+    }
+
+    private var buttons: some View {
+        HStack {
+            if config == nil {
+                Button("Save") {
+                    if let request = draft.changes(from: status, usingGateway: false) {
+                        core.voiceInput(request)
+                        draft.apiKey = ""
+                    }
+                }.disabled(status.busy || draft.changes(from: status, usingGateway: false) == nil)
+            }
+            if !usingGateway && !onDevice {
+                Button("Test connection") { core.voiceInput(.with { $0.action = .test }) }
+                    .disabled(status.busy || !status.keyStored || status.baseURL.isEmpty ||
+                              draft.changes(from: status, usingGateway: false) != nil)
+            }
+            if !usingGateway && status.keyStored {
+                Button("Delete API Key", role: .destructive) {
+                    draft.apiKey = ""
+                    if !onDevice { draft.enabled = false }
+                    core.voiceInput(.with { $0.action = .clearKey })
+                }.disabled(status.busy)
+            }
+            if status.busy { ProgressView().controlSize(.small) }
+        }.buttonStyle(.borderless)
+    }
+
     private func languageField(_ prompt: Text) -> some View {
-        TextField("Language", text: $language, prompt: prompt)
+        TextField("Language", text: $draft.language, prompt: prompt)
             .autocorrectionDisabled()
             #if os(iOS)
             .textInputAutocapitalization(.never)
@@ -95,71 +206,38 @@ struct VoiceInputSettings: View {
             .accessibilityIdentifier("voice-language")
     }
 
-    private var current: Muster_V1_VoiceInputPreset? { status.presets.first { $0.id == preset } }
-    /// The chosen preset is this device's own recognizer, as Rust marks it.
-    private var onDevice: Bool { current?.onDevice == true }
-    private var urlPrompt: String {
-        guard let url = current?.baseURL, !url.isEmpty else { return "https://example.com/v1" } // i18n: example URL
-        return url
-    }
-
-    /// A preset fills the fields; Custom keeps what is typed.
-    private func choose(_ id: String) {
-        preset = id
-        guard let chosen = status.presets.first(where: { $0.id == id }) else { return }
-        format = chosen.apiFormat.isEmpty ? "openai" : chosen.apiFormat
-        if !chosen.baseURL.isEmpty { baseURL = chosen.baseURL }
-        if id != "custom" { model = chosen.model }
-        if format == "deepseek" { language = "" }
-    }
-
-    private func load() {
-        guard !loaded, !status.presets.isEmpty else { return }
-        loaded = true
-        let saved = status.presets.first { $0.onDevice && $0.apiFormat == status.apiFormat }
-        guard saved != nil || status.keyStored || !status.baseURL.isEmpty else {
-            choose(status.presets.first?.id ?? "custom")
-            return
-        }
-        format = status.apiFormat.isEmpty ? "openai" : status.apiFormat
-        baseURL = status.baseURL
-        model = status.model
-        language = status.language
-        enabled = status.enabled
-        preset = saved?.id ?? status.presets.first {
-            !$0.onDevice && $0.id != "custom" && $0.apiFormat == format && $0.baseURL == baseURL
-        }?.id ?? "custom"
-    }
-
-    private func save() {
-        let key = apiKey
-        apiKey = ""
-        loaded = true
-        core.voiceInput(.with {
-            $0.action = .save
-            $0.enabled = enabled
-            $0.apiFormat = format
-            $0.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            $0.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
-            $0.language = language.trimmingCharacters(in: .whitespacesAndNewlines)
-            $0.apiKey = key
-        })
-    }
 }
 
 /// The composer's mic before voice input is set up (ADR 0020): the same
-/// settings as Settings › General, in a sheet that closes once Rust reports
+/// recognizer editor as Settings, in a sheet that closes once Rust reports
 /// the microphone available.
 struct VoiceSetupSheet: View {
     let core: MusterCore
     let status: Muster_V1_VoiceInputStatus
     let ready: Bool
+    let gatewayASR: Bool
     let done: () -> Void
 
     var body: some View {
         NavigationStack {
             Form {
-                VoiceInputSettings(core: core, status: status)
+                if gatewayASR {
+                    Section {
+                        Button("Enable microphone") {
+                            var draft = VoiceDraft()
+                            draft.load(status)
+                            draft.enabled = true
+                            if let edit = draft.changes(from: status, usingGateway: true) {
+                                core.voiceInput(edit)
+                            }
+                        }.disabled(status.busy || status.presets.isEmpty)
+                        if !status.message.isEmpty { Text(status.message) }
+                    } footer: {
+                        Text("This conversation uses the host’s ASR gateway. Manage it in Settings → Agent on the host.")
+                    }
+                } else {
+                    VoiceInputSettings(core: core, status: status)
+                }
             }
             .groupedForm()
             .navigationTitle("Voice input")

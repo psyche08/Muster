@@ -23,11 +23,18 @@ impl AgentService {
         mut watcher: Option<notify::RecommendedWatcher>,
         mut complete: bool,
     ) {
-        let mut scan = Some(Box::pin(self.refresh_sources(discovery::Changes::full())));
+        // Revalidate the visible roots first. The following complete inventory
+        // also consumes any startup file notifications, including deletes.
+        let first = self.first_scan().await;
+        let mut dirty = if first.full {
+            discovery::Changes::default()
+        } else {
+            discovery::Changes::full()
+        };
+        let mut scan = Some(Box::pin(self.refresh_sources(first)));
         let mut last_scan = Instant::now();
         let mut last_watch = last_scan;
         let mut failed_watches = 0u32;
-        let mut dirty = discovery::Changes::default();
         let mut followup: Option<(Instant, discovery::Changes)> = None;
         loop {
             let mut wait = self.config.poll;

@@ -3,6 +3,7 @@
 #if canImport(SwiftUI)
 import MusterCore
 import XCTest
+import SwiftUI
 @testable import MusterUI
 
 final class SettingsNavigationTests: XCTestCase {
@@ -13,22 +14,84 @@ final class SettingsNavigationTests: XCTestCase {
     func testSharedMacsAndDisplaysSitAfterThisDeviceAndBeforeIntegrations() {
         let order = SettingsCategory.allCases
         XCTAssertEqual(order, [
-            .general, .llmApi, .members, .sharing, .network, .device,
+            .general, .appearance, .agent, .members, .sharing, .device,
             .sharedMacs, .displays, .integrations, .fileProtection,
         ])
     }
 
-    func testGatewayPageIsSeparateFromGeneralOnlyWithDesktopSupport() {
+    @MainActor
+    func testGatewayEditorSurvivesReorderRemovalAndReload() {
+        var draft = Muster_V1_LlmConfig()
+        draft.gateways = ["first", "second"].map { id in .with { $0.id = id; $0.name = id } }
+        let config = Binding(get: { draft }, set: { draft = $0 })
+        let field = GatewaySettings.field(config, "second", \.name)
+        draft.gateways.removeFirst()
+        XCTAssertEqual(field.wrappedValue, "second")
+        field.wrappedValue = "renamed"
+        XCTAssertEqual(draft.gateways.first?.name, "renamed")
+        draft = .init()
+        XCTAssertEqual(field.wrappedValue, "")
+        draft.gateways = [.with { $0.id = "replacement"; $0.name = "new" }]
+        field.wrappedValue = "stale edit"
+        XCTAssertEqual(draft.gateways.first?.name, "new")
+    }
+
+    func testVoiceEditorDoesNotForwardPresetFieldsToAGateway() {
+        var saved = Muster_V1_VoiceInputStatus()
+        saved.enabled = true
+        saved.apiFormat = "apple"
+        saved.language = "zh"
+        saved.presets = [.with { $0.id = "apple"; $0.apiFormat = "apple"; $0.onDevice = true }]
+        var draft = VoiceDraft()
+        draft.load(saved)
+        XCTAssertNil(draft.changes(from: saved, usingGateway: false))
+        draft.apiKey = "unsaved"
+        draft.baseURL = "https://example.com"
+        draft.model = "different"
+        XCTAssertNil(draft.changes(from: saved, usingGateway: true))
+        draft.enabled = false
+        let edit = draft.changes(from: saved, usingGateway: true)
+        XCTAssertEqual(edit?.apiKey, "")
+        XCTAssertEqual(edit?.baseURL, "")
+        XCTAssertEqual(edit?.language, "zh")
+        XCTAssertEqual(edit?.enabled, false)
+    }
+
+    @MainActor
+    func testAllFourServiceSelectionsProtectTheirGatewayFromRemoval() {
+        for field in [\Muster_V1_LlmConfig.axGateway, \.translationGateway, \.asrGateway, \.ttsGateway] {
+            var config = Muster_V1_LlmConfig()
+            config[keyPath: field] = "used"
+            XCTAssertTrue(GatewaySettings.inUse("used", in: config))
+            XCTAssertFalse(GatewaySettings.inUse("unused", in: config))
+        }
+    }
+
+    @MainActor
+    func testSystemReaderQueuesBothLanguagesWithoutPlayback() throws {
+        let speech = Muster_App_DeviceSpeech.with { request in
+            request.runs = [.with { $0.locale = "zh-CN"; $0.text = "就绪" },
+                            .with { $0.locale = "en-US"; $0.text = "Ready" }]
+        }
+        XCTAssertNil(MusterModel.utterances(.init()))
+        let runs = try XCTUnwrap(MusterModel.utterances(speech))
+        XCTAssertEqual(runs.map(\.speechString), ["就绪", "Ready"])
+        XCTAssertEqual(runs.map { $0.voice?.language }, ["zh-CN", "en-US"])
+    }
+
+    func testGatewayAndAXLinksOpenTheSameAgentPage() {
         var vm = ViewModel()
-        XCTAssertFalse(SettingsCategory.visible(vm).contains(.llmApi))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.agent))
         vm.gateway.supported = true
         let visible = SettingsCategory.visible(vm)
-        XCTAssertEqual(Array(visible.prefix(2)), [.general, .llmApi])
+        XCTAssertEqual(Array(visible.prefix(2)), [.general, .agent])
         var navigation = SettingsNavigation()
-        XCTAssertEqual(navigation.choose(.llmApi), .llmApi)
+        XCTAssertEqual(navigation.choose(.agent), .llmApi)
         navigation.apply(target(.llmApi, 1))
-        XCTAssertEqual(navigation.shown(in: visible), .llmApi)
-        XCTAssertEqual(navigation.pushed(in: visible), .llmApi)
+        XCTAssertFalse(navigation.apply(target(.axAgent, 2)))
+        XCTAssertEqual(navigation.appliedID, 2)
+        XCTAssertEqual(navigation.shown(in: visible), .agent)
+        XCTAssertEqual(navigation.pushed(in: visible), .agent)
         XCTAssertEqual(navigation.choose(nil), .unspecified)
         XCTAssertNil(navigation.pushed(in: visible))
     }
@@ -55,6 +118,10 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(SettingsCategory.visible(vm).contains(.sharedMacs))
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.displays))
 
+        vm.workDisplay = .init()
+        XCTAssertTrue(SettingsCategory.visible(vm).contains(.appearance))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.displays))
+        vm.clearWorkDisplay()
         vm.monitors = Muster_App_MonitorsView.with { $0.supported = true }
         let visible = SettingsCategory.visible(vm)
         XCTAssertTrue(visible.contains(.displays))
@@ -64,9 +131,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertLessThan(visible.firstIndex(of: .displays)!, visible.firstIndex(of: .fileProtection) ?? visible.count)
     }
 
-    /// archived ADR 0534 D5: the AX agent alone is enough for Integrations on a Mac
-    /// desktop, never in an embedded (phone) core or on iOS.
-    func testIntegrationsShowsWhenOnlyTheAXAgentIsSupported() {
+    func testAgentVisibilityWithAXOnlyAndBothServices() {
         var vm = ViewModel()
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
         XCTAssertFalse(AxAgentSettings.shows(vm))
@@ -75,15 +140,60 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(vm.multica.supported)
         #if os(macOS)
         XCTAssertTrue(AxAgentSettings.shows(vm))
-        XCTAssertTrue(SettingsCategory.visible(vm).contains(.integrations))
+        XCTAssertTrue(SettingsCategory.visible(vm).contains(.agent))
+        vm.gateway.supported = true
+        XCTAssertEqual(SettingsCategory.visible(vm).filter { $0 == .agent }.count, 1)
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
         #else
         XCTAssertFalse(AxAgentSettings.shows(vm))
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
         #endif
 
         vm.embedded = true
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.agent))
         XCTAssertFalse(AxAgentSettings.shows(vm))
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
+    }
+
+    @MainActor
+    func testOnlyTheSelectedAXConnectionIsEditable() {
+        var ax = Muster_V1_AxAgentStatus()
+        var view = Muster_App_GatewayView()
+        var draft = Muster_V1_LlmConfig()
+        func custom() -> Bool { AxAgentSettings.showsEndpoint(status: ax, gateways: view, draft: draft) }
+        XCTAssertFalse(custom())
+        ax.supported = true
+        XCTAssertTrue(custom())
+        view.supported = true
+        XCTAssertFalse(custom())
+        view.config = .init()
+        XCTAssertFalse(AxAgentSettings.showsEndpoint(status: ax, gateways: view, draft: draft, loaded: false))
+        XCTAssertTrue(custom())
+        draft.axGateway = "selected"
+        XCTAssertFalse(custom())
+        view.config = draft
+        draft.axGateway = ""
+        XCTAssertTrue(custom())
+        XCTAssertEqual(view.config.axGateway, "selected")
+    }
+
+    func testGroupRenamingKeepsThePickerTagAndPreviewUsesTheExactDraft() throws {
+        var group = Muster_App_WorkDisplay.Group.with {
+            $0.id = .groupD
+            $0.defaultName = "Group D"
+        }
+        XCTAssertEqual(group.label, "Group D")
+        let id = group.id
+        group.name = "检查"
+        group.heading = "{if commands}{name} · {commands}{else}{types}{end}"
+        group.presentation = .expanded
+        XCTAssertEqual(group.label, "检查")
+        XCTAssertEqual(group.id, id)
+        let edit = Muster_App_SetWorkDisplay.with { $0.group = group; $0.preview = true }
+        let decoded = try Muster_App_SetWorkDisplay(serializedBytes: edit.serializedData())
+        XCTAssertEqual(decoded.group, group)
+        XCTAssertTrue(decoded.preview)
+        XCTAssertFalse(decoded.hasRows)
     }
 
     func testTargetAppliesOncePerID() {
@@ -94,9 +204,9 @@ final class SettingsNavigationTests: XCTestCase {
 
         // The person moves on locally; the same target pushed again (any
         // other ViewModel change) does not pull the page back.
-        _ = navigation.choose(.network)
+        _ = navigation.choose(.general)
         XCTAssertFalse(navigation.apply(target(.sharedMacs, 1)))
-        XCTAssertEqual(navigation.category, .network)
+        XCTAssertEqual(navigation.category, .general)
 
         // The same page asked again is a new request.
         XCTAssertTrue(navigation.apply(target(.sharedMacs, 2)))

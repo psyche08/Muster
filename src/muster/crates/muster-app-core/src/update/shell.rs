@@ -207,6 +207,11 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                 state.toast(muster_i18n::t!(voice::PLAY_FAILED), true);
             }
         }
+        EffectKind::Translation => {
+            if let Some(reply) = state.translation.device_requests.remove(&id) {
+                let _ = reply.send(result);
+            }
+        }
         EffectKind::Speech => super::voice::speech_result(state, id, result),
         EffectKind::InstallUpdate => super::app_update::install_opened(state, ctx, id, &result),
         EffectKind::Other => {}

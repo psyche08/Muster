@@ -14,15 +14,23 @@ use muster_proto::app::SettingsSection;
 
 /// Shows a Settings page: sets the one-shot `settings_section` and, unless
 /// Settings is already the screen, goes there. A page this core does not
-/// show (such as LLM API without gateway support) falls back to no choice,
+/// show (such as Agent on a phone) falls back to no choice,
 /// which shows General on macOS and the list on iOS.
 pub(super) fn open(state: &mut State, ctx: &Ctx, open: app::OpenSettings) {
     let section = match open.section() {
-        SettingsSection::LlmApi if !state.translation.view.supported => {
-            SettingsSection::Unspecified
+        // Keep the gateway section's wire value for Agent. Both old links
+        // open the same page, even if only one service has answered.
+        SettingsSection::LlmApi | SettingsSection::AxAgent => {
+            if !state.embedded && (state.translation.view.supported || state.ax_agent.supported) {
+                SettingsSection::LlmApi
+            } else {
+                SettingsSection::Unspecified
+            }
         }
-        SettingsSection::SharedMacs if !super::desk::shown(state) => SettingsSection::Unspecified,
         SettingsSection::Displays if !super::monitors::shown(state) => SettingsSection::Unspecified,
+        SettingsSection::SharedMacs if !super::desk::shown(state) => SettingsSection::Unspecified,
+        // Older launchers link to the former relay-only page.
+        SettingsSection::Network => SettingsSection::General,
         section => section,
     };
     let id = state

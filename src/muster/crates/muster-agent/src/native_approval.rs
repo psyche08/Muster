@@ -143,6 +143,27 @@ fn path(tree: &AxTree, mut index: usize) -> Option<Vec<usize>> {
     None
 }
 
+/// Some Claude versions name only the heading. Bind the smallest shared
+/// container with both decisions, never the entire web area. A heading in
+/// ordinary transcript prose is not a source of buttons or menu authority.
+fn command_group(tree: &AxTree, heading: usize, split: &str) -> Option<usize> {
+    let button = |titles: &[&str]| {
+        let index = unique(tree.nodes.iter().enumerate().filter_map(|(i, node)| {
+            (node.role == "AXButton" && titles.contains(&node.label())).then_some(i)
+        }))?;
+        path(tree, index)
+    };
+    let deny = button(&["Deny"])?;
+    let allow = button(&["Always allow", "Allow once", split])?;
+    path(tree, heading)?.into_iter().find(|&i| {
+        matches!(
+            tree.nodes[i].role.as_str(),
+            "AXGroup" | "AXDialog" | "AXUnknown"
+        ) && deny.contains(&i)
+            && allow.contains(&i)
+    })
+}
+
 pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
     if !tree.complete {
         return None;
@@ -175,13 +196,41 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
     if cards.len() > 1 {
         return None;
     }
-    let card = cards.first().copied();
+    let mut card = cards.first().copied();
+    let mut command_heading = None;
+    if card.is_none()
+        && let Some(menu) = &controls.approval_menu
+        && let Some(question) = menu.command_heading
+    {
+        let mut headings = tree.nodes.iter().enumerate().filter_map(|(i, node)| {
+            let heading = match node.role.as_str() {
+                "AXStaticText" => node.value == question || node.label() == question,
+                "AXDialog" | "AXGroup" | "AXUnknown" | "AXHeading" => node.label() == question,
+                _ => false,
+            };
+            heading.then_some(i)
+        });
+        if let Some(first) = headings.next() {
+            let group = command_group(tree, first, menu.primary)?;
+            for index in headings {
+                if !path(tree, index)?.contains(&group) {
+                    return None;
+                }
+            }
+            card = Some(group);
+            command_heading = Some(question);
+        }
+    }
     let options: Vec<_> = tree
         .nodes
         .iter()
         .enumerate()
         .filter_map(|(i, node)| {
-            if !node.enabled || !controls.approve.matches(node) {
+            if !node.enabled
+                || !controls.approve.matches(node)
+                || (command_heading.is_some()
+                    && !matches!(node.label(), "Deny" | "Always allow" | "Allow once"))
+            {
                 return None;
             }
             let ancestry = path(tree, i)?;
@@ -215,16 +264,31 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
             let Some(ancestry) = path(tree, i) else {
                 continue;
             };
-            if !ancestry.contains(&card) || ancestry.iter().any(|j| options.contains(j)) {
+            if !ancestry.contains(&card)
+                || ancestry.iter().any(|&j| {
+                    matches!(
+                        tree.nodes[j].role.as_str(),
+                        "AXButton" | "AXPopUpButton" | "AXMenuItem"
+                    )
+                })
+            {
                 continue;
             }
             let text = if node.value.is_empty() {
-                &node.title
+                node.label()
             } else {
                 &node.value
             };
             if !text.trim().is_empty() {
-                parts.push(text.as_str());
+                parts.push(text);
+            }
+        }
+        if let Some(question) = command_heading {
+            if parts.iter().all(|&text| text == question) {
+                return None;
+            }
+            if !parts.contains(&question) {
+                parts.insert(0, question);
             }
         }
         let text = parts.join("\n");
@@ -244,7 +308,9 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
         prompt,
         options,
         named: card.is_some(),
-        menu: card.and_then(|i| OnceMenu::detect(profile, tree, i)),
+        menu: card
+            .filter(|_| command_heading.is_none())
+            .and_then(|i| OnceMenu::detect(profile, tree, i)),
     })
 }
 
@@ -452,6 +518,44 @@ mod tests {
         tree.nodes[6].enabled = false;
         assert!(observe(&CLAUDE_APP, &tree).is_none());
     }
+    #[test]
+    fn unnamed_command_group_keeps_scope_and_only_its_visible_choices() {
+        let mut tree = fixture();
+        tree.nodes[1].title.clear();
+        tree.nodes[2].value = std::mem::take(&mut tree.nodes[2].title);
+        tree.nodes[4].title = "Session only: Bash(wc *)".into();
+        // A separate Yes button in the same wrapper is not a command decision.
+        tree.nodes[8].parent = Some(1);
+        tree.nodes[7].title = "Always allow".into();
+        for (role, title, parent) in [
+            ("AXButton", "Add note", 1),
+            ("AXStaticText", "Add note", 9),
+            ("AXPopUpButton", "More allow options", 1),
+        ] {
+            tree.nodes.push(AxNode {
+                role: role.into(),
+                title: title.into(),
+                parent: Some(parent),
+                enabled: true,
+                ..Default::default()
+            });
+        }
+        let card = observe(&CLAUDE_APP, &tree).unwrap();
+        assert!(card.named && card.menu.is_none());
+        assert_eq!(
+            card.prompt,
+            "Allow Claude to run this command?\nInspect example source files\nSession only: Bash(wc *)\nwc -l example.rs"
+        );
+        assert_eq!(card.options, vec![6, 7]);
+        tree.nodes[7].enabled = false;
+        assert_eq!(observe(&CLAUDE_APP, &tree).unwrap().options, vec![6]);
+        tree.nodes[7].parent = Some(0);
+        assert!(observe(&CLAUDE_APP, &tree).is_none());
+        tree.nodes[7].parent = Some(1);
+        tree.nodes.push(tree.nodes[6].clone());
+        assert!(observe(&CLAUDE_APP, &tree).is_none());
+    }
+
     #[test]
     fn changed_command_is_a_different_decision_even_with_identical_buttons() {
         let mut tree = fixture();

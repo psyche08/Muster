@@ -43,6 +43,10 @@ impl AgentService {
         let sides = side_chat::journal::Store::open(config.side_chat_db.as_deref())
             .map_err(|e| log::warn!("side chats unavailable: {e}"))
             .ok();
+        let startup = config
+            .history_cache
+            .as_ref()
+            .map(|_| super::startup::restore(&config).unwrap_or_default());
         let service = Arc::new(Self {
             runtime: tokio::runtime::Handle::current(),
             queue_reader: Mutex::new(queue::Reader::default()),
@@ -66,6 +70,7 @@ impl AgentService {
                 sections: Default::default(),
                 rpc: HashMap::new(),
                 catalog: HashMap::new(),
+                startup,
                 open: HashMap::new(),
                 controllers: HashMap::new(),
                 orca_owners: Default::default(),

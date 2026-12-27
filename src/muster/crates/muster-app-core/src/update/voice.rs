@@ -52,14 +52,21 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::VoiceInputReque
     }
     state.voice_input.busy = true;
     let client = ctx.backend.local().clone();
-    spawn(ctx, async move {
-        let result = match unary(&client, Req::VoiceInput(request)).await {
-            Ok(Resp::VoiceInput(status)) => Ok(status),
-            Ok(_) => Err(unexpected()),
-            Err(error) => Err(error),
-        };
-        Msg::VoiceInput(result)
-    });
+    spawn(
+        ctx,
+        async move { Msg::VoiceInput(call(&client, request).await) },
+    );
+}
+
+pub(super) async fn call(
+    client: &Client,
+    request: v1::VoiceInputRequest,
+) -> Result<v1::VoiceInputStatus, Error> {
+    match unary(client, Req::VoiceInput(request)).await {
+        Ok(Resp::VoiceInput(status)) => Ok(status),
+        Ok(_) => Err(unexpected()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Asks for the settings again when the runtime has not answered yet: a
@@ -96,11 +103,13 @@ fn format(state: &State) -> Option<Format> {
     Format::parse(&state.voice_input.api_format).ok()
 }
 
+pub(crate) fn gateway_asr(state: &State) -> bool {
+    super::translation::asr(state).is_some()
+}
+
 /// Whether the recording is recognized by this device's shell (ADR 0010).
 pub(crate) fn on_device(state: &State) -> bool {
-    super::translation::asr(state).is_none()
-        && rules::ON_DEVICE
-        && format(state).is_some_and(Format::on_device)
+    !gateway_asr(state) && rules::ON_DEVICE && format(state).is_some_and(Format::on_device)
 }
 
 /// Whether the owner has voice input on for a host that recognizes speech
@@ -114,7 +123,7 @@ fn on_for_host(state: &State) -> bool {
 
 /// Whether the open chat's composer offers the microphone.
 pub(crate) fn available(state: &State) -> bool {
-    if super::translation::asr(state).is_some() {
+    if gateway_asr(state) {
         return on_for_host(state);
     }
     let status = &state.voice_input;

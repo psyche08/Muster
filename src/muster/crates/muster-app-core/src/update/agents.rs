@@ -263,12 +263,14 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
             token.clone(),
         );
         let host = device.clone();
+        let key = cache_key(state, "agents", &device, "");
         spawn_catalog_watch(
             ctx,
             device,
             name,
             self_id,
             visible_sessions,
+            Some(key),
             token,
             MAIN_LIST,
             move |update| match update {
@@ -394,6 +396,7 @@ pub(super) fn spawn_catalog_watch<F>(
     name: String,
     self_id: String,
     visible_sessions: Vec<String>,
+    cache_key: Option<String>,
     token: CancellationToken,
     pace: Pace,
     deliver: F,
@@ -402,6 +405,8 @@ pub(super) fn spawn_catalog_watch<F>(
 {
     let backend = ctx.backend.clone();
     let tx = ctx.tx.clone();
+    let shell = ctx.shell.clone();
+    let cache = ctx.cache.clone();
     tokio::spawn(async move {
         let stamp = |mut page: v1::AgentSessionPage| {
             for session in &mut page.sessions {
@@ -417,16 +422,50 @@ pub(super) fn spawn_catalog_watch<F>(
         let mut retry = 1;
         loop {
             let mut active = None;
+            let started = std::time::Instant::now();
+            let report = |event: &str, rows: usize| {
+                if cache_key.is_some() {
+                    crate::session_diagnostics::emit(
+                        shell.as_ref(),
+                        serde_json::json!({
+                            "record_type":"catalog_load", "event":event, "elapsed_us":started.elapsed().as_micros() as u64,
+                            "target_ref":&crate::cache::Cache::key(&[&device])[..16], "rows":rows,
+                        }),
+                    );
+                }
+            };
             let attempt = async {
+                let cached = cache_key.clone().map(|key| {
+                    let cache = cache.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let page = cache.get::<v1::AgentSessionPage>(&key)?;
+                        let hash = muster_proto::history::catalog_digest(&page);
+                        Some((hash, page))
+                    })
+                });
                 let client = tokio::time::timeout(
                     Duration::from_secs(3),
                     backend.client_for(&device, &self_id),
                 )
                 .await
                 .map_err(|_| Error::Unavailable("catalog connection timed out".into()))??;
+                report("service_ready", 0);
+                // Never stall the live request on a slow disk.
+                let mut saved = match cached {
+                    Some(task) => tokio::time::timeout(Duration::from_millis(3), task)
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .flatten(),
+                    None => None,
+                };
                 active = Some(
                     client
                         .start(Req::AgentWatch(v1::AgentWatchRequest {
+                            catalog_digest: saved
+                                .as_ref()
+                                .map(|(hash, _)| hash.clone())
+                                .unwrap_or_default(),
                             diagnostic_id: String::new(),
                             session: String::new(),
                             catalog_only: true,
@@ -456,6 +495,20 @@ pub(super) fn spawn_catalog_watch<F>(
                         call.events.recv().await
                     };
                     let Some(event) = event else { break };
+                    if let v1::event::Ev::CatalogConfirmed(digest) = &event {
+                        let Some((expected, page)) = saved.take() else {
+                            return Err(unexpected());
+                        };
+                        if !first || digest != &expected {
+                            return Err(unexpected());
+                        }
+                        report("cache_confirmed", page.sessions.len());
+                        first = false;
+                        retry = 1;
+                        let _ =
+                            tx.send(loop_message(deliver(CatalogUpdate::Page(Ok(stamp(page))))));
+                        continue;
+                    }
                     if let v1::event::Ev::AgentEvent(v1::AgentEvent {
                         ev: Some(v1::agent_event::Ev::Unavailable(ref removed)),
                     }) = event
@@ -469,6 +522,10 @@ pub(super) fn spawn_catalog_watch<F>(
                         ev: Some(v1::agent_event::Ev::ListChanged(mut page)),
                     }) = event
                     {
+                        if first {
+                            report("page_received", page.sessions.len());
+                            saved = None;
+                        }
                         first = false;
                         retry = 1;
                         if page.groups.is_empty() {
@@ -522,6 +579,7 @@ pub(super) fn spawn_catalog_watch<F>(
             }
             let Some(result) = result else { break };
             if let Err(error) = result {
+                report("watch_failed", 0);
                 let refused = matches!(error, Error::Unauthorized(_));
                 let _ = tx.send(loop_message(deliver(CatalogUpdate::Page(Err(error)))));
                 if refused && pace.stop_on_refusal {
@@ -985,25 +1043,49 @@ fn watch_agent_traced(
                 );
                 // Drain the bounded watch while disk decoding and opening the
                 // second stream. A burst must not force a new subscription.
+                // Read the display cache in parallel with the history service
+                // handshake. Only a matching live State can admit this cache.
+                let seed = |page, preview| {
+                    if let Some(provider) = &admitted {
+                        let _ = tx.send(loop_message(Msg::ChatCache {
+                            preview,
+                            token: token.clone(),
+                            device: device.clone(),
+                            session: session_id.clone(),
+                            provider: provider.clone(),
+                            page,
+                        }));
+                    }
+                };
                 let prepare = async {
-                    let cached = if admitted.is_some() {
-                        cache
-                            .history(key.clone())
-                            .await
-                            .filter(|p| p.session == session_id)
-                    } else {
-                        None
+                    let local = async {
+                        let page = if admitted.is_some() {
+                            cache
+                                .history(key.clone())
+                                .await
+                                .filter(|p| p.session == session_id)
+                        } else {
+                            None
+                        };
+                        if let Some(page) = &page {
+                            trace.record(
+                                "cache_available",
+                                serde_json::json!({"messages":page.messages.len()}),
+                            );
+                            seed(page.clone(), false);
+                        }
+                        page
                     };
-                    let client = tokio::time::timeout(
+                    let connect = tokio::time::timeout(
                         Duration::from_secs(3),
                         backend.client_for_observed(
                             &device,
                             &self_id,
                             Some(trace.observer(format!("history-open-{attempt_index}"))),
                         ),
-                    )
-                    .await
-                    .map_err(|_| {
+                    );
+                    let (cached, client) = tokio::join!(local, connect);
+                    let client = client.map_err(|_| {
                         Error::Unavailable("session history connection timed out".into())
                     })?;
                     Ok::<_, Error>((client?, cached))
@@ -1019,15 +1101,6 @@ fn watch_agent_traced(
                         }
                     }
                 };
-                if let (Some(provider), Some(page)) = (&admitted, &cached) {
-                    let _ = tx.send(loop_message(Msg::ChatCache {
-                        token: token.clone(),
-                        device: device.clone(),
-                        session: session_id.clone(),
-                        provider: provider.clone(),
-                        page: page.clone(),
-                    }));
-                }
                 let mut catch_up = ChatCatchUp::new(cached.unwrap_or_default().messages);
                 trace.record(
                     "history_client_ready",
@@ -1035,19 +1108,40 @@ fn watch_agent_traced(
                 );
                 let mut page_index = 0u64;
                 let mut retried_overlap = false;
+                let mut previewed = false;
                 let has_more = loop {
                     phase = "history_response";
                     page_index += 1;
                     let mut request = catch_up.request(&session_id);
+                    request.allow_preview = page_index == 1 && admitted.is_some();
                     request.diagnostic_id = format!("{request_id}-b-{page_index:x}");
                     trace.record("history_requested",serde_json::json!({"attempt":attempt_index,"page":page_index,"tail":request.tail,"cached_messages":catch_up.messages.len()}));
                     let snapshot_client = history_client.clone().with_timing_observer(Some(
                         trace.observer(format!("history-{attempt_index}-{page_index}")),
                     ));
-                    let snapshot = tokio::time::timeout(
-                        Duration::from_secs(15),
-                        unary(&snapshot_client, Req::AgentMessages(request)),
-                    );
+                    let snapshot = tokio::time::timeout(Duration::from_secs(15), async {
+                        let allow_preview = request.allow_preview;
+                        let mut reply = snapshot_client.start(Req::AgentMessages(request)).await?;
+                        while let Some(event) = reply.events.recv().await {
+                            if allow_preview
+                                && !previewed
+                                && let v1::event::Ev::AgentHistoryPreview(page) = event
+                                && page.session == session_id
+                                && page.outline
+                                && !page.messages.is_empty()
+                            {
+                                trace.record(
+                                    "recent_page_received",
+                                    serde_json::json!({"messages":page.messages.len()}),
+                                );
+                                // A preview must never become part of the next
+                                // proof or satisfy the live history barrier.
+                                seed(page, true);
+                                previewed = true;
+                            }
+                        }
+                        Ok::<_, Error>(reply.finish().await?)
+                    });
                     tokio::pin!(snapshot);
                     let response = loop {
                         tokio::select! {
@@ -1097,7 +1191,9 @@ fn watch_agent_traced(
                     device: device.clone(),
                     session: session_id.clone(),
                     earlier: false,
-                    reset,
+                    // A bounded preview can begin partway through a turn.
+                    // Never keep its prefix in the reconciled history.
+                    reset: reset || previewed,
                     outline,
                     result: Ok((messages, has_more)),
                 }));
@@ -1852,6 +1948,7 @@ pub(super) fn msg_chat_cache(
     device: &str,
     session: &str,
     page: v1::AgentMessagePage,
+    preview: bool,
 ) {
     if token.is_cancelled() {
         return;
@@ -1859,12 +1956,33 @@ pub(super) fn msg_chat_cache(
     if let Some(chat) = &mut state.chat
         && chat.device == device
         && chat.session.id == session
-        && chat.messages.is_empty()
+        && (chat.messages.is_empty()
+            || (preview
+                && chat.loading
+                && !chat.history_browsing
+                && !chat.cache_dirty
+                && page.messages.last().is_some_and(|newest| {
+                    chat.messages.last().is_some_and(|older| {
+                        newest.ts_unix >= older.ts_unix
+                            && newest != older
+                            && older.kind != "turn_summary"
+                    })
+                })))
         && !chat
             .load_trace
             .as_ref()
             .is_some_and(|trace| trace.history_ready())
     {
+        if let Some(trace) = &chat.load_trace {
+            trace.record(
+                if preview {
+                    "recent_page_applied"
+                } else {
+                    "cache_applied"
+                },
+                serde_json::json!({"messages":page.messages.len()}),
+            );
+        }
         chat.messages = page.messages;
         chat.has_earlier = page.has_more;
         chat.outline = page.outline;
@@ -2067,6 +2185,7 @@ pub(super) fn remove_unavailable(state: &mut State, ctx: &Ctx, device: &str, ses
             true
         });
     }
+    translation::output::remove(state, device, sessions);
     retain(&mut state.agents.sessions, device, sessions);
     retain(&mut state.agents_search_sessions, device, sessions);
     state.agents_search_epoch = state.agents_search_epoch.wrapping_add(1);
@@ -2117,6 +2236,10 @@ pub(super) fn msg_agent_event(
     if let v1::agent_event::Ev::Unavailable(removed) = &event {
         remove_unavailable(state, ctx, &device, &removed.sessions);
         return;
+    }
+    // Capture the event before outline compaction can hide the prose.
+    if let v1::agent_event::Ev::Message(message) = &event {
+        translation::output::incoming(state, &device, &session, message);
     }
     let foreground = state.foreground;
     let Some(chat) = &mut state.chat else { return };

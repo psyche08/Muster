@@ -77,6 +77,7 @@ approval_scope = "main-conversation"
 composer_scope = "main-conversation"
 # Replace the entire composer value; require the exact echo before submitting.
 draft = "value"
+draft_link_breaks = true
 # An empty composer reports its placeholder as its value.
 placeholders = [
     "Do anything", "Ask anything", "Work with Codex",

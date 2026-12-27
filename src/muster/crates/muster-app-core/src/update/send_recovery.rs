@@ -598,6 +598,45 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn receipt_timeout_after_navigation_keeps_the_journal_without_a_failure_toast() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = fixture(dir.path()).await;
+        let original = request("late");
+        prepare(&mut state, &ctx, "mac", &original, "late:ui").unwrap();
+        state.chat = None;
+        operations::msg_op_done(
+            &mut state,
+            &ctx,
+            "send",
+            "mac".into(),
+            None,
+            Some(("session".into(), "late:ui".into())),
+            Ok(v1::OpResult {
+                status: v1::op_result::Status::Unknown as i32,
+                message: "still waiting for a receipt".into(),
+                ..Default::default()
+            }),
+        );
+        assert!(state.toasts.is_empty());
+        let journal = key(&state, "mac", "session");
+        let pending = load(&ctx, &journal).unwrap();
+        assert_eq!(pending.request.as_ref(), Some(&original));
+        recovered(
+            &mut state,
+            &ctx,
+            "mac".into(),
+            journal.clone(),
+            pending,
+            Ok(v1::OpResult {
+                status: v1::op_result::Status::Applied as i32,
+                ..Default::default()
+            }),
+        );
+        assert!(load(&ctx, &journal).is_none());
+        assert!(state.toasts.is_empty());
+    }
+
+    #[tokio::test]
     async fn desktop_preparation_rejection_keeps_draft_without_retry_notice() {
         let dir = tempfile::tempdir().unwrap();
         let (mut state, ctx) = fixture(dir.path()).await;

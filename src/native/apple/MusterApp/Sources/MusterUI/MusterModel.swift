@@ -48,15 +48,28 @@ public enum DesktopGate: Equatable {
 
 @MainActor
 public final class MusterModel: ObservableObject {
+    struct TranslationTask: Identifiable {
+        let id: UInt64
+        let request: Muster_App_DeviceTranslation
+    }
+    @Published private(set) var translations: [TranslationTask] = []
+
+    func finishTranslation(_ id: UInt64, result: Muster_App_DeviceTranslation?) {
+        guard let index = translations.firstIndex(where: { $0.id == id }) else { return }
+        translations.remove(at: index)
+        let data = try? result?.serializedData()
+        core?.answer(effect: id, ok: data != nil, data: data ?? Data())
+    }
+
     private var speechPlayer: AVAudioPlayer?
-    #if os(iOS)
     private lazy var reader: AVSpeechSynthesizer = {
         let reader = AVSpeechSynthesizer()
+        #if os(iOS)
         // The composer may have left the app's audio session in record mode.
         reader.usesApplicationAudioSession = false
+        #endif
         return reader
     }()
-    #endif
     private var appliedDiagnosticMarker = ""
     @Published public private(set) var vm = ViewModel()
     @Published public private(set) var started = false
@@ -413,14 +426,20 @@ public final class MusterModel: ObservableObject {
             copyToPasteboard(copy.text)
             core.answer(effect: id, ok: true)
         case .playSpeech(let data):
-            #if os(iOS)
             reader.stopSpeaking(at: .immediate)
-            #endif
             speechPlayer?.stop()
             speechPlayer = try? AVAudioPlayer(data: data)
             core.answer(effect: id, ok: speechPlayer?.play() == true)
+        case .cancelTranslation(let cancelled):
+            translations.removeAll { $0.id == cancelled }
+            core.answer(effect: id, ok: true)
+        case .translateOnDevice(let request):
+            if #available(iOS 18, macOS 15, *) {
+                translations.append(TranslationTask(id: id, request: request))
+            } else {
+                core.answer(effect: id, ok: false)
+            }
         case .speakOnDevice(let request):
-            #if os(iOS)
             guard let utterances = Self.utterances(request) else {
                 core.answer(effect: id, ok: false)
                 return
@@ -429,9 +448,6 @@ public final class MusterModel: ObservableObject {
             reader.stopSpeaking(at: .immediate)
             for utterance in utterances { reader.speak(utterance) }
             core.answer(effect: id, ok: true)
-            #else
-            core.answer(effect: id, ok: false)
-            #endif
         case .transcribeSpeech(let request):
             // The composer's recording, recognized on this device (ADR 0010);
             // Rust words whatever the facts say.
@@ -449,7 +465,6 @@ public final class MusterModel: ObservableObject {
     }
 }
 
-#if os(iOS)
 extension MusterModel {
     static func utterances(_ request: Muster_App_DeviceSpeech) -> [AVSpeechUtterance]? {
         guard !request.runs.isEmpty else { return nil }
@@ -463,7 +478,6 @@ extension MusterModel {
         return utterances
     }
 }
-#endif
 
 // MARK: - Platform pieces the effects use
 

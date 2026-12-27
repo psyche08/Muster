@@ -949,6 +949,7 @@ pub(super) fn start_action(
     muster_agent::control_guard::Delivery,
 ) {
     let delivery = muster_agent::control_guard::Delivery::default();
+    delivery.set_console_deadline(started + MAX_TTL);
     if matches!(&req, Req::AgentSend(r) if !r.op_id.is_empty() && muster_agent::desktop_chat::app_of(&r.session).is_none())
     {
         delivery.set_receipt_budget(Duration::from_millis(500));

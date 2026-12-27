@@ -72,18 +72,34 @@ fn settings_section_absent_until_open_settings() {
 }
 
 #[tokio::test]
-async fn llm_api_is_a_separate_page_only_when_gateways_are_supported() {
+async fn both_agent_links_open_one_desktop_page_with_either_service() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = fixtures::context(dir.path()).await;
     let mut state = fixtures::desktop();
-    state.translation.view.supported = false;
-    open_section(&mut state, &ctx, SettingsSection::LlmApi);
-    assert_eq!(target(&state), (SettingsSection::Unspecified, 1));
-    state.translation.view.supported = true;
-    open_section(&mut state, &ctx, SettingsSection::LlmApi);
-    assert_eq!(target(&state), (SettingsSection::LlmApi, 2));
-    open_section(&mut state, &ctx, SettingsSection::General);
-    assert_eq!(target(&state), (SettingsSection::General, 3));
+    state.screen = Screen::Settings;
+    let mut id = 0;
+    for (gateways, ax) in [(false, false), (true, false), (false, true), (true, true)] {
+        state.translation.view.supported = gateways;
+        state.ax_agent.supported = ax;
+        let expected = if gateways || ax {
+            SettingsSection::LlmApi
+        } else {
+            SettingsSection::Unspecified
+        };
+        for link in [SettingsSection::LlmApi, SettingsSection::AxAgent] {
+            open_section(&mut state, &ctx, link);
+            id += 1;
+            assert_eq!(target(&state), (expected, id));
+        }
+    }
+    let mut phone = State::new(true, Some("phone".into()));
+    phone.screen = Screen::Settings;
+    phone.translation.view.supported = true;
+    phone.ax_agent.supported = true;
+    open_section(&mut phone, &ctx, SettingsSection::AxAgent);
+    assert_eq!(target(&phone), (SettingsSection::Unspecified, 1));
+    open_section(&mut phone, &ctx, SettingsSection::LlmApi);
+    assert_eq!(target(&phone), (SettingsSection::Unspecified, 2));
 }
 
 /// Each OpenSettings is one request: the id grows even for the same page,
@@ -112,7 +128,7 @@ async fn open_settings_navigates_and_sets_one_shot_id() {
 
     // The sidebar sends OpenSettings too: Rust stays the source.
     open_section(&mut state, &ctx, SettingsSection::Network);
-    assert_eq!(target(&state), (SettingsSection::Network, 3));
+    assert_eq!(target(&state), (SettingsSection::General, 3));
     assert_eq!(state.screen, Screen::Settings);
     assert_eq!(state.stack, [Screen::Agents], "no screen is pushed again");
 
@@ -129,7 +145,7 @@ async fn open_settings_navigates_and_sets_one_shot_id() {
     );
     assert_eq!(state.screen, Screen::Agents);
     open_section(&mut state, &ctx, SettingsSection::Network);
-    assert_eq!(target(&state), (SettingsSection::Network, 4));
+    assert_eq!(target(&state), (SettingsSection::General, 4));
     assert_eq!(state.screen, Screen::Settings);
 }
 
@@ -138,7 +154,7 @@ async fn unsupported_section_falls_back_to_unspecified() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = fixtures::context(dir.path()).await;
 
-    // A phone has neither page.
+    // Appearance is independent of physical monitor support.
     let mut phone = State::new(true, Some("phone".into()));
     phone.screen = Screen::Agents;
     open_section(&mut phone, &ctx, SettingsSection::SharedMacs);
@@ -149,7 +165,9 @@ async fn unsupported_section_falls_back_to_unspecified() {
     assert_eq!(target(&phone), (SettingsSection::General, 3));
     assert_eq!(phone.screen, Screen::Settings);
 
-    // A Mac whose musterd controls no display has no Displays page.
+    open_section(&mut phone, &ctx, SettingsSection::Appearance);
+    assert_eq!(target(&phone), (SettingsSection::Appearance, 4));
+    // A Mac without monitor control has no Displays page.
     let mut state = fixtures::desktop();
     open_section(&mut state, &ctx, SettingsSection::Displays);
     assert_eq!(target(&state), (SettingsSection::Displays, 1));

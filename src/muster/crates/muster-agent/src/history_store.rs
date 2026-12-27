@@ -96,6 +96,66 @@ fn path(root: &Path, session: &str, source: &Path) -> PathBuf {
     root.join(format!("{}.sqlite", hex::encode(hash.finalize())))
 }
 
+fn private_db(root: &Path, session: &str, source: &Path) -> Option<Connection> {
+    private_file(&path(root, session, source))
+}
+
+pub(crate) fn private_file(file: &Path) -> Option<Connection> {
+    let root = file.parent()?;
+    let mut directory = std::fs::DirBuilder::new();
+    directory.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        directory.mode(0o700);
+    }
+    directory.create(root).ok()?;
+    // Pre-create privately rather than relying on the process umask.
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).write(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(file).ok()?;
+    let db = Connection::open(file).ok()?;
+    db.busy_timeout(std::time::Duration::from_secs(1)).ok()?;
+    Some(db)
+}
+
+// Independent namespace from normalized JSONL history. The caller verifies
+// the exact consumed prefix, including bytes of partially recorded turns.
+pub(crate) fn read_usage(root: &Path, session: &str, source: &Path) -> Option<Vec<u8>> {
+    let db = Connection::open_with_flags(
+        path(root, &format!("usage-v1:{session}"), source),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .ok()?;
+    db.query_row(
+        "SELECT body FROM usage WHERE id=1 AND length(body) <= 8388608",
+        [],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+pub(crate) fn write_usage(root: &Path, session: &str, source: &Path, body: &[u8]) -> Option<()> {
+    if body.len() > 8 << 20 {
+        return None;
+    }
+    let db = private_db(root, &format!("usage-v1:{session}"), source)?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS usage (id INTEGER PRIMARY KEY, body BLOB NOT NULL)",
+    )
+    .ok()?;
+    db.execute("INSERT OR REPLACE INTO usage VALUES(1, ?1)", [body])
+        .ok()?;
+    drop(db);
+    prune(root, 128 * 1024 * 1024);
+    Some(())
+}
+
 pub(crate) fn write(
     root: &Path,
     session: &str,
@@ -106,26 +166,7 @@ pub(crate) fn write(
     if stamp(source).as_deref() != Some(expected) {
         return None;
     }
-    let mut directory = std::fs::DirBuilder::new();
-    directory.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        directory.mode(0o700);
-    }
-    directory.create(root).ok()?;
-    let file = path(root, session, source);
-    // Pre-create privately rather than relying on the process umask.
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).write(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(&file).ok()?;
-    let mut db = Connection::open(&file).ok()?;
-    db.busy_timeout(std::time::Duration::from_secs(1)).ok()?;
+    let mut db = private_db(root, session, source)?;
     // The outline (ADR 0010) is stored beside the records, with the items
     // that start a turn marked for turn pages.
     db.execute_batch("CREATE TABLE IF NOT EXISTS metadata (version INTEGER, stamp TEXT); CREATE TABLE IF NOT EXISTS messages (position INTEGER PRIMARY KEY, id TEXT, body BLOB); CREATE INDEX IF NOT EXISTS message_ids ON messages(id,position); CREATE TABLE IF NOT EXISTS outline (position INTEGER PRIMARY KEY, id TEXT, body BLOB, turn INTEGER); CREATE INDEX IF NOT EXISTS outline_ids ON outline(id,position); CREATE INDEX IF NOT EXISTS outline_turns ON outline(turn,position);").ok()?;

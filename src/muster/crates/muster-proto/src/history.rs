@@ -3,6 +3,40 @@ use crate::{Message, v1};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 
+/// The viewer stamps the host name and ID on top-level rows and sections.
+/// All other bytes, including descendants and controls, must match exactly.
+pub fn catalog_digest(page: &v1::AgentSessionPage) -> Vec<u8> {
+    let mut page = page.clone();
+    for row in &mut page.sessions {
+        row.device_id.clear();
+        row.device_name.clear();
+    }
+    for section in &mut page.sections {
+        section.device_id.clear();
+        section.device_name.clear();
+    }
+    Sha256::digest(page.encode_to_vec()).to_vec()
+}
+
+#[test]
+fn catalog_proof_binds_the_whole_page_except_viewer_stamps() {
+    let mut page = v1::AgentSessionPage {
+        sessions: vec![v1::AgentSession {
+            id: "one".into(),
+            title: "task".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let digest = catalog_digest(&page);
+    page.sessions[0].device_name = "viewer label".into();
+    assert_eq!(catalog_digest(&page), digest);
+    page.sessions[0].title = "renamed".into();
+    assert_ne!(catalog_digest(&page), digest);
+    page.sessions.clear();
+    assert_ne!(catalog_digest(&page), digest);
+}
+
 /// Leave room in the transport frame for the response envelope and metadata.
 pub const PAGE_BYTES: usize = 2 * 1024 * 1024;
 

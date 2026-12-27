@@ -72,7 +72,7 @@ impl AgentService {
             let mut viewer: Box<dyn Viewer> = if let Some(reader) = rpc {
                 app_rpc::viewer(discovered, reader)
             } else if codex_history::is(&discovered) {
-                Box::new(codex_history::History::new(discovered))
+                Box::new(codex_history::History::new(discovered).with_cache(history_cache.clone()))
             } else if let Some(viewer) = discovered.provider.driver().viewer(&discovered) {
                 viewer
             } else if let Some((records, hooks)) = discovered.provider.jsonl() {
@@ -205,6 +205,48 @@ impl AgentService {
             content: bytes[offset..end].to_vec(),
             truncated: end < bytes.len(),
         })
+    }
+
+    /// Read-only first display for a cold, paginated Codex viewer. Recheck
+    /// the source after I/O. Only history_page installs a viewer or proves a cursor.
+    pub async fn history_preview(
+        &self,
+        request: &muster_proto::v1::AgentMessagesRequest,
+    ) -> Option<muster_proto::v1::AgentMessagePage> {
+        if !request.allow_preview
+            || request.turns == 0
+            || !request.before_id.is_empty()
+            || !request.work_id.is_empty()
+            || request.image.is_some()
+        {
+            return None;
+        }
+        let source = {
+            let inner = self.inner.lock().unwrap();
+            if inner.open.contains_key(&request.session) || inner.rpc.contains_key(&request.session)
+            {
+                return None;
+            }
+            inner
+                .catalog
+                .get(&request.session)
+                .filter(|s| codex_history::is(s))?
+                .clone()
+        };
+        let path = source.path.clone();
+        let turns = request.turns;
+        let root = self.config.attachment_root.clone();
+        let page = tokio::task::spawn_blocking(move || {
+            codex_history::preview(&source, turns, root.as_deref())
+        })
+        .await
+        .ok()??;
+        let inner = self.inner.lock().unwrap();
+        let current = inner.catalog.get(&request.session)?;
+        (current.path == path
+            && codex_history::is(current)
+            && !inner.rpc.contains_key(&request.session))
+        .then_some(page)
     }
 
     pub async fn history_page(

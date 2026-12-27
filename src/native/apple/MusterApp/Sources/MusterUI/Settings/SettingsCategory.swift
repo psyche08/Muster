@@ -7,10 +7,10 @@ import SwiftUI
 /// holds. `sharing` is "Access to this device".
 enum SettingsCategory: CaseIterable, Hashable {
     case general
-    case llmApi
+    case appearance
+    case agent
     case members
     case sharing
-    case network
     case device
     case sharedMacs
     case displays
@@ -21,10 +21,10 @@ enum SettingsCategory: CaseIterable, Hashable {
     var section: Muster_App_SettingsSection {
         switch self {
         case .general: .general
-        case .llmApi: .llmApi
+        case .appearance: .appearance
+        case .agent: .llmApi
         case .members: .members
         case .sharing: .access
-        case .network: .network
         case .device: .thisDevice
         case .sharedMacs: .sharedMacs
         case .displays: .displays
@@ -36,6 +36,8 @@ enum SettingsCategory: CaseIterable, Hashable {
     /// The category of a section; nil for no choice (UNSPECIFIED) and for a
     /// value this build does not know.
     init?(section: Muster_App_SettingsSection) {
+        // Older cores can still target the former AX page.
+        if section == .axAgent { self = .agent; return }
         guard let category = Self.allCases.first(where: { $0.section == section }) else { return nil }
         self = category
     }
@@ -43,10 +45,10 @@ enum SettingsCategory: CaseIterable, Hashable {
     var title: String {
         switch self {
         case .general: String(localized: "General")
-        case .llmApi: String(localized: "LLM API")
+        case .appearance: String(localized: "Appearance")
+        case .agent: String(localized: "Agent")
         case .members: String(localized: "Member permissions")
         case .sharing: String(localized: "Access to this device")
-        case .network: String(localized: "Network")
         case .device: String(localized: "This device")
         case .sharedMacs: String(localized: "Shared Macs")
         case .displays: String(localized: "Displays")
@@ -58,10 +60,10 @@ enum SettingsCategory: CaseIterable, Hashable {
     var icon: String {
         switch self {
         case .general: "gearshape.fill"
-        case .llmApi: "cpu.fill"
+        case .appearance: "paintpalette.fill"
+        case .agent: "cpu.fill"
         case .members: "person.2.fill"
         case .sharing: "lock.shield.fill"
-        case .network: "network"
         case .device: "desktopcomputer"
         case .sharedMacs: "keyboard"
         case .displays: "display.2"
@@ -73,10 +75,10 @@ enum SettingsCategory: CaseIterable, Hashable {
     var tint: Color {
         switch self {
         case .general: .gray
-        case .llmApi: .teal
+        case .appearance: .indigo
+        case .agent: .teal
         case .members: .blue
         case .sharing: .green
-        case .network: .indigo
         case .device: .orange
         case .sharedMacs: .teal
         case .displays: .cyan
@@ -85,21 +87,17 @@ enum SettingsCategory: CaseIterable, Hashable {
         }
     }
 
-    /// The categories this core shows, in sidebar order. Shared Macs and
-    /// Displays follow their views' `supported`, which only a macOS desktop
-    /// core sets (archived ADR 0436 §2.4). Integrations shows while any of its
-    /// sections does, the AX agent's on macOS only (archived ADR 0534 D5).
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
-            case .llmApi: vm.gateway.supported
+            case .agent: !vm.embedded && (vm.gateway.supported || AxAgentSettings.shows(vm))
             case .sharing: vm.localDeviceHasServices
             case .sharedMacs: vm.desk.supported
+            case .appearance: vm.hasWorkDisplay
             case .displays: vm.monitors.supported
-            case .integrations:
-                (vm.multica.supported && !vm.embedded) || AxAgentSettings.shows(vm)
+            case .integrations: vm.multica.supported && !vm.embedded
             case .fileProtection: FileProtectionSettings.shows(vm)
-            case .general, .members, .network, .device: true
+            case .general, .members, .device: true
             }
         }
     }

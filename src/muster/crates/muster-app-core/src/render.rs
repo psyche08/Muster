@@ -190,7 +190,12 @@ fn session_timeline(
         matches!(chat.session.mode.as_str(), "cli" | "orca"),
         &chat.work,
     );
-    crate::timeline::apply_display(&mut blocks, display, chat.visible_messages());
+    crate::timeline::apply_display(
+        &mut blocks,
+        display,
+        chat.visible_messages(),
+        &chat.session.provider,
+    );
     crate::timeline::activity_indicator(
         &mut blocks,
         &chat.session.state,
@@ -249,7 +254,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         settings_section: state.settings_section,
         report: crate::update::report::view(state),
         gateway: Some(state.translation.view.clone()),
-        work_display: Some(state.work_display),
+        translation_preferences: Some(state.translation.preferences),
+        work_display: Some(crate::merge_groups::project(&state.work_display)),
+        group_preview: state.group_preview.clone(),
         voice_input: Some(state.voice_input.clone()),
         selected_device_has_services: service_devices
             .iter()
@@ -463,7 +470,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 let mut timeline = session_timeline(
                     chat,
                     crate::update::admitted::open(state),
-                    state.work_display,
+                    state.work_display.clone(),
                 );
                 crate::update::translation::annotate(state, chat, &mut timeline);
                 crate::timeline::turn_progress(&mut timeline, &chat.session, &chat.messages);
@@ -565,6 +572,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 available: crate::update::voice::available(state) && disabled.is_empty(),
                 setup: crate::update::voice::needs_setup(state) && disabled.is_empty(),
                 on_device: crate::update::voice::on_device(state),
+                gateway_asr: crate::update::voice::gateway_asr(state),
                 ..chat.voice.clone()
             }),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
@@ -792,7 +800,7 @@ impl CatalogCache {
 pub(crate) struct Renderer {
     previous: Option<app::ViewModel>,
     catalog: CatalogCache,
-    content_key: Option<(u64, String, String, bool, app::WorkDisplay)>,
+    content_key: Option<(u64, String, String, bool, app::WorkDisplay, String)>,
     timeline: Vec<app::ChatBlock>,
     trace: Vec<app::TraceSpan>,
     /// The display locale the caches above were rendered in (ADR 0018).
@@ -819,7 +827,8 @@ impl Renderer {
                 c.session.state.clone(),
                 c.session.descendant_activity.clone(),
                 matches!(c.session.mode.as_str(), "cli" | "orca"),
-                state.work_display,
+                state.work_display.clone(),
+                c.session.provider.clone(),
             )
         });
         let mut comparison = vm.clone();
@@ -860,7 +869,7 @@ impl Renderer {
                 self.timeline = session_timeline(
                     chat,
                     crate::update::admitted::open(state),
-                    state.work_display,
+                    state.work_display.clone(),
                 );
                 self.trace = crate::trace::spans(chat.visible_messages(), &chat.session.state);
                 #[cfg(test)]
@@ -907,6 +916,80 @@ impl Renderer {
 mod tests {
     use super::*;
     use muster_proto::v1;
+
+    /// Opt-in bridge for the macOS layout replay. The caller supplies a private
+    /// directory containing only the selected session's AgentMessage array.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires a private transcript fixture"]
+    fn project_local_transcript_for_layout_replay() {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let dir = std::path::PathBuf::from(std::env::var_os("MUSTER_TRANSCRIPT_REPLAY").unwrap());
+        assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o077, 0);
+        let messages: Vec<v1::AgentMessage> =
+            serde_json::from_slice(&std::fs::read(dir.join("messages.json")).unwrap())
+                .expect("expected local AgentMessage array");
+        assert!(!messages.is_empty());
+        let provider = std::env::var("MUSTER_REPLAY_PROVIDER").unwrap();
+        assert!(matches!(
+            provider.as_str(),
+            "codex" | "claude" | "deepseek" | "codex-cli" | "claude-cli"
+        ));
+        let cli = provider.ends_with("-cli");
+        let chat = crate::state::Chat {
+            session: v1::AgentSession {
+                provider,
+                mode: if cli { "cli".into() } else { String::new() },
+                state: "running".into(),
+                ..Default::default()
+            },
+            history_browsing: true,
+            history_start: Some(messages[0].id.clone()),
+            messages,
+            ..Default::default()
+        };
+        assert_eq!(
+            chat.visible_messages().len(),
+            chat.messages.len(),
+            "supply one history window"
+        );
+        let mut display = crate::update::default_work_display();
+        if std::env::var_os("MUSTER_REPLAY_MERGE").is_some() {
+            use app::work_display::Merge;
+            let merging = display.rows.as_mut().unwrap().merging.as_mut().unwrap();
+            merging.set_commands(Merge::GroupA);
+            merging.set_reasoning(Merge::GroupA);
+            merging.set_searches(Merge::GroupB);
+            merging.set_reads(Merge::GroupB);
+            merging.set_updates(Merge::GroupC);
+            merging.set_tools(Merge::GroupC);
+            display.groups[0].name = "Build".into();
+            display.groups[0].heading =
+                "{if commands}{name} · {commands} / {count}{else}{types}{end}".into();
+            display.groups[1].heading = "{types} · {count}".into();
+            display.groups[2].heading = "Progress".into();
+        }
+        let timeline = session_timeline(&chat, &[], display);
+        let page = app::ChatView {
+            timeline,
+            message_count: chat.messages.len() as u32,
+            ..Default::default()
+        };
+        std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(dir.join("timeline.pb"))
+            .unwrap()
+            .write_all(&page.encode_to_vec())
+            .unwrap();
+        println!(
+            "records={} rows={}",
+            chat.messages.len(),
+            page.timeline.len()
+        );
+    }
 
     #[test]
     fn session_list_reflects_descendants_without_changing_chat_control_state() {
@@ -1304,6 +1387,13 @@ mod tests {
                 .unwrap()
                 .timeline
         };
+        // Exercise the saved summary styles independently of fresh-install defaults.
+        state
+            .work_display
+            .set_worked(app::work_display::Style::OneLine);
+        state
+            .work_display
+            .set_working(app::work_display::Style::LatestStep);
         let running = render(&state);
         assert_eq!(running[0].title, t!(timeline::TOOL_CALL, count = 1));
         assert!(!running[0].default_expanded);

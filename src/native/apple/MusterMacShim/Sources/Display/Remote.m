@@ -79,6 +79,62 @@ static NSData *encodeFrame(CGImageRef image, double quality, size_t cap) {
   }
 }
 
+// Single foreground app window only. Never request permission here or
+// fall back to a display. The caller rechecks input and authorization.
+size_t muster_ax_recovery_frame(uint32_t pid, const char *title, uint8_t *out,
+                                size_t cap) {
+  @autoreleasepool {
+    if (!CGPreflightScreenCaptureAccess() || !pid || !title || !*title)
+      return 0;
+    NSString *expected = [NSString stringWithUTF8String:title];
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block NSData *frame = nil;
+    [SCShareableContent
+        getShareableContentExcludingDesktopWindows:YES
+                               onScreenWindowsOnly:YES
+      completionHandler:^(SCShareableContent *content, NSError *error) {
+        SCWindow *window = nil;
+        for (SCWindow *item in content.windows) {
+          if (item.owningApplication.processID != (pid_t)pid || item.windowLayer != 0)
+            continue;
+          if (window) {
+            dispatch_semaphore_signal(done);
+            return;
+          }
+          window = item;
+        }
+        if (!window || ![window.title isEqualToString:expected] ||
+            NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != (pid_t)pid) {
+          dispatch_semaphore_signal(done);
+          return;
+        }
+        SCContentFilter *filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
+        SCStreamConfiguration *config = [SCStreamConfiguration new];
+        CGSize size = filter.contentRect.size;
+        double scale = MIN(filter.pointPixelScale, 1280.0 / MAX(1, MAX(size.width, size.height)));
+        config.width = MAX(1, round(size.width * scale));
+        config.height = MAX(1, round(size.height * scale));
+        config.showsCursor = NO;
+        // macOS 14.2 added this setter. Check the actual capability because
+        // Rust links this shim without Clang's availability runtime.
+        if ([config respondsToSelector:@selector(setIncludeChildWindows:)])
+          [config setValue:@NO forKey:NSStringFromSelector(@selector(includeChildWindows))];
+        [SCScreenshotManager captureImageWithFilter:filter configuration:config
+            completionHandler:^(CGImageRef image, NSError *err) {
+              if (image && !err)
+                frame = encodeFrame(image, 0.72, cap);
+              dispatch_semaphore_signal(done);
+            }];
+      }];
+    // Neither completion handler retains a pointer into the caller.
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC))
+        || !frame.length || frame.length > cap)
+      return 0;
+    memcpy(out, frame.bytes, frame.length);
+    return frame.length;
+  }
+}
+
 size_t muster_remote_frame(void *handle, uint8_t *out, size_t cap) {
   @autoreleasepool {
     MusterRemoteDisplay *view = (__bridge MusterRemoteDisplay *)handle;
