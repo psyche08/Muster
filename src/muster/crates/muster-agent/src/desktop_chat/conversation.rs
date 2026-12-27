@@ -31,6 +31,50 @@ pub fn confirms_send(before: &Conversation, after: &Conversation, text: &str) ->
         })
 }
 
+/// Evidence retained across a delayed desktop chat receipt. A new-chat
+/// placeholder is reusable: neither a conversation already listed before the
+/// press nor a later switch to a different page can prove that transition.
+pub struct SendReceipt {
+    before: Conversation,
+    text: String,
+    listed: std::collections::HashSet<ChatKey>,
+    first_page: Option<ChatKey>,
+}
+
+impl SendReceipt {
+    pub fn new(
+        before: Conversation,
+        text: &str,
+        listed: impl IntoIterator<Item = ChatKey>,
+    ) -> Self {
+        Self {
+            before,
+            text: text.to_owned(),
+            listed: listed.into_iter().collect(),
+            first_page: None,
+        }
+    }
+
+    pub fn matches(&mut self, after: &Conversation) -> bool {
+        if self.before.key != ChatKey::New {
+            return confirms_send(&self.before, after, &self.text);
+        }
+        if after.key == ChatKey::New || !self.before.lines.is_empty() {
+            return false;
+        }
+        let key = self.first_page.get_or_insert_with(|| after.key.clone());
+        *key == after.key
+            && !self.listed.contains(key)
+            && after.lines.first().is_some_and(|line| {
+                line.role == Role::User
+                    && line
+                        .text
+                        .split_whitespace()
+                        .eq(self.text.split_whitespace())
+            })
+    }
+}
+
 /// Whether a prompt field's value means nothing was typed: blank, or its
 /// own label / placeholder echoed back as the value.
 pub fn is_empty_draft(field: &AxNode, value: &str) -> bool {

@@ -142,6 +142,18 @@ impl AgentService {
         self.chat_session_for(app, key) == session
     }
 
+    /// Already observed conversations cannot be receipts for a new chat.
+    pub fn known_chat_keys(&self, app: ChatApp) -> Vec<ChatKey> {
+        self.inner
+            .lock()
+            .unwrap()
+            .chats
+            .values()
+            .filter(|row| row.app == app)
+            .map(|row| row.key.clone())
+            .collect()
+    }
+
     /// How a known chat session is found again in its app: its key and title.
     pub fn chat_entry(&self, id: &str) -> Option<(ChatApp, ChatKey, String)> {
         let inner = self.inner.lock().unwrap();

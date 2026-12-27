@@ -18,7 +18,7 @@ use muster_agent::controller::{
     Controller, ControllerEvent, ControllerEvents, ProcessIdentity, ProcessState,
 };
 use muster_agent::desktop_chat::{self as chat, AxTree, ChatApp, ChatKey};
-use muster_agent::model::{ControllerKind, PendingInteraction, Role, SessionState};
+use muster_agent::model::{ControllerKind, PendingInteraction, SessionState};
 use muster_agent::native_step::Step;
 use muster_agent::{AgentService, Error};
 use muster_proto::v1;
@@ -32,6 +32,10 @@ const POLL_WATCHED: Duration = Duration::from_secs(1);
 const POLL_IDLE: Duration = Duration::from_secs(3);
 const STEP: Duration = Duration::from_millis(100);
 const NEW_CHAT_WAIT: Duration = Duration::from_secs(10);
+/// The desktop RPC may end earlier. Background settlement outlives it
+/// without prolonging the console lease or granting another submission.
+const CLAUDE_IMMEDIATE: Duration = Duration::from_secs(20);
+const CLAUDE_RECEIPT: Duration = Duration::from_secs(120);
 /// After a send the page is observed this long even without a watcher, so
 /// the reply and a new conversation's automatic title are recorded.
 const FOLLOW_AFTER_SEND: Duration = Duration::from_secs(60);
@@ -510,6 +514,9 @@ pub async fn open(
     let (pid, start) = require_chat_process(app)?;
     let root = chat_window(pid)?;
     let guard = Guard::new(pid, start, &root).await?;
+    guard.check()?;
+    #[cfg(windows)]
+    let _window = os::ChatWindow::prepare(app, &root, start).await?;
     guard.check()?;
     if session.and_then(chat::dot_id).is_none() {
         switch_to_chat(app, &guard, &root).await?;
@@ -1240,6 +1247,9 @@ struct DriverState {
     reported: HashMap<String, SessionState>,
     /// Sessions whose last send press may or may not have taken effect.
     unknown: HashSet<String>,
+    /// After active observation ends only an exact original status query
+    /// schedules another read. Notifications coalesce, never another press.
+    rechecks: HashMap<String, (String, Arc<tokio::sync::Notify>)>,
     /// Observe without a watcher until then (after a send).
     follow_until: Option<Instant>,
 }
@@ -1452,7 +1462,7 @@ impl ChatDriver {
         })
     }
 
-    async fn send(&self, session: &str, text: &str) -> Result<String, Error> {
+    async fn send(self: &Arc<Self>, session: &str, text: &str) -> Result<String, Error> {
         let _write = self
             .write
             .try_lock()
@@ -1470,6 +1480,8 @@ impl ChatDriver {
             .upgrade()
             .ok_or_else(|| Error::Unavailable("the agent service stopped".into()))?;
         self.check_identity()?;
+        #[cfg(windows)]
+        let window = os::ChatWindow::prepare(self.app, &self.root, self.start).await?;
         // Read-only preparation; a brief local input settles like Code mode.
         let ((composer, write), generation) = muster_agent::control_guard::prepare_stable(
             || target_input_generation(self.pid),
@@ -1505,7 +1517,9 @@ impl ChatDriver {
         // fresh read of this same conversation before pressing anything.
         let started = Instant::now();
         let mut readiness = muster_agent::native_send::DraftWait::default();
-        let (send, elements, before) = loop {
+        let windows_claude = cfg!(windows) && self.app == ChatApp::Claude;
+        let mut refresh = windows_claude && write;
+        let (send, elements, before, listed) = loop {
             muster_agent::control_guard::check()?;
             if target_input_generation(self.pid) != generation {
                 return Err(Error::Conflict(
@@ -1513,11 +1527,40 @@ impl ChatDriver {
                 ));
             }
             self.check_identity()?;
+            #[cfg(windows)]
+            if let Some(window) = &window {
+                window.draw()?;
+            }
             let (tree, elements) = take(&os::window(&self.root)?, false).await;
             let located = self.locate(&agent, &tree, session).map_err(|error| {
                 Error::Conflict(format!("{error}; the draft was preserved, not sent").into())
             })?;
             let echoed = tree.nodes[located.composer].value.trim_end() == text.trim_end();
+            if refresh && !echoed {
+                refresh = false;
+                muster_agent::control_guard::check()?;
+                self.check_identity()?;
+                if target_input_generation(self.pid) != generation {
+                    return Err(Error::Conflict(
+                        "Local input changed before draft refresh; not sent".into(),
+                    ));
+                }
+                #[cfg(windows)]
+                os::refresh_composer(&elements[located.composer]);
+                if muster_agent::native_send::may_focus(
+                    os::FOCUS_TAKES_FOREGROUND,
+                    os::in_front(self.pid),
+                    muster_agent::control_guard::current_check().is_some(),
+                ) {
+                    muster_agent::control_guard::check()?;
+                    self.check_identity()?;
+                    if target_input_generation(self.pid) == generation {
+                        let _ = elements[located.composer].set_bool("AXFocused", true);
+                    }
+                }
+                // Even a successful refresh proves nothing about the value.
+                continue;
+            }
             // Chat and Code use the same independent echo -> focus -> send
             // readiness steps. Each poll still verifies the exact draft.
             use muster_agent::native_send::Readiness;
@@ -1526,7 +1569,16 @@ impl ChatDriver {
                 Readiness::Ready => {
                     let before = chat::conversation(self.app, &tree)
                         .ok_or_else(|| Error::Conflict("Conversation changed; not sent".into()))?;
-                    break (located.send[0], elements, before);
+                    let mut listed = Vec::new();
+                    if windows_claude && chat::is_new_session(session) {
+                        listed = agent.known_chat_keys(self.app);
+                        listed.extend(
+                            chat::sidebar(self.app, &tree)
+                                .into_iter()
+                                .map(|row| row.key),
+                        );
+                    }
+                    break (located.send[0], elements, before, listed);
                 }
                 Readiness::Focus => {
                     muster_agent::control_guard::check()?;
@@ -1582,7 +1634,12 @@ impl ChatDriver {
                 "local input changed; draft preserved, not sent".into(),
             ));
         }
-        // Only this press can submit. Never press again automatically.
+        let receipt = chat::SendReceipt::new(before, text, listed);
+        let persist = windows_claude
+            .then(muster_agent::control_guard::current_delivery)
+            .flatten()
+            .and_then(|scope| scope.chat_confirmation());
+        // Only this press can submit. A UIA error can still mean delivered.
         muster_agent::control_guard::delivery_attempt();
         self.state
             .lock()
@@ -1590,82 +1647,145 @@ impl ChatDriver {
             .unknown
             .insert(session.to_string());
         let _press = elements[send].press();
-        let landed = if chat::is_new_session(session) {
-            self.follow_new(&agent, text).await
+        let landed = if let Some(persist) = persist {
+            // Start before the first await after submission. Dropping the RPC
+            // or timing out detaches only this read-only task. It has neither a
+            // send control nor authority to navigate, restore or focus.
+            let driver = self.clone();
+            let target = session.to_owned();
+            let operation = muster_agent::control_guard::current_operation().unwrap_or_default();
+            let observer = tokio::spawn(async move {
+                driver
+                    .wait_receipt(&target, receipt, Some((operation, persist)))
+                    .await
+            });
+            let wait = muster_agent::control_guard::console_remaining()
+                .unwrap_or(CLAUDE_IMMEDIATE)
+                .min(CLAUDE_IMMEDIATE);
+            tokio::time::timeout(wait, observer)
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
         } else {
-            let step = Step::new("chat send receipt", Duration::from_secs(10));
-            loop {
-                if step.check().is_err() { break None; }
-                let Ok(root) = os::window(&self.root) else { break None };
-                let (tree, _) = take(&root, false).await;
-                if step.check().is_err() { break None; }
-                if let Some(after) = chat::conversation(self.app, &tree)
-                    && chat::confirms_send(&before, &after, text)
-                    && (!chat::is_dot_home(session) || agent.chat_session_for(self.app, &after.key) == session)
-                { break Some(session.to_string()); }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }.ok_or_else(|| Error::UnknownOutcome("Timed out waiting for the sent message to appear in this conversation; do not resend".into()))?;
-        {
-            let mut state = self.state.lock().unwrap();
-            state.unknown.remove(session);
-            state.follow_until = Some(Instant::now() + FOLLOW_AFTER_SEND);
-        }
-        log::info!(
-            "{} chat send to {}: sent",
-            self.app.name(),
-            clip_id(session)
-        );
-        let _ = self
-            .events
-            .send((
-                session.to_string(),
-                ControllerEvent::State(SessionState::Running),
-            ))
-            .await;
-        Ok(landed)
+            self.wait_receipt(session, receipt, None).await
+        };
+        landed.ok_or_else(|| {
+            Error::UnknownOutcome(
+                "Waiting for confirmation from the original conversation; do not resend".into(),
+            )
+        })
     }
 
-    /// After the first send from the new-chat page: the conversation it
-    /// became, once the app gives it an id or a title and it opens with
-    /// exactly this text.
-    async fn follow_new(
-        self: &ChatDriver,
-        agent: &Arc<AgentService>,
-        text: &str,
+    async fn wait_receipt(
+        self: &Arc<Self>,
+        session: &str,
+        mut receipt: chat::SendReceipt,
+        persist: Option<(String, muster_agent::control_guard::ChatConfirmation)>,
     ) -> Option<String> {
-        let step = Step::new("new conversation receipt", NEW_CHAT_WAIT);
-        while step.check().is_ok() {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            if step.check().is_err() {
+        let new = chat::is_new_session(session);
+        let budget = if persist.is_some() {
+            CLAUDE_RECEIPT
+        } else {
+            NEW_CHAT_WAIT
+        };
+        let step = Step::new("chat send receipt", budget);
+        let mut landed = None;
+        let wake = Arc::new(tokio::sync::Notify::new());
+        loop {
+            if os::process_start(self.pid) != Some(self.start) || self.agent.strong_count() == 0 {
                 return None;
             }
-            let root = os::window(&self.root).ok()?;
-            let (tree, _) = take(&root, false).await;
             if step.check().is_err() {
-                return None;
+                let (operation, _) = persist.as_ref()?;
+                self.state
+                    .lock()
+                    .unwrap()
+                    .rechecks
+                    .entry(session.to_owned())
+                    .or_insert_with(|| (operation.clone(), wake.clone()));
+                // No UI reads while dormant. Periodically release an observer
+                // for a stopped service or an exited provider.
+                if tokio::time::timeout(Duration::from_secs(30), wake.notified())
+                    .await
+                    .is_err()
+                {
+                    continue;
+                }
             }
-            let Some(c) = chat::conversation(self.app, &tree) else {
-                continue;
+            let delay = if step.elapsed() >= CLAUDE_IMMEDIATE {
+                1000
+            } else if new {
+                300
+            } else {
+                100
             };
-            // The page renders line breaks its own way; compare the words.
-            let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-            let opens_with_text = c
-                .lines
-                .first()
-                .is_some_and(|l| l.role == Role::User && words(&l.text) == words(text));
-            if c.key == ChatKey::New || !opens_with_text {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            if persist.is_none() && step.check().is_err() {
+                return None;
+            }
+            let agent = self.agent.upgrade()?;
+            if landed.is_none() {
+                if self.check_identity().is_err() {
+                    continue;
+                }
+                let Ok(root) = os::window(&self.root) else {
+                    continue;
+                };
+                let (tree, _) = take(&root, false).await;
+                if self.check_identity().is_err() {
+                    continue;
+                }
+                let Some(c) = chat::conversation(self.app, &tree) else {
+                    continue;
+                };
+                if !receipt.matches(&c)
+                    || (chat::is_dot_home(session)
+                        && agent.chat_session_for(self.app, &c.key) != session)
+                {
+                    continue;
+                }
+                landed = if new {
+                    agent.chat_observed(self.app, None, c.key, &c.title, c.lines)
+                } else {
+                    Some(session.to_owned())
+                };
+            }
+            let Some(id) = &landed else { continue };
+            if let Some((_, confirm)) = &persist
+                && confirm(id).is_err()
+            {
+                // Retain the proven id and retry persistence only. Never
+                // release the latch or rebind the receipt to a later page.
                 continue;
             }
-            let id = agent.chat_observed(self.app, None, c.key, &c.title, c.lines)?;
-            self.state.lock().unwrap().shown = Some(id.clone());
-            let this = drivers().lock().unwrap().get(&self.app).cloned();
-            if let Some(this) = this.filter(|d| d.pid == self.pid && d.start == self.start) {
-                this.attach(&id);
+            {
+                let mut state = self.state.lock().unwrap();
+                state.rechecks.remove(session);
+                state.unknown.remove(session);
+                state.follow_until = Some(Instant::now() + FOLLOW_AFTER_SEND);
+                if new {
+                    state.shown = Some(id.clone());
+                }
             }
-            return Some(id);
+            if new {
+                self.attach(id);
+            }
+            log::info!(
+                "{} chat send to {}: confirmed after {} ms",
+                self.app.name(),
+                clip_id(session),
+                step.elapsed().as_millis()
+            );
+            let _ = self
+                .events
+                .send((
+                    session.to_string(),
+                    ControllerEvent::State(SessionState::Running),
+                ))
+                .await;
+            return landed;
         }
-        None
     }
 
     async fn interrupt(&self, session: &str) -> Result<(), Error> {
@@ -1780,6 +1900,18 @@ impl Controller for ChatSessionController {
     }
     fn pending(&self) -> Vec<PendingInteraction> {
         Vec::new()
+    }
+    async fn lookup_send(&self, operation: &str) -> Result<bool, Error> {
+        let state = self.driver.state.lock().unwrap();
+        if let Some((expected, wake)) = state.rechecks.get(&self.session)
+            && !operation.is_empty()
+            && expected == operation
+        {
+            wake.notify_one();
+        }
+        // A notification is not evidence. Only the original callback can
+        // persist the resolved id. The RPC re-reads that ledger row.
+        Ok(false)
     }
     async fn send(&self, text: &str) -> Result<(), Error> {
         self.driver.send(&self.session, text).await.map(|_| ())

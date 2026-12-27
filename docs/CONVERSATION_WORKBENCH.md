@@ -529,8 +529,10 @@ from the app's own directory on disk; see
   without touching the Mac. Its first send switches the app to Chat mode,
   presses New chat, drafts and sends; that send also works through Locked
   Use. The send answers with the conversation it became, and the chat view
-  follows it. If the app has not named the conversation within ten seconds,
-  the message is still sent and the view says it will appear in the list.
+  follows it. If the app has not named the conversation within the
+  initial wait, delivery remains unconfirmed. Windows Claude Chat waits
+  up to 20 seconds and keeps looking for the original receipt in the
+  background. A status check never sends the message again.
 - **Sending and Stop** use the Code-mode write rules
   ([ADR 0005](adr/0005-desktop-writers.md)): the page must resolve to the
   requested conversation before drafting and again before the press,

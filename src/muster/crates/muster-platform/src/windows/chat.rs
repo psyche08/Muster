@@ -1,5 +1,5 @@
 //! Translate Chromium's Windows UI Automation tree into the shared chat tree.
-use super::{Windows, provider};
+use super::{Windows, provider, visit::Visit};
 use crate::Platform;
 use muster_agent::{
     Error,
@@ -12,7 +12,10 @@ use windows::{
     Win32::{Foundation::HWND, System::Com::*, UI::Accessibility::*},
     core::{AgileReference, BSTR, Interface, Result as WinResult},
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+    WindowsAndMessaging::{SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, ShowWindowAsync},
+};
 
 thread_local! { static CLIENT: OnceCell<IUIAutomation> = const { OnceCell::new() }; }
 /// The longest one UI Automation connection or transaction may wait for
@@ -180,6 +183,124 @@ impl Element {
         }
     }
 }
+/// Keep the verified page drawn through the receipt wait. Drop the visit
+/// first to restore the keyboard and window order before minimizing again.
+pub(crate) struct ChatWindow {
+    visit: Visit,
+    restore: RestoreMinimized,
+}
+
+struct RestoreMinimized {
+    pid: u32,
+    start: u64,
+    hwnd: isize,
+    input: u64,
+    minimized: bool,
+}
+
+impl RestoreMinimized {
+    fn unchanged(&self) -> bool {
+        console_ready().is_ok()
+            && process_start(self.pid) == Some(self.start)
+            && provider::window(self.pid) == Some(self.hwnd)
+            && target_input_generation(self.pid) == self.input
+    }
+}
+
+impl Drop for RestoreMinimized {
+    fn drop(&mut self) {
+        if self.minimized && self.unchanged() && !provider::minimized(self.hwnd) {
+            // SAFETY: the same verified window, without activating another.
+            unsafe { ShowWindowAsync(self.hwnd as _, SW_SHOWMINNOACTIVE) };
+        }
+    }
+}
+
+impl ChatWindow {
+    pub(crate) async fn prepare(
+        app: ChatApp,
+        root: &Element,
+        start: u64,
+    ) -> Result<Option<Self>, Error> {
+        if app != ChatApp::Claude {
+            return Ok(None);
+        }
+        muster_agent::control_guard::check()?;
+        console_ready()?;
+        window(root)?;
+        if process_start(root.pid) != Some(start) || provider::hung(root.hwnd) {
+            return Err(Error::Unavailable("Claude window unavailable".into()));
+        }
+        let guard = Self {
+            visit: Visit::new(root.hwnd),
+            restore: RestoreMinimized {
+                pid: root.pid,
+                start,
+                hwnd: root.hwnd,
+                input: target_input_generation(root.pid),
+                minimized: root.minimized(),
+            },
+        };
+        if guard.restore.minimized {
+            guard.check()?;
+            // SAFETY: request a non-activating restore of the bound HWND.
+            if unsafe { ShowWindowAsync(root.hwnd as _, SW_SHOWNOACTIVATE) } == 0 {
+                return Err(Error::Unavailable(
+                    "Could not restore the Claude window".into(),
+                ));
+            }
+            let started = Instant::now();
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                guard.check()?;
+                if !root.minimized() {
+                    break;
+                }
+                if started.elapsed() >= Duration::from_secs(3) {
+                    return Err(Error::Unavailable("Claude window did not restore".into()));
+                }
+            }
+        }
+        guard.draw()?;
+        Ok(Some(guard))
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        muster_agent::control_guard::check()?;
+        if !self.restore.unchanged() {
+            return Err(Error::Conflict(
+                "Claude window or local input changed".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn draw(&self) -> Result<(), Error> {
+        self.check()?;
+        self.visit.give_back();
+        if !self.visit.draw(|| self.check())? {
+            return Err(Error::Unavailable(
+                "Claude conversation is not drawn".into(),
+            ));
+        }
+        self.check()
+    }
+}
+
+/// Request a fresh layout from Chromium without typing, rewriting the
+/// prompt or activating a background editor through SetFocus.
+pub(crate) fn refresh_composer(editor: &Element) {
+    if let Ok(n) = editor.control() {
+        unsafe {
+            if let Ok(scroll) =
+                n.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+            {
+                let _ = scroll.ScrollIntoView();
+            }
+        }
+    }
+}
+
 pub(crate) fn draft(_: ChatApp, e: &Element, text: &str) -> WinResult<()> {
     let n = e.control()?;
     unsafe {

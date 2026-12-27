@@ -62,7 +62,10 @@ replaces".
 - Desktop chats drive signed Claude and ChatGPT windows in the interactive
   session through UI Automation. Conversation resolution, input fencing and
   send receipts are shared with the macOS adapter
-  ([ADR 0005](0005-desktop-writers.md)). The Codex title menu is found by
+  ([ADR 0005](0005-desktop-writers.md)). For Claude Chat the adapter
+  temporarily restores an iconic window without asking for focus and
+  guards cleanup against intervening input ([ADR 0006](0006-accessibility-control.md)).
+  The Codex title menu is found by
   the legacy selector, or else by the one named, enabled, expandable button
   in the chat toolbar; the exact thread link is verified before drafting
   and again before submitting. (was 0234, 0488)
@@ -407,6 +410,10 @@ replaces".
 | [0545](archive/0545-windows-conversation-paint.md) | Paint the Windows session list and conversation after layout | In force: §6 (merged from main as an amendment, 2026-12-18) |
 
 ## Amendments
+
+- 2026-12-27 — Support minimized Claude Chat and stale UIA editors.
+  Verify a single matching turn from each paired viewer and check the
+  original foreground and minimized state afterward.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
