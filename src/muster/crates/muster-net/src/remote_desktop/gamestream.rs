@@ -11,6 +11,7 @@ use tokio::task::JoinSet;
 use super::{Guard, HEADER_LEN, MAX_CONTROL, MAX_MEDIA, MEDIA_TAG, Session};
 use crate::Error;
 use crate::stream::{read_message, write_message};
+use crate::udp::one_datagram_failed;
 
 const TCP_SLOTS: usize = 8;
 const TCP_CHUNK: usize = 8192;
@@ -367,7 +368,13 @@ async fn run(session: &mut Session, side: Side) -> Result<(), Error> {
             loop {
                 tokio::select! {
                     datagram = socket.recv_from(&mut buf) => {
-                        let (n, addr) = datagram.map_err(io)?;
+                        let (n, addr) = match datagram {
+                            Ok(received) => received,
+                            // The engine is not on that port yet, or some
+                            // process sent more than a media chunk.
+                            Err(error) if one_datagram_failed(&error) => continue,
+                            Err(error) => return Err(io(error)),
+                        };
                         let std::net::SocketAddr::V4(addr) = addr else { continue; };
                         if n == 0 || n > MEDIA_CHUNK || !addr.ip().is_loopback()
                             || target.is_some_and(|peer| peer != addr) || !owner.owns_udp(addr) {

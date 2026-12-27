@@ -2203,7 +2203,7 @@ mod recovery_tests {
         let old = a.transport().unwrap();
         let connection = a.connection_to(&b.device_id()).unwrap();
         let remote = b.connection_to(&a.device_id()).unwrap().stable_id();
-        old.sock.fail_next_send_for_test(libc::ENOTCONN);
+        old.sock.fail_next_send_for_test(crate::udp::ENOTCONN);
         connection
             .send_datagram(bytes::Bytes::from_static(b"fault injection"))
             .unwrap();
@@ -2231,11 +2231,16 @@ mod recovery_tests {
         let (a, b, server) = fixture().await;
         let generation = a.transport().unwrap().generation;
         let socket = a.sock().unwrap();
-        socket.fail_next_send_for_test(libc::EHOSTUNREACH);
+        socket.fail_next_send_for_test(crate::udp::EHOSTUNREACH);
         let _ = a
             .connection_to(&b.device_id())
             .unwrap()
             .send_datagram(bytes::Bytes::from_static(b"path failure"));
+        // Nor does a stranger whose datagram is longer than the buffer.
+        std::net::UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .send_to(&[0; 4000], a.local_addr().unwrap())
+            .unwrap();
         b.shutdown().await;
         for _ in 0..20 {
             a.network_changed();
@@ -2347,7 +2352,7 @@ mod recovery_tests {
                 // task queues its datagram. Retain the original connection
                 // before arming the fault. Either send must force a rebuild.
                 let connection = a.connection_to(&b.device_id()).unwrap();
-                old.sock.fail_next_send_for_test(libc::ENOTCONN);
+                old.sock.fail_next_send_for_test(crate::udp::ENOTCONN);
                 match connection.send_datagram(bytes::Bytes::from_static(b"fail")) {
                     Ok(()) | Err(quinn::SendDatagramError::ConnectionLost(_)) => {}
                     Err(error) => panic!("could not exercise socket failure: {error}"),
