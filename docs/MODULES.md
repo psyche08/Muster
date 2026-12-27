@@ -57,7 +57,7 @@ muster-browser   → paths                      muster-web   → (none)
 muster-monitors  → core (display brightness rules, ADR 0017)
 muster-desk      → core, proto (Universal Control input model, engine, arrangement, wire and admission, clipboard, ADR 0017)
 muster-secure-surface → local (Windows view-only helper, ADR 0016)
-muster-platform  → proto, agent, store, core, monitors, desk, windows-tpm, linux-tpm, cua-ax
+muster-platform  → local, proto, agent, store, core, monitors, desk, windows-tpm, linux-tpm, cua-ax (local creates the private directory of the Windows secret file)
 muster-cua-ax    → (none) (vendored upstream code behind one facade, ADR 0024)
 muster-linux-tpm → core (the Linux TPM device key, ADR 0003)
 musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs, monitors, desk, i18n
