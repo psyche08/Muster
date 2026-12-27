@@ -702,6 +702,28 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
             vm.chat.as_ref().is_some_and(|c| c.message_count == 6)
         })
         .await;
+    // The default per-type layout retains the usage boundary.
+    assert_eq!(
+        vm.work_display.as_ref().unwrap().worked(),
+        app::work_display::Style::CollapseCommands
+    );
+    let default_messages = common::messages(vm.chat.as_ref().unwrap());
+    assert_eq!(default_messages[3].kind, "turn_summary");
+    send(
+        &core_b,
+        It::SetWorkDisplay(app::SetWorkDisplay {
+            completed: true,
+            style: app::work_display::Style::OneLine as i32,
+            ..Default::default()
+        }),
+    );
+    let vm = shell_b
+        .wait("one-line history after foreground", |vm| {
+            vm.work_display
+                .as_ref()
+                .is_some_and(|display| display.worked() == app::work_display::Style::OneLine)
+        })
+        .await;
     // One-line history hides the usage footer. Switching to full detail
     // must reveal the original boundary without another provider event.
     assert_eq!(

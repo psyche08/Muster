@@ -2812,7 +2812,7 @@ impl NativeAppController {
             action
         );
         trace.record(format_args!("draft_action={action:?}"));
-        let link_runs = self.profile.app.provider == "codex"
+        let link_runs = self.profile.controls().draft_link_breaks
             && action == DraftAction::Write
             && expected.is_none();
         let echoed_draft =

@@ -143,8 +143,6 @@ fn path(tree: &AxTree, mut index: usize) -> Option<Vec<usize>> {
     None
 }
 
-const COMMAND_HEADING: &str = "Allow Claude to run this command?";
-
 /// Some Claude versions name only the heading. Bind the smallest shared
 /// container with both decisions, never the entire web area. A heading in
 /// ordinary transcript prose is not a source of buttons or menu authority.
@@ -199,27 +197,28 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
         return None;
     }
     let mut card = cards.first().copied();
-    let mut heading_only = false;
-    if card.is_none() && profile.app.provider == "claude" {
+    let mut command_heading = None;
+    if card.is_none()
+        && let Some(menu) = &controls.approval_menu
+        && let Some(question) = menu.command_heading
+    {
         let mut headings = tree.nodes.iter().enumerate().filter_map(|(i, node)| {
             let heading = match node.role.as_str() {
-                "AXStaticText" => node.value == COMMAND_HEADING || node.label() == COMMAND_HEADING,
-                "AXDialog" | "AXGroup" | "AXUnknown" | "AXHeading" => {
-                    node.label() == COMMAND_HEADING
-                }
+                "AXStaticText" => node.value == question || node.label() == question,
+                "AXDialog" | "AXGroup" | "AXUnknown" | "AXHeading" => node.label() == question,
                 _ => false,
             };
             heading.then_some(i)
         });
         if let Some(first) = headings.next() {
-            let group = command_group(tree, first, controls.approval_menu.as_ref()?.primary)?;
+            let group = command_group(tree, first, menu.primary)?;
             for index in headings {
                 if !path(tree, index)?.contains(&group) {
                     return None;
                 }
             }
             card = Some(group);
-            heading_only = true;
+            command_heading = Some(question);
         }
     }
     let options: Vec<_> = tree
@@ -229,7 +228,8 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
         .filter_map(|(i, node)| {
             if !node.enabled
                 || !controls.approve.matches(node)
-                || (heading_only && !matches!(node.label(), "Deny" | "Always allow" | "Allow once"))
+                || (command_heading.is_some()
+                    && !matches!(node.label(), "Deny" | "Always allow" | "Allow once"))
             {
                 return None;
             }
@@ -283,12 +283,12 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
                 parts.push(text);
             }
         }
-        if heading_only {
-            if parts.iter().all(|&text| text == COMMAND_HEADING) {
+        if let Some(question) = command_heading {
+            if parts.iter().all(|&text| text == question) {
                 return None;
             }
-            if !parts.contains(&COMMAND_HEADING) {
-                parts.insert(0, COMMAND_HEADING);
+            if !parts.contains(&question) {
+                parts.insert(0, question);
             }
         }
         let text = parts.join("\n");
@@ -309,7 +309,7 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
         options,
         named: card.is_some(),
         menu: card
-            .filter(|_| !heading_only)
+            .filter(|_| command_heading.is_none())
             .and_then(|i| OnceMenu::detect(profile, tree, i)),
     })
 }

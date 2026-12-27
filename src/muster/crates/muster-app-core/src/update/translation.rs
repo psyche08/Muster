@@ -2502,6 +2502,29 @@ mod tests {
         assert!(!enabled(&state, state.chat.as_ref().unwrap()));
     }
 
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[tokio::test]
+    async fn unsupported_translation_preferences_leave_the_current_route_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        state.embedded = true;
+        let previous = state.translation.preferences;
+        preferences(
+            &mut state,
+            &ctx,
+            app::TranslationPreferences {
+                on_device: true,
+                translation_only: true,
+            },
+        );
+        assert_eq!(state.translation.preferences, previous);
+        assert_eq!(
+            ctx.cache.get::<app::TranslationPreferences>(PREFERENCES),
+            None
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     #[tokio::test]
     async fn embedded_system_translation_works_without_a_gateway_and_new_route_drops_old_results() {
         let dir = tempfile::tempdir().unwrap();
