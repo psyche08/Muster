@@ -306,6 +306,14 @@ only when `may_focus` allows, toggles disclosures through
 `desktop_chat::toggle_disclosure`, and refuses an elevated target ("the app
 runs as administrator").
 
+Windows Claude Chat may restore a minimized signed window with
+`SW_SHOWNOACTIVATE` during navigation or drafting. Refresh a stale
+editor once with ScrollIntoView and use SetFocus only under the existing
+foreground or lease check. Re-read the exact composer and unique enabled
+button before the single Invoke. If UIA activated Claude, attempt to
+return focus to the previous window of the same owner. Skip cleanup on
+input, lock or provider identity changes.
+
 ## Question cards
 
 Muster reads Claude `AskUserQuestion` and Codex `request_user_input` /

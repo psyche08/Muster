@@ -226,6 +226,13 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   Before Muster activates another app, the outgoing foreground window must
   be quiet the same way. Background controls are preferred whenever they
   work (was 0190, 0196, 0298).
+- **Windows Claude Chat.** An explicit open or send may restore the one
+  signed, responsive, minimized window without requesting activation.
+  Refresh a stale composer through its scroll pattern and the existing
+  focus policy. Require a fresh draft read even after a successful UIA
+  call. Only restore prior window state while the same window, process,
+  console and input generation still match. Receipt observation cannot
+  restore, focus, type, navigate or press.
 - **No foreground waits inside a provider queue.** Navigation that needs
   the foreground is not waited for while holding a provider queue: it
   returns a conflict. Only the guarded Locked Use OS worker may take
@@ -494,6 +501,10 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-27 — Handle frozen Chromium accessibility trees without a
+  second draft write or submit. Check minimized and background sends,
+  guarded focus and exact echo on the Windows desktop.
 
 - 2026-12-25. Recognize the heading-only Claude command panel to keep
   its scope and command visible. Verify exact buttons, disabled controls,

@@ -247,6 +247,12 @@ operation ledger.
   settle the call. This wait never extends a console lease. After expiry
   the viewer continues with `AgentSendStatus` for the unchanged request.
   A pending receipt must not raise a failure toast after navigation.
+- Windows Claude desktop Chat has no on-disk transcript. Observe the
+  bound page after the single press. Only a new matching user message
+  following the captured history, or the first user message of a new
+  page absent from the pre-press catalog, can settle the operation.
+  Persist the provider-assigned id with the original request hash before
+  releasing its write latch. The RPC can end before that observation.
 - An unconfirmed write blocks every later write to the same session. The
   user may confirm delivery (`AgentConfirmDelivered`, recorded separately
   as `user_confirmed`), retry with a fresh `op_id`, or ignore it with a
@@ -377,6 +383,10 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 | [0543](archive/0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | In force: §1, §2 |
 
 ## Amendments
+
+- 2026-12-27 — Keep Windows Claude Chat receipts alive after the RPC
+  ends. A placeholder cannot identify the conversation that received the
+  message. Test delayed settlement, wrong bodies, replay and stale pages.
 
 - 2026-12-27. A Claude receipt arrived after 21 seconds, beyond the
   previous 18-second ledger wait. Poll native evidence during settlement

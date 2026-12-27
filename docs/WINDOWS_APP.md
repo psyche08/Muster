@@ -106,6 +106,12 @@ provider's identity, resolves the conversation, fences input, and verifies
 the thread link before drafting and again before submitting. How sends
 work is in [DESKTOP_WRITERS.md](DESKTOP_WRITERS.md).
 
+Claude Chat can be minimized or in the background before a send.
+Muster temporarily restores a minimized window for UI Automation. It
+tries to restore the previous foreground window and minimized state
+when input and window identity are unchanged. The receipt observer is
+read-only and cannot activate a window.
+
 The sidebar's catalog and search notices go one per line into a read-only,
 selectable, wrapping text field with a vertical scroll bar
 (`AgentSidebar.cs`), so sessions stay reachable when several peers fail.

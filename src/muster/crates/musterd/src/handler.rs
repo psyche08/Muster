@@ -1327,12 +1327,28 @@ where
                 let store = daemon.store.clone();
                 let operation = op_id.to_owned();
                 let hash = muster_store::Ledger::body_hash(body);
-                delivery.set_confirmation(Arc::new(move || {
+                let persist = move |id: &str| {
                     store
                         .ledger()
-                        .confirm(&operation, "agent.send", &hash, result_subject.as_bytes())
+                        .confirm(&operation, "agent.send", &hash, id.as_bytes())
                         .map_err(|error| muster_agent::Error::Io(error.to_string()))
-                }));
+                };
+                if let Some(app) = muster_agent::desktop_chat::app_of(&result_subject) {
+                    delivery.set_chat_confirmation(Arc::new(move |resolved| {
+                        use muster_agent::desktop_chat::{app_of, is_new_session};
+                        if app_of(resolved) != Some(app)
+                            || is_new_session(resolved)
+                            || (!is_new_session(&result_subject) && resolved != result_subject)
+                        {
+                            return Err(muster_agent::Error::Conflict(muster_agent::display!(
+                                daemon_errors::INVALID_RECEIPT
+                            )));
+                        }
+                        persist(resolved)
+                    }));
+                } else {
+                    delivery.set_confirmation(Arc::new(move || persist(&result_subject)));
+                }
             }
             let mut interrupted = Interrupted {
                 daemon,
@@ -5121,6 +5137,94 @@ pub(crate) fn locked_operation_permission(
             provider: Some(require_native_operation(daemon, request)?),
             control: true,
         })
+    }
+}
+
+#[cfg(test)]
+mod chat_receipt_tests {
+    use super::*;
+    use muster_agent::control_guard;
+    use muster_proto::Message;
+
+    #[tokio::test]
+    async fn late_chat_receipt_binds_original_operation_without_repeating_the_press() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = crate::DaemonConfig::new(dir.path());
+        config.listen = false;
+        config.cloud = false;
+        config.agent = None;
+        config.terminal = None;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        let daemon = Daemon::start_with(
+            config,
+            Arc::new(crate::DefaultPlatform),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap();
+        let mut req = v1::AgentSendRequest {
+            session: "claude-chat-new".into(),
+            op_id: "chat-receipt".into(),
+            text: "synthetic prompt".into(),
+            ..Default::default()
+        };
+        let body = req.encode_to_vec();
+        let delivery = control_guard::Delivery::default();
+        let mut presses = 0;
+        let submit = || async {
+            control_guard::delivery_enter(true);
+            control_guard::delivery_attempt();
+            Err(Error::UnknownOutcome("delayed".into()))
+        };
+        for _ in 0..2 {
+            let result = delivery
+                .scope(ledgered(
+                    &daemon,
+                    &req.op_id,
+                    "agent.send",
+                    &req.session,
+                    true,
+                    &body,
+                    async {
+                        presses += 1;
+                        submit().await
+                    },
+                ))
+                .await
+                .unwrap();
+            assert!(matches!(result, Resp::OpResult(r) if r.status == Status::Unknown as i32));
+        }
+        let confirm = delivery.chat_confirmation().unwrap();
+        assert!(confirm("codex-chat-another").is_err());
+        assert!(confirm(&req.session).is_err());
+        assert!(matches!(send_status(&daemon, &req).unwrap(),
+            Resp::OpResult(r) if r.status == Status::Unknown as i32));
+        let id = "claude-chat-00000000-0000-4000-8000-000000000123";
+        confirm(id).unwrap();
+        confirm(id).unwrap();
+        assert!(matches!(send_status(&daemon, &req).unwrap(),
+            Resp::OpResult(r) if r.status == Status::Applied as i32 && r.result_id == id));
+        let result = ledgered(
+            &daemon,
+            &req.op_id,
+            "agent.send",
+            &req.session,
+            true,
+            &body,
+            async {
+                presses += 1;
+                submit().await
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(result, Resp::OpResult(r) if r.status == Status::Duplicate as i32 && r.result_id == id)
+        );
+        assert_eq!(presses, 1);
+        req.text.push('!');
+        assert!(send_status(&daemon, &req).is_err());
+        daemon.shutdown().await;
     }
 }
 

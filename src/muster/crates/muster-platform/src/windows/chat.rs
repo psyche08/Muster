@@ -12,7 +12,13 @@ use windows::{
     Win32::{Foundation::HWND, System::Com::*, UI::Accessibility::*},
     core::{AgileReference, BSTR, Interface, Result as WinResult},
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+    WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SW_SHOWMINNOACTIVE,
+        SW_SHOWNOACTIVATE, SetForegroundWindow, ShowWindowAsync,
+    },
+};
 
 thread_local! { static CLIENT: OnceCell<IUIAutomation> = const { OnceCell::new() }; }
 /// The longest one UI Automation connection or transaction may wait for
@@ -170,6 +176,118 @@ impl Element {
         }
     }
 }
+/// Chromium can leave its accessibility tree frozen while iconic. Restore
+/// the one verified window without requesting activation. UIA itself may
+/// activate it, so remember the previous foreground window as well.
+pub(crate) struct ChatWindow {
+    pid: u32,
+    start: u64,
+    hwnd: isize,
+    minimized: bool,
+    input: u64,
+    previous: isize,
+    previous_pid: u32,
+}
+
+impl ChatWindow {
+    pub(crate) async fn prepare(
+        app: ChatApp,
+        root: &Element,
+        start: u64,
+    ) -> Result<Option<Self>, Error> {
+        if app != ChatApp::Claude {
+            return Ok(None);
+        }
+        muster_agent::control_guard::check()?;
+        console_ready()?;
+        window(root)?;
+        if process_start(root.pid) != Some(start) || provider::hung(root.hwnd) {
+            return Err(Error::Unavailable("Claude window unavailable".into()));
+        }
+        let input = target_input_generation(root.pid);
+        let previous = unsafe { GetForegroundWindow() } as isize;
+        let mut previous_pid = 0;
+        if previous != 0 {
+            unsafe { GetWindowThreadProcessId(previous as _, &mut previous_pid) };
+        }
+        let hwnd = root.hwnd;
+        let guard = Self {
+            pid: root.pid,
+            start,
+            hwnd: root.hwnd,
+            input,
+            minimized: unsafe { IsIconic(hwnd as _) } != 0,
+            previous,
+            previous_pid,
+        };
+        if guard.minimized {
+            muster_agent::control_guard::check()?;
+            if unsafe { ShowWindowAsync(hwnd as _, SW_SHOWNOACTIVATE) } == 0 {
+                return Err(Error::Unavailable(
+                    "Could not restore the Claude window".into(),
+                ));
+            }
+            let started = Instant::now();
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                muster_agent::control_guard::check()?;
+                if !guard.unchanged() || started.elapsed() >= Duration::from_secs(3) {
+                    return Err(Error::Conflict(
+                        "Claude window changed or did not restore".into(),
+                    ));
+                }
+                if unsafe { IsIconic(guard.hwnd as _) } == 0 {
+                    break;
+                }
+            }
+        }
+        Ok(Some(guard))
+    }
+
+    fn unchanged(&self) -> bool {
+        console_ready().is_ok()
+            && process_start(self.pid) == Some(self.start)
+            && provider::window(self.pid) == Some(self.hwnd)
+            && target_input_generation(self.pid) == self.input
+    }
+}
+
+impl Drop for ChatWindow {
+    fn drop(&mut self) {
+        if !self.unchanged() {
+            return;
+        }
+        // Never displace a third window or undo a person's input.
+        unsafe {
+            let current = GetForegroundWindow() as isize;
+            if current == self.hwnd && self.previous != self.hwnd && self.previous_pid != 0 {
+                let mut pid = 0;
+                GetWindowThreadProcessId(self.previous as _, &mut pid);
+                if pid == self.previous_pid {
+                    SetForegroundWindow(self.previous as _);
+                }
+            }
+            if self.minimized && IsIconic(self.hwnd as _) == 0 && self.unchanged() {
+                ShowWindowAsync(self.hwnd as _, SW_SHOWMINNOACTIVE);
+            }
+        }
+    }
+}
+
+/// Request a fresh layout from Chromium without typing, rewriting the
+/// prompt or activating a background editor through SetFocus.
+pub(crate) fn refresh_composer(editor: &Element) {
+    if let Ok(n) = editor.control() {
+        unsafe {
+            if let Ok(scroll) =
+                n.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+            {
+                let _ = scroll.ScrollIntoView();
+            }
+        }
+    }
+}
+
 pub(crate) fn draft(_: ChatApp, e: &Element, text: &str) -> WinResult<()> {
     let n = e.control()?;
     unsafe {

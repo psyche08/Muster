@@ -107,6 +107,14 @@ ordinary comparisons. No draft write or press is repeated.
   settles the send, read-only. After native cleanup, Claude sends poll the
   existing guard and ledger every 500 ms for up to 30 seconds. Other native
   sends keep their 18-second ledger wait. Neither path extends console use.
+- **Windows Claude Chat.** Wait up to 20 seconds within the available
+  console budget. An independent read-only observer follows the same
+  window for up to 120 seconds from submission, including the initial
+  wait. After that, an exact status query wakes the original observer
+  for another read while the daemon and provider are still running.
+  The original request and resolved conversation id settle together.
+  An unresolved press stays unknown and blocks another send. After a
+  restart only a persisted result is available.
 - **Late acknowledgements.** The app journals the complete request before
   sending. An unknown result remains pending across navigation. While in
   the foreground the app checks the original request with `AgentSendStatus`
