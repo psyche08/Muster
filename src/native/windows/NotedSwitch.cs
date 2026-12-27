@@ -54,21 +54,32 @@ internal sealed class ChoicesPanel : Panel
     {
         Dock = DockStyle.Top;
         AutoSize = true;
+        AutoScroll = true;
         Visible = false;
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int row = 0; row < choices.Length; row++) rows.Controls.Add(choices[row], 0, row);
         Controls.Add(rows);
     }
 
+    // The mouse wheel over a control that does not take it.
+    internal void Wheel(HandledMouseEventArgs e) => OnMouseWheel(e);
+
     int Needed(int width) => rows.GetPreferredSize(new Size(width, 0)).Height;
 
     public override Size GetPreferredSize(Size proposedSize) =>
         new(proposedSize.Width, Math.Min(Needed(proposedSize.Width), (Parent?.ClientSize.Height ?? int.MaxValue) / 2));
 
+    // One pass can leave the bar of the size before it.
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        base.OnLayout(levent);
+        if (VScroll != Needed(Width) > Height) base.OnLayout(levent);
+    }
+
     public override LayoutEngine LayoutEngine => Placement.Instance;
 
-    // Decides on the scroll bar from the room there is, not from the bar that is
-    // already shown: AutoScroll alone keeps a bar that it no longer needs.
+    // Makes room for the scroll bar from the height there is, not from the bar that
+    // is already shown: AutoScroll alone keeps a bar that it no longer needs.
     sealed class Placement : LayoutEngine
     {
         public static readonly Placement Instance = new();
@@ -79,7 +90,6 @@ internal sealed class ChoicesPanel : Panel
             var width = panel.Width;
             var cut = panel.Needed(width) > panel.Height;
             if (cut) width -= SystemInformation.GetVerticalScrollBarWidthForDpi(panel.DeviceDpi);
-            if (panel.AutoScroll != cut) panel.AutoScroll = cut;
             panel.rows.SetBounds(0, cut ? panel.AutoScrollPosition.Y : 0, width, panel.Needed(width));
             return true;
         }

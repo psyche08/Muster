@@ -33,12 +33,30 @@ internal static class SettingsPagesTests
         vm.WorkDisplay = new() { Working = Style.LatestStep, Worked = Style.OneLine };
         Choose("Member permissions");
         Show(vm);
-        string[] always = ["Member permissions", "Local sharing", "Network", "This device", "Appearance", "Updates"];
+        string[] always = ["Member permissions", "Local sharing", "Network", "This device", "Appearance", "Agent", "Updates"];
         Check(Offered().SequenceEqual(always) && !appearance.Visible, "the pages without gateway support");
         Choose("Appearance");
-        Check(appearance.Visible && title.Text == "Appearance" && reader.Text == L.T("work_display_note") &&
-              appearance.Controls.Find("WorkedStyle", true).Single().Text == "One-line summary", "the appearance page");
+        Check(appearance.Visible && title.Text == "Appearance" && !reader.Visible &&
+              All(appearance).OfType<Label>().Any(label => label.Visible && label.Text == L.T("work_display_note")) &&
+              appearance.Controls.Find("WorkedStyle", true).Single().Text == "One-line summary", "the appearance page explains its choices in place");
+        // With Rust's rows and groups the page is longer than the window; a
+        // choice that could not be saved is still reported under it.
+        vm.WorkDisplay = WorkDisplaySettingsTests.Projected();
+        vm.Toasts.Add(new Toast { Text = "Fixture notice" });
+        Show(vm);
         capture("settings-appearance.png");
+        var size = form.Size;
+        form.Size = form.MinimumSize;
+        Application.DoEvents();
+        var choices = (ChoicesPanel)appearance.Parent!.Parent!;
+        var notice = All(form).OfType<Label>().Single(label => label.Visible && label.Text == "Fixture notice");
+        var client = form.RectangleToScreen(form.ClientRectangle);
+        Check(choices.VerticalScroll.Visible && !choices.HorizontalScroll.Visible && choices.Height > choices.Parent!.Height * 9 / 10 &&
+              client.Contains(notice.RectangleToScreen(notice.ClientRectangle)) &&
+              notice.PointToScreen(Point.Empty).Y >= choices.PointToScreen(new Point(0, choices.Height)).Y, "the whole page scrolls in the smallest window");
+        capture("settings-appearance-small.png");
+        form.Size = size;
+        vm.Toasts.Clear();
         vm.WorkDisplay = null;
         Show(vm);
         Check(!appearance.Visible, "no choice without a projection");
@@ -111,40 +129,46 @@ internal static class SettingsPagesTests
             .Invoke(box, [EventArgs.Empty]);
         Check(asked == null && box.Checked, "nothing is asked while a change could not start");
 
-        // An entry that comes and goes must not change what the others mean.
-        Choose("Updates");
+        // The Agent page is there with and without a gateway; what a gateway
+        // needs is not.
+        Choose("Agent");
+        Check(title.Text == "Agent" && Actions(L.T("llm_edit")).Length == 0, "the agent page without gateway support");
         vm.Gateway = LlmApiDialogTests.Configured();
         Show(vm);
-        Check(Offered().SequenceEqual(always.SkipLast(1).Append("LLM API").Append("Updates")) && title.Text == "Updates" && pages.Text == "Updates",
-              "the gateway page appears and the selection stays");
-        Choose("LLM API");
-        Check(title.Text == "LLM API" && reader.Text.Contains("Fixture gateway    https://api.example.com") && Actions(L.T("llm_edit")).Length == 1 &&
-              !appearance.Visible, "the gateway page");
+        Check(Offered().SequenceEqual(always) && title.Text == "Agent" && reader.Text.Contains("Fixture gateway    https://api.example.com") && Actions(L.T("llm_edit")).Length == 1 &&
+              !appearance.Visible, "the gateways on the agent page");
         capture("settings-llm-api.png");
         vm.Gateway.Supported = false;
         Show(vm);
-        Check(Offered().SequenceEqual(always) && title.Text == "Member permissions" && Actions(L.T("llm_edit")).Length == 0,
-              "a page that goes away hands over to the first");
+        Check(Offered().SequenceEqual(always) && title.Text == "Agent" && Actions(L.T("llm_edit")).Length == 0 && !reader.Text.Contains("Fixture gateway"),
+              "the page stays when the gateways go away");
         vm.Gateway.Supported = true;
+        Choose("Updates");
 
         // A requested section is followed once, never repeated over a choice.
         vm.SettingsSection = new() { Id = 1, Section = SettingsSection.LlmApi };
         Show(vm);
-        Check(title.Text == "LLM API", "the requested page");
+        Check(title.Text == "Agent", "the requested page");
         Choose("Network");
         Show(vm);
         Check(title.Text == "Network", "the person's own choice stays");
         vm.SettingsSection = new() { Id = 2, Section = SettingsSection.LlmApi };
         Show(vm);
-        Check(title.Text == "LLM API", "the same page asked for again");
+        Check(title.Text == "Agent", "the same page asked for again");
         vm.SettingsSection = new() { Id = 3, Section = SettingsSection.Unspecified };
         Show(vm);
         vm.SettingsSection = new() { Id = 4, Section = SettingsSection.Displays };
         Show(vm);
-        Check(title.Text == "LLM API", "a page this app does not have changes nothing");
-        vm.SettingsSection = new() { Id = 5, Section = SettingsSection.Access };
-        Show(vm);
-        Check(title.Text == "Local sharing", "access to this device");
+        Check(title.Text == "Agent", "a page this app does not have changes nothing");
+        ulong request = 4;
+        foreach (var (section, expected) in new[] { (SettingsSection.Access, "Local sharing"), (SettingsSection.Appearance, "Appearance"),
+            (SettingsSection.Network, "Network"), (SettingsSection.General, "Appearance"), (SettingsSection.AxAgent, "Agent"),
+            (SettingsSection.Members, "Member permissions"), (SettingsSection.Integrations, "Member permissions"), (SettingsSection.ThisDevice, "This device") })
+        {
+            vm.SettingsSection = new() { Id = ++request, Section = section };
+            Show(vm);
+            Check(title.Text == expected && pages.Text == expected, $"{section} opens {expected}: {title.Text}");
+        }
 
         // Voice input and the problem report.
         Choose("This device");
@@ -155,7 +179,8 @@ internal static class SettingsPagesTests
         capture("settings-device.png");
 
         // The dialogs follow the projection while they are open.
-        void Open<T>(string action, Action<T> checks) where T : Form
+        void Open<T>(string action, Action<T> checks) where T : Form => Click(action, Actions(action).Single(), checks);
+        void Click<T>(string action, Button button, Action<T> checks) where T : Form
         {
             Exception? failure = null;
             var waited = Stopwatch.StartNew();
@@ -174,7 +199,7 @@ internal static class SettingsPagesTests
                 if (dialog.DialogResult == DialogResult.None) dialog.DialogResult = DialogResult.Cancel;
             };
             poll.Start();
-            Actions(action).Single().PerformClick();
+            button.PerformClick();
             if (failure != null) throw new InvalidOperationException(action, failure);
         }
         Open<VoiceInputDialog>("Voice input", dialog =>
@@ -192,7 +217,19 @@ internal static class SettingsPagesTests
             Show(vm);
             Check(dialog.DialogResult == DialogResult.Cancel, "the report was closed");
         });
-        Choose("LLM API");
+        Choose("Appearance");
+        vm.WorkDisplay = WorkDisplaySettingsTests.Projected();
+        Show(vm);
+        Click<MergeGroupDialog>("a merge group", (Button)appearance.Controls.Find("MergeGroupEdit2", true).Single(), dialog =>
+        {
+            var save = dialog.Controls.Find("MergeGroupSave", true).Single();
+            Check(!save.Enabled, "no answer yet");
+            vm.GroupPreview = new() { Draft = vm.WorkDisplay.Groups[1], Example = "Group B (4)" };
+            Show(vm);
+            Check(save.Enabled && dialog.Controls.Find("MergeGroupExample", true).Single().Text == "Group B (4)", "the projected example");
+        });
+        vm.GroupPreview = null;
+        Choose("Agent");
         Open<LlmApiDialog>(L.T("llm_edit"), dialog =>
         {
             vm.Gateway.Config.Revision = "revision-2";
