@@ -733,7 +733,9 @@ pub(super) fn msg_op_done(
                     state.toast(format!("{what}: {}", r.message), true)
                 }
                 v1::op_result::Status::Rejected => {}
-                v1::op_result::Status::Unknown if unconfirmed.is_some() => {}
+                // A late reply can follow navigation or dismissal. The journal
+                // keeps checking the original send outside the visible chat.
+                v1::op_result::Status::Unknown if what == "send" && response_origin.is_some() => {}
                 v1::op_result::Status::Unknown => state.toast(
                     if r.message.is_empty() {
                         t!(operations::OUTCOME_UNKNOWN, what = what)

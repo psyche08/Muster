@@ -171,14 +171,25 @@ impl AgentService {
         self.send_to(id, text).await.map(|_| ())
     }
 
+    /// Read only the original native write's evidence, even after the
+    /// controller detached. A matching guard persists its own ledger result.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub async fn desktop_receipt(&self, id: &str, operation: &str) -> Result<Option<bool>, Error> {
+        let Some(guard) = self.pending_desktop_write(id) else {
+            return Ok(None);
+        };
+        let token = operation.to_owned();
+        crate::control_guard::spawn_blocking(move || guard.confirmed_operation(&token))
+            .await
+            .map(Some)
+            .map_err(|err| Error::Unavailable(err.to_string().into()))
+    }
+
     /// Existing controller only: no navigation, unlock, CLI fallback or send.
     pub async fn lookup_send(&self, id: &str, operation: &str) -> Result<bool, Error> {
         #[cfg(any(windows, target_os = "macos"))]
-        if let Some(guard) = self.pending_desktop_write(id) {
-            let token = operation.to_owned();
-            return crate::control_guard::spawn_blocking(move || guard.confirmed_operation(&token))
-                .await
-                .map_err(|err| Error::Unavailable(err.to_string().into()));
+        if let Some(confirmed) = self.desktop_receipt(id, operation).await? {
+            return Ok(confirmed);
         }
         let controller = self.inner.lock().unwrap().controllers.get(id).cloned();
         match controller {

@@ -237,6 +237,12 @@ operation ledger.
   submit control is ignored; Codex Markdown escapes are decoded before
   matching (was 0292, 0409).
 - A receipt that arrives after relock still settles the send (was 0045).
+  After native cleanup a Claude send has 30 seconds of read-only settlement.
+  The host checks the existing write guard even when the UI observer is
+  idle. Only the original ledger row, including its request hash, can
+  settle the call. This wait never extends a console lease. After expiry
+  the viewer continues with `AgentSendStatus` for the unchanged request.
+  A pending receipt must not raise a failure toast after navigation.
 - An unconfirmed write blocks every later write to the same session. The
   user may confirm delivery (`AgentConfirmDelivered`, recorded separately
   as `user_confirmed`), retry with a fresh `op_id`, or ignore it with a
@@ -367,6 +373,13 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 | [0543](archive/0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | In force: §1, §2 |
 
 ## Amendments
+
+- 2026-12-27. A Claude receipt arrived after 21 seconds, beyond the
+  previous 18-second ledger wait. Poll native evidence during settlement
+  and continue read-only status queries in the CLI as in the app (§9).
+  Verify delayed and missing receipts, late callbacks after navigation,
+  matching request bodies and duplicate suppression. Paired verification
+  is tracked separately from these regression tests.
 
 - 2026-12-25. Account for the submitted text separately from a bilingual draft.
   Persist the preceding user turn to suppress stale notices across reopen.
