@@ -162,9 +162,18 @@ pub(super) fn keep(state: &mut State, epoch: u64) {
     }
 }
 
-pub(super) fn preferences(state: &mut State, ctx: &Ctx, prefs: app::TranslationPreferences) {
-    if !cfg!(any(target_os = "macos", target_os = "ios")) || prefs == state.translation.preferences
-    {
+/// Whether this viewer has a system translator, and so an engine to choose.
+const SYSTEM_TRANSLATOR: bool = cfg!(any(target_os = "macos", target_os = "ios"));
+
+pub(super) fn preferences(state: &mut State, ctx: &Ctx, mut prefs: app::TranslationPreferences) {
+    if !SYSTEM_TRANSLATOR {
+        // Windows offers the languages and the display only.
+        if !cfg!(windows) || state.embedded {
+            return;
+        }
+        prefs.on_device = false;
+    }
+    if prefs == state.translation.preferences {
         return;
     }
     if ctx.cache.put_durable(PREFERENCES.into(), &prefs).is_err() {
@@ -1399,7 +1408,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
     // scan. Resolve the ID to the original visible record, never viewer text.
     if a.action == Intent::Visible as i32 {
         if enabled(state, chat)
-            && state.foreground
+            && attended(state)
             && state.screen == Screen::Chat
             && let Some(m) = output::loaded(chat).find(|m| m.id == a.message_id && prose(m))
         {
@@ -1908,7 +1917,7 @@ mod tests {
         assert_eq!(state.chat.as_ref().unwrap().sending, cfg!(windows));
     }
 
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", windows))]
     #[tokio::test]
     async fn reply_controls_do_not_retarget_drafts_and_changed_draft_target_rejects_late_results() {
         let dir = tempfile::tempdir().unwrap();
@@ -2785,6 +2794,67 @@ mod tests {
             ctx.cache.get::<app::TranslationPreferences>(PREFERENCES),
             None
         );
+    }
+
+    /// A PC has the languages and the display to choose, but no system
+    /// translator: that choice never takes the gateway's place.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_pc_keeps_its_languages_and_never_a_system_translator() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        state.embedded = false;
+        let prefs = app::TranslationPreferences {
+            on_device: true,
+            translation_only: true,
+            reply_to_english: true,
+            draft_to_chinese: true,
+            ..Default::default()
+        };
+        let kept = app::TranslationPreferences {
+            on_device: false,
+            ..prefs
+        };
+        preferences(&mut state, &ctx, prefs);
+        assert_eq!(state.translation.preferences, kept);
+        assert_eq!(
+            ctx.cache.get::<app::TranslationPreferences>(PREFERENCES),
+            Some(kept)
+        );
+    }
+
+    /// The conversation stays on screen while another app is in front, so
+    /// the prose in view is still asked for there. macOS reports the
+    /// background only once no window is left.
+    #[tokio::test]
+    async fn prose_in_view_is_asked_for_behind_another_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let chat = state.chat.as_mut().unwrap();
+        chat.messages = vec![v1::AgentMessage {
+            id: "older".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            text: "Reviewing the module.".into(),
+            ..Default::default()
+        }];
+        let id = identity(chat);
+        let ask = app::TranslationAction {
+            device: chat.device.clone(),
+            session: chat.session.id.clone(),
+            message_id: "older".into(),
+            action: app::translation_action::Action::Visible as i32,
+            ..Default::default()
+        };
+        state.foreground = false;
+        action(&mut state, &ctx, ask);
+        let asked = state
+            .translation
+            .sessions
+            .iter()
+            .any(|s| s.id == id && s.live.asked_for("older"));
+        assert_eq!(asked, cfg!(windows));
     }
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]

@@ -212,9 +212,9 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   time. It also stores each completed turn's work span for turn pages
   ([ADR 0010](0010-conversation-view.md)). (was 0153)
 - **Paginated Codex.** An opt-in first history request can receive a
-  bounded, display-only preview before the authoritative response. On
-  Unix a private SQLite checkpoint stores usage and turn summaries through
-  the last complete rollout line. Reuse requires a matching source prefix,
+  bounded, display-only preview before the authoritative response. A
+  private SQLite checkpoint stores usage and turn summaries through the
+  last complete rollout line. Reuse requires a matching source prefix,
   session, file path, reader binary and pricing revision. It shares the
   projection budget. The original provider store remains authoritative.
 - **Client cache.** `view-cache-v1` keeps normalized records, not raw logs,
@@ -359,6 +359,13 @@ of [ADR 0006](0006-accessibility-control.md).
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
+
+- 2026-12-27. §7 keeps the Codex usage checkpoint on Windows too. It had
+  stayed limited to Unix after Windows got the index, so every cold open of
+  a long thread there counted its whole rollout again. Reuse is proven by a
+  hash of the consumed prefix, not by the file's identity. Verified with
+  `usage_checkpoint_resumes_complete_lines_and_rejects_rewritten_prefixes`,
+  which now runs on Windows.
 
 - 2026-12-27. §7 gives Windows hosts the history index. It was limited to
   Unix until another platform offered the same proof of a source's

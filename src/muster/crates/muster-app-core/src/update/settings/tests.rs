@@ -132,8 +132,13 @@ async fn open_settings_navigates_and_sets_one_shot_id() {
     assert_eq!(target(&state), (SettingsSection::SharedMacs, 2));
 
     // The sidebar sends OpenSettings too: Rust stays the source.
+    let network = if cfg!(windows) {
+        SettingsSection::Network
+    } else {
+        SettingsSection::General
+    };
     open_section(&mut state, &ctx, SettingsSection::Network);
-    assert_eq!(target(&state), (SettingsSection::General, 3));
+    assert_eq!(target(&state), (network, 3));
     assert_eq!(state.screen, Screen::Settings);
     assert_eq!(state.stack, [Screen::Agents], "no screen is pushed again");
 
@@ -150,7 +155,7 @@ async fn open_settings_navigates_and_sets_one_shot_id() {
     );
     assert_eq!(state.screen, Screen::Agents);
     open_section(&mut state, &ctx, SettingsSection::Network);
-    assert_eq!(target(&state), (SettingsSection::General, 4));
+    assert_eq!(target(&state), (network, 4));
     assert_eq!(state.screen, Screen::Settings);
 }
 

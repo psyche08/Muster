@@ -259,8 +259,9 @@ message is [ADR 0015](0015-terminals.md).
 
 The viewer stores its translation engine, display mode, reply exclusion,
 reply target and draft target separately from the per-session switch.
-Apple viewers expose these preferences in Agent. Zero values retain the
-original directions. Changing reply preferences invalidates the previous
+The Mac, iPhone, iPad and Windows apps expose these preferences in Agent.
+Windows has no system translator: it offers no engine and never stores one.
+Zero values retain the original directions. Changing reply preferences invalidates the previous
 output and its queue without cancelling a pending draft. A new draft
 target cancels pending draft translations and preserves input for review.
 Direction changes clear terminology history. Preserve the existing host gateway and bilingual
@@ -403,7 +404,7 @@ Keep send and creation outside the retry loop to prevent duplicate writes.
 Cancel work with its owner and skip obsolete streaming retries so a failed
 partial reply cannot block the latest text. On Windows, work continues while
 another app is in front: Windows reports the background then, macOS only
-once no window is left.
+once no window is left. The prose in view is requested then too.
 
 Drive reply translation from authorized assistant events before display
 compaction. Catch up from the live tail independently of scrolling, then
@@ -632,6 +633,12 @@ is a miss. A hit returns text only and confers no delivery authority.
   stale revisions with the `llm::`, `voice::` and `secret::` tests, and
   viewer behavior with the app-core `translation::` tests. A real gateway,
   a real recording and an installed PC remain open.
+
+- 2026-12-27. Offer the languages and the display on Windows (§5a). The
+  core dropped them there, so a PC showed what its host was set up for in
+  one direction only. It also dropped requests for older prose in view as
+  soon as another app was in front, while the page was still being read.
+  Verified with the app-core `translation::` tests on Windows.
 
 - 2026-12-27. Separate the incoming exclusion and target from the draft
   target to support reading and writing in different languages. Verify

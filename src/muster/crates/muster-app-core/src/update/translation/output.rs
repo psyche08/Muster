@@ -52,6 +52,9 @@ impl Live {
     pub(super) fn queued_ids(&self) -> Vec<&str> {
         self.queued.iter().map(|(id, _)| id.as_str()).collect()
     }
+    pub(super) fn asked_for(&self, message: &str) -> bool {
+        self.visible.iter().any(|id| id == message)
+    }
 }
 
 impl Session {

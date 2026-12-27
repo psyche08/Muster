@@ -123,7 +123,7 @@ when the member returns.
 
 History pages are requested with exclusive `before_id` proofs. Each cached
 range is checked against ID indexes and SHA-256 checkpoints for its source
-generation and reset when the source changed across the gap. On Unix the
+generation and reset when the source changed across the gap. The
 daemon keeps a SQLite projection index for JSONL sources, bounded to
 128 MiB and bound to the source's identity, size and times, the binary and
 the schema. It also stores each completed turn's work span, which the

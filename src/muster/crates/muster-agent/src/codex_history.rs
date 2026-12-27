@@ -1024,7 +1024,6 @@ impl RolloutUsage {
                 ..Default::default()
             };
         }
-        let cache = cache.filter(|_| cfg!(unix));
         if self.offset == 0
             && let Some(root) = cache
         {
@@ -1795,7 +1794,6 @@ mod item_gap_tests {
         assert_eq!(full.messages.len(), 400);
     }
 
-    #[cfg(unix)]
     #[test]
     fn usage_checkpoint_resumes_complete_lines_and_rejects_rewritten_prefixes() {
         let dir = tempfile::tempdir().unwrap();
