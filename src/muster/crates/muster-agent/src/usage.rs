@@ -1025,16 +1025,18 @@ mod tests {
 #[cfg(test)]
 mod change_integration_tests {
     use super::*;
+    use crate::local_path::fixture::absolute;
     use serde_json::json;
     #[test]
     fn completed_turn_carries_only_its_confirmed_changes() {
         let mut t = Tracker::default();
-        t.codex(0, &json!({"type":"turn_context","payload":{"cwd":"/repo"}}));
+        let (repo, file) = (absolute("/repo"), absolute("/repo/a"));
+        t.codex(0, &json!({"type":"turn_context","payload":{"cwd":repo}}));
         t.codex(
             1,
             &json!({"type":"event_msg","payload":{"type":"task_started"}}),
         );
-        t.codex(2, &json!({"type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","status":"completed","id":"a","changes":{"/repo/a":{"type":"add","content":"hello\n"}}}}}));
+        t.codex(2, &json!({"type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","status":"completed","id":"a","changes":{file:{"type":"add","content":"hello\n"}}}}}));
         let first = t
             .codex(
                 3,

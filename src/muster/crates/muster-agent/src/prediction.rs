@@ -627,10 +627,18 @@ mod tests {
         );
     }
 
-    fn fixture(name: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+    /// The fake app-server: the script itself, or on Windows, which starts no
+    /// script by its first line, the `.cmd` beside it.
+    fn app_server(deadline: Duration) -> AppServer {
+        let name = if cfg!(windows) {
+            "codex-app-server.cmd"
+        } else {
+            "codex-app-server.py"
+        };
+        let program = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
-            .join(name)
+            .join(name);
+        AppServer::with_program(program, deadline)
     }
 
     fn request() -> Request {
@@ -646,8 +654,7 @@ mod tests {
 
     #[tokio::test]
     async fn asks_an_app_server_and_lets_it_exit() {
-        let server =
-            AppServer::with_program(fixture("codex-app-server.py"), Duration::from_secs(20));
+        let server = app_server(Duration::from_secs(20));
         assert_eq!(
             server.predict(request()).await,
             Ok(Some("Commit and install it".into()))
@@ -755,15 +762,14 @@ print(json.dumps({"type":"result","subtype":"success","is_error":False,"result":
 
     #[tokio::test]
     async fn a_failed_turn_or_a_silent_server_gives_nothing() {
-        let failing =
-            AppServer::with_program(fixture("codex-app-server.py"), Duration::from_secs(20));
+        let failing = app_server(Duration::from_secs(20));
         let mut failed = request();
         failed.turn = "fail".into();
         assert_eq!(failing.predict(failed).await, Err("turn"));
         let mut silent = request();
         silent.turn = "hang".into();
         let started = std::time::Instant::now();
-        let slow = AppServer::with_program(fixture("codex-app-server.py"), Duration::from_secs(1));
+        let slow = app_server(Duration::from_secs(1));
         assert_eq!(slow.predict(silent).await, Err("timeout"));
         assert!(started.elapsed() < Duration::from_secs(10));
     }
