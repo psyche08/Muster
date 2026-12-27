@@ -193,8 +193,8 @@ selectable, wrapping text field with a vertical scroll bar
 - `src/native/tests/windows-uia-fixture.ps1` drives the GUI by UI
   Automation; `windows-installer-command.ps1` and
   `windows-node-upgrade.ps1` check the installer and node upgrade.
-- Rust parts: `cargo test -p muster-agent local_path`,
-  `cargo test -p musterd --test windows_managed_terminal` on Windows. The
+- Rust: `cargo test --workspace --exclude muster-fileguard-ffi` on Windows,
+  as the Windows CI job does; the file guard's C interface is Unix code. The
   daemon tests sign with a software key, so they run beside an installed
   daemon and never touch its identity
   ([ADR 0003](adr/0003-identity-and-access.md) §5).

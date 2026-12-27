@@ -69,7 +69,8 @@ the decisions in force and why.
   call (`ENOTCONN`, `EBADF`, `ENOTSOCK`); or two consecutive random local UDP
   challenges, sent to the socket's own address every five seconds, go
   unanswered. Peer timeouts, relay outages, ICMP errors and path MTU errors
-  never trigger it. (was 0004)
+  never trigger it. On Windows the three codes are Winsock's (`WSAENOTCONN`,
+  `WSAEBADF`, `WSAENOTSOCK`). (was 0004)
 - Rebuilds back off exponentially up to one per minute, also when a new
   generation fails at once. A network-change notification cannot skip the
   minimum interval. Shutdown cancels pending recovery and cannot publish a
@@ -82,6 +83,11 @@ the decisions in force and why.
   retried within the same receive poll. A repeated immediate error, and every
   other fatal socket error, goes to the transport supervisor above; the
   independent local receive-health probe stays. (was 0303)
+- On Windows a receive error that concerns one datagram is skipped and the
+  socket is read again: `WSAECONNRESET` and `WSAENETRESET`, an ICMP answer to
+  something sent earlier, and `WSAEMSGSIZE`, an incoming datagram longer than
+  the buffer, which Unix cuts instead. Anyone can send the long one, so it
+  must never end the endpoint.
 
 ### 3. Vnet startup
 
@@ -248,6 +254,9 @@ the decisions in force and why.
   `offline_peer_and_unreachable_path_do_not_rebuild_global_transport`,
   `vnet_bidirectional_survives_repeated_transport_and_relay_replacement`
   (real QUIC DATAGRAM traffic through paired mock utun descriptors).
+  In `magicsock.rs`:
+  `receive_goes_on_after_a_lost_and_an_oversized_datagram`,
+  `a_datagram_too_long_is_dropped_and_a_dead_socket_is_reported`.
 - `muster-net/tests/link.rs`: `pair_sync_forward_and_revoke` (asserts the
   joiner sees its admin online right after pairing),
   `membership_enforcement_spares_a_join_in_progress` (one close
@@ -295,5 +304,15 @@ the decisions in force and why.
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-27. The recovery rules of §2 hold on Windows too. One UDP datagram
+  longer than 1,472 bytes, from any sender, ended the QUIC endpoint there and
+  forced a transport rebuild, because Winsock fails the receive where Unix
+  cuts the datagram; the structural send errors and the path MTU error were
+  compared with the C runtime's numbers, which Winsock never returns. The
+  loopback media channels of a remote desktop session and the plain UDP test
+  relay ended the same way when a port was closed. Verified on Windows with
+  the `muster-net` and `muster-relay` tests, each new one seen to fail
+  without its fix; not verified between two installed devices.

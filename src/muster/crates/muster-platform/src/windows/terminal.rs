@@ -307,9 +307,9 @@ fn keys(bytes: &[u8]) -> io::Result<Vec<INPUT_RECORD>> {
                 && let [modifier @ b'2'..=b'8', end] = tail.as_bytes()
             {
                 let m = modifier - b'1';
-                let flags = u32::from(m & 1) * SHIFT_PRESSED
-                    | u32::from((m >> 1) & 1) * LEFT_ALT_PRESSED
-                    | u32::from((m >> 2) & 1) * LEFT_CTRL_PRESSED;
+                let flags = (u32::from(m & 1) * SHIFT_PRESSED)
+                    | (u32::from((m >> 1) & 1) * LEFT_ALT_PRESSED)
+                    | (u32::from((m >> 2) & 1) * LEFT_CTRL_PRESSED);
                 (
                     format!("{}{}", if code == "1" { "" } else { code }, *end as char),
                     flags,

@@ -734,7 +734,7 @@ impl Window for Surface {
             )
         }
         .map_err(uia)?;
-        if !same.as_bool() || unsafe { value.CurrentValue() }.map_err(uia)?.to_string() != text {
+        if !same.as_bool() || unsafe { value.CurrentValue() }.map_err(uia)? != text {
             return Err(Error::Conflict(
                 "The Codex composer changed before submission".into(),
             ));

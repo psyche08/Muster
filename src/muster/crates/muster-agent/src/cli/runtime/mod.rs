@@ -1877,6 +1877,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(unix)]
     fn claude_runtime(journal: &Path) -> Arc<NativeRuntime> {
         let fixture =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");

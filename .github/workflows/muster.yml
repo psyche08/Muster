@@ -109,10 +109,8 @@ jobs:
           dotnet-version: "10.0.x"
       - name: Install protobuf compiler
         run: if (!(Get-Command protoc -ErrorAction SilentlyContinue)) { choco install protoc -y }
-      - run: cargo test --locked -p muster-local --lib
-      - run: cargo test --locked -p muster-terminal --lib windows_tests
-      # The daemon's API keys, sealed for the signed-in user (ADR 0019).
-      - run: cargo test --locked -p muster-platform --lib
+      # The file guard's C interface is Unix code and does not compile here.
+      - run: cargo test --locked --workspace --exclude muster-fileguard-ffi --no-fail-fast
       - run: ../native/tests/windows-shell-tests.ps1
       - run: dotnet publish ../native/windows/Muster.csproj -c Release -r win-x64
 

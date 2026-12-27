@@ -331,8 +331,10 @@ replaces".
   viewport).
 - Scripts: `src/native/tests/windows-uia-fixture.ps1`,
   `windows-installer-command.ps1`, `windows-node-upgrade.ps1`.
-- Rust: `muster-agent` `local_path` tests;
-  `musterd/tests/windows_managed_terminal.rs`; the shared intent tests in
+- Rust: every crate's tests run on Windows, in CI too, except
+  `muster-fileguard-ffi`, which is Unix code. Among them are the
+  `muster-agent` `local_path` tests,
+  `musterd/tests/windows_managed_terminal.rs` and the shared intent tests in
   `muster-app-core`.
 - Open acceptance: TPM presence registration on real hardware, desktop chat
   control against signed Claude and ChatGPT apps, a real microphone and one

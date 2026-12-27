@@ -74,7 +74,7 @@ fn session() -> Option<WTSINFOEX_LEVEL1_W> {
         }
         let result = if size as usize >= size_of::<WTSINFOEXW>() {
             let info = &*buffer.cast::<WTSINFOEXW>();
-            (info.Level == 1).then(|| info.Data.WTSInfoExLevel1)
+            (info.Level == 1).then_some(info.Data.WTSInfoExLevel1)
         } else {
             None
         };
