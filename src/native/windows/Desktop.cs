@@ -1431,7 +1431,7 @@ internal sealed class Desktop : Form
                     composerSuggestion = chatView.ComposerSuggestion;
                     ComposerButton(L.T("chat_use_suggestion"), false, () => input.Text = chatView.ComposerSuggestion);
                 }
-                lines.Add(chatView.CompletionError);
+                if (chatView.CanComplete) lines.Add(chatView.CompletionError);
                 foreach (var i in chatView.Interactions)
                 {
                     lines.Add(i.Prompt);
