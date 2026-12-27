@@ -191,8 +191,9 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   change across the gap resets the cached range. (was 0153)
 - **Daemon index.** The daemon keeps a SQLite projection index for JSONL
   sources, bounded to 128 MiB. It is bound to the source's identity, size,
-  modification and change times, the binary and the schema, and exists on
-  Unix only. It also stores each completed turn's work span for turn pages
+  modification and change times, the binary and the schema. A Windows host
+  takes them from the open file: volume, file index, size, write and change
+  time. It also stores each completed turn's work span for turn pages
   ([ADR 0010](0010-conversation-view.md)). (was 0153)
 - **Client cache.** `view-cache-v1` keeps normalized records, not raw logs,
   scoped by network, source host and session. The recent cache of 200
@@ -334,5 +335,15 @@ of [ADR 0006](0006-accessibility-control.md).
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-27. §7 gives Windows hosts the history index. It was limited to
+  Unix until another platform offered the same proof of a source's
+  identity, and a Windows file handle does. Without it a PC read a whole
+  session file for every cold page. The same work fixed three readers there:
+  Claude's Local Storage was always refused because a directory entry keeps
+  the size of an open file from when it was last closed; a registry entry
+  rewritten within one clock tick could stay cached; and an edited file did
+  not open when the session folder had a verbatim prefix. Verified with the
+  `muster-agent` tests on Windows; the running Claude app was not read.
