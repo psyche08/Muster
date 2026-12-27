@@ -115,8 +115,10 @@ size_t muster_ax_recovery_frame(uint32_t pid, const char *title, uint8_t *out,
         config.width = MAX(1, round(size.width * scale));
         config.height = MAX(1, round(size.height * scale));
         config.showsCursor = NO;
-        if (@available(macOS 14.2, *))
-          config.includeChildWindows = NO;
+        // macOS 14.2 added this setter. Check the actual capability because
+        // Rust links this shim without Clang's availability runtime.
+        if ([config respondsToSelector:@selector(setIncludeChildWindows:)])
+          [config setValue:@NO forKey:NSStringFromSelector(@selector(includeChildWindows))];
         [SCScreenshotManager captureImageWithFilter:filter configuration:config
             completionHandler:^(CGImageRef image, NSError *err) {
               if (image && !err)
