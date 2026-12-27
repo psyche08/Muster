@@ -45,14 +45,16 @@ impl TestShell {
             .unwrap_or_default()
     }
 
+    // The end-to-end future keeps many snapshots across await points.
+    // Store the returned views on the heap to fit the default test stack.
     async fn try_wait(
         &self,
         secs: u64,
         check: impl Fn(&app::ViewModel) -> bool,
-    ) -> Option<app::ViewModel> {
+    ) -> Option<Box<app::ViewModel>> {
         let started = Instant::now();
         loop {
-            let vm = self.latest();
+            let vm = Box::new(self.latest());
             if check(&vm) {
                 return Some(vm);
             }
@@ -63,7 +65,11 @@ impl TestShell {
         }
     }
 
-    async fn wait(&self, what: &str, check: impl Fn(&app::ViewModel) -> bool) -> app::ViewModel {
+    async fn wait(
+        &self,
+        what: &str,
+        check: impl Fn(&app::ViewModel) -> bool,
+    ) -> Box<app::ViewModel> {
         match self.try_wait(30, check).await {
             Some(vm) => vm,
             None => panic!(
