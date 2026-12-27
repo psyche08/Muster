@@ -57,21 +57,23 @@ render the blocks and own only disclosure choices and the viewport.
 - **Cards.** Codex questions show where they were asked; their controls
   appear only while that call is pending. Claude's optional wrap-up shows
   open on Apple: a subdued recap, the question and the provider's buttons.
+  Windows shows the same recap and buttons above the composer.
 - **Uploads.** The user turn shows the draft and attachment names. New
   uploads can carry bounded previews bound to the session, filename and
   content. Older uploads keep their names. Codex's encoded leading spaces
   are accounted for when retiring pending rows. Delivery still requires a
   provider receipt ([ADR 0025](adr/0025-reply-and-upload-display.md)).
 - **Media.** Images that Claude, Codex and DeepSeek record arrive as small
-  JPEG previews inline. Opening an image on Apple fetches and verifies
-  the original from its session. A preview-only fallback is marked as
+  JPEG previews inline. Opening an image on Apple or Windows fetches and
+  verifies the original from its session. A preview-only fallback is marked as
   truncated ([ADR 0026](adr/0026-original-conversation-images.md)).
   To share a local image up to 512 KiB outside a session, run
   `python3 scripts/export-session-image.py /path/to/image.png` in the
   workspace and link the printed path. An old absolute Mac image link
   resolves to that exported copy on updated viewers (ADR 0029).
   Apple file previews add zoom, selectable
-  text and line navigation. Model fallback, handoff and provider activity
+  text and line navigation. Windows file previews add zoom, find, line
+  wrapping and copy. Model fallback, handoff and provider activity
   show as information.
 - **Mermaid.** A complete top-level `mermaid` fence renders as a diagram on
   Apple, offline, with the bundled script. Other shells show it as code.
@@ -138,8 +140,9 @@ by an input method is never sent, and Command+Return still sends.
 
 ### Working and Worked
 
-Apple Settings → General → Appearance, Android Display settings and HarmonyOS
-General settings offer two local choices. Working
+Apple Settings → General → Appearance, Windows Settings → Appearance,
+Android Display settings and HarmonyOS General settings offer two local
+choices. Working
 applies to work in progress. Worked applies once a turn finishes, even
 when another turn in the same conversation is running. The choices apply
 to both desktop and CLI conversations and survive a restart.
@@ -201,7 +204,8 @@ voice and AX tests exercise those standalone settings.
 
 Use **Auto-translate** in New session. In a conversation, open the
 upper-right **…** menu on iPhone or use the switch beside **Read
-suggestion** on Mac. The Mac switch stays available while typing. A
+suggestion** on Mac or above the composer on Windows. The desktop switch
+stays available while typing. A
 configured translation route enables it by default for Codex and Claude desktop
 sessions. Codex CLI and Claude Code CLI start with it off. Each choice is
 saved on the viewer for that session. Turning it off cancels pending draft
@@ -264,7 +268,8 @@ the provider source. The viewer considers the last 16 prose records. One snapsho
 translated at a time per session. While a response grows, intermediate
 updates coalesce and a translated prefix stays visible. Original text
 remains available on failure. Translate to Chinese requests a fresh
-translation of an individual reply, including older pages. Translations
+translation of an individual reply, including older pages. On Windows it is
+in **Reply actions**, with Read aloud and Adjust term. Translations
 are plain display text. They cannot supply executable message parts.
 
 ### Voice input
@@ -282,7 +287,7 @@ transcribing device: in its keychain, or in a file sealed for the signed-in
 user on Windows. Voice settings are local only, so a remote
 member can neither read them nor spend the key. The transcript is appended
 to the draft of the chat that recorded it. Settings › General › Voice input
-configures it.
+configures it on a Mac, Settings › This device › Voice input on Windows.
 
 ## Command workbench
 

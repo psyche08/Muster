@@ -157,6 +157,8 @@ internal static class WorkspaceLayoutTests
                 longChat.Chat.Timeline.Insert(3, new ChatBlock { Id = "tool", Kind = "activity", Title = "1 command",
                     DefaultExpanded = true, ActivityRows = { new ChatActivityRow { Id = "step", Title = "Read sample", Status = "completed" } } });
                 longChat.Chat.MessageCount = (uint)longChat.Chat.Timeline.Count;
+                // Text is relatively taller at 100% scaling: room for the prompt above the last reply.
+                form.ClientSize = form.LogicalToDeviceUnits(new Size(1160, 760));
                 form.Render(longChat);
                 transcript.Focus();
                 Application.DoEvents();
@@ -303,6 +305,8 @@ internal static class WorkspaceLayoutTests
         if (SystemInformation.HighContrast) return;
         int Px(int value) => reader.LogicalToDeviceUnits(value);
         var point = reader.GetPositionFromCharIndex(index);
+        if (point.Y < 0 || point.Y + Px(28) >= reader.Height)
+            throw new Exception($"The prompt is off screen: {point} in {reader.ClientSize}");
         using var bitmap = new Bitmap(reader.Width, reader.Height);
         reader.DrawToBitmap(bitmap, reader.ClientRectangle);
         bool Tinted(int x, int y) => bitmap.GetPixel(x, y).R is >= 240 and <= 248;
