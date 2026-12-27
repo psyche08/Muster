@@ -176,9 +176,10 @@ internal static class WorkspaceLayoutTests
                 longChat.Chat.ContentRevision++;
                 form.Render(longChat);
                 Application.DoEvents();
-                if (!transcript.Text.EndsWith("Read sample · completed") ||
+                if (!transcript.Text.EndsWith("Read sample · Completed") ||
                     transcript.GetPositionFromCharIndex(detailIndex).X != indent)
                     throw new Exception("Tool row lost its indent or gained a newline at the end of a live turn");
+                TranscriptShellTests.Run(form, vm, transcript, Capture);
             }
             if (width == 760)
             {
@@ -297,7 +298,7 @@ internal static class WorkspaceLayoutTests
         Console.WriteLine($"Passed desktop layout at three widths, session header, composer and Locked Use settings, {form.DeviceDpi} DPI.");
     }
 
-    static void CheckBubble(HistoryTranscript reader, int index)
+    internal static void CheckBubble(HistoryTranscript reader, int index)
     {
         if (SystemInformation.HighContrast) return;
         int Px(int value) => reader.LogicalToDeviceUnits(value);
@@ -422,7 +423,7 @@ internal static class WorkspaceLayoutTests
         Console.WriteLine("Passed long history, ticking progress and growing tail.");
     }
 
-    sealed class DocumentUpdates : NativeWindow
+    internal sealed class DocumentUpdates : NativeWindow
     {
         public int Replacements, Holds, Resumes;
         protected override void WndProc(ref Message message)

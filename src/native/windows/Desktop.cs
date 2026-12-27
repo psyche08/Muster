@@ -177,6 +177,8 @@ internal sealed class Desktop : Form
             }
             else Send(new() { OpenFileLink = new() { Url = destination } });
         };
+        history.ActivateImage += OpenImage;
+        preview.Copy += CopySource;
         body.Controls.Add(chatWelcome);
         body.Controls.Add(list);
         chatWelcome.NewChat += () => Send(new() { DesktopChatOpen = new() { Chat = "" } });
@@ -288,6 +290,7 @@ internal sealed class Desktop : Form
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
         terminal.Intent += core.Send;
+        history.Toggle += toggle => transcript.Toggle(toggle, core.Send, () => { if (current != null) Render(current); });
         terminalDirectory.Intent += Send;
         terminalDirectory.Sharing += () =>
         {
@@ -426,6 +429,10 @@ internal sealed class Desktop : Form
                 && transcript.ClockTicked())
                 Render(current);
             jump.UpdateAvailability();
+            // An open group asks for its steps once it is in view (ADR 0010).
+            if (history.Visible)
+                foreach (string block in transcript.StepsToLoad(history.BlocksInView()))
+                    core.Send(new() { AgentLoadWork = new() { Block = block } });
             while (effects.TryDequeue(out var item))
                 EffectReceived(item.Item1, item.Item2);
         };
@@ -508,6 +515,7 @@ internal sealed class Desktop : Form
                 GoBack();
                 return true;
             }
+            if (keyData == (Keys.Control | Keys.F) && preview.Find()) return true;
         }
         return base.ProcessCmdKey(ref message, keyData);
     }
@@ -662,18 +670,22 @@ internal sealed class Desktop : Form
             Import(() => { foreach (string path in picker.FileNames) input.AddFile(path); });
     }
 
-    async Task ShowPreview(Muster.V1.AgentAttachment attachment)
+    void ShowPreview(Muster.V1.AgentAttachment attachment)
     {
-        try
-        {
-            using var image = await AttachmentPreview.Decode(attachment.Data, 1600);
-            if (IsDisposed || !input.Attachments.Any(item => ReferenceEquals(item, attachment))) return;
-            using var dialog = new Form { Text = attachment.Name, ClientSize = new Size(660, 450),
-                StartPosition = FormStartPosition.CenterParent, MinimizeBox = false };
-            dialog.Controls.Add(new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = image });
-            dialog.ShowDialog(this);
-        }
-        catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this, ex.Message, L.T("chat_image_preview")); }
+        using var dialog = new Form { Text = attachment.Name, ClientSize = LogicalToDeviceUnits(new Size(800, 600)),
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false, KeyPreview = true };
+        dialog.KeyDown += (_, e) => { if (e.KeyData == Keys.Escape) dialog.Close(); };
+        var image = new ImageView { Dock = DockStyle.Fill };
+        dialog.Controls.Add(image);
+        _ = image.Display(attachment.Data);
+        dialog.ShowDialog(this);
+    }
+
+    // The original replaces the conversation until Back; Rust fetches it and falls back to the thumbnail.
+    void OpenImage(TranscriptPicture picture)
+    {
+        if (!history.Visible || readingScope == null || current?.Screen != Page.Chat || picture.Source == null) return;
+        Send(new() { OpenFile = new() { Image = picture.Source, Preview = picture.Bytes } });
     }
 
     // Adds a glossary term picked from a reply (its message id) or from the
@@ -943,11 +955,12 @@ internal sealed class Desktop : Form
         status.Text = v.Toasts.LastOrDefault()?.Text ?? v.Join?.Message ?? "";
         var rows = new List<Row>();
         var lines = new List<string>();
-        var images = new List<TranscriptImage>();
+        var images = new List<TranscriptPicture>();
         var blocks = new List<TranscriptBlock>();
         var links = new List<TranscriptLink>();
         var speakers = new HashSet<int>();
         var styles = new List<TranscriptStyle>();
+        var toggles = new List<TranscriptToggle>();
         void Row(string name, Intent intent) => rows.Add(new(name, intent));
         // A label from the catalog and a value, as the detail pages list them.
         void Field(string label, string value) => lines.Add(label + "    " + value);
@@ -982,7 +995,9 @@ internal sealed class Desktop : Form
         }
         (string Device, string Session)? chatKey = page == Page.Chat && v.Chat?.Session is {} openChatSession
             ? (v.Chat.DeviceId, openChatSession.Id) : null;
-        transcript.Display(page == Page.Chat ? v.Chat : null);
+        // A file, picture or commit opened from the conversation returns to the same place in it.
+        bool aside = page is Page.File or Page.Files or Page.Git;
+        if (!aside) transcript.Display(page == Page.Chat ? v.Chat : null);
         if (tabScope != chatKey)
         {
             tabScope = chatKey;
@@ -1350,7 +1365,7 @@ internal sealed class Desktop : Form
                     });
                 if (chatView.Session is { ParentSessionId.Length: > 0 } child)
                     Act(L.T("chat_open_parent"), () => new() { OpenAgent = new() { Session = child.ParentSessionId, DeviceId = chatView.DeviceId } });
-                transcript.AppendTo(lines, images, blocks, links, speakers, styles, compactMessages: true);
+                transcript.AppendTo(lines, images, blocks, links, speakers, styles, compactMessages: true, toggles: toggles);
                 if (transcript.HasCode)
                 {
                     int copyIndex = actionIndex;
@@ -1361,6 +1376,16 @@ internal sealed class Desktop : Form
                         var anchor = actions.Controls[copyIndex];
                         menu.ShowBelow(anchor);
                     });
+                }
+                if (images.Count > 0)
+                {
+                    int menuIndex = actionIndex;
+                    AddAction(L.T("chat_open_image"), () => transcript.ImageMenu(OpenImage)?.ShowBelow(actions.Controls[menuIndex]));
+                }
+                if (transcript.HasReplyActions)
+                {
+                    int menuIndex = actionIndex;
+                    AddAction(L.T("translation_reply_menu"), () => transcript.ReplyMenu(Send, AdjustTerm).ShowBelow(actions.Controls[menuIndex]));
                 }
                 if (transcript.HasDiffs)
                 {
@@ -1405,7 +1430,7 @@ internal sealed class Desktop : Form
                 {
                     lines.Add(L.F("chat_attachment_size", attachment.Name, attachment.Data.Length));
                     if (attachment.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                        AddAction(L.F("chat_preview_attachment", attachment.Name), async () => await ShowPreview(attachment));
+                        AddAction(L.F("chat_preview_attachment", attachment.Name), () => ShowPreview(attachment));
                     if (!busy)
                         AddAction(L.F("chat_remove_attachment", attachment.Name), () =>
                         {
@@ -1511,7 +1536,7 @@ internal sealed class Desktop : Form
         case Page.File:
             if (v.File is {} file)
             {
-                title.Text = file.Path;
+                title.Text = file.TranscriptImage ? L.T("chat_image_preview") : file.Path;
                 preview.ShowFile(file);
                 if (file.IsDiff && file.CurrentPath.Length > 0)
                     Act(L.T("files_current_file"), () => new() { OpenFile = new() { Path = file.CurrentPath } });
@@ -1601,10 +1626,11 @@ internal sealed class Desktop : Form
         chatSidebar.Display(showChatSidebar ? v.DesktopChats : null, chatKey?.Device ?? "", chatKey?.Session ?? "");
         bool showingSource = page == Page.File && v.File != null || page == Page.Git && v.Git is { DiffCommit.Length: > 0 };
         preview.Visible = showingSource;
+        if (!showingSource) preview.Release();
         bool showingTerminal = page == Page.Terminal && v.Terminal != null;
         conversationTerminal.Visible = inWorkspaceTerminal;
         conversationTerminal.Display(inWorkspaceTerminal ? v.Chat : null, inWorkspaceTerminal ? v.Terminal : null);
-        readingScope = selectedTab == SessionTab.Conversation ? chatKey : null;
+        if (!aside) readingScope = selectedTab == SessionTab.Conversation ? chatKey : null;
         bool latestPage = v.Chat?.HasNewer == false;
         // Keep a single selectable document across notices, prompts and streamed replies.
         bool showHistory = conversation != null;
@@ -1625,7 +1651,7 @@ internal sealed class Desktop : Form
             FocusNetworkList();
         }
         terminal.Display(showingTerminal ? v.Terminal : null);
-        history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles);
+        if (!aside) history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles, toggles);
         var text = showHistory ? "" : string.Join("\r\n", lines.Where(x => !string.IsNullOrEmpty(x)));
         if (output.Text != text)
         {

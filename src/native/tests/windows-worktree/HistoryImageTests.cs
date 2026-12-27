@@ -43,11 +43,11 @@ internal static class HistoryImageTests
         using var history = new HistoryTranscript { Dock = DockStyle.Fill };
         form.Controls.Add(history);
         form.Show();
-        (List<string> Lines, List<TranscriptImage> Images) Show(ChatView view)
+        (List<string> Lines, List<TranscriptPicture> Images) Show(ChatView view)
         {
             steps.Display(view);
             var lines = new List<string>();
-            var images = new List<TranscriptImage>();
+            var images = new List<TranscriptPicture>();
             var blocks = new List<TranscriptBlock>();
             var speakers = new HashSet<int>();
             steps.AppendTo(lines, images, blocks, speakers: speakers);
