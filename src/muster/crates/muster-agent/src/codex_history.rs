@@ -786,7 +786,7 @@ pub(crate) fn project_all(
             let preview = preview_root.and_then(|root| crate::inline_image::codex(v, Some(root)));
             // The receiver-bound preview belongs to the user turn. This
             // record only reports the provider's subsequent view.
-            let uploaded = crate::attachments::viewed_name(Path::new(path));
+            let uploaded = crate::attachments::viewed_name(path);
             let name = uploaded
                 .map(std::borrow::Cow::Borrowed)
                 .unwrap_or(Path::new(path).file_name()?.to_string_lossy());

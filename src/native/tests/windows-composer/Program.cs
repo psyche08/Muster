@@ -46,8 +46,60 @@ internal static class Program
         chat.Sending = true;
         input.ShowDraft(chat);
         Check(input.KeyDownHandled(Keys.Return) && sends == 1, "A busy composer submitted");
+        // While a recording runs, Return ends it and sends, also before any text is typed.
+        chat.Sending = false;
+        chat.Draft = new() { Key = "recording" };
+        input.ShowDraft(chat);
+        Check(!input.CanSend && input.KeyDownHandled(Keys.Return) && sends == 1, "An empty composer submitted");
+        input.Dictating = true;
+        Check(input.CanSend && !input.CanSubmitPayload && input.KeyDownHandled(Keys.Return) && sends == 2, "Return did not end the recording");
+        input.Dictating = false;
         input.ShowDraft(null);
-        Check(!input.KeyDownHandled(Keys.Return) && sends == 1, "Non-chat input captured Return");
+        Check(!input.KeyDownHandled(Keys.Return) && sends == 2, "Non-chat input captured Return");
+    }
+
+    static void Words()
+    {
+        using var input = new ChatInput { Multiline = true };
+        input.CreateControl();
+        var chat = new ChatView { Draft = new() { Key = "words", Revision = "r1" } };
+        input.ShowDraft(chat);
+        string Revision() => input.WithDraft(new()).ComposerAction.Draft.Revision;
+        input.AppendWords("one");
+        string first = Revision();
+        Check(input.Text == "one" && first != "r1", "Words did not start the draft");
+        input.AppendWords("two\nthree");
+        Check(input.Text == "one two\r\nthree" && Revision() != first && input.SelectionStart == input.TextLength, "Words did not follow the draft");
+        input.Text = "one\r\n";
+        input.AppendWords("two");
+        Check(input.Text == "one\r\ntwo", "Words after white space");
+        input.ShowDraft(chat);
+        Check(input.Text == "one\r\ntwo", "An older view replaced dictated words");
+    }
+
+    static void Handoff()
+    {
+        using var input = new ChatInput { Multiline = true };
+        input.CreateControl();
+        var chat = new ChatView { Draft = new() { Key = "handoff", Revision = "mine" }, HandoffPeer = "fixture-phone" };
+        ChatDraft Snapshot() => input.WithDraft(new()).ComposerAction.Draft;
+        input.ShowDraft(chat);
+        chat.HandoffBusy = true;
+        input.ShowDraft(chat);
+        Check(input.ReadOnly && !input.CanSubmit && !input.CanSend, "A running handoff accepted a submission");
+        chat.HandoffBusy = false;
+        chat.HandoffPreviousRevision = "mine";
+        chat.Draft = new() { Key = "handoff", Revision = "theirs", Text = "from\nphone" };
+        input.ShowDraft(chat);
+        Check(!input.ReadOnly && input.Text == "from\r\nphone" && Snapshot().Revision == "theirs", "The received draft was not adopted");
+        input.AppendText("!");
+        var typed = Snapshot();
+        input.ShowDraft(chat);
+        Check(Snapshot().Equals(typed), "The same handoff replaced later typing");
+        chat.HandoffPreviousRevision = "";
+        chat.Draft = new() { Key = "handoff", Revision = "stale", Text = "stale" };
+        input.ShowDraft(chat);
+        Check(Snapshot().Equals(typed), "A draft without a handoff replaced typing");
     }
 
     static void Attachments()
@@ -164,6 +216,8 @@ internal static class Program
         Check(input.WithDraft(back) == back, "An unrelated page attached a chat draft");
         Keyboard();
         Attachments();
+        Words();
+        Handoff();
         Console.WriteLine("Windows draft, native key and attachment checks passed");
     }
 }

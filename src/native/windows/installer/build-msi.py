@@ -16,6 +16,8 @@ UPGRADE = uuid.UUID("4a7eeb7d-76c7-4f19-9e56-0304154596a2")
 STATE_KEY = r"SOFTWARE\Muster\Installer"
 NETWORK_SERVICE = "MusterNetwork"
 STREAM_SERVICE = "MusterStream"
+# The updater's test_updates.rs owns it (ADR 0021).
+TEST_SWITCH = r"SOFTWARE\Muster\TestUpdates"
 BROWSER_HOST = r"SOFTWARE\Google\Chrome\NativeMessagingHosts\dev.linsheng.muster.browser"
 BROWSER_MANIFEST = "dev.linsheng.muster.browser.json"
 # Marks the Start menu shortcut's component installed for a user (ICE43).
@@ -117,6 +119,15 @@ def package(stage, release, configuration="Release"):
             Execute="deferred", Impersonate="no", Return="check")
         add(sequence, "Custom", Action=action, After=previous).text = "$C" + identifier(component) + " = 3"
         previous = action
+    # The app makes the administrator's switch for test versions (ADR 0021), not
+    # this package. An upgrade keeps it; removing Muster removes it, so a later
+    # installation starts with releases only. At the commit, because a cancelled
+    # removal cannot bring it back.
+    add(product, "CustomAction", Id="ForgetTestUpdates", Directory="System64Folder",
+        ExeCommand=f'"[System64Folder]reg.exe" delete "HKLM\\{TEST_SWITCH}" /f /reg:64',
+        Execute="commit", Impersonate="no", Return="ignore")
+    add(sequence, "Custom", Action="ForgetTestUpdates", After="RemoveRegistryValues"
+        ).text = 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
     related = add(product, "Upgrade", Id=str(UPGRADE))
     add(related, "UpgradeVersion", Minimum=release["version"], Maximum=release["version"],
         IncludeMinimum="yes", IncludeMaximum="yes", OnlyDetect="yes", Property="MUSTERSAMEVERSION")

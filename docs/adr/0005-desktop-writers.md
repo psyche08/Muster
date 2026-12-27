@@ -54,7 +54,8 @@ operation ledger.
   while the platform reports the Accessibility permission granted (was
   0543, 0476, 0477, 0515).
 - **Windows Codex.** The IPC writer, then UI Automation. Windows has no
-  Claude peer and no app-server child (was 0476, 0491, 0281).
+  app-server child (was 0476, 0491, 0281).
+- **Windows, Claude.** UI Automation on the app's own composer only (§8).
 - **Muster never opens the Codex app.** No send route starts it, and
   native creation refuses a Codex session when no Codex app process runs
   (`route::creation_needs_running_app`). Claude.app may still be opened to
@@ -93,7 +94,9 @@ operation ledger.
   sets `CODEX_CLI_PATH` so the desktop's app-server listens on the private
   socket; macOS keeps it with a user LaunchAgent, Windows with a user
   environment variable. It recognizes only the observed Code runtime
-  commands and passes the rest through (was 0491, 0495).
+  commands and passes the rest through (was 0491, 0495). When the private
+  listener does not open, it runs the CLI with native stdio instead; once
+  it has read the app's input it never does.
 - A Mac launch requesting the bundled app tools or explicit Remote control
   always keeps native stdio, including the compact command. The helper execs
   the bundled CLI in place. No private listener, Remote setting changes or
@@ -190,9 +193,9 @@ operation ledger.
   a send retry or a longer deadline. A missing Claude login needs the user
   to sign in. (was 0002)
 
-### 8. Windows Codex through UI Automation
+### 8. Windows desktop apps through UI Automation
 
-- The Windows adapter needs a fresh, exact thread identity before it types.
+- The Codex adapter needs a fresh, exact thread identity before it types.
   It reads the conversation's Copy deeplink result from the verified Codex
   process, keeping and restoring the clipboard (`restorable_clipboard`, up
   to 128 MiB) and declining before the action when it cannot restore it. It
@@ -210,7 +213,7 @@ operation ledger.
   which gives Codex threads `SEND_AND_QUESTIONS` and every other desktop app
   session `SEND_ONLY`. The daemon refuses other operations
   (`require_host_adapter`), so approvals, stop and the queue stay in the
-  Codex app. Native thread creation on Windows is unsupported (was 0384).
+  app; in Claude so do the answers to its question cards. Native thread creation on Windows is unsupported (was 0384).
 - A question card is answered in the thread's own window, as the user would
   answer it: the window is the verified Codex process's, it shows the
   question's thread (the same identity check as a send), and every press
@@ -222,8 +225,65 @@ operation ledger.
   Codex's own rollout record reports the question answered; when it does
   not show within the receipt budget the outcome is unknown and nothing is
   pressed again.
+- A Claude Code session is proven by the page's address,
+  `https://claude.ai/epitaxy/<id>`: the app's own list of conversations
+  must name that id for this session, once, and is read again for every
+  proof. A title is never evidence, and a session the list does not hold is
+  refused before the window is touched. The proof is repeated in every look
+  at the window: before the prompt is written, while the composer reads it
+  back, and before Send is pressed.
+- Which text box is Claude's composer and which button submits it is decided
+  by the rules a Mac uses, in Shared Rust (`shown_controls`). UI Automation
+  gives a control's name where a Mac gives its description, so the profile
+  accepts both. A side chat's composer is not the session's, and a button
+  inside a message is never its Send.
+- The prompt must read back exactly before Send is pressed. Chromium leaves
+  empty paragraphs out of the value it reports, so Claude's composer is
+  compared paragraph by paragraph (`composer_lines`).
+- A Claude session that is on screen already is not opened again.
+  Otherwise the app's own link opens it. The link goes only to the package
+  of the verified running app; Muster does not start the app.
+- A page is read and written only while Chromium draws it
+  (`windows/visit.rs`). When other windows cover Claude completely, or the
+  display is off, Chromium stops drawing: UI Automation keeps reporting the
+  old page, and a prompt written then arrives unseen, so that it can be
+  neither proven nor taken back. Chromium keeps the child window
+  `Chrome_RenderWidgetHostHWND` over every page it draws, and only then;
+  that is the test. Muster keeps an undrawn window on top of the others,
+  without activating it, until Claude took the prompt, and asks Windows for
+  the display. It comes down again while Muster waits for a person to pause.
+  A page that is undrawn before the write refuses the send with nothing
+  written.
+- Claude's link and every write activate its window. Each waits, for up to
+  10 s, until nobody has typed or pointed on the PC for 250 ms, in any app;
+  else nothing is written. Taking a prompt back waits for 2 s at most and
+  then goes ahead. Right after each step the keyboard goes back to the
+  window that a person used last, and in the end Claude's window goes back
+  below all that covered it. A person who gives Claude the keyboard keeps it
+  there, except within 1 s of a link or a write: Claude may only then be
+  carrying that out. Windows may refuse to hand the keyboard back to
+  a program in the background within its foreground lock timeout (200 s by
+  default) of the last input; Claude then stays in front and the log says so.
+- A prompt that was written, not sent and could not be taken back is told as
+  such, because it stops the next send as a draft. So is one that typed text
+  has joined: Muster leaves that composer as it is.
+- A running Claude turn does not refuse a prompt: the app queues it and
+  records that at once. A draft in the composer does, on Windows also for
+  Claude: it is preserved and nothing is sent. So does a question card that
+  waits for an answer.
+- Local input stops a Claude send only while Claude is in front, from the
+  moment the composer is read. While another app has the keyboard, typing
+  there cannot reach the composer, and UI Automation acts on the controls
+  wherever the keyboard is.
+- The button is checked again right before the press: still Send, still
+  enabled, no input. A refusal there is a definite one. A prompt that was
+  written and not sent is taken back, unless the composer holds anything else
+  by then or shows another conversation.
+- A file that a person attached in the composer without typing anything is
+  not seen, on Windows as on a Mac: a prompt is then sent together with it.
 - Each stage of a send is named in the log, and `muster debug ax-code`
-  reports the adapter's view (was 0384, 0398).
+  reports the adapter's view, `muster debug ax-code Claude` that of the
+  Claude window (was 0384, 0398).
 
 ### 9. Ledger, receipts and duplicate suppression
 
@@ -312,8 +372,11 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 - Without the Accessibility permission the IPC writer is not consulted;
   the Codex app-server child still is (code reading of
   `native_operation`; unverified on a device).
-- Windows Codex sessions offer prompts and answers to question cards; other
-  operations stay in the Codex app (was 0384).
+- Windows Codex sessions offer prompts and answers to question cards, and
+  Windows Claude Code sessions offer prompts; other operations stay in the
+  app (was 0384).
+- A Windows host older than its Claude adapter still offers a prompt for a
+  Claude Code session and refuses it. Updating that host ends this.
 
 ## Verification
 
@@ -332,6 +395,23 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
   `muster-platform/src/windows/code.rs`
   (`the_open_thread_reads_as_a_question_tree_bounded_by_its_composer`) and
   the question card counts of `muster debug ax-code`.
+- Windows sends: `muster-agent/src/native_code_send.rs` tests, run for both
+  apps (`a_claude_window_shows_the_conversations_composer_and_send`,
+  `only_the_conversations_own_composer_takes_a_prompt`,
+  `a_conversation_on_screen_is_not_opened_again_but_still_proven`,
+  `a_composer_is_read_line_by_line_where_its_value_drops_blank_lines`,
+  `a_send_button_that_changed_is_a_definite_refusal`,
+  `an_earlier_prompt_of_the_same_words_confirms_nothing`,
+  `a_prompt_that_stays_behind_is_told`);
+  `muster-platform/src/windows/visit.rs`
+  (`a_page_is_drawn_while_its_child_window_is_shown`,
+  `a_raised_window_goes_back_below_all_that_covered_it`,
+  `a_window_left_on_top_by_a_killed_daemon_comes_down`);
+  `musterd/src/agent_bridge.rs`
+  (`a_windows_host_has_an_adapter_for_what_it_offers`); on a device,
+  `muster-platform/src/windows/claude_code.rs`
+  (`the_open_session_reads_as_one_composer`,
+  `a_written_prompt_is_ready_to_send_and_is_taken_back`).
 - Writers: `codex_writer.rs` (`sends_once_on_original_connection_without_resume`,
   `no_owner_or_unverified_peer_never_gets_a_prompt`), `codex_resume.rs`
   (`a_lost_or_refused_turn_is_unknown_and_never_resent`),
@@ -344,7 +424,8 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 - Open acceptance: an installed, signed build on a paired Mac with Codex and
   Claude Desktop (AX first, the fallback notice, a closed Codex app's
   thread); the relay after a ChatGPT update; Windows Codex sends and
-  question card answers after each Codex Store update.
+  question card answers after each Codex Store update; Windows Claude sends
+  after each Claude update.
 
 ## Records it replaces
 
@@ -387,6 +468,28 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 - 2026-12-27 — Keep Windows Claude Chat receipts alive after the RPC
   ends. A placeholder cannot identify the conversation that received the
   message. Test delayed settlement, wrong bodies, replay and stale pages.
+
+- 2026-12-27. A Windows host sends to Claude Code sessions of the Claude
+  desktop app (§1, §8). It offered the prompt before, but only Codex had an
+  adapter, so every such send was refused with "this session is not visible
+  in its native app" although the session was on screen. The order of steps,
+  the write guard and the receipt are the ones Codex already had; they now
+  take the app and its conversation instead of assuming Codex. On a PC with
+  Claude 20.3155.1 the ignored device test opened a session, wrote prompts
+  with blank lines, indentation and Unicode, found Send ready within 0.7 s
+  and took every prompt back. The first version did this with Claude in
+  view only. Behind another window it wrote a prompt that it could neither
+  prove nor take back, so a page is now drawn first and the window order and
+  the keyboard are put back (§8). The same test passes there too: nine
+  prompts of nine behind an ordinary window and behind one that always stays
+  on top, each with the keyboard and the window order as before. A display
+  that is off and a foreground lock timeout other than 0 are not tested yet.
+
+- 2026-12-27. Start the Codex CLI directly when the Windows relay cannot
+  open its private listener, as the Mac relay already does (§3). The ChatGPT
+  app otherwise had no app-server at all. Input that the listener may have
+  read is never replayed. A failed listener on an installed PC still needs a
+  device check.
 
 - 2026-12-27. A Claude receipt arrived after 21 seconds, beyond the
   previous 18-second ledger wait. Poll native evidence during settlement

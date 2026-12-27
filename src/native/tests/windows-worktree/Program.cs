@@ -19,6 +19,10 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
         Application.EnableVisualStyles();
         Application.SetDefaultFont(WorkspaceStyle.BodyFont);
+        // Application.DoEvents removes the context a running message loop keeps, and with it the way back
+        // from a decoder to this thread.
+        WindowsFormsSynchronizationContext.AutoInstall = false;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         string? captures = args switch {
             [] => null,
             ["--screenshots", var path] => Directory.CreateDirectory(path).FullName,
@@ -65,7 +69,8 @@ internal static class Program
         foreach (var bytes in new byte[][] { [0xff, 0x80], [65, 0, 66] })
         {
             preview.ShowFile(new() { Content = ByteString.CopyFrom(bytes) });
-            Check(source.Text.Contains("Binary file") && !gutter.Visible, "binary payload");
+            PreviewTests.Wait(() => source.Text.Contains("Binary file"), "binary payload");
+            Check(source.Visible && !gutter.Visible, "binary payload is not numbered");
         }
         preview.ShowFile(new());
         Check(source.Text == "Empty file.", "empty file");
@@ -78,6 +83,7 @@ internal static class Program
         preview.ShowCommit(new() { DiffCommit = "abcd" });
         Check(source.Text.Contains("No diff"), "empty commit diff");
 
+        PreviewTests.Run(preview, captures);
         Check(WorktreeNavigation.Parent("docs/sub").OpenFiles.Path == "docs"
               && WorktreeNavigation.Parent("docs").OpenFiles.Path == "", "directory parent");
         Check(WorktreeNavigation.Entry("docs", new FileEntry { Name = "a.txt" }).OpenFile.Path == "docs/a.txt"
@@ -93,6 +99,7 @@ internal static class Program
         RelatedSessionTests.Run(captures);
         TraceTests.Run(captures);
         TranscriptViewportTests.Run();
+        TranscriptClickTests.Run(captures);
         HistoryImageTests.Run(captures);
         using var menu = new ContextMenuStrip();
         Intent? sent = null;

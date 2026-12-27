@@ -157,6 +157,8 @@ internal static class WorkspaceLayoutTests
                 longChat.Chat.Timeline.Insert(3, new ChatBlock { Id = "tool", Kind = "activity", Title = "1 command",
                     DefaultExpanded = true, ActivityRows = { new ChatActivityRow { Id = "step", Title = "Read sample", Status = "completed" } } });
                 longChat.Chat.MessageCount = (uint)longChat.Chat.Timeline.Count;
+                // Text is relatively taller at 100% scaling: room for the prompt above the last reply.
+                form.ClientSize = form.LogicalToDeviceUnits(new Size(1160, 760));
                 form.Render(longChat);
                 transcript.Focus();
                 Application.DoEvents();
@@ -176,9 +178,10 @@ internal static class WorkspaceLayoutTests
                 longChat.Chat.ContentRevision++;
                 form.Render(longChat);
                 Application.DoEvents();
-                if (!transcript.Text.EndsWith("Read sample · completed") ||
+                if (!transcript.Text.EndsWith("Read sample · Completed") ||
                     transcript.GetPositionFromCharIndex(detailIndex).X != indent)
                     throw new Exception("Tool row lost its indent or gained a newline at the end of a live turn");
+                TranscriptShellTests.Run(form, vm, transcript, Capture);
             }
             if (width == 760)
             {
@@ -245,6 +248,7 @@ internal static class WorkspaceLayoutTests
                 Application.DoEvents();
             }
         }
+        ComposerLayoutTests.Run(form, vm, Capture);
         vm.MulticaWorkspace = new() { Visible = true };
         vm.Screen = Page.Files;
         form.Render(vm);
@@ -264,11 +268,12 @@ internal static class WorkspaceLayoutTests
         if (switcher.Visible || !back.Visible || sidebar.Visible || search.Visible)
             throw new Exception("Settings must have Back without the workspace switcher or directory");
         var categories = (ListBox)workspace.Controls.Find("SettingsGroups", true).Single();
-        categories.SelectedItem = L.T("settings_group_device");
+        categories.SelectedItem = categories.Items.Cast<object>().Single(item => item.ToString() == L.T("settings_group_device"));
         if (!confirmation.Visible || confirmation.Checked) throw new Exception("Expected confirmation disabled by default");
         vm.RequireLockedUseAuth = true;
         form.Render(vm);
         if (!confirmation.Checked) throw new Exception("Saved Locked Use preference missing from Settings");
+        SettingsPagesTests.Run(form, vm, Capture);
         vm.Screen = vm.Workspace = Page.Terminals;
         vm.CanGoBack = false;
         vm.Terminals = new TerminalsView { DeviceId = "sample", CanCreate = true,
@@ -295,11 +300,13 @@ internal static class WorkspaceLayoutTests
         Console.WriteLine($"Passed desktop layout at three widths, session header, composer and Locked Use settings, {form.DeviceDpi} DPI.");
     }
 
-    static void CheckBubble(HistoryTranscript reader, int index)
+    internal static void CheckBubble(HistoryTranscript reader, int index)
     {
         if (SystemInformation.HighContrast) return;
         int Px(int value) => reader.LogicalToDeviceUnits(value);
         var point = reader.GetPositionFromCharIndex(index);
+        if (point.Y < 0 || point.Y + Px(28) >= reader.Height)
+            throw new Exception($"The prompt is off screen: {point} in {reader.ClientSize}");
         using var bitmap = new Bitmap(reader.Width, reader.Height);
         reader.DrawToBitmap(bitmap, reader.ClientRectangle);
         bool Tinted(int x, int y) => bitmap.GetPixel(x, y).R is >= 240 and <= 248;
@@ -420,7 +427,7 @@ internal static class WorkspaceLayoutTests
         Console.WriteLine("Passed long history, ticking progress and growing tail.");
     }
 
-    sealed class DocumentUpdates : NativeWindow
+    internal sealed class DocumentUpdates : NativeWindow
     {
         public int Replacements, Holds, Resumes;
         protected override void WndProc(ref Message message)

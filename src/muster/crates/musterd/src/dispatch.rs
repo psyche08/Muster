@@ -121,7 +121,7 @@ pub(crate) async fn call(daemon: &Arc<Daemon>, r: v1::AgentDispatchRequest) -> R
             let mut roots = Vec::with_capacity(g.roots.len());
             for root in &g.roots {
                 roots.push(
-                    std::fs::canonicalize(root)
+                    muster_agent::local_path::canonicalize(root)
                         .ok()
                         .filter(|p| p.is_dir())
                         .and_then(|p| p.to_str().map(str::to_owned))
@@ -245,7 +245,7 @@ async fn create(daemon: &Arc<Daemon>, c: v1::AgentDispatchCreate) -> Result<Resp
     crate::native_create::validate(&r)?;
     // The grant's roots are canonical, and so is the session's cwd that its
     // receipt is matched against.
-    r.directory = std::fs::canonicalize(&r.directory)
+    r.directory = muster_agent::local_path::canonicalize(&r.directory)
         .ok()
         .filter(|p| p.is_dir())
         .and_then(|p| p.to_str().map(str::to_owned))
@@ -543,7 +543,7 @@ async fn resolve(daemon: &Arc<Daemon>, op: &Operation) -> Result<Option<String>,
     Ok(Some(evidence))
 }
 
-/// Grants `name` (if needed) over `/private/tmp` and reserves one locked
+/// Grants `name` (if needed) over one folder and reserves one locked
 /// creation in it, as `operate` would before a scheduled lease. The job is a
 /// probe held while `hold` is set.
 #[cfg(test)]
@@ -556,14 +556,14 @@ pub(crate) fn test_reservation(
     let scope = grant::Scope::new(
         name.into(),
         vec!["claude".into()],
-        vec!["/private/tmp".into()],
+        vec![crate::scheduler::TEST_DIRECTORY.into()],
     )
     .unwrap();
     let request = grant::Request {
         op_id,
         kind: Kind::Create,
         provider: "claude",
-        directory: "/private/tmp",
+        directory: crate::scheduler::TEST_DIRECTORY,
         session: "",
         body: [7; 32],
     };
@@ -625,7 +625,7 @@ mod tests {
         for d in ["work/repo", "elsewhere"] {
             std::fs::create_dir_all(dir.path().join(d)).unwrap();
         }
-        let work = std::fs::canonicalize(dir.path().join("work"))
+        let work = muster_agent::local_path::canonicalize(dir.path().join("work"))
             .unwrap()
             .to_str()
             .unwrap()
@@ -836,9 +836,8 @@ mod tests {
         );
         // A session that no creation of this grant bound: the owner's own, or
         // another grant's.
-        let r = creation("c4", "claude", &f.work);
-        let mut r = r;
-        r.directory = format!("{}/repo", f.work);
+        let repo = std::path::Path::new(&f.work).join("repo");
+        let r = creation("c4", "claude", repo.to_str().unwrap());
         record(
             &f,
             "other",

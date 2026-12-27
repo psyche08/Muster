@@ -33,6 +33,7 @@ use crate::{AgentService, Error};
 const TIMEOUT: Duration = Duration::from_secs(2);
 /// The plugin waits up to 30 s for the app to admit a prompt.
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(35);
+#[cfg(unix)]
 const MAX_REPLY: u64 = 4 << 20;
 
 /// The options of a DeepSeek Harness approval, as Muster offers them.
@@ -1474,6 +1475,7 @@ mod tests {
         link
     }
 
+    #[cfg(unix)]
     const TASKS: [&str; 5] = [
         "prompt",
         "prompt.lookup",

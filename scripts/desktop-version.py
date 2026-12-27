@@ -43,6 +43,8 @@ PRE_26_12_27 = "c08b8da7a750011dd69f614a13d2540b0924127e"  # Private Mac validat
 MILESTONES = ((PRE_26_12_27, "26.12.27"), (PRE_26_12_26, "26.12.26"), (PRE_26_12_25, "26.12.25"), (PRE_26_12_24, "26.12.24"), (PRE_26_12_13, "26.12.13"), (PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
 HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
+# Builds spent on Windows test versions, on whichever branch (ADR 0021).
+TEST_VERSIONS = Path("src/muster/deploy/desktop/test-versions.txt")
 
 
 def version_string(number):
@@ -95,6 +97,11 @@ def build_number(history, distance, step):
     return 139 + distance + step
 
 
+def last_test_build(text):
+    versions = (line.partition("#")[0].split() for line in text.splitlines())
+    return max((int(line[0].split(".")[2]) for line in versions if line), default=0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -118,6 +125,10 @@ def main():
     build = build_number(history, distance, step)
     version = version_string(product_number(history, distance, step))
     if args.stamp_next or args.check:
+        spent = last_test_build((ROOT / TEST_VERSIONS).read_text(encoding="utf-8"))
+        if build <= spent:
+            parser.error(f"build {build} is not above test build {spent}: PCs on that test version would not take it. "
+                         f"Add a baseline to build_number that continues above {spent}")
         fields = {
             Path("src/native/windows/Muster.csproj"): [
                 (r"(<Version>)[\d.]+(</Version>)", version, 1),

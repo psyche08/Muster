@@ -9,6 +9,7 @@
 //! against other processes of the same user (docs/ARCHITECTURE.md threat
 //! model). It carries no GPU, data-egress or spending authority.
 
+use crate::grant_path::normalized_absolute;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -121,16 +122,6 @@ impl Scope {
         }
         Ok(())
     }
-}
-
-fn normalized_absolute(path: &str) -> bool {
-    path.starts_with('/')
-        && (path == "/"
-            || (!path.ends_with('/')
-                && path[1..]
-                    .split('/')
-                    .all(|part| !part.is_empty() && part != "." && part != "..")))
-        && !path.contains('\0')
 }
 
 /// Why a grant or an operation was refused. Every refusal happens before any

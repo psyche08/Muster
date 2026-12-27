@@ -15,7 +15,8 @@
 use crate::{
     Error,
     ax_engine::question::{Form, Tree, normalized},
-    control_guard, native_code_send, native_sidebar,
+    control_guard,
+    native_code_send::{self, Conversation},
     profile::Questions,
     questions::{self, AnswerPlan, Source},
     unconfirmed::WriteGuard,
@@ -88,11 +89,11 @@ fn not_shown() -> Error {
     Error::Unavailable(crate::display!(agent_errors::CODEX_QUESTION_CARD_NOT_SHOWN))
 }
 
-/// Answer `interaction` of `session` with `answers`, in the window
+/// Answer `interaction` of the thread `to` with `answers`, in the window
 /// `window` reads, as the user would on the card.
 pub fn answer(
     window: &impl Cards,
-    session: &str,
+    to: &Conversation,
     interaction: &str,
     answers: &[QuestionAnswer],
     source: &Source,
@@ -105,14 +106,9 @@ pub fn answer(
         .and_then(|s| s.find(interaction).cloned())
         .ok_or_else(no_longer_pending)?;
     let plans = questions::validate(&asked, answers)?;
-    let route = native_sidebar::catalog_session_route("codex", session).ok_or_else(|| {
-        Error::Unavailable(crate::display!(
-            agent_errors::CODEX_DID_NOT_PUBLISH_DESKTOP_THREAD
-        ))
-    })?;
     window.check()?;
-    window.navigate(&route)?;
-    native_code_send::opened(window, session)?;
+    window.navigate(to.route())?;
+    native_code_send::opened(window, to)?;
     let card = Card {
         window,
         source,
@@ -126,7 +122,8 @@ pub fn answer(
         }
         card.fill(plan, index + 1 == plans.len())?;
         log::info!(
-            "codex desktop question actions dispatched session={session} question={} completed={}/{} presses={}",
+            "codex desktop question actions dispatched session={} question={} completed={}/{} presses={}",
+            to.session(),
             plan.question.id,
             index + 1,
             plans.len(),
@@ -596,7 +593,8 @@ mod tests {
 
     fn answer_with(fake: &Fake, answer: QuestionAnswer) -> Result<(), Error> {
         let guard = WriteGuard::default();
-        super::answer(fake, THREAD, "call-1", &[answer], &source(fake), &guard)
+        let to = Conversation::within(&crate::profile::CODEX_APP, THREAD, None).unwrap();
+        super::answer(fake, &to, "call-1", &[answer], &source(fake), &guard)
     }
 
     fn choose(option: &str) -> QuestionAnswer {

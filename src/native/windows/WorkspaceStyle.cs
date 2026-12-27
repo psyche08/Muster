@@ -11,6 +11,8 @@ internal static class WorkspaceStyle
     public static Color Sidebar => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(249, 250, 251);
     public static Color Ink => SystemColors.WindowText;
     public static Color Muted => SystemInformation.HighContrast ? Ink : Color.FromArgb(97, 102, 107);
+    // A failed step or an unconfirmed send, in the colour the session list gives a row that needs its reader.
+    public static Color Attention => SystemInformation.HighContrast ? Ink : Color.FromArgb(162, 82, 8);
     public static Color Selected => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(44, 96, 201);
     public static Color Tint => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(228, 237, 253);
     public static Color Track => SystemInformation.HighContrast ? Canvas : Color.FromArgb(232, 235, 240);

@@ -2,10 +2,13 @@
 use windows_sys::Win32::System::RemoteDesktop::*;
 
 pub(crate) mod chat;
+mod claude_code;
 pub(crate) mod code;
 mod link_clipboard;
 mod provider;
+mod visit;
 pub use provider::signed_codex_cli;
+pub mod secret;
 pub mod terminal;
 pub struct Windows;
 
@@ -73,7 +76,7 @@ fn session() -> Option<WTSINFOEX_LEVEL1_W> {
         }
         let result = if size as usize >= size_of::<WTSINFOEXW>() {
             let info = &*buffer.cast::<WTSINFOEXW>();
-            (info.Level == 1).then(|| info.Data.WTSInfoExLevel1)
+            (info.Level == 1).then_some(info.Data.WTSInfoExLevel1)
         } else {
             None
         };
@@ -111,7 +114,11 @@ impl crate::Platform for Windows {
         match what {
             "ax-chat" => crate::native_chat::diagnostic(arg),
             // Counts and flags only (ADR 0005).
-            "ax-code" => code::diagnostic(),
+            "ax-code" => match arg.trim() {
+                "" | "Codex" => code::diagnostic(),
+                "Claude" => claude_code::diagnostic(),
+                _ => Err("ax-code takes Codex or Claude".into()),
+            },
             _ => Err(format!("no Windows diagnostic {what:?}")),
         }
     }

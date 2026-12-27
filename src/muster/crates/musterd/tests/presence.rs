@@ -182,6 +182,21 @@ async fn registration_approval_signed_proxy_persistence_and_revocation() {
     }
     ca.call(enroll(false, true)).await.unwrap();
     assert_eq!(projected_enrollment(), Some(false));
+    // B attaches the binding it knows to every call, and A refuses a stale
+    // one, so B must have the revocation first.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while b
+            .roster()
+            .read()
+            .unwrap()
+            .presence_binding(&b.device_id())
+            .is_some()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
     // ADR 0004: revoking the binding no longer takes Locked Use away — the
     // `locked.control` scope is the lever for that, and revoking it stops even
     // a live transaction. What revocation must still do is clear the stored

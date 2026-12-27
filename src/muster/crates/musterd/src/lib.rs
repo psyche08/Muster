@@ -453,12 +453,19 @@ impl Daemon {
             if !resume {
                 std::fs::create_dir_all(&config.dir)?;
             }
-            if signer.is_none() && config.signer.is_none() {
-                let root = std::path::PathBuf::from(
-                    std::env::var_os("LOCALAPPDATA")
-                        .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA missing"))?,
-                )
-                .join("Muster");
+            let root = std::path::PathBuf::from(
+                std::env::var_os("LOCALAPPDATA")
+                    .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA missing"))?,
+            )
+            .join("Muster");
+            anyhow::ensure!(
+                muster_platform::signer::SHARED_DEVICE_KEY || resume || config.dir != root,
+                "a test build must not open the installed account profile"
+            );
+            if signer.is_none()
+                && config.signer.is_none()
+                && (resume || muster_platform::signer::SHARED_DEVICE_KEY)
+            {
                 let vnet = root.join("Vnet");
                 if resume {
                     anyhow::ensure!(
@@ -1811,6 +1818,19 @@ mod relay_text_tests {
             .await
             .unwrap();
         (dir, daemon)
+    }
+
+    /// A new PC shares neither until its owner turns them on.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_new_windows_host_offers_no_agents_or_terminals() {
+        let (_dir, daemon) = windows_retry_fixture(false).await;
+        {
+            let policy = daemon.policy().read().unwrap();
+            assert!(!policy.offer_agent && !policy.offer_terminal);
+            assert!(policy.open_ports.is_empty() && !policy.allow_locked_control);
+        }
+        daemon.shutdown().await;
     }
 
     #[cfg(windows)]

@@ -446,7 +446,7 @@ async fn show(
             }
         }
         #[cfg(windows)]
-        crate::windows::code::launch_route(route, || guard.check())?;
+        crate::windows::code::launch_chatgpt(route, || guard.check())?;
         return wait_for(guard, root, false, NEW_CHAT_WAIT, "ChatGPT Dot", |tree| {
             displayed(app, agent, tree).filter(|id| id == session)
         })
@@ -1481,7 +1481,7 @@ impl ChatDriver {
             .ok_or_else(|| Error::Unavailable("the agent service stopped".into()))?;
         self.check_identity()?;
         #[cfg(windows)]
-        let _window = os::ChatWindow::prepare(self.app, &self.root, self.start).await?;
+        let window = os::ChatWindow::prepare(self.app, &self.root, self.start).await?;
         // Read-only preparation; a brief local input settles like Code mode.
         let ((composer, write), generation) = muster_agent::control_guard::prepare_stable(
             || target_input_generation(self.pid),
@@ -1527,6 +1527,10 @@ impl ChatDriver {
                 ));
             }
             self.check_identity()?;
+            #[cfg(windows)]
+            if let Some(window) = &window {
+                window.draw()?;
+            }
             let (tree, elements) = take(&os::window(&self.root)?, false).await;
             let located = self.locate(&agent, &tree, session).map_err(|error| {
                 Error::Conflict(format!("{error}; the draft was preserved, not sent").into())

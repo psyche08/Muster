@@ -8,8 +8,58 @@ use std::path::{Path, PathBuf};
 /// More sub-folders than any picker needs; the rest is reported as cut off.
 pub const MAX_ENTRIES: usize = 500;
 
+/// Whether the device's own file manager leaves the folder out: a leading dot,
+/// or on Windows the hidden attribute (`$Recycle.Bin`, `AppData`).
+fn hidden(entry: &std::fs::DirEntry, name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+        if entry
+            .metadata()
+            .is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+        {
+            return true;
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = entry;
+    name.starts_with('.')
+}
+
+/// The PC's other drives when `folder` is the root of one. Nothing is above a
+/// drive, so a picker that starts in the home folder reaches the others here.
+/// None is opened: a disconnected network drive would hold up the list.
+#[cfg(windows)]
+fn other_drives(folder: &Path) -> Vec<v1::DirectoryEntry> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    if folder.parent().is_some() {
+        return Vec::new();
+    }
+    // DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_REMOTE and DRIVE_RAMDISK.
+    const FOLDERS: [u32; 4] = [2, 3, 4, 6];
+    // SAFETY: takes no argument and has no precondition.
+    let present = unsafe { GetLogicalDrives() };
+    (b'A'..=b'Z')
+        .filter(|letter| present & (1 << (letter - b'A')) != 0)
+        .map(|letter| format!("{}:\\", char::from(letter)))
+        .filter(|root| !folder.as_os_str().eq_ignore_ascii_case(root))
+        .filter(|root| {
+            let root: Vec<u16> = root.encode_utf16().chain([0]).collect();
+            // SAFETY: a NUL-terminated root path that outlives the call.
+            FOLDERS.contains(&unsafe { GetDriveTypeW(root.as_ptr()) })
+        })
+        .map(|root| v1::DirectoryEntry {
+            repository: false,
+            name: root.clone(),
+            path: root,
+        })
+        .collect()
+}
+
 /// The sub-folders of `path` ("" is `home`), sorted by name without regard
-/// to case, hidden ones left out.
+/// to case, hidden ones left out. At the root of a Windows drive the other
+/// drives follow them.
 pub fn list(path: &str, home: Option<&Path>) -> Result<v1::DirectoryList, String> {
     let home_text = home.and_then(Path::to_str).unwrap_or_default().to_owned();
     let requested = if path.trim().is_empty() {
@@ -37,7 +87,7 @@ pub fn list(path: &str, home: Option<&Path>) -> Result<v1::DirectoryList, String
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        if name.starts_with('.') {
+        if hidden(&entry, &name) {
             continue;
         }
         let child = entry.path();
@@ -64,6 +114,8 @@ pub fn list(path: &str, home: Option<&Path>) -> Result<v1::DirectoryList, String
             .cmp(&b.name.to_lowercase())
             .then_with(|| a.name.cmp(&b.name))
     });
+    #[cfg(windows)]
+    entries.extend(other_drives(&folder));
     Ok(v1::DirectoryList {
         parent: folder
             .parent()
@@ -145,6 +197,9 @@ pub fn claude_environments(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
     places
 }
 
+/// Claude.app's environments, beside its session registry.
+const PRESETS: &str = "ccd-session-presets.json";
+
 /// The device's projects and environments, from the apps' own state files.
 pub fn known(provider: &str) -> Vec<v1::DirectoryPlace> {
     let mut places = Vec::new();
@@ -154,15 +209,9 @@ pub fn known(provider: &str) -> Vec<v1::DirectoryPlace> {
     {
         places.extend(codex_projects(&projects));
     }
-    #[cfg(target_os = "macos")]
     if matches!(provider, "" | "claude")
-        && let Some(bytes) = std::env::var_os("HOME").and_then(|home| {
-            std::fs::read(
-                PathBuf::from(home)
-                    .join("Library/Application Support/Claude/ccd-session-presets.json"),
-            )
-            .ok()
-        })
+        && let Some(bytes) = crate::claude::desktop_registry()
+            .and_then(|sessions| std::fs::read(sessions.with_file_name(PRESETS)).ok())
     {
         places.extend(claude_environments(&bytes));
     }
@@ -266,6 +315,7 @@ fn catalog_contains_only_visible_models_and_desktop_levels() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::fixture::absolute;
 
     #[test]
     fn a_listing_names_visible_folders_and_marks_repositories() {
@@ -312,14 +362,44 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// An absolute path where the test runs: `/srv/work` here, `C:\srv\work`
-    /// on Windows, where a path without a drive is not absolute.
-    fn absolute(path: &str) -> String {
-        if cfg!(windows) {
-            format!("C:{}", path.replace('/', r"\"))
-        } else {
-            path.to_owned()
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_root_lists_the_other_drives_and_no_hidden_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["shown", "unseen"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
         }
+        let hid = std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(dir.path().join("unseen"))
+            .status()
+            .unwrap();
+        assert!(hid.success());
+        let listed = list(dir.path().to_str().unwrap(), None).unwrap();
+        let names: Vec<_> = listed.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["shown"]);
+
+        let system = format!("{}\\", std::env::var("SystemDrive").unwrap());
+        let root = list(&system, None).unwrap();
+        assert!(root.parent.is_empty());
+        assert!(root.entries.iter().any(|e| e.name == "Windows"));
+        let drives: Vec<_> = root
+            .entries
+            .iter()
+            .filter(|e| e.name.ends_with('\\'))
+            .collect();
+        assert!(drives.iter().all(|e| e.name == e.path && e.path != system));
+        // Every other letter is a root that a picker can open next.
+        assert!(other_drives(Path::new("Z:\\work")).is_empty());
+        let free = ('A'..='Z')
+            .map(|letter| format!("{letter}:\\"))
+            .find(|root| !Path::new(root).exists())
+            .unwrap();
+        assert!(
+            other_drives(Path::new(&free))
+                .iter()
+                .any(|e| e.path.eq_ignore_ascii_case(&system))
+        );
     }
 
     #[test]

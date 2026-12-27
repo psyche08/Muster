@@ -186,12 +186,17 @@ async fn push_hook_wakes_an_offline_device() {
     let dir = std::env::temp_dir().join(format!("muster-relay-push-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join("pushes");
-    let script = dir.join("push.sh");
-    std::fs::write(
-        &script,
-        format!("#!/bin/sh\necho \"$1 $2 $3\" >> {}\n", out.display()),
-    )
-    .unwrap();
+    // The relay runs the hook itself, without a shell, so it must be a
+    // program the system can start: a script with "#!", or a batch file.
+    let (name, text) = if cfg!(windows) {
+        let line = format!("@>>\"{}\" echo %~1 %~2 %~3\r\n", out.display());
+        ("push.cmd", line)
+    } else {
+        let line = format!("echo \"$1 $2 $3\" >> {}\n", out.display());
+        ("push.sh", format!("#!/bin/sh\n{line}"))
+    };
+    let script = dir.join(name);
+    std::fs::write(&script, text).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

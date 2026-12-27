@@ -82,3 +82,7 @@ zh-Hans = "无法读取此 Muster 安装的 Windows Installer 登记信息"
 [msi_waiter_failed]
 en = "Could not start the Windows Installer update: {error}"
 zh-Hans = "无法启动 Windows Installer 更新：{error}"
+
+[test_updates_not_changed]
+en = "Could not change whether this PC takes test versions: {error}"
+zh-Hans = "无法更改是否接收测试版本：{error}"

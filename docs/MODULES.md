@@ -57,7 +57,7 @@ muster-browser   → paths                      muster-web   → (none)
 muster-monitors  → core (display brightness rules, ADR 0017)
 muster-desk      → core, proto (Universal Control input model, engine, arrangement, wire and admission, clipboard, ADR 0017)
 muster-secure-surface → local (Windows view-only helper, ADR 0016)
-muster-platform  → proto, agent, store, core, monitors, desk, windows-tpm, linux-tpm, cua-ax
+muster-platform  → local, proto, agent, store, core, monitors, desk, windows-tpm, linux-tpm, cua-ax (local creates the private directory of the Windows secret file)
 muster-cua-ax    → (none) (vendored upstream code behind one facade, ADR 0024)
 muster-linux-tpm → core (the Linux TPM device key, ADR 0003)
 musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs, monitors, desk, i18n
@@ -82,7 +82,7 @@ Three edges cross the simple layer order on purpose:
   capabilities and write results, and verify writes with the service's
   tolerances. The service never depends back on the adapter.
 
-Windows desktop RPC, browser and Web local endpoints use muster-local for owner-checked named pipes. Unix uses its existing local sockets. The muster-windows-tpm crate implements device signing for the Windows daemon and standalone vnet. The muster-linux-tpm crate implements the Linux daemon's: TPM 2.0 commands over `/dev/tpmrm0`, with no software fallback (ADR 0003).
+Windows desktop RPC, browser and Web local endpoints use muster-local for owner-checked named pipes. Its `admin_switch` holds the choices for a PC that only an administrator can turn on (ADR 0021). Unix uses its existing local sockets. The muster-windows-tpm crate implements device signing for the Windows daemon and standalone vnet. The muster-linux-tpm crate implements the Linux daemon's: TPM 2.0 commands over `/dev/tpmrm0`, with no software fallback (ADR 0003).
 
 Adding a dependency means editing the map in the script and this table in
 the same change, so the direction stays a decision rather than an accident.

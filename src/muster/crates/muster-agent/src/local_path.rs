@@ -105,6 +105,33 @@ fn ordinary(name: &str) -> bool {
 }
 
 #[cfg(test)]
+pub(crate) mod fixture {
+    /// An absolute path where the test runs: `/srv/work` here, `C:\srv\work`
+    /// on Windows, where a path without a drive is not absolute.
+    pub(crate) fn absolute(path: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{}", path.replace('/', r"\"))
+        } else {
+            path.to_owned()
+        }
+    }
+
+    /// `state` with every text that starts with `/` as [`absolute`] writes it.
+    pub(crate) fn absolute_json(state: serde_json::Value) -> serde_json::Value {
+        use serde_json::Value;
+        match state {
+            Value::String(text) if text.starts_with('/') => absolute(&text).into(),
+            Value::Array(items) => items.into_iter().map(absolute_json).collect(),
+            Value::Object(fields) => fields
+                .into_iter()
+                .map(|(key, value)| (key, absolute_json(value)))
+                .collect(),
+            other => other,
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

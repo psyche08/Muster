@@ -1,6 +1,19 @@
 use muster_core::scheduler_grant::*;
 
-const DIR: &str = "/work/project";
+const DIR: &str = if cfg!(windows) {
+    r"C:\work\project"
+} else {
+    "/work/project"
+};
+
+/// An absolute path as this system spells it: `/work`, `C:\work`.
+fn abs(path: &str) -> String {
+    if cfg!(windows) {
+        format!("C:{}", path.replace('/', "\\"))
+    } else {
+        path.into()
+    }
+}
 
 fn scope(task: &str) -> Scope {
     Scope {
@@ -66,9 +79,9 @@ fn scope_validation_refuses_malformed_grants() {
         |s| s.contract_sha256 = "ab".into(),
         |s| s.provider = "orca".into(),
         |s| s.directory = "relative".into(),
-        |s| s.directory = "/work/../etc".into(),
-        |s| s.directory = "/work/".into(),
-        |s| s.directory = "/work//x".into(),
+        |s| s.directory = abs("/work/../etc"),
+        |s| s.directory = abs("/work/"),
+        |s| s.directory = abs("/work//x"),
         |s| s.model = String::new(),
         |s| s.effort = " High".into(),
     ];
@@ -95,7 +108,7 @@ fn one_live_grant_and_a_task_id_is_never_granted_again() {
         1_000
     );
     let mut wider = scope("task-1");
-    wider.directory = "/work".into();
+    wider.directory = abs("/work");
     assert!(registry.grant(wider, 500, 1_000).is_err());
     assert!(registry.grant(scope("task-2"), 500, 1_000).is_err());
     registry.revoke("task-1", 600).unwrap();
@@ -113,7 +126,8 @@ fn out_of_scope_requests_are_refused_before_any_action() {
     let mut wrong_provider = request("s1", Kind::Send, Role::Producer, "session-p");
     wrong_provider.provider = "codex";
     let mut wrong_dir = request("s1", Kind::Send, Role::Producer, "session-p");
-    wrong_dir.directory = "/work";
+    let parent = abs("/work");
+    wrong_dir.directory = &parent;
     let refused = [
         wrong_provider,
         wrong_dir,
@@ -433,7 +447,7 @@ fn digests_bind_the_grant_and_the_exact_operation() {
         )
     );
     other_task = scope("task-1");
-    other_task.directory = "/work".into();
+    other_task.directory = abs("/work");
     assert_ne!(
         base,
         digest(

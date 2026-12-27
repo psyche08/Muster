@@ -40,6 +40,8 @@ async fn locked_receipt_lookup_requires_current_grants_and_exact_original_body()
     let daemon = Daemon::start_with(config, Arc::new(Locked), None)
         .await
         .unwrap();
+    // A new Windows host offers its agents only once its owner says so.
+    daemon.policy().write().unwrap().offer_agent = true;
     use muster_agent::desktop_chat::{ChatApp, ChatKey};
     let session = daemon
         .agent()

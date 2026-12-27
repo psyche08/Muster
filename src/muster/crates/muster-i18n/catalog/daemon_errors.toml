@@ -3,6 +3,11 @@
 # language. An entry is the message only: the kind ("invalid", "not
 # found") travels as the error's code.
 
+[desktop_preparation_worker_stopped]
+en = "{app} preparation worker stopped"
+zh-Hans = "{app} 准备进程已停止"
+note = "Sent as unavailable."
+
 [not_sent]
 en = "{message}; this request reached no provider submission and was not sent"
 zh-Hans = "{message}；此请求未到达任何提交，未发送"
@@ -111,11 +116,6 @@ note = "Sent as not found."
 [cli_version_unreadable]
 en = "CLI version is unreadable"
 zh-Hans = "无法读取 CLI 版本"
-note = "Sent as unavailable."
-
-[codex_preparation_worker_stopped]
-en = "Codex preparation worker stopped"
-zh-Hans = "Codex 准备进程已停止"
 note = "Sent as unavailable."
 
 [comment_belongs_another_issue]
@@ -2348,6 +2348,10 @@ zh-Hans = "请检查网关地址、模型和术语表。每行填写一组原词
 [gateway_key]
 en = "Enter a valid key for this gateway. Changing the URL requires a new key."
 zh-Hans = "请为此网关输入有效密钥。修改地址后需要重新输入密钥。"
+
+[gateway_storage]
+en = "The host computer could not read or save its gateway settings. Try again, or use Clear all and enter them again."
+zh-Hans = "被控电脑无法读取或保存网关设置。请重试，或使用“全部清除”后重新填写。"
 
 [gateway_changed]
 en = "Gateway settings have changed. Reload and try again."

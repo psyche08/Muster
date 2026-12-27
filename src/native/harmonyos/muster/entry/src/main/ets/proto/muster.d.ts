@@ -21196,7 +21196,9 @@ export namespace muster {
                 DOWNLOAD = 1,
                 INSTALL = 2,
                 AUTO_ON = 3,
-                AUTO_OFF = 4
+                AUTO_OFF = 4,
+                TEST_ON = 5,
+                TEST_OFF = 6
             }
         }
 
@@ -21226,6 +21228,9 @@ export namespace muster {
 
             /** DesktopUpdateView automatic */
             automatic?: (boolean|null);
+
+            /** DesktopUpdateView testUpdates */
+            testUpdates?: (boolean|null);
         }
 
         /** Represents a DesktopUpdateView. */
@@ -21260,6 +21265,9 @@ export namespace muster {
 
             /** DesktopUpdateView automatic. */
             public automatic: boolean;
+
+            /** DesktopUpdateView testUpdates. */
+            public testUpdates?: (boolean|null);
 
             /**
              * Creates a new DesktopUpdateView instance using the specified properties.

@@ -113,6 +113,8 @@ async fn locked_mac_archive() {
     }
     // The Mac's own policy still decides whether a locked Mac takes control.
     daemon.policy().write().unwrap().allow_locked_control = true;
+    // A new Windows host offers its agents only once its owner says so.
+    daemon.policy().write().unwrap().offer_agent = true;
     let (a, b) = tokio::io::duplex(1024 * 1024);
     tokio::spawn(muster_rpc::serve(
         b,

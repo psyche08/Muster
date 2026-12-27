@@ -759,21 +759,44 @@ pub(crate) enum NativePreparation {
     Other,
 }
 
+/// The app whose window carries out `action` for `session` on a Windows
+/// host (ADR 0005): a Codex thread takes a prompt and answers to its
+/// question cards, a Claude Code session a prompt. `None` for everything
+/// this host does not do.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn window_adapter(
+    session: &muster_proto::v1::AgentSession,
+    action: &NativePreparation,
+) -> Option<&'static muster_agent::profile::App> {
+    use muster_agent::{claude, codex, profile};
+    if session.mode != "code" || session.read_only {
+        return None;
+    }
+    let provider = session.provider.as_str();
+    let adapted = match action {
+        NativePreparation::Send => {
+            provider == codex::PROVIDER.as_str() || provider == claude::PROVIDER.as_str()
+        }
+        NativePreparation::Answer => provider == codex::PROVIDER.as_str(),
+        NativePreparation::Inspect | NativePreparation::Other => false,
+    };
+    adapted.then(|| profile::app(provider)).flatten()
+}
+
 pub(crate) async fn prepare_native_request(
     daemon: &crate::Daemon,
     agent: Arc<AgentService>,
     session: &str,
     action: NativePreparation,
 ) -> Result<(), crate::Error> {
-    // A Windows host's Codex adapter sends and answers question cards
-    // through the thread's own window, and does nothing else (ADR 0005).
+    // A Windows host sends to a desktop session through its app's own
+    // window, answers a Codex question card there, and does nothing else
+    // (ADR 0005).
     #[cfg(windows)]
-    if matches!(action, NativePreparation::Send | NativePreparation::Answer)
-        && drives_desktop(daemon.platform().as_ref())
-        && agent
+    if drives_desktop(daemon.platform().as_ref())
+        && let Some(app) = agent
             .session(session)
-            .is_some_and(|s| s.provider == "codex" && s.mode == "code" && !s.read_only)
-        && muster_agent::native_sidebar::catalog_session_route("codex", session).is_some()
+            .and_then(|s| window_adapter(&s, &action))
     {
         if !agent.retains_native_controller(session) {
             let source = agent.send_receipt_source(session);
@@ -781,12 +804,14 @@ pub(crate) async fn prepare_native_request(
             let id = session.to_owned();
             let pending = agent.desktop_write_guard(session);
             let controller = muster_agent::control_guard::spawn_blocking(move || {
-                muster_platform::attach_code(id, source, questions, pending)
+                let to = muster_agent::native_code_send::Conversation::of(app, &id)?;
+                muster_platform::attach_code(to, source, questions, pending)
             })
             .await
             .map_err(|_| {
                 crate::Error::Unavailable(muster_agent::display!(
-                    daemon_errors::CODEX_PREPARATION_WORKER_STOPPED
+                    daemon_errors::DESKTOP_PREPARATION_WORKER_STOPPED,
+                    app = app.app.source_label
                 ))
             })??;
             agent.attach_native(controller);
@@ -1003,6 +1028,62 @@ pub async fn ensure_native(
     Err(crate::Error::Unavailable(muster_agent::display!(
         daemon_errors::SESSION_NOT_VISIBLE_NATIVE_APP
     )))
+}
+
+#[cfg(test)]
+mod adapter_tests {
+    use super::*;
+
+    /// What a Windows host does with a desktop session is exactly what
+    /// `route::host_limit` says it offers there (ADR 0005).
+    #[test]
+    fn a_windows_host_has_an_adapter_for_what_it_offers() {
+        use muster_agent::{
+            route::{Capability, host_limit},
+            session_ref::Domain,
+        };
+        let session = |provider: &str| muster_proto::v1::AgentSession {
+            id: "10000000-0000-4000-8000-000000000001".into(),
+            provider: provider.into(),
+            mode: "code".into(),
+            ..Default::default()
+        };
+        for provider in ["codex", "claude"] {
+            let limit = host_limit(
+                provider,
+                Domain::App,
+                "windows",
+                &[muster_proto::APP_QUESTIONS],
+            );
+            for (action, capability) in [
+                (NativePreparation::Send, Capability::Send),
+                (NativePreparation::Answer, Capability::Questions),
+                (NativePreparation::Inspect, Capability::Inspect),
+                (NativePreparation::Other, Capability::Interrupt),
+            ] {
+                let adapter = window_adapter(&session(provider), &action);
+                assert_eq!(
+                    adapter.map(|app| app.provider()),
+                    limit.offers(capability).then_some(provider),
+                    "{provider} {capability:?}"
+                );
+            }
+            // A chat, and a session nothing may write to, have none.
+            for other in [
+                muster_proto::v1::AgentSession {
+                    mode: "chat".into(),
+                    ..session(provider)
+                },
+                muster_proto::v1::AgentSession {
+                    read_only: true,
+                    ..session(provider)
+                },
+            ] {
+                assert!(window_adapter(&other, &NativePreparation::Send).is_none());
+            }
+        }
+        assert!(window_adapter(&session("deepseek"), &NativePreparation::Send).is_none());
+    }
 }
 
 #[cfg(test)]

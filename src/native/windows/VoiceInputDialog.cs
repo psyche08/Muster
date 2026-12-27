@@ -5,9 +5,10 @@ using VoiceAction = Muster.V1.VoiceInputRequest.Types.Action;
 namespace Muster.Windows;
 
 // The owner's own speech-to-text service (ADR 0010), opened from the
-// composer's microphone before voice input is set up (ADR 0020). Presets
-// fill the fields, the key is write-only, and Shared Rust validates, stores
-// and tests; the dialog closes once Rust reports the microphone available.
+// composer's microphone before voice input is set up (ADR 0020) or from
+// Settings. Presets fill the fields, the key is write-only, and Shared Rust
+// validates, stores and tests; the composer's dialog closes once Rust reports
+// the microphone available, the one from Settings stays for further changes.
 internal sealed class VoiceInputDialog : Form
 {
     sealed record Choice(string Id, string Label)
@@ -16,6 +17,7 @@ internal sealed class VoiceInputDialog : Form
     }
 
     readonly Action<Intent> send;
+    readonly bool closesWhenReady;
     readonly ComboBox preset = new() { Name = "VoicePreset", AccessibleName = L.T("voice_service"), Dock = DockStyle.Fill,
         DropDownStyle = ComboBoxStyle.DropDownList };
     readonly TextBox baseUrl = Field("VoiceBaseUrl", L.T("voice_api_url")), model = Field("VoiceModel", L.T("chat_options_model")),
@@ -23,7 +25,7 @@ internal sealed class VoiceInputDialog : Form
     readonly CheckBox enabled = new() { Name = "VoiceEnabled", Text = L.T("voice_show_microphone"), AutoSize = true, Checked = true };
     readonly Button save = Command("VoiceSave", L.T("common_save")), test = Command("VoiceTest", L.T("voice_test")),
         clearKey = Command("VoiceClearKey", L.T("voice_delete_key"));
-    readonly Label message = Note("VoiceMessage"), hint = Note("VoiceHint");
+    readonly Label message = Note("VoiceMessage"), hint = Note("VoiceHint"), route = Note("VoiceRoute");
     readonly TableLayoutPanel settings = new() { Name = "VoiceSettings", Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
     readonly Control[] openai;
     VoiceInputStatus status = new();
@@ -31,20 +33,23 @@ internal sealed class VoiceInputDialog : Form
     bool loaded, rendering;
 
     static TextBox Field(string name, string label) => new() { Name = name, AccessibleName = label, Dock = DockStyle.Fill };
-    static Button Command(string name, string text) => new() { Name = name, Text = text, AutoSize = true };
+    static Button Command(string name, string text) => new() { Name = name, Text = text, AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink };
     static Label Note(string name) => new() { Name = name, AutoSize = true, Dock = DockStyle.Top,
         ForeColor = WorkspaceStyle.Muted, Padding = new Padding(0, 6, 0, 0), MaximumSize = new Size(400, 0) };
 
-    public VoiceInputDialog(VoiceInputStatus? status, Action<Intent> send)
+    public VoiceInputDialog(VoiceInputStatus? status, Action<Intent> send, bool closesWhenReady = true)
     {
         this.send = send;
+        this.closesWhenReady = closesWhenReady;
+        SuspendLayout();
         Text = L.T("voice_title");
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(440, 360);
+        ClientSize = new Size(440, 400);
         MinimumSize = new Size(340, 220);
         Padding = new Padding(14);
         apiKey.UseSystemPasswordChar = true;
@@ -69,10 +74,12 @@ internal sealed class VoiceInputDialog : Form
         var commands = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
         commands.Controls.AddRange([save, test, clearKey]);
         settings.Controls.Add(commands, 1, settings.RowCount++);
-        var done = new Button { Text = L.T("common_done"), AutoSize = true, DialogResult = DialogResult.Cancel };
+        var done = Command("VoiceDone", L.T("common_done"));
+        done.DialogResult = DialogResult.Cancel;
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
         buttons.Controls.Add(done);
-        Controls.AddRange([hint, message, settings, buttons]);
+        route.Text = L.T("voice_asr_override");
+        Controls.AddRange([route, hint, message, settings, buttons]);
         CancelButton = done;
         preset.SelectedIndexChanged += (_, _) =>
         {
@@ -87,10 +94,15 @@ internal sealed class VoiceInputDialog : Form
             send(new() { VoiceInput = new() { Action = VoiceAction.ClearKey } });
         };
         Shown += (_, _) => send(new() { VoiceInput = new() { Action = VoiceAction.Get } });
-        Resize += (_, _) => message.MaximumSize = hint.MaximumSize =
-            new Size(Math.Max(1, ClientSize.Width - Padding.Horizontal), 0);
+        // Also once loaded: scaling for the display's DPI has scaled the first widths too.
+        Resize += (_, _) => WrapNotes();
+        Load += (_, _) => WrapNotes();
         Display(status, false);
+        ResumeLayout(true);
     }
+
+    void WrapNotes() => message.MaximumSize = hint.MaximumSize = route.MaximumSize =
+        new Size(Math.Max(1, ClientSize.Width - Padding.Horizontal), 0);
 
     VoiceInputPreset? Current => status.Presets.FirstOrDefault(p => p.Id == chosen);
 
@@ -150,7 +162,7 @@ internal sealed class VoiceInputDialog : Form
 
     public void Display(VoiceInputStatus? next, bool ready)
     {
-        if (ready)
+        if (ready && closesWhenReady)
         {
             DialogResult = DialogResult.OK;
             return;
@@ -169,7 +181,7 @@ internal sealed class VoiceInputDialog : Form
         }
         Restore();
         ShowPreset();
-        settings.Visible = status.Supported;
+        settings.Visible = route.Visible = status.Supported;
         apiKey.PlaceholderText = status.KeyStored ? L.T("voice_key_saved") : L.T("voice_key_required");
         save.Enabled = !status.Busy;
         test.Enabled = !status.Busy && status.KeyStored && status.BaseUrl.Length > 0;

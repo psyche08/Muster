@@ -23,8 +23,12 @@ internal sealed class NewSessionDialog : Form
     readonly Label folderLabel = Caption("");
     readonly TextBox directory = new() { Name = "Directory", Dock = DockStyle.Fill };
     readonly Button browse = new() { Name = "Browse", AutoSize = true };
-    readonly Label placesLabel = Caption(L.T("new_session_places"));
-    readonly ListView places = new() { Name = "Places", AccessibleName = L.T("new_session_places"),
+    readonly Label placesLabel = Caption("");
+    readonly Button refresh = new() { Name = "RefreshPlaces", Text = L.T("common_refresh"), AutoSize = true };
+    readonly TextBox search = new() { Name = "SearchPlaces", AccessibleName = L.T("new_session_search_places"),
+        PlaceholderText = L.T("new_session_search_places"), Dock = DockStyle.Fill };
+    readonly Label placesNotice = new() { Name = "PlacesNotice", AutoSize = true, ForeColor = WorkspaceStyle.Muted, MaximumSize = new Size(440, 0) };
+    readonly ListView places = new() { Name = "Places",
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false,
         HeaderStyle = ColumnHeaderStyle.Nonclickable, Height = 120 };
     readonly TextBox model = new() { Name = "Model", Dock = DockStyle.Fill };
@@ -32,7 +36,11 @@ internal sealed class NewSessionDialog : Form
     readonly CheckBox catboss = new() { Name = "CatBoss", Text = L.T("new_session_use_catboss"), AutoSize = true };
     readonly Label modelLabel = Caption(L.T("chat_options_model"));
     readonly Label modelHelp = Caption("");
-    readonly Label promptLabel = Caption(L.T("new_session_first_message")), promptHelp = Caption(L.T("new_session_prompt_help"));
+    readonly Label effortLabel = Caption(L.T("new_session_effort"));
+    readonly ComboBox effort = Picker("Effort", L.T("new_session_effort"));
+    readonly CheckBox translate = new() { Name = "AutoTranslate", Text = L.T("translation_auto"), AutoSize = true };
+    readonly Label translateHelp = Caption("");
+    readonly Label promptLabel = Caption(L.T("new_session_first_message")), promptHelp = Caption("");
     readonly TextBox prompt = new() { Name = "Prompt", AccessibleName = L.T("new_session_first_message"), Dock = DockStyle.Fill,
         Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, MinimumSize = new Size(0, 80) };
     readonly Button create = new() { Name = "Create", Text = L.T("new_session_create"), AutoSize = true };
@@ -50,6 +58,12 @@ internal sealed class NewSessionDialog : Form
     readonly Button back = new() { Name = "BackToForm", Text = L.T("common_back"), AutoSize = true };
     NewSessionView form;
     bool rendering;
+    string chosenEffort = "";
+    // Null until the person changes the switch: Rust's default for the target applies.
+    bool? autoTranslation;
+    // A refused draft whose device and provider Rust has not selected yet. Its
+    // folder and model belong to that target, so nothing is created before then.
+    NativeCreate? restoring;
 
     static ComboBox Picker(string name, string label) => new()
         { Name = name, AccessibleName = label, Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -57,9 +71,12 @@ internal sealed class NewSessionDialog : Form
 
     public NewSessionDialog(NewSessionView form, NativeCreate? draft, Action<Intent> send)
     {
+        promptHelp.Name = "PromptHelp";
         SuspendLayout();
         this.form = form;
         this.send = send;
+        if (draft != null && !Offers(form, draft)) draft = null;
+        if (draft != null && (draft.DeviceId, draft.Provider) != (form.DeviceId, form.Provider)) restoring = draft;
         Text = L.T("agent_new_session");
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = MaximizeBox = false;
@@ -103,13 +120,19 @@ internal sealed class NewSessionDialog : Form
         Add(directory);
         browse.Anchor = AnchorStyles.Left;
         Add(browse);
-        Add(placesLabel);
+        Add(Row(placesLabel, refresh));
+        Add(search);
+        Add(placesNotice);
         Add(places);
         model.AccessibleName = L.T("chat_options_model");
         Add(modelLabel);
         Add(Row(model, models));
+        Add(effortLabel);
+        Add(effort);
         Add(catboss);
         Add(modelHelp);
+        Add(translate);
+        Add(translateHelp);
         Add(promptLabel);
         Add(prompt);
         Add(promptHelp);
@@ -135,9 +158,7 @@ internal sealed class NewSessionDialog : Form
         {
             if (!rendering && device.SelectedItem is Choice chosen && chosen.Id != this.form.DeviceId)
             {
-                directory.Clear();
-                model.Clear();
-                catboss.Checked = false;
+                ClearTarget();
                 send(new() { NewSessionSelect = new() { DeviceId = chosen.Id } });
             }
         };
@@ -145,9 +166,7 @@ internal sealed class NewSessionDialog : Form
         {
             if (!rendering && provider.SelectedItem is Choice chosen && chosen.Id != this.form.Provider)
             {
-                directory.Clear();
-                model.Clear();
-                catboss.Checked = false;
+                ClearTarget();
                 send(new() { NewSessionSelect = new() { DeviceId = this.form.DeviceId, Provider = chosen.Id } });
             }
         };
@@ -158,7 +177,26 @@ internal sealed class NewSessionDialog : Form
                 directory.Text = path;
         };
         places.SizeChanged += (_, _) => SizePlaces();
-        model.TextChanged += (_, _) => UpdateCreate();
+        model.TextChanged += (_, _) =>
+        {
+            // Each model offers its own levels.
+            if (!rendering) chosenEffort = "";
+            ShowEffort();
+            UpdateCreate();
+        };
+        effort.SelectedIndexChanged += (_, _) =>
+        {
+            if (!rendering && effort.SelectedItem is Choice level) chosenEffort = level.Id;
+        };
+        translate.Click += (_, _) => autoTranslation = translate.Checked;
+        search.TextChanged += (_, _) => { ShowPlaces(); MarkPlace(); };
+        refresh.Click += (_, _) =>
+        {
+            // A place picked from the old list may be gone from the new one.
+            if (this.form.Places.Any(place => place.Path == directory.Text)) directory.Clear();
+            search.Clear();
+            send(new() { NewSessionSelect = new() { DeviceId = this.form.DeviceId, Provider = this.form.Provider } });
+        };
         prompt.TextChanged += (_, _) => UpdateCreate();
         catboss.CheckedChanged += (_, _) => { ShowModel(); UpdateCreate(); };
         models.Click += (_, _) =>
@@ -194,6 +232,8 @@ internal sealed class NewSessionDialog : Form
             directory.Text = draft.Directory;
             prompt.Text = draft.Prompt;
             model.Text = draft.Model;
+            chosenEffort = draft.Effort;
+            autoTranslation = draft.HasAutoTranslation ? draft.AutoTranslation : null;
         }
         Display(form);
         ResumeLayout(true);
@@ -213,7 +253,9 @@ internal sealed class NewSessionDialog : Form
     NewSessionDevice? Device => form.Devices.FirstOrDefault(d => d.DeviceId == form.DeviceId);
     NewSessionProvider? Provider => Device?.Providers.FirstOrDefault(p => p.Id == form.Provider);
     bool IsCli => Provider?.Kind == "cli";
-    internal bool Ready => Provider is {} chosen && !form.Creating && directory.Text.Trim().Length > 0
+    static bool Offers(NewSessionView form, NativeCreate draft) => form.Devices.Any(d =>
+        d.DeviceId == draft.DeviceId && d.Providers.Any(p => p.Id == draft.Provider));
+    internal bool Ready => Provider is {} chosen && !form.Creating && restoring == null && form.AutoTranslation?.Busy != true && directory.Text.Trim().Length > 0
         && (!chosen.NeedsPrompt || !string.IsNullOrWhiteSpace(prompt.Text))
         && (!catboss.Checked || model.Text.Trim().Length > 0);
 
@@ -222,9 +264,23 @@ internal sealed class NewSessionDialog : Form
     void Create()
     {
         if (!Ready) return;
-        send(new() { NewSessionCreate = new() { DeviceId = form.DeviceId, Provider = form.Provider,
-            Directory = directory.Text.Trim(), Model = model.Text.Trim(), Prompt = prompt.Text, Catboss = IsCli && catboss.Checked } });
+        var request = new NewSessionCreate { DeviceId = form.DeviceId, Provider = form.Provider,
+            Directory = directory.Text.Trim(), Model = model.Text.Trim(), Effort = effort.SelectedItem is Choice level ? level.Id : "",
+            Prompt = prompt.Text, Catboss = IsCli && catboss.Checked };
+        if (form.AutoTranslation is { Available: true }) request.AutoTranslation = translate.Checked;
+        send(new() { NewSessionCreate = request });
         DialogResult = DialogResult.OK;
+    }
+
+    void ClearTarget()
+    {
+        directory.Clear();
+        model.Clear();
+        search.Clear();
+        catboss.Checked = false;
+        chosenEffort = "";
+        autoTranslation = null;
+        restoring = null;
     }
 
     void Browse(string path) => send(new() { NewSessionBrowse = new() { DeviceId = form.DeviceId, Path = path } });
@@ -242,11 +298,81 @@ internal sealed class NewSessionDialog : Form
 
     void ShowModel()
     {
-        model.PlaceholderText = catboss.Checked ? L.T("new_session_catboss_model") : L.T("new_session_model_placeholder");
+        bool orca = form.SelectsOrcaAgent;
+        modelLabel.Text = model.AccessibleName = orca ? L.T("new_session_orca_agent") : L.T("chat_options_model");
+        models.AccessibleName = orca ? L.T("new_session_choose_orca_agent") : L.T("new_session_choose_model");
+        model.PlaceholderText = orca ? L.T("new_session_orca_agent_id")
+            : catboss.Checked ? L.T("new_session_catboss_model") : L.T("new_session_model_placeholder");
         modelLabel.Visible = model.Visible = modelHelp.Visible = !form.FixedTarget;
         models.Visible = !form.FixedTarget && form.Models.Count > 0 && !catboss.Checked;
-        promptHelp.Text = form.RequiresUnlocked ? L.T("new_session_unlocked") : L.T("new_session_prompt_help");
-        modelHelp.Text = catboss.Checked ? L.T("new_session_catboss_help") : L.T("new_session_model_help");
+        string where = Device?.Name ?? L.T("new_session_the_device");
+        promptHelp.Text = form.RequiresUnlocked ? L.F("new_session_unlocked", where) : L.F("new_session_prompt_help", where);
+        modelHelp.Text = orca ? L.T("new_session_orca_agent_help")
+            : catboss.Checked ? L.T("new_session_catboss_help") : L.T("new_session_model_help");
+        ShowEffort();
+    }
+
+    // The named model's own levels, else those for keeping the app's current model.
+    void ShowEffort()
+    {
+        effortLabel.Visible = effort.Visible = !form.FixedTarget && form.Efforts.Count > 0;
+        var levels = form.ModelChoices.FirstOrDefault(m => m.Name == model.Text.Trim())?.Efforts ?? form.Efforts;
+        var items = levels.Select(level => new Choice(level, level)).Prepend(new("", L.T("new_session_provider_default"))).ToList();
+        if (items.All(item => item.Id != chosenEffort))
+        {
+            // The app's own levels may still be on their way.
+            if (form.PlacesLoading || restoring != null) items.Add(new(chosenEffort, chosenEffort));
+            else chosenEffort = "";
+        }
+        bool was = rendering;
+        rendering = true;
+        try { Fill(effort, items.ToArray(), c => c.Id == chosenEffort); }
+        finally { rendering = was; }
+        effort.Enabled = levels.Count > 0;
+    }
+
+    void ShowTranslation()
+    {
+        var status = form.AutoTranslation;
+        translate.Visible = status != null;
+        translate.Enabled = status is { Available: true, Busy: false };
+        translate.Checked = status is { Available: true } && (autoTranslation ?? status.Enabled);
+        translateHelp.Text = status is { Available: true } ? L.T("new_session_translation_help") : L.T("translation_unavailable");
+        translateHelp.Visible = status is { Busy: false } or { Available: true };
+    }
+
+    void ShowPlaces()
+    {
+        string query = search.Text.Trim();
+        var shown = form.Places.Where(place => query.Length == 0
+            || place.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            || place.Path.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToArray();
+        if (!PlacesEqual(shown))
+        {
+            places.BeginUpdate();
+            places.Items.Clear();
+            foreach (var place in shown)
+                places.Items.Add(new ListViewItem([place.Name, place.Detail, place.Path]) { Tag = place.Path });
+            places.EndUpdate();
+        }
+        placesLabel.Text = form.PlaceKind switch
+        {
+            "project" => L.T("new_session_places_projects"),
+            "environment" => L.T("new_session_places_environments"),
+            "workspace" => L.T("new_session_places_workspaces"),
+            _ => L.T("new_session_places_recent")
+        };
+        places.AccessibleName = placesLabel.Text;
+        refresh.AccessibleName = L.F("new_session_refresh_places", placesLabel.Text);
+        placesLabel.Visible = refresh.Visible = Provider != null;
+        refresh.Enabled = !form.PlacesLoading;
+        placesNotice.Text = form.PlacesError.Length > 0 ? form.PlacesError
+            : form.PlacesLoading ? L.T("new_session_places_loading")
+            : form.Places.Count == 0 ? L.T("new_session_places_none")
+            : shown.Length == 0 ? L.T("new_session_places_no_match") : "";
+        placesNotice.Visible = Provider != null && placesNotice.Text.Length > 0;
+        search.Visible = form.Places.Count > 5 || query.Length > 0;
+        places.Visible = shown.Length > 0;
     }
 
     void MarkPlace()
@@ -293,6 +419,13 @@ internal sealed class NewSessionDialog : Form
             DialogResult = DialogResult.Cancel;
             return;
         }
+        // Rust can move the form itself, when a device goes offline or a provider
+        // is gone: a folder typed for the old target must not reach the new one.
+        bool moved = (next.DeviceId, next.Provider) != (form.DeviceId, form.Provider);
+        bool arrived = restoring != null && (next.DeviceId, next.Provider) == (restoring.DeviceId, restoring.Provider);
+        if (arrived) restoring = null;
+        else if (moved || restoring != null && !Offers(next, restoring)) ClearTarget();
+        if (moved && folders.Visible) ShowFolders(false);
         form = next;
         rendering = true;
         try
@@ -306,19 +439,12 @@ internal sealed class NewSessionDialog : Form
             folderLabel.Text = L.F("new_session_folder_on", where);
             browse.Text = L.F("new_session_browse_on", where);
             browse.Visible = form.CanBrowse;
-            if (!PlacesEqual(form.Places))
-            {
-                places.BeginUpdate();
-                places.Items.Clear();
-                foreach (var place in form.Places)
-                    places.Items.Add(new ListViewItem([place.Name, place.Detail, place.Path]) { Tag = place.Path });
-                places.EndUpdate();
-            }
-            placesLabel.Visible = places.Visible = form.Places.Count > 0;
+            ShowPlaces();
             if (!IsCli) catboss.Checked = false;
             catboss.Visible = IsCli;
             bool needsPrompt = Provider?.NeedsPrompt == true;
             promptLabel.Visible = prompt.Visible = promptHelp.Visible = needsPrompt;
+            ShowTranslation();
 
             var listing = form.Browser ?? new NewSessionBrowser();
             folderPath.Text = listing.Path.Length == 0 ? L.T("new_session_folders") : listing.Path;

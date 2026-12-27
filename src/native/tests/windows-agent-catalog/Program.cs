@@ -59,7 +59,17 @@ internal static class Program
         DesktopChatSidebarTests.Run(captures);
         DevicePickerTests.Run();
         NewSessionDialogTests.Run(captures);
-        VoiceInputDialogTests.Run();
+        VoiceInputDialogTests.Run(captures);
+        WorkDisplaySettingsTests.Run();
+        LlmApiDialogTests.Run(captures);
+        ReportDialogTests.Run(captures);
+        SharingDialogTests.Run(captures);
+        GlossaryDialogTests.Run();
+        TranslationBarTests.Run(captures);
+        HandoffMenuTests.Run();
+        VoiceRecorderTests.Run(captures);
+        SpeechPlayerTests.Run();
+        DesktopDiagnosticsTests.Run();
         const string host = "fixture-m";
         var row = new AgentCatalogRow {
             Key = "issued-row-key", Session = new() { Id = "child", DeviceId = host, ParentSessionId = "parent" },

@@ -12,7 +12,11 @@ internal sealed record TranscriptLink(int Line, int Start, int Length, string De
 internal enum TextStyle
 {
     Normal = 0, Bold = 1, Italic = 2, Code = 4, Heading = 8, Quote = 16, Prompt = 32, Notice = 64,
-    WorkHeading = 128, WorkDetail = 256
+    WorkHeading = 128, WorkDetail = 256,
+    // Attention: a failed or unconfirmed line. Translation: the Chinese under a reply's paragraph.
+    // Paragraph: opens the next paragraph of a translated message, whose parts have no blank line between them.
+    // Trailing: the state of the prompt below it, on the prompt's side.
+    Attention = 512, Translation = 1024, Paragraph = 2048, Trailing = 4096
 }
 internal sealed record TranscriptStyle(int Line, int Start, int Length, TextStyle Style);
 

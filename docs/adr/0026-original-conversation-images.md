@@ -21,7 +21,9 @@ position in that session and verify the digest before returning bytes.
 The caller never supplies a filesystem path. Check the assembled bytes
 again before displaying them. Keep the existing source, format, size and
 pixel limits. Original bytes stay out of history, logs and journal rows.
-Apple's viewer decodes at the original pixel dimensions.
+The Apple and Windows viewers decode at the original pixel dimensions up
+to 24 megapixels and 16,384 pixels on a side, and a larger picture at
+4,096 pixels on its longest side.
 
 ## Alternatives and consequences
 
@@ -37,3 +39,10 @@ alone cannot recover originals after eviction.
 Compare source bytes across a multi-chunk transfer. Exercise wrong session,
 message, slot, changed digest, invalid offset and older host fallback.
 Verify the desktop build, upgrade support and installed host separately.
+
+## Amendments
+
+- 2026-12-27. Open originals on Windows, which only enlarged the inline
+  preview. Its viewer takes the Apple viewer's size bounds, now stated
+  above. Check a late decode, zoom and an unreadable file with the
+  `PreviewTests` of `windows-worktree`.

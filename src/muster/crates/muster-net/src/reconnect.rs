@@ -18,6 +18,10 @@ impl Retry {
         self.started = Some(now);
         self.next = None;
     }
+    /// Takes back an attempt that never went out: it is due again.
+    pub fn unsent(&mut self) {
+        self.started = None;
+    }
     pub fn expired(&self, now: Instant) -> bool {
         self.started
             .is_some_and(|at| now.saturating_duration_since(at) >= CONNECT_TIMEOUT)

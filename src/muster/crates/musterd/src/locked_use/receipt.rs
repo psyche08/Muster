@@ -72,7 +72,7 @@ impl ReceiptWait {
             }
             Req::AgentNativeCreate(request) if !request.op_id.is_empty() => {
                 // Taken before the creation runs, so no session it makes is in it.
-                let directory = std::fs::canonicalize(&request.directory)
+                let directory = muster_agent::local_path::canonicalize(&request.directory)
                     .ok()?
                     .to_str()?
                     .to_owned();

@@ -6,8 +6,6 @@ using Windows.Graphics.Imaging;
 
 namespace Muster.Windows;
 
-internal sealed record TranscriptImage(int Line, ByteString Bytes);
-
 internal sealed partial class HistoryTranscript : NamedRichTextBox
 {
     sealed record Picture(Size Size, string Hex);
@@ -18,7 +16,10 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
     List<TranscriptStyle> styles = [];
     HashSet<int> speakers = [];
     public List<BlockOffset> BlockOffsets { get; private set; } = [];
-    bool latestPage;
+    // `holding`: the steps of a group the reader just opened are on their way or have come. It ends
+    // when they have `left`: the view is no longer where the last update `held` it.
+    bool latestPage, holding, left;
+    (int Char, int Y) held;
     List<TranscriptLink> links = [];
     readonly List<TranscriptLink> nativeLinks = [];
     public event Action<string>? ActivateLink;
@@ -30,7 +31,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     static extern nint FormatSelection(nint hwnd, uint message, nint selection, ref CharFormat format);
 
-    List<TranscriptImage> images = [];
+    List<TranscriptPicture> images = [];
     HashSet<ByteString> wanted = [];
     (string Device, string Session)? scope;
     // A single neutral pixel reserves the layout of offscreen image occurrences.
@@ -56,9 +57,10 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             if (e.KeyData != Keys.Enter) return;
             var link = nativeLinks.Find(l => SelectionStart >= l.Start && SelectionStart < l.Start + l.Length
                 && SelectionStart + SelectionLength <= l.Start + l.Length);
-            if (link == null) return;
+            if (link != null) ActivateLink?.Invoke(link.Destination);
+            else if (!NothingSelected || TargetAt(SelectionStart) is not {} target) return;
+            else Activate(target);
             e.SuppressKeyPress = true;
-            ActivateLink?.Invoke(link.Destination);
         };
         BackColor = SystemColors.Window;
         BorderStyle = BorderStyle.None;
@@ -70,19 +72,23 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         };
     }
 
-    public void Display((string Device, string Session)? origin, List<string> text, List<TranscriptImage> pictures,
+    public void Display((string Device, string Session)? origin, List<string> text, List<TranscriptPicture> pictures,
         List<TranscriptBlock>? projected = null, bool latest = false, List<TranscriptLink>? projectedLinks = null, HashSet<int>? speakerLines = null,
-        List<TranscriptStyle>? projectedStyles = null)
+        List<TranscriptStyle>? projectedStyles = null, List<TranscriptToggle>? projectedToggles = null, bool hold = false)
     {
         latestPage = latest;
+        if (toggling || !hold) left = false;
+        holding = hold && !left;
         projected ??= [];
         projectedLinks ??= [];
         speakerLines ??= [];
         projectedStyles ??= [];
+        projectedToggles ??= [];
         bool same = origin == scope;
         bool samePictures = same && images.SequenceEqual(pictures);
         if (samePictures && blocks.SequenceEqual(projected) && links.SequenceEqual(projectedLinks)
-            && speakers.SetEquals(speakerLines) && styles.SequenceEqual(projectedStyles))
+            && speakers.SetEquals(speakerLines) && styles.SequenceEqual(projectedStyles)
+            && toggles.SequenceEqual(projectedToggles))
         {
             if (lines.SequenceEqual(text)) return;
             if (TryTick(text) || TryAppendReply(text)) { lines = text; return; }
@@ -93,6 +99,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         links = projectedLinks;
         speakers = speakerLines;
         styles = projectedStyles;
+        toggles = projectedToggles;
         lines = text;
         if (!same || pictures.Count == 0) { sizes.Clear(); cache.Clear(); }
         else if (sizes.Count != 0)
@@ -146,14 +153,22 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         return matched;
     }
 
+    bool Holds()
+    {
+        if (toggling) return true;
+        if (holding && TranscriptViewport.TopEdge(this) != held) (holding, left) = (false, true);
+        return holding;
+    }
+
     void EditDocument(Action edit)
     {
-        var viewport = new TranscriptViewport(this, BlockOffsets);
+        var viewport = new TranscriptViewport(this, BlockOffsets, Holds());
         updating = true;
         try
         {
             using (new ReaderUpdate(this)) edit();
             viewport.Restore(this, BlockOffsets, latestPage);
+            held = TranscriptViewport.TopEdge(this);
         }
         finally { updating = false; }
     }
@@ -181,6 +196,8 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x0020 && !updating && ShowHand(ref m)) return; // WM_SETCURSOR
+        TrackPress(ref m);
         const int Paint = 0x000F, EraseBackground = 0x0014, Print = 0x0317, PrintClient = 0x0318;
         // RichEdit can request synchronous paint while enabling redraw or
         // selecting a link. Only expose the restored viewport to the user.
@@ -197,6 +214,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             else if (m.Msg == Paint || m.WParam != 0) PaintPrompts(visible, m.WParam);
         }
         else base.WndProc(ref m);
+        if (m.Msg == 0x0202) Release(m.LParam); // WM_LBUTTONUP, once the native selection is settled
         // RichEdit can scroll and paint plain glyphs directly while taking
         // focus or jumping to the tail. Composite the final viewport as well.
         if (m.Msg is 0x0007 or 0x0008 or 0x0115 or 0x00B7 && !updating && prompts is { Count: > 0 })
@@ -302,8 +320,9 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
 
     void RenderDocument(bool preservePosition)
     {
-        var viewport = preservePosition && IsHandleCreated ? new TranscriptViewport(this, BlockOffsets) : null;
+        var viewport = preservePosition && IsHandleCreated ? new TranscriptViewport(this, BlockOffsets, Holds()) : null;
         offsets.Clear();
+        drawn.Clear();
         prompts.Clear();
         promptWidth = Width;
         BlockOffsets = [];
@@ -312,7 +331,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         layoutWidth = AvailableWidth;
         var rtf = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0\fnil Segoe UI;}{\f1\fmodern Consolas;}}")
             .Append(@"{\colortbl ;");
-        foreach (var color in new[] { WorkspaceStyle.Sidebar, WorkspaceStyle.Muted })
+        foreach (var color in new[] { WorkspaceStyle.Sidebar, WorkspaceStyle.Muted, WorkspaceStyle.Attention })
             rtf.Append($@"\red{color.R}\green{color.G}\blue{color.B};");
         int fontSize = (int)Math.Round(Font.SizeInPoints * 2);
         rtf.Append(@"}\f0\fs").Append(fontSize).Append(' ');
@@ -343,14 +362,16 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                     string unavailable = L.T("chat_image_preview_unavailable");
                     RichText.AppendLiteral(rtf, unavailable);
                     offset += unavailable.Length;
+                    drawn.Add(Size.Empty);
                     continue;
                 }
                 var picture = index >= firstPicture && index < endPicture ? cache.GetValueOrDefault(bytes) : null;
                 var pixels = picture?.Size ?? new Size(1, 1);
                 double scale = Math.Min(1d, Math.Min((double)layoutWidth / size.Width, 260d / size.Height));
+                var goal = new Size((int)Math.Max(1, Math.Round(size.Width * scale * 15)), (int)Math.Max(1, Math.Round(size.Height * scale * 15)));
+                drawn.Add(goal);
                 rtf.Append(@"{\pict\dibitmap0\picw").Append(pixels.Width).Append(@"\pich").Append(pixels.Height)
-                    .Append(@"\picwgoal").Append((int)Math.Max(1, Math.Round(size.Width * scale * 15)))
-                    .Append(@"\pichgoal").Append((int)Math.Max(1, Math.Round(size.Height * scale * 15)))
+                    .Append(@"\picwgoal").Append(goal.Width).Append(@"\pichgoal").Append(goal.Height)
                     .Append(' ').Append(picture?.Hex ?? Placeholder).Append('}');
                 offset++; // RichEdit counts an embedded object as one character.
             }
@@ -367,6 +388,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                 while (promptEnd > line && lines[promptEnd].Length == 0) promptEnd--;
                 indent = PromptIndent(line, promptEnd);
             }
+            bool Opens(TextStyle style) => lineOffset == 0 && spans.Any(s => s.Style.HasFlag(style));
             int nextSpan = 0;
             foreach (var part in lines[line].AsSpan().EnumerateLines())
             {
@@ -374,22 +396,25 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                 if (prompt)
                 {
                     rtf.Append(@"\pard\b0").Append(indent < 0 ? @"\qr" : @"\ql\li" + indent).Append(@"\ri240")
-                        .Append(offset == promptStart ? @"\sb270" : @"\sb0")
+                        .Append(offset == promptStart ? @"\sb270" : Opens(TextStyle.Paragraph) ? @"\sb150" : @"\sb0")
                         .Append(line == promptEnd && lineOffset + part.Length == spans[0].Length
                             ? @"\sa270 " : @"\sa0 ");
                 }
                 else
                 {
                     rtf.Append(speakers.Contains(line) ? @"\pard\li120\ri140\sb200\sa60\b " : @"\pard\li120\ri140\sa40\b0 ");
+                    // A paragraph keeps its Chinese close.
                     if (lineOffset == 0 && speakers.Contains(line - 1) && lines[line - 1].Length == 0)
-                        rtf.Append(@"\sb150\sa120 ");
-                    if (lineOffset == 0 && spans.Any(s => s.Style.HasFlag(TextStyle.Notice)))
-                        rtf.Append(@"\sb120\sa120 ");
+                        rtf.Append(runs[line + 1].Any(s => s.Style.HasFlag(TextStyle.Translation)) ? @"\sb150 " : @"\sb150\sa120 ");
+                    if (Opens(TextStyle.Paragraph)) rtf.Append(@"\sb150 ");
+                    if (Opens(TextStyle.Notice)) rtf.Append(@"\sb120\sa120 ");
+                    if (spans.Any(s => s.Style.HasFlag(TextStyle.Translation)))
+                        rtf.Append(@"\li300 ");
                     if (spans.Any(s => s.Style.HasFlag(TextStyle.WorkHeading)))
                         rtf.Append(@"\sb165\sa65 ");
                     if (spans.Any(s => s.Style.HasFlag(TextStyle.WorkDetail)))
                         rtf.Append(@"\li390\sa75 ");
-                    if (speakers.Contains(line) && IsPrompt(line + 1))
+                    if (speakers.Contains(line) && IsPrompt(line + 1) || Opens(TextStyle.Trailing))
                         rtf.Append(@"\qr\ri180 ");
                 }
                 int cursor = 0;
@@ -409,6 +434,8 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                     if (span.Style.HasFlag(TextStyle.Notice)) rtf.Append(@"\cf2\fs").Append((int)(WorkspaceStyle.SecondaryFont.SizeInPoints * 2)).Append(' ');
                     if (span.Style.HasFlag(TextStyle.WorkHeading)) rtf.Append(@"\cf2\b\fs").Append((int)(WorkspaceStyle.MetadataFont.SizeInPoints * 2)).Append(' ');
                     if (span.Style.HasFlag(TextStyle.WorkDetail)) rtf.Append(@"\cf2\fs").Append((int)(WorkspaceStyle.SecondaryFont.SizeInPoints * 2)).Append(' ');
+                    if (span.Style.HasFlag(TextStyle.Translation)) rtf.Append(@"\cf2 ");
+                    if (span.Style.HasFlag(TextStyle.Attention)) rtf.Append(@"\cf3 ");
                     cursor = Math.Min(end - lineOffset, part.Length);
                     RichText.AppendLiteral(rtf, part[start..cursor]);
                     rtf.Append('}');
@@ -436,7 +463,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
                 // paragraph mark. Remove the mark before exposing the document.
                 int lastLine = lines.FindLastIndex(text => text.Length > 0);
                 bool preserveMargins = lastLine >= 0 && (images.Count == 0 || images[^1].Line <= lastLine) &&
-                    runs[lastLine].Any(s => (s.Style & (TextStyle.Prompt | TextStyle.WorkHeading | TextStyle.WorkDetail)) != 0);
+                    runs[lastLine].Any(s => (s.Style & (TextStyle.Prompt | TextStyle.WorkHeading | TextStyle.WorkDetail | TextStyle.Translation)) != 0);
                 if (preserveMargins) rtf.Append(@"\par ");
                 Rtf = rtf.Append('}').ToString();
                 if (preserveMargins && TextLength == offset + 1)
@@ -459,6 +486,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             // RichEdit computes the new scroll range when redraw resumes.
             // Restore before the queued paint is processed.
             viewport?.Restore(this, BlockOffsets, latestPage);
+            if (IsHandleCreated) held = TranscriptViewport.TopEdge(this);
         }
         finally { updating = false; }
         if (prompts.Count > 0) Invalidate();

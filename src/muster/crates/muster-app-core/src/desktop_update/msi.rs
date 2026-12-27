@@ -3,6 +3,8 @@
 //! writes to the protected cache or invokes Windows Installer.
 #[cfg(windows)]
 pub mod service;
+#[cfg(windows)]
+pub mod test_updates;
 use muster_i18n::t;
 use serde::Deserialize;
 use std::{
@@ -13,6 +15,8 @@ use std::{
 
 /// The signed feed, beside `releases.<channel>.json` under the desktop base.
 pub const FEED: &str = "msi.win-x64.json";
+/// The feed of test versions, in the same directory.
+pub const TEST_FEED: &str = "msi.win-x64.test.json";
 pub const UPGRADE_CODE: &str = "{4A7EEB7D-76C7-4F19-9E56-0304154596A2}";
 /// The component of `Muster.exe`: uuid5(upgrade code, "muster.exe"), as
 /// build-msi.py derives every payload component. Its key path tells whether
@@ -120,17 +124,70 @@ pub fn select(bytes: &[u8], current: Version) -> Result<Option<Package>, String>
     }))
 }
 
-fn signed_feed() -> Result<(Vec<u8>, Vec<u8>), String> {
-    let rt = super::runtime().map_err(|e| e.to_string())?;
-    let (bytes, signature) = rt
-        .block_on(async {
-            let bytes = super::fetch(FEED, MAX_FEED).await?;
-            let signature = super::fetch(&format!("{FEED}.sig"), 256).await?;
-            Ok::<_, velopack::Error>((bytes, signature))
-        })
-        .map_err(|e| e.to_string())?;
-    super::verify_signature(FEED, &bytes, &signature, super::PUBLIC_KEY)?;
-    Ok((bytes, signature))
+/// A feed and the key that signs it. The signature covers the feed's file
+/// name, so neither key can speak for the other channel.
+#[derive(Clone, Copy)]
+struct Channel<'a> {
+    feed: &'a str,
+    key: &'a str,
+}
+
+const RELEASE: Channel = Channel {
+    feed: FEED,
+    key: super::PUBLIC_KEY,
+};
+const TEST: Channel = Channel {
+    feed: TEST_FEED,
+    key: super::TEST_PUBLIC_KEY,
+};
+
+impl Channel<'_> {
+    #[cfg(any(windows, test))]
+    fn is_available(&self) -> bool {
+        !self.key.trim().is_empty()
+    }
+
+    fn verify(&self, bytes: &[u8], signature: &[u8]) -> Result<(), String> {
+        super::verify_signature(self.feed, bytes, signature, self.key)
+    }
+
+    /// The published feed and its signature, once that signature is right.
+    fn fetch(&self) -> Result<(Vec<u8>, Vec<u8>), String> {
+        let rt = super::runtime().map_err(|e| e.to_string())?;
+        let (bytes, signature) = rt
+            .block_on(async {
+                let bytes = super::fetch(self.feed, MAX_FEED).await?;
+                let signature = super::fetch(&format!("{}.sig", self.feed), 256).await?;
+                Ok::<_, velopack::Error>((bytes, signature))
+            })
+            .map_err(|e| e.to_string())?;
+        self.verify(&bytes, &signature)?;
+        Ok((bytes, signature))
+    }
+}
+
+/// The channels this PC accepts at this moment, releases first. The app and
+/// the service each ask when they act, never each other.
+fn accepted() -> Vec<Channel<'static>> {
+    let mut channels = vec![RELEASE];
+    if os::test_updates_on() {
+        channels.push(TEST);
+    }
+    channels
+}
+
+/// The feed the service staged a package with, if one of `channels` signed it.
+fn cached_feed(cache: &Path, channels: &[Channel]) -> Result<Vec<u8>, String> {
+    let read = |name: &str| std::fs::read(cache.join(name)).map_err(|e| e.to_string());
+    let (bytes, signature) = (read("feed.json")?, read("feed.sig")?);
+    let mut result = Err(t!(desktop_update::INVALID_SIGNATURE));
+    for channel in channels {
+        result = channel.verify(&bytes, &signature);
+        if result.is_ok() {
+            break;
+        }
+    }
+    result.map(|()| bytes)
 }
 
 /// The waiter records here the Windows Installer code of an attempt that did
@@ -162,23 +219,69 @@ fn earlier_failure(updates: &Path, package: &Package, now: SystemTime) -> Option
 
 pub struct Candidate {
     installed: Installed,
+    /// Newest first, never empty.
+    packages: Vec<Package>,
+}
+
+pub struct Prepared {
+    installed: Installed,
     package: Package,
 }
 
-pub struct Prepared(Candidate);
-
 impl Candidate {
     pub fn version(&self) -> String {
-        self.package.version.to_string()
+        self.packages[0].version.to_string()
     }
 
     pub fn download(self) -> Result<Prepared, String> {
-        std::fs::create_dir_all(&self.installed.updates).map_err(|e| e.to_string())?;
-        os::stage(&self.package.sha256)?;
-        let prepared = Prepared(self);
-        prepared.verify()?;
-        Ok(prepared)
+        let Self {
+            installed,
+            packages,
+        } = self;
+        std::fs::create_dir_all(&installed.updates).map_err(|e| e.to_string())?;
+        let stage = |package: &Package| {
+            os::stage(&package.sha256)?;
+            verify_staged(&installed, package, &accepted())
+        };
+        let package = first_staged(packages, stage)?;
+        Ok(Prepared { installed, package })
     }
+}
+
+/// The newest package that the service can get. One that the site does not
+/// serve as signed leaves the next one to install.
+fn first_staged(
+    packages: Vec<Package>,
+    stage: impl Fn(&Package) -> Result<(), String>,
+) -> Result<Package, String> {
+    let mut problem = None;
+    for package in packages {
+        match stage(&package) {
+            Ok(()) => return Ok(package),
+            Err(error) => {
+                log::warn!("staging {} failed: {error}", package.file);
+                problem = problem.or(Some(error));
+            }
+        }
+    }
+    Err(problem.unwrap_or_else(|| t!(desktop_update::INVALID_PACKAGE)))
+}
+
+/// Whether the cache holds this package from a channel that counts now. The
+/// service decides that again; asking first keeps Muster running when it would
+/// refuse.
+fn verify_staged(
+    installed: &Installed,
+    package: &Package,
+    channels: &[Channel],
+) -> Result<(), String> {
+    let cache = installed.cache();
+    let bytes = cached_feed(&cache, channels)?;
+    if select(&bytes, installed.version)?.as_ref() != Some(package) {
+        return Err(t!(desktop_update::INVALID_PACKAGE));
+    }
+    super::verify_digest(&cache.join("release.msi"), package.size, &package.sha256)
+        .map_err(|e| e.to_string())
 }
 
 impl Installed {
@@ -191,34 +294,64 @@ impl Installed {
 }
 
 impl Prepared {
-    fn verify(&self) -> Result<(), String> {
-        let Candidate { installed, package } = &self.0;
-        super::verify_digest(
-            &installed.cache().join("release.msi"),
-            package.size,
-            &package.sha256,
-        )
-        .map_err(|e| e.to_string())
+    pub fn version(&self) -> String {
+        self.package.version.to_string()
     }
 
     pub fn apply(&self) -> Result<(), String> {
-        self.verify()?;
-        let Candidate { installed, package } = &self.0;
-        os::spawn_waiter(&waiter_script(installed, package))
+        verify_staged(&self.installed, &self.package, &accepted())?;
+        os::spawn_waiter(&waiter_script(&self.installed, &self.package))
     }
 }
 
 pub fn check(installed: Installed, attended: bool) -> Result<Option<Candidate>, String> {
-    let (bytes, _) = signed_feed()?;
-    let Some(package) = select(&bytes, installed.version)? else {
-        return Ok(None);
+    let found = accepted()
+        .iter()
+        .map(|channel| {
+            let (bytes, _) = channel.fetch()?;
+            select(&bytes, installed.version)
+        })
+        .collect();
+    let failed = |package: &Package| {
+        (!attended)
+            .then(|| earlier_failure(&installed.updates, package, SystemTime::now()))
+            .flatten()
     };
-    if !attended {
-        if let Some(error) = earlier_failure(&installed.updates, &package, SystemTime::now()) {
-            return Err(error);
+    let packages = offers(found, failed)?;
+    Ok((!packages.is_empty()).then_some(Candidate {
+        installed,
+        packages,
+    }))
+}
+
+/// What the channels offer and did not fail here before, newest first; of the
+/// same version, the one from the earlier channel. A channel that cannot be
+/// read, or whose package failed, never hides what another one offers: it is
+/// reported only when there is nothing else to install.
+fn offers(
+    found: Vec<Result<Option<Package>, String>>,
+    failed: impl Fn(&Package) -> Option<String>,
+) -> Result<Vec<Package>, String> {
+    let mut packages: Vec<Package> = Vec::new();
+    let mut problem = None;
+    for result in found {
+        let checked = result.and_then(|package| match package.as_ref().and_then(&failed) {
+            Some(error) => Err(error),
+            None => Ok(package),
+        });
+        match checked {
+            Ok(Some(package)) if packages.iter().all(|p| p.version != package.version) => {
+                packages.push(package);
+            }
+            Ok(_) => {}
+            Err(error) => problem = problem.or(Some(error)),
         }
     }
-    Ok(Some(Candidate { installed, package }))
+    packages.sort_by_key(|package| std::cmp::Reverse(package.version));
+    match problem {
+        Some(error) if packages.is_empty() => Err(error),
+        _ => Ok(packages),
+    }
 }
 
 /// This process's MSI installation, if it is one: the product is installed
@@ -237,10 +370,10 @@ pub fn take_restart() -> bool {
     installed()
         .ok()
         .flatten()
-        .is_some_and(|app| claim_restart(&app, SystemTime::now(), super::PUBLIC_KEY).is_some())
+        .is_some_and(|app| claim_restart(&app, SystemTime::now(), &accepted()).is_some())
 }
 
-fn claim_restart(app: &Installed, now: SystemTime, key: &str) -> Option<()> {
+fn claim_restart(app: &Installed, now: SystemTime, channels: &[Channel]) -> Option<()> {
     use std::fs;
     let cache = app.cache();
     let result = cache.join("result");
@@ -256,9 +389,7 @@ fn claim_restart(app: &Installed, now: SystemTime, key: &str) -> Option<()> {
     {
         return None;
     }
-    let bytes = fs::read(cache.join("feed.json")).ok()?;
-    let signature = fs::read(cache.join("feed.sig")).ok()?;
-    super::verify_signature(FEED, &bytes, &signature, key).ok()?;
+    let bytes = cached_feed(&cache, channels).ok()?;
     let package = select(&bytes, Version(0, 0, 0)).ok()??;
     if package.version != app.version {
         return None;
@@ -362,11 +493,13 @@ mod os {
         PathBuf::from(std::ffi::OsString::from_wide(&buffer[..len]))
     }
 
-    fn product_code() -> Option<Vec<u16>> {
-        let mut buffer = [0u16; 64];
+    /// A text the MSI recorded about this installation, with its NUL.
+    fn recorded(name: &str) -> Option<Vec<u16>> {
+        // The longest is the text form of a SID (SECURITY_MAX_SID_STRING_CHARACTERS).
+        let mut buffer = [0u16; 192];
         let mut size = std::mem::size_of_val(&buffer) as u32;
         let key = wide(STATE_KEY);
-        let value = wide("ProductCode");
+        let value = wide(name);
         let status = unsafe {
             RegGetValueW(
                 HKEY_LOCAL_MACHINE,
@@ -382,7 +515,7 @@ mod os {
     }
 
     pub(super) fn registration() -> Result<Option<Installed>, String> {
-        let Some(product) = product_code() else {
+        let Some(product) = recorded("ProductCode") else {
             return Ok(None);
         };
         if unsafe { MsiQueryProductStateW(product.as_ptr()) } != INSTALLSTATE_DEFAULT {
@@ -428,6 +561,16 @@ mod os {
             app,
             pid: std::process::id(),
         }))
+    }
+
+    /// The account the installation serves.
+    pub(super) fn enrolled_account() -> Option<String> {
+        let sid = recorded("NodeSid")?;
+        Some(string(&sid).to_string_lossy().into_owned()).filter(|sid| !sid.is_empty())
+    }
+
+    pub(super) fn test_updates_on() -> bool {
+        test_updates::on()
     }
 
     pub(super) fn stage(sha: &str) -> Result<(), String> {
@@ -488,6 +631,10 @@ mod os {
         Ok(None)
     }
 
+    pub(super) fn test_updates_on() -> bool {
+        false
+    }
+
     pub(super) fn stage(_: &str) -> Result<(), String> {
         Err(t!(desktop_update::MSI_UNREADABLE))
     }
@@ -501,6 +648,11 @@ mod os {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use p256::{
+        ecdsa::{Signature, SigningKey, VerifyingKey, signature::Signer},
+        pkcs8::{DecodePublicKey, EncodePublicKey},
+    };
+    use std::fs;
 
     fn v(text: &str) -> Version {
         Version::parse(text).unwrap()
@@ -594,13 +746,168 @@ mod tests {
         );
     }
 
+    fn key(seed: u8) -> (SigningKey, String) {
+        let key = SigningKey::from_slice(&[seed; 32]).unwrap();
+        let public = key.verifying_key().to_public_key_pem(Default::default());
+        (key, public.unwrap())
+    }
+
+    /// Leaves in `cache` what the service keeps of a feed.
+    fn cache_feed(cache: &Path, name: &str, bytes: &[u8], key: &SigningKey) {
+        let signature: Signature = key.sign(&[name.as_bytes(), b"\n", bytes].concat());
+        fs::write(cache.join("feed.json"), bytes).unwrap();
+        fs::write(cache.join("feed.sig"), signature.to_der().as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn a_test_feed_counts_only_while_test_versions_are_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let ((release_key, release), (test_key, test)) = (key(7), key(8));
+        let release = Channel {
+            feed: FEED,
+            key: &release,
+        };
+        let test = Channel {
+            feed: TEST_FEED,
+            key: &test,
+        };
+        let bytes = feed("1.6.5");
+        for (name, key, off, on) in [
+            (FEED, &release_key, true, true),
+            (TEST_FEED, &test_key, false, true),
+            // Neither key speaks for the other channel.
+            (FEED, &test_key, false, false),
+            (TEST_FEED, &release_key, false, false),
+        ] {
+            cache_feed(dir.path(), name, &bytes, key);
+            assert_eq!(cached_feed(dir.path(), &[release]).is_ok(), off, "{name}");
+            let both = cached_feed(dir.path(), &[release, test]);
+            assert_eq!(both.is_ok(), on, "{name}");
+        }
+        assert!(cached_feed(dir.path(), &[]).is_err());
+    }
+
+    #[test]
+    fn the_compiled_test_key_is_absent_or_its_own() {
+        assert!(RELEASE.is_available());
+        if TEST.is_available() {
+            assert_ne!(TEST.key.trim(), RELEASE.key.trim());
+            VerifyingKey::from_public_key_pem(TEST.key).unwrap();
+        }
+        // Whatever this PC allows, releases come first.
+        assert_eq!(accepted()[0].feed, FEED);
+    }
+
+    #[test]
+    fn a_broken_test_feed_never_hides_a_release_nor_the_other_way_round() {
+        let package = |version, digest: &str| {
+            let mut package = select(&feed(version), v("1.0.0")).unwrap().unwrap();
+            package.sha256 = digest.repeat(32);
+            Ok(Some(package))
+        };
+        let error = |text: &str| Err(text.to_string());
+        let pick = |found| {
+            let found = offers(found, |p| {
+                (p.version == v("9.9.9")).then(|| "failed".into())
+            });
+            found.map(|p| {
+                let name = |p: &Package| format!("{} {}", p.version, &p.sha256[..2]);
+                p.iter().map(name).collect::<Vec<_>>().join(", ")
+            })
+        };
+        let is = |text: &str| Ok::<_, String>(text.to_string());
+        // Release first, test versions second.
+        assert_eq!(pick(vec![Ok(None), Ok(None)]), is(""));
+        assert_eq!(
+            pick(vec![package("1.6.5", "aa"), package("1.6.6", "bb")]),
+            is("1.6.6 bb, 1.6.5 aa")
+        );
+        assert_eq!(
+            pick(vec![package("1.6.7", "aa"), package("1.6.6", "bb")]),
+            is("1.6.7 aa, 1.6.6 bb")
+        );
+        assert_eq!(
+            pick(vec![package("1.6.7", "aa"), package("1.6.7", "bb")]),
+            is("1.6.7 aa")
+        );
+        assert_eq!(
+            pick(vec![package("1.6.5", "aa"), error("404")]),
+            is("1.6.5 aa")
+        );
+        assert_eq!(
+            pick(vec![error("404"), package("1.6.5", "bb")]),
+            is("1.6.5 bb")
+        );
+        // A test version that failed here leaves the release to install.
+        assert_eq!(
+            pick(vec![package("1.6.5", "aa"), package("9.9.9", "bb")]),
+            is("1.6.5 aa")
+        );
+        // With nothing to install, the problem is reported.
+        assert_eq!(pick(vec![Ok(None), error("404")]), Err("404".into()));
+        assert_eq!(
+            pick(vec![Ok(None), package("9.9.9", "bb")]),
+            Err("failed".into())
+        );
+        assert_eq!(pick(vec![error("one"), error("two")]), Err("one".into()));
+    }
+
+    #[test]
+    fn a_package_the_site_does_not_serve_leaves_the_next_one() {
+        let packages = || {
+            ["1.6.6", "1.6.5"].map(|version| select(&feed(version), v("1.0.0")).unwrap().unwrap())
+        };
+        let staged = |bad: &[&str]| {
+            let stage = |p: &Package| match bad.contains(&p.version.to_string().as_str()) {
+                true => Err(format!("no {}", p.version)),
+                false => Ok(()),
+            };
+            first_staged(packages().to_vec(), stage).map(|p| p.version.to_string())
+        };
+        assert_eq!(staged(&[]), Ok("1.6.6".into()));
+        assert_eq!(staged(&["1.6.6"]), Ok("1.6.5".into()));
+        // The newest one's problem is the one to show.
+        assert_eq!(staged(&["1.6.6", "1.6.5"]), Err("no 1.6.6".into()));
+    }
+
+    #[test]
+    fn muster_keeps_running_when_the_service_would_refuse_the_staged_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let installed = Installed {
+            version: v("1.6.4"),
+            updates: dir.path().join("updates"),
+            app: dir.path().join("Muster.exe"),
+            pid: 42,
+        };
+        let cache = installed.cache();
+        fs::create_dir(&cache).unwrap();
+        let (signer, public) = key(8);
+        let test = Channel {
+            feed: TEST_FEED,
+            key: &public,
+        };
+        let package = |version: &str| {
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "upgrade_code": UPGRADE_CODE, "version": version,
+                "file": format!("Muster-{version}-x64.msi"), "size": 3,
+                "sha256": hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"msi"))
+            }));
+            let bytes = bytes.unwrap();
+            (select(&bytes, installed.version).unwrap().unwrap(), bytes)
+        };
+        let (staged, bytes) = package("1.6.5");
+        cache_feed(&cache, TEST_FEED, &bytes, &signer);
+        fs::write(cache.join("release.msi"), b"msi").unwrap();
+        assert_eq!(verify_staged(&installed, &staged, &[RELEASE, test]), Ok(()));
+        // The permission went away, or something else was staged meanwhile.
+        assert!(verify_staged(&installed, &staged, &[RELEASE]).is_err());
+        assert!(verify_staged(&installed, &package("1.6.6").0, &[test]).is_err());
+        fs::write(cache.join("release.msi"), b"xxx").unwrap();
+        assert!(verify_staged(&installed, &staged, &[test]).is_err());
+    }
+
     #[test]
     fn restart_requires_a_fresh_success_for_this_signed_version_and_is_consumed_once() {
-        use p256::{
-            ecdsa::{Signature, SigningKey, signature::Signer},
-            pkcs8::EncodePublicKey,
-        };
-        use std::fs;
         let dir = tempfile::tempdir().unwrap();
         let mut app = Installed {
             version: v("1.6.5"),
@@ -610,32 +917,31 @@ mod tests {
         };
         let cache = app.cache();
         fs::create_dir(&cache).unwrap();
-        let key = SigningKey::from_slice(&[7; 32]).unwrap();
-        let public = key
-            .verifying_key()
-            .to_public_key_pem(Default::default())
-            .unwrap();
+        let (key, public) = key(7);
+        let channels = [Channel {
+            feed: FEED,
+            key: &public,
+        }];
+        let claim = |app: &Installed, now| claim_restart(app, now, &channels);
         let bytes = feed("1.6.5");
-        let signature: Signature = key.sign(&[b"msi.win-x64.json\n".as_slice(), &bytes].concat());
-        fs::write(cache.join("feed.json"), &bytes).unwrap();
-        fs::write(cache.join("feed.sig"), signature.to_der().as_bytes()).unwrap();
+        cache_feed(&cache, FEED, &bytes, &key);
         let receipt = cache.join("result");
         for code in ["pending", "1603", "1618"] {
             fs::write(&receipt, format!("{} {code}", "a".repeat(32))).unwrap();
-            assert!(claim_restart(&app, SystemTime::now(), &public).is_none());
+            assert!(claim(&app, SystemTime::now()).is_none());
         }
         fs::write(&receipt, format!("{} 0", "a".repeat(32))).unwrap();
         let now = fs::metadata(&receipt).unwrap().modified().unwrap();
-        assert!(claim_restart(&app, now + Duration::from_secs(91), &public).is_none());
-        assert!(claim_restart(&app, now - Duration::from_secs(1), &public).is_none());
+        assert!(claim(&app, now + Duration::from_secs(91)).is_none());
+        assert!(claim(&app, now - Duration::from_secs(1)).is_none());
         app.version = v("1.6.4");
-        assert!(claim_restart(&app, now, &public).is_none());
+        assert!(claim(&app, now).is_none());
         app.version = v("1.6.5");
         fs::write(cache.join("feed.json"), feed("1.6.6")).unwrap();
-        assert!(claim_restart(&app, now, &public).is_none());
+        assert!(claim(&app, now).is_none());
         fs::write(cache.join("feed.json"), bytes).unwrap();
-        assert!(claim_restart(&app, now, &public).is_some());
-        assert!(claim_restart(&app, now, &public).is_none());
+        assert!(claim(&app, now).is_some());
+        assert!(claim(&app, now).is_none());
     }
 
     #[test]

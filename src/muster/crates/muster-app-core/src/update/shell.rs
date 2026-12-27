@@ -274,7 +274,9 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
                 state.browser.busy = false;
                 state.browser.result = t!(shell::BROWSER_CANCELLED_IN_BACKGROUND);
             }
+            let epoch = state.chat_call_epoch;
             cancel_locked(state, ctx, CancelReason::Background);
+            super::translation::keep(state, epoch);
             terminals::background_terminal(state);
         }
         app::Lifecycle::NetworkChanged => {

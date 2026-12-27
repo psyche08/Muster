@@ -63,8 +63,9 @@ ALLOWED = {
     # OS adapters: what only the operating system provides, behind traits.
     # The monitors helper and its client (ADR 0017) speak muster-monitors'
     # types; muster-monitors never depends back. The macOS input adapter
-    # serves the desk engine (ADR 0017).
-    "muster-platform": {"muster-cua-ax", "muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-monitors", "muster-desk"},
+    # serves the desk engine (ADR 0017). The Windows secret file lives in a
+    # private directory that muster-local creates.
+    "muster-platform": {"muster-local", "muster-cua-ax", "muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-monitors", "muster-desk"},
     # Composition: the daemon and its command line.
     "muster-secure-surface": {"muster-local"},
     "musterd": {

@@ -3,6 +3,7 @@
 //! creations bound, on a locked Mac too. Every rule here is decided before
 //! any desktop action; the daemon only adds this Mac's facts.
 
+use crate::grant_path::{normalized_absolute, within};
 use crate::scheduler_grant::{Admission, Kind, OpState, Outcome, Reservation};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -81,13 +82,7 @@ impl Scope {
 
     /// Whether `directory` (canonical) is a root or lies below one.
     pub fn covers(&self, directory: &str) -> bool {
-        normalized_absolute(directory)
-            && self.roots.iter().any(|root| {
-                directory == root
-                    || directory
-                        .strip_prefix(root.as_str())
-                        .is_some_and(|rest| rest.starts_with('/'))
-            })
+        normalized_absolute(directory) && self.roots.iter().any(|root| within(directory, root))
     }
 }
 
@@ -97,16 +92,6 @@ fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':'))
-}
-
-fn normalized_absolute(path: &str) -> bool {
-    path.starts_with('/')
-        && (path == "/"
-            || (!path.ends_with('/')
-                && path[1..]
-                    .split('/')
-                    .all(|part| !part.is_empty() && part != "." && part != "..")))
-        && !path.contains('\0')
 }
 
 /// Why a grant or an operation was refused. Every refusal happens before any

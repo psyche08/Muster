@@ -55,11 +55,10 @@ const ENGINE: [&str; 35] = [
 ];
 
 /// Lines that still hold a provider's name, per file: not migrated yet.
-const NOT_YET: [(&str, usize); 7] = [
+const NOT_YET: [(&str, usize); 6] = [
     // The route forms of `exact_session_route` and `catalog_session_route`,
     // and `codex_thread_id`: they go with the id route (D12).
     ("muster-agent/src/native_sidebar.rs", 6),
-    ("muster-agent/src/native_code_send.rs", 1),
     // Which apps queue a send made while a turn runs.
     ("muster-agent/src/native_send.rs", 1),
     // A row's URL resolver, the row key kind, the return row's trace, and

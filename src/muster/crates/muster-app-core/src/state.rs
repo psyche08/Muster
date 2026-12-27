@@ -494,6 +494,9 @@ pub struct State {
     pub new_session: crate::update::new_session::NewSessionState,
     /// The open problem report (ADR 0022).
     pub report: Option<crate::update::report::ReportState>,
+    /// Numbers every report request; it outlives the report, so an answer
+    /// to a closed one is not taken for the next one's.
+    pub report_seq: u64,
     pub agents_epoch: u64,
     pub dot_open_epoch: u64,
     pub agents_search_epoch: u64,
@@ -640,6 +643,10 @@ impl State {
                 supported: !embedded && cfg!(any(target_os = "macos", target_os = "windows")),
                 status: "idle".into(),
                 can_check: true,
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                test_updates: (!embedded)
+                    .then(crate::desktop_update::test_updates)
+                    .flatten(),
                 ..Default::default()
             },
             #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -685,6 +692,7 @@ impl State {
             agents: app::AgentsView::default(),
             new_session: Default::default(),
             report: None,
+            report_seq: 0,
             agents_epoch: 0,
             dot_open_epoch: 0,
             agents_search_epoch: 0,

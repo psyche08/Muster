@@ -35,7 +35,20 @@ internal static class VoiceInputDialogTests
         Check(result == expected, $"voice settings closed with {result}");
     }
 
-    public static void Run()
+    static void Capture(string captures)
+    {
+        var status = Unset();
+        status.KeyStored = true;
+        status.BaseUrl = "https://api.example.com";
+        status.ApiFormat = "deepseek";
+        status.Message = "Fixture message";
+        using var dialog = new VoiceInputDialog(status, _ => { }, closesWhenReady: false)
+            { StartPosition = FormStartPosition.Manual, Location = new(-20000, -20000) };
+        dialog.Show();
+        Screenshots.Save(dialog, captures, "voice-input.png");
+    }
+
+    public static void Run(string? captures)
     {
         var sent = new List<Intent>();
         var status = Unset();
@@ -55,6 +68,7 @@ internal static class VoiceInputDialogTests
                 Check(sent.Single().VoiceInput.Action == VoiceAction.Get, "read the settings on open");
                 Check(preset.Text == "DeepSeek" && url.Text == "https://api.example.com" && !model.Visible &&
                       Find<Label>("VoiceHint").Text == "Fixture DeepSeek hint", "nothing saved starts on the first preset");
+                Check(Find<Label>("VoiceRoute") is { Visible: true } route && route.Text == L.T("voice_asr_override"), "what an ASR gateway changes");
                 Check(key.UseSystemPasswordChar && key.PlaceholderText == L.T("voice_key_required") && !test.Enabled && !clear.Visible,
                       "a key is required before testing");
                 preset.SelectedIndex = 1;
@@ -83,7 +97,7 @@ internal static class VoiceInputDialogTests
                 clear.PerformClick();
                 Check(sent[^1].VoiceInput.Action == VoiceAction.ClearKey && !enabled.Checked, "clear the stored key");
                 dialog.Display(new VoiceInputStatus { Message = "Fixture unsupported" }, false);
-                Check(!Find<TableLayoutPanel>("VoiceSettings").Visible && message.Visible && message.Text == "Fixture unsupported",
+                Check(!Find<TableLayoutPanel>("VoiceSettings").Visible && !Find<Label>("VoiceRoute").Visible && message.Visible && message.Text == "Fixture unsupported",
                       "unsupported shows only the message");
                 dialog.Display(saved, true);
             }, DialogResult.OK);
@@ -103,6 +117,15 @@ internal static class VoiceInputDialogTests
                       !Find<CheckBox>("VoiceEnabled").Checked, "saved settings select their preset");
                 dialog.CancelButton!.PerformClick();
             }, DialogResult.Cancel);
+        // Settings opens it for someone who may be set up already.
+        using (var dialog = new VoiceInputDialog(stored, sent.Add, closesWhenReady: false) { Opacity = 0 })
+            Modal(dialog, () =>
+            {
+                dialog.Display(stored, true);
+                Check(dialog.DialogResult == DialogResult.None && dialog.Controls.Find("VoiceSave", true).Single().Enabled, "a ready microphone keeps the settings open");
+                dialog.CancelButton!.PerformClick();
+            }, DialogResult.Cancel);
+        if (captures != null) Capture(captures);
         Console.WriteLine("Passed voice settings: presets, write-only key, save, test, clear, unsupported and closing when ready.");
     }
 }

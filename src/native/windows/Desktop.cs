@@ -14,15 +14,17 @@ internal sealed class Desktop : Form
         public override string ToString() => Label;
     }
     readonly FlowLayoutPanel nav = Bar(), actions = Bar();
-    enum SettingsGroup { Members, Sharing, Network, Device, Updates }
-    readonly ListBox settingsGroups = new() { Name = "SettingsGroups", AccessibleName = L.T("settings_categories"),
-        Dock = DockStyle.Left, Width = 160, IntegralHeight = false, Visible = false };
+    readonly SettingsGroups settingsGroups = new() { Visible = false };
+    readonly WorkDisplaySettings workDisplay = new();
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
         Text = L.T("settings_require_locked_use_auth"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     // Bound to DesktopUpdateView.automatic; the choice is stored here and sent to Rust (ADR 0021).
     readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = L.T("desktop_update_automatic"), AutoCheck = false,
-        Dock = DockStyle.Top, AutoSize = true, Visible = false };
+        Dock = DockStyle.Top, AutoSize = true, Margin = Padding.Empty };
+    readonly NotedSwitch testUpdates = new("TestUpdates", L.T("desktop_update_test"), L.T("desktop_update_test_note"));
+    // Rows keep their order; docked siblings change places when first shown.
+    readonly ChoicesPanel updateChoices;
     readonly FlowLayoutPanel utilities = Bar();
     readonly Button back, agentsTab, terminalsTab, remoteTab, multicaTab;
     readonly FlowLayoutPanel switcher = new() { Name = "WorkspaceSwitcher", AutoSize = true,
@@ -60,6 +62,8 @@ internal sealed class Desktop : Form
     RunHistoryDialog? runHistory;
     ChatOptionsDialog? chatOptions;
     VoiceInputDialog? voiceSetup;
+    LlmApiDialog? llmApi;
+    ReportDialog? report;
     readonly BrowserPanel browserPanel = new() { Dock = DockStyle.Fill, Visible = false };
     readonly InvitePanel invitePanel;
     readonly TerminalGrid terminal = new() { Dock = DockStyle.Fill, Visible = false };
@@ -67,6 +71,12 @@ internal sealed class Desktop : Form
     readonly SourcePreview preview = new() { Dock = DockStyle.Fill, Visible = false };
     readonly QueuedMessages queue = new();
     readonly LockedUseStatus lockedUse = new();
+    readonly TranslationBar translation = new();
+    readonly HandoffMenu handoff = new();
+    readonly ComposerVoice microphone;
+    readonly SpeechPlayer speech = new();
+    readonly ToolTip tips = new();
+    readonly HashSet<string> admitted = new();
     readonly Panel column = new() { Name = "ReadingColumn", Dock = DockStyle.Fill };
     readonly ComposerSurface composerSurface = new();
     readonly Panel composerTools = new() { Dock = DockStyle.Bottom, Visible = false };
@@ -75,15 +85,12 @@ internal sealed class Desktop : Form
         ForeColor = WorkspaceStyle.Canvas, Font = new Font("Segoe UI", 14, FontStyle.Bold) }; // i18n: font name
     readonly Button attach = new WorkspaceButton { Name = "AddAttachment", Text = "+", AccessibleName = L.T("chat_add_attachments"),
         Dock = DockStyle.Left, AutoSize = false, Capsule = true, BackColor = WorkspaceStyle.Sidebar, ForeColor = WorkspaceStyle.Ink };
-    readonly Button voice = new WorkspaceButton { Name = "VoiceSetup", Text = "\uE720", // i18n: microphone glyph
-        AccessibleName = L.T("voice_set_up"), Dock = DockStyle.Right, AutoSize = false,
-        Font = new Font("Segoe MDL2 Assets", 12), BackColor = WorkspaceStyle.Canvas, ForeColor = WorkspaceStyle.Ink }; // i18n: font name
     readonly Button model = new WorkspaceButton { Name = "ChatModel", Dock = DockStyle.Left, AutoSize = false,
         BackColor = WorkspaceStyle.Canvas, ForeColor = WorkspaceStyle.Muted };
     readonly Label modelName = new() { Name = "ModelLabel", Dock = DockStyle.Fill, AutoEllipsis = true,
         TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Font = WorkspaceStyle.SecondaryFont, ForeColor = WorkspaceStyle.Muted };
     readonly ChatInput input =
-        new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true };
+        new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true, BackColor = WorkspaceStyle.Canvas };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 120 };
     readonly ConcurrentQueue<(ulong, Effect)> effects = new();
     readonly Core core;
@@ -94,7 +101,7 @@ internal sealed class Desktop : Form
     void UpdateComposerButtons()
     {
         foreach (var (button, needsText) in composerButtons)
-            button.Enabled = needsText ? input.CanSubmitPayload : input.TextLength == 0;
+            button.Enabled = button == sendDraft ? input.CanSend : needsText ? input.CanSubmitPayload : input.TextLength == 0;
     }
     ViewModel? pending, current;
     bool opening, ready, appActive, focusNetworkList;
@@ -108,7 +115,8 @@ internal sealed class Desktop : Form
     }
     static Button Button(FlowLayoutPanel bar, string text, Action action)
     {
-        var b = new Button { Text = text, AutoSize = true, Height = 29, TabStop = true };
+        // Some labels are an agent's own words, where '&' is a character and not an access key.
+        var b = new Button { Text = text, AutoSize = true, Height = 29, TabStop = true, UseMnemonic = false };
         WorkspaceStyle.StyleButton(b);
         b.Tag = action;
         b.Click += (_, _) => ((Action)b.Tag!)();
@@ -174,14 +182,14 @@ internal sealed class Desktop : Form
             }
             else Send(new() { OpenFileLink = new() { Url = destination } });
         };
+        history.ActivateImage += OpenImage;
+        preview.Copy += CopySource;
         body.Controls.Add(chatWelcome);
         body.Controls.Add(list);
         chatWelcome.NewChat += () => Send(new() { DesktopChatOpen = new() { Chat = "" } });
         workspace.Controls.Add(detail);
         workspace.Controls.Add(settingsGroups);
-        settingsGroups.Items.AddRange([L.T("settings_group_members"), L.T("settings_group_sharing"), L.T("common_network"), L.T("settings_group_device"), L.T("settings_group_updates")]);
-        settingsGroups.SelectedIndex = (int)SettingsGroup.Members;
-        settingsGroups.SelectedIndexChanged += (_, _) => { if (current?.Screen == Page.Settings) Render(current); };
+        settingsGroups.Chosen += () => { if (current?.Screen == Page.Settings) Render(current); };
         workspace.Controls.Add(chatSidebar);
         workspace.Controls.Add(agentSidebar);
         workspace.Resize += (_, _) =>
@@ -207,16 +215,18 @@ internal sealed class Desktop : Form
         column.Controls.Add(body);
         column.Controls.Add(lockedUse);
         column.Controls.Add(queue);
-        composerTools.Height = sendDraft.Width = voice.Width = attach.Width = LogicalToDeviceUnits(32);
+        composerTools.Height = sendDraft.Width = handoff.Button.Width = attach.Width = LogicalToDeviceUnits(32);
         modelName.Padding = new Padding(LogicalToDeviceUnits(8), 0, 0, 0);
-        composerTools.Controls.AddRange([modelName, model, attach, voice, sendDraft]);
+        microphone = new ComposerVoice(input, Send, () => Submit());
+        composerTools.Controls.AddRange(ComposerTools);
         composerTools.Resize += (_, _) => SizeModel();
         model.TextChanged += (_, _) => SizeModel();
-        void SizeModel() => model.Width = Math.Min(Math.Max(0, composerTools.Width - LogicalToDeviceUnits(100)),
+        microphone.Button.SizeChanged += (_, _) => SizeModel();
+        void SizeModel() => model.Width = Math.Min(Math.Max(0, composerTools.Width - microphone.Button.Width - LogicalToDeviceUnits(100)),
             TextRenderer.MeasureText(model.Text, model.Font).Width + LogicalToDeviceUnits(18));
         model.Click += (_, _) =>
         {
-            if (current?.Chat is not { CanChooseModel: true, Session: not null } chat) return;
+            if (current?.Chat is not { ModelEditable: true, Session: not null } chat) return;
             using var dialog = new ChatOptionsDialog(chat, Send);
             chatOptions = dialog;
             try { dialog.ShowDialog(this); }
@@ -229,22 +239,29 @@ internal sealed class Desktop : Form
             menu.Items.Add(L.T("chat_paste_image"), null, (_, _) => PasteImage());
             menu.ShowBelow(attach);
         };
-        voice.Click += (_, _) =>
+        microphone.Setup += () =>
         {
             using var dialog = new VoiceInputDialog(current?.VoiceInput, Send);
             voiceSetup = dialog;
             try { dialog.ShowDialog(this); }
             finally { voiceSetup = null; }
         };
+        microphone.Changed += UpdateComposerButtons;
+        handoff.Intent += Send;
+        translation.Intent += Send;
+        translation.Adjust += () => AdjustTerm("", input.Text);
         sendDraft.Click += (_, _) => Submit();
         composerSurface.Controls.Add(input);
         composerSurface.Controls.Add(composerTools);
         column.Controls.Add(actions);
+        column.Controls.Add(translation);
         column.Controls.Add(composerSurface);
+        column.Controls.Add(microphone);
         column.Controls.Add(status);
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
-        detail.Controls.Add(automaticUpdates);
+        detail.Controls.Add(updateChoices = new(automaticUpdates, testUpdates));
+        detail.Controls.Add(workDisplay);
         detail.Controls.Add(header);
         Controls.Add(workspace);
         toolbar.MinimumSize = new Size(0, LogicalToDeviceUnits(52));
@@ -274,13 +291,17 @@ internal sealed class Desktop : Form
         agentSidebar.ConfirmEndProcess += key => ConfirmEndProcess(key, fromChat: false);
         queue.Intent += Send;
         lockedUse.Intent += Send;
+        workDisplay.Intent += Send;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
+        testUpdates.Toggled += on => core.Send(DesktopUpdates.Action(on
+            ? DesktopUpdateAction.Types.Action.TestOn : DesktopUpdateAction.Types.Action.TestOff));
         terminal.Intent += core.Send;
+        history.Toggle += toggle => transcript.Toggle(toggle, core.Send, () => { if (current != null) Render(current); }, clicked: true);
         terminalDirectory.Intent += Send;
         terminalDirectory.Sharing += () =>
         {
-            settingsGroups.SelectedIndex = (int)SettingsGroup.Sharing;
+            settingsGroups.Choose(SettingsGroup.Sharing);
             Go(Page.Settings);
         };
         conversationTerminal.Intent += core.Send;
@@ -292,7 +313,7 @@ internal sealed class Desktop : Form
         back.Visible = false;
         void Network()
         {
-            settingsGroups.SelectedIndex = (int)SettingsGroup.Members;
+            settingsGroups.Choose(SettingsGroup.Members);
             if (current?.Screen == Page.Settings)
                 FocusNetworkList();
             else
@@ -334,12 +355,10 @@ internal sealed class Desktop : Form
             menu.Items.Add(LanguageMenu());
             menu.ShowBelow(tools);
         };
-        var tips = new ToolTip();
         tips.SetToolTip(attach, attach.AccessibleName);
         tips.SetToolTip(model, L.T("chat_model_and_effort"));
-        tips.SetToolTip(voice, voice.AccessibleName);
         tips.SetToolTip(sendDraft, L.T("chat_send"));
-        Disposed += (_, _) => { sendDraft.Font.Dispose(); voice.Font.Dispose(); };
+        Disposed += (_, _) => { sendDraft.Font.Dispose(); handoff.Dispose(); speech.Dispose(); };
         tips.SetToolTip(back, L.F("desktop_shortcut_tooltip", L.T("common_back"), "Alt+Left")); // i18n: key names
         Disposed += (_, _) => tips.Dispose();
         foreach (Button button in utilities.Controls.OfType<Button>().Concat(fileActions.Controls.OfType<Button>()).Append(back))
@@ -385,7 +404,7 @@ internal sealed class Desktop : Form
                     }
                 });
         };
-        input.TextChanged += (_, _) => UpdateComposerButtons();
+        input.TextChanged += (_, _) => { UpdateComposerButtons(); translation.Drafting(!string.IsNullOrWhiteSpace(input.Text)); };
         list.MouseClick += (_, e) =>
         {
             int index = list.IndexFromPoint(e.Location);
@@ -413,10 +432,14 @@ internal sealed class Desktop : Form
                 Render(v);
             // A running turn's clock ticks between view models (ADR 0010),
             // never under a reader's selection, which a render would drop.
-            else if (current is { Screen: Page.Chat } && (history.Visible ? history.SelectionLength : output.SelectionLength) == 0
+            else if (current is { Screen: Page.Chat } && (history.Visible ? history.NothingSelected : output.SelectionLength == 0)
                 && transcript.ClockTicked())
                 Render(current);
             jump.UpdateAvailability();
+            // An open group asks for its steps once it is in view (ADR 0010).
+            if (history.Visible)
+                foreach (string block in transcript.StepsToLoad(history.BlocksInView()))
+                    core.Send(new() { AgentLoadWork = new() { Block = block } });
             while (effects.TryDequeue(out var item))
                 EffectReceived(item.Item1, item.Item2);
         };
@@ -429,6 +452,9 @@ internal sealed class Desktop : Form
                 return;
             }
             timer.Stop();
+            // While the core still takes answers: neither a recording nor a waiting playback outlives the window.
+            microphone.Cancel();
+            speech.Dispose();
             core.Dispose();
         };
     }
@@ -496,6 +522,7 @@ internal sealed class Desktop : Form
                 GoBack();
                 return true;
             }
+            if (keyData == (Keys.Control | Keys.F) && preview.Find()) return true;
         }
         return base.ProcessCmdKey(ref message, keyData);
     }
@@ -650,18 +677,68 @@ internal sealed class Desktop : Form
             Import(() => { foreach (string path in picker.FileNames) input.AddFile(path); });
     }
 
-    async Task ShowPreview(Muster.V1.AgentAttachment attachment)
+    void ShowPreview(Muster.V1.AgentAttachment attachment)
     {
-        try
+        using var dialog = new Form { Text = attachment.Name, ClientSize = LogicalToDeviceUnits(new Size(800, 600)),
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false, KeyPreview = true };
+        dialog.KeyDown += (_, e) => { if (e.KeyData == Keys.Escape) dialog.Close(); };
+        var image = new ImageView { Dock = DockStyle.Fill };
+        dialog.Controls.Add(image);
+        _ = image.Display(attachment.Data);
+        dialog.ShowDialog(this);
+    }
+
+    // The original replaces the conversation until Back; Rust fetches it and falls back to the thumbnail.
+    void OpenImage(TranscriptPicture picture)
+    {
+        if (!history.Visible || readingScope == null || current?.Screen != Page.Chat || picture.Source == null) return;
+        Send(new() { OpenFile = new() { Image = picture.Source, Preview = picture.Bytes } });
+    }
+
+    // Adds a glossary term picked from a reply (its message id) or from the
+    // draft (no id), unless the conversation changed while the dialog was open.
+    void AdjustTerm(string message, string text)
+    {
+        if (current?.Chat is not { Session: { Id.Length: > 0 } } chat || string.IsNullOrWhiteSpace(text)) return;
+        var (device, session) = (chat.DeviceId, chat.Session.Id);
+        using var dialog = new GlossaryDialog(text, message.Length > 0);
+        if (dialog.ShowDialog(this) != DialogResult.OK || current?.Chat is not { Session: not null } now ||
+            (now.DeviceId, now.Session.Id) != (device, session)) return;
+        Send(new() { TranslationAction = dialog.Term(device, session, message) });
+    }
+
+    void EditLlmApi()
+    {
+        // The form starts from the stored settings. Entering Settings again drops the error of an
+        // earlier refused save, which is not about them, and reads the newest ones.
+        Go(Page.Settings);
+        using var dialog = new LlmApiDialog(current?.Gateway, current?.AxAgent?.Supported == true, Send);
+        llmApi = dialog;
+        try { dialog.ShowDialog(this); }
+        finally { llmApi = null; }
+    }
+
+    // The composer's microphone opens the same dialog until voice input is ready.
+    void EditVoiceInput()
+    {
+        using var dialog = new VoiceInputDialog(current?.VoiceInput, Send, closesWhenReady: false);
+        voiceSetup = dialog;
+        try { dialog.ShowDialog(this); }
+        finally { voiceSetup = null; }
+    }
+
+    // Rust holds the open report (ADR 0022); closing the dialog drops it.
+    void ReportProblem()
+    {
+        using var dialog = new ReportDialog(null, Send);
+        report = dialog;
+        Send(new() { Report = new() { Kind = ReportAction.Types.Kind.Open } });
+        try { dialog.ShowDialog(this); }
+        finally
         {
-            using var image = await AttachmentPreview.Decode(attachment.Data, 1600);
-            if (IsDisposed || !input.Attachments.Any(item => ReferenceEquals(item, attachment))) return;
-            using var dialog = new Form { Text = attachment.Name, ClientSize = new Size(660, 450),
-                StartPosition = FormStartPosition.CenterParent, MinimizeBox = false };
-            dialog.Controls.Add(new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = image });
-            dialog.ShowDialog(this);
+            report = null;
+            Send(new() { Report = new() { Kind = ReportAction.Types.Kind.Close } });
         }
-        catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this, ex.Message, L.T("chat_image_preview")); }
     }
 
     void PasteImage()
@@ -675,6 +752,7 @@ internal sealed class Desktop : Form
 
     void Submit(string releaseToken = "")
     {
+        if (releaseToken.Length == 0 && microphone.SendWhenHeard()) return;
         if (input.Submission(releaseToken) is {} intent)
             Send(intent);
     }
@@ -764,6 +842,12 @@ internal sealed class Desktop : Form
             }
             return;
         }
+        else if (e.EfCase == Effect.EfOneofCase.PlaySpeech)
+        {
+            // Answered when the sound starts or cannot; Rust says so itself (ADR 0010).
+            speech.Play(e.PlaySpeech.ToByteArray(), ok => core.Answer(id, new() { Ok = ok }));
+            return;
+        }
         else
             result.Error = L.F("desktop_effect_unavailable", e.EfCase);
         if (!IsDisposed && !Disposing) core.Answer(id, result);
@@ -795,27 +879,39 @@ internal sealed class Desktop : Form
     {
         // The Mac's standard conversation column is 760 points with 24-point gutters.
         bool chat = current?.Screen == Page.Chat && selectedTab == SessionTab.Conversation;
-        int gutter = chat ? Math.Max(LogicalToDeviceUnits(24) - column.Left,
-            (column.ClientSize.Width - LogicalToDeviceUnits(760)) / 2) : 0;
-        var padding = new Padding(Math.Max(0, gutter), chat ? LogicalToDeviceUnits(12) : 0, Math.Max(0, gutter), 0);
+        int room = column.ClientSize.Width - LogicalToDeviceUnits(760);
+        int Gutter(int share) => chat ? Math.Max(0, Math.Max(LogicalToDeviceUnits(24) - column.Left, share)) : 0;
+        var padding = new Padding(Gutter(room / 2), chat ? LogicalToDeviceUnits(12) : 0, Gutter(room - room / 2), 0);
         if (column.Padding != padding) column.Padding = padding;
     }
 
-    void DisplayComposer(ChatView? chat)
+    Control[] ComposerTools => [modelName, model, handoff.Button, attach, microphone.Button, sendDraft];
+
+    // `chat` while its composer is on screen; `open` also while another tab of it is.
+    void DisplayComposer(ChatView? chat, ChatView? open)
     {
+        translation.Display(chat);
+        handoff.Display(chat);
+        microphone.Display(open, shown: chat != null);
         composerTools.Visible = chat != null;
         composerSurface.Height = LogicalToDeviceUnits(chat == null ? 52 : 136);
         if (chat == null) return;
         attach.Visible = input.CanImport;
-        voice.Visible = chat.Voice?.Setup == true;
+        bool editable = chat.ModelEditable && chat.Session != null;
         string label = chat.CurrentModel.Length != 0 ? chat.CurrentModel :
-            chat.CanChooseModel ? L.T("chat_model_and_effort") : chat.ProviderLabel;
+            editable ? L.T("chat_model_and_effort") : chat.ProviderLabel;
         if (chat.CurrentEffort.Length > 0) label += "  ·  " + chat.CurrentEffort;
-        bool editable = chat.CanChooseModel && chat.Session != null;
+        // A model its runtime fixes is shown, with the runtime's reason, but not offered.
+        string fixedNote = editable ? "" : chat.ChatOptions?.Note ?? "";
+        if (tips.GetToolTip(modelName) != fixedNote) tips.SetToolTip(modelName, fixedNote);
+        modelName.AccessibleDescription = fixedNote;
         model.Visible = editable;
         modelName.Visible = !editable;
         if (editable) model.Text = label + "  ▾";
         else modelName.Text = label;
+        // Windows puts a tool that is first shown later in front, and the docking order follows it.
+        int place = 0;
+        foreach (var tool in ComposerTools) composerTools.Controls.SetChildIndex(tool, place++);
     }
 
     internal void Render(ViewModel v)
@@ -829,12 +925,16 @@ internal sealed class Desktop : Form
         multicaTab.Visible = v.MulticaWorkspace?.Visible == true;
         back.Visible = v.CanGoBack && !(split && page == Page.Chat);
         settingsGroups.Visible = page == Page.Settings;
-        var group = (SettingsGroup)settingsGroups.SelectedIndex;
+        settingsGroups.Display(v);
+        var group = settingsGroups.Current;
         requireLockedUseAuth.Visible = page == Page.Settings && group == SettingsGroup.Device;
         requireLockedUseAuth.Checked = v.RequireLockedUseAuth;
         var update = v.DesktopUpdate;
-        automaticUpdates.Visible = page == Page.Settings && group == SettingsGroup.Updates && update is { Supported: true };
+        updateChoices.Visible = page == Page.Settings && group == SettingsGroup.Updates && update is { Supported: true };
         automaticUpdates.Checked = update?.Automatic == true;
+        testUpdates.Display(update is { HasTestUpdates: true } ? update.TestUpdates : null, ready: update?.CanCheck == true);
+        workDisplay.Visible = page == Page.Settings && group == SettingsGroup.Appearance && v.WorkDisplay != null;
+        if (v.WorkDisplay != null) workDisplay.Display(v.WorkDisplay);
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);
@@ -852,10 +952,12 @@ internal sealed class Desktop : Form
             ? string.Join("  ·  ", new[] { AgentSidebar.ActivityLabel(sessionInfo.State),
                 v.Chat.ProviderLabel, sessionInfo.DeviceName }.Where(s => s.Length > 0)) : "";
         sessionContext.Visible = sessionContext.Text.Length > 0;
-        output.WordWrap = page == Page.Chat;
+        output.WordWrap = page is Page.Chat or Page.Settings;
         runHistory?.Display(page == Page.Chat ? v.Chat : null);
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
         voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true);
+        llmApi?.Display(v.Gateway);
+        report?.Display(v.Report);
         title.Text = page switch
         {
             Page.Home or Page.Onboarding => v.Network?.Name is { Length: > 0 } n ? n : L.T("network_default_name"),
@@ -865,18 +967,19 @@ internal sealed class Desktop : Form
         status.Text = v.Toasts.LastOrDefault()?.Text ?? v.Join?.Message ?? "";
         var rows = new List<Row>();
         var lines = new List<string>();
-        var images = new List<TranscriptImage>();
+        var images = new List<TranscriptPicture>();
         var blocks = new List<TranscriptBlock>();
         var links = new List<TranscriptLink>();
         var speakers = new HashSet<int>();
         var styles = new List<TranscriptStyle>();
+        var toggles = new List<TranscriptToggle>();
         void Row(string name, Intent intent) => rows.Add(new(name, intent));
         // A label from the catalog and a value, as the detail pages list them.
         void Field(string label, string value) => lines.Add(label + "    " + value);
         composerButtons.Clear();
         composerSuggestion = "";
         int actionIndex = 0;
-        void AddAction(string label, Action invoke, bool enabled = true)
+        void AddAction(string label, Action invoke, bool enabled = true, string hint = "")
         {
             if (actionIndex < actions.Controls.Count && actions.Controls[actionIndex] is Button button)
             {
@@ -886,7 +989,13 @@ internal sealed class Desktop : Form
             }
             else
                 Button(actions, label, invoke);
-            actions.Controls[actionIndex].Enabled = enabled;
+            var added = actions.Controls[actionIndex];
+            added.Enabled = enabled;
+            if ((added.AccessibleDescription ?? "") != hint)
+            {
+                added.AccessibleDescription = hint;
+                tips.SetToolTip(added, hint);
+            }
             actionIndex++;
         }
         void ComposerButton(string label, bool needsText, Action invoke)
@@ -904,7 +1013,9 @@ internal sealed class Desktop : Form
         }
         (string Device, string Session)? chatKey = page == Page.Chat && v.Chat?.Session is {} openChatSession
             ? (v.Chat.DeviceId, openChatSession.Id) : null;
-        transcript.Display(page == Page.Chat ? v.Chat : null);
+        // A file, picture or commit opened from the conversation returns to the same place in it.
+        bool aside = page is Page.File or Page.Files or Page.Git;
+        if (!aside) transcript.Display(page == Page.Chat ? v.Chat : null);
         if (tabScope != chatKey)
         {
             tabScope = chatKey;
@@ -912,7 +1023,7 @@ internal sealed class Desktop : Form
         }
         var conversation = page == Page.Chat && selectedTab == SessionTab.Conversation ? v.Chat : null;
         SizeColumn();
-        DisplayComposer(conversation);
+        DisplayComposer(conversation, page == Page.Chat ? v.Chat : null);
         output.AccessibleName = conversation != null ? L.T("chat_conversation_history") : L.F("desktop_page_details", PageTitle(page));
         queue.Display(conversation);
         lockedUse.Display(conversation);
@@ -1036,6 +1147,15 @@ internal sealed class Desktop : Form
                 Field(L.T("settings_desktop_version"), Reported(desktopVersion));
                 Field(L.T("settings_node_version"), Reported(v.Self?.Version));
                 Field(L.T("settings_node_commit"), Reported(v.Self?.Commit));
+                lines.Add("\r\n" + L.T("report_settings_note"));
+                if (v.VoiceInput?.Supported == true) AddAction(L.T("voice_title"), EditVoiceInput);
+                AddAction(L.T("report_open"), ReportProblem);
+            }
+            if (page == Page.Settings && group == SettingsGroup.Appearance) lines.Add(L.T("work_display_note"));
+            if (page == Page.Settings && group == SettingsGroup.LlmApi && v.Gateway is {} gateway)
+            {
+                lines.AddRange(LlmApiDialog.Describe(gateway, v.AxAgent?.Supported == true));
+                AddAction(L.T("llm_edit"), EditLlmApi);
             }
             if (page == Page.Settings && group == SettingsGroup.Updates)
             {
@@ -1132,6 +1252,8 @@ internal sealed class Desktop : Form
             }
             if (page == Page.Settings && group == SettingsGroup.Sharing && v.Policy is {} policy)
             {
+                // The agents and desktop apps Rust offers, by scope and by bundle identifier.
+                AgentControlChoice[] agentChoices = [.. v.ApplicationAccess?.Agents ?? []];
                 if (v.Network is {} network && network.AccessMode.Length > 0)
                 {
                     void EditService(string name, string wholeScope, string placeholder,
@@ -1139,14 +1261,16 @@ internal sealed class Desktop : Form
                                      Action<Muster.V1.ServiceGrants, Muster.V1.GrantSet?> write)
                     {
                         var original = read(policy.ServiceGrants ?? new());
-                        string summary = L.T("sharing_existing_policy");
+                        bool agents = wholeScope == "agents";
+                        string summary = agents ? L.T("sharing_member_permissions") : L.T("sharing_existing_policy");
                         if (original?.AllDevices == true) summary = L.T("sharing_all_paired_devices");
                         else if (original != null)
                         {
                             var assignments = original.Rules
                                 .Where(rule => placeholder.Length > 0 || rule.Scope == wholeScope)
                                 .Select(rule => (
-                                    Selector: rule.Scope == wholeScope ? L.T("sharing_selector_all") : rule.Scope,
+                                    Selector: rule.Scope == wholeScope ? L.T("sharing_selector_all")
+                                        : agentChoices.FirstOrDefault(choice => agents && choice.Scope == rule.Scope)?.Label ?? rule.Scope,
                                     Devices: network.Members.Where(member => rule.DeviceIds.Contains(member.DeviceId))
                                         .Select(member => member.Name).ToArray()))
                                 .Where(rule => rule.Devices.Length > 0)
@@ -1159,7 +1283,8 @@ internal sealed class Desktop : Form
                         AddAction(rulesTitle, () =>
                         {
                             using var dialog = new ServiceGrantsDialog(rulesTitle, wholeScope, placeholder,
-                                network.Members.Where(member => !member.IsSelf && (wholeScope != "desktop.mouse" || member.Kind is "desktop" or "phone")), original);
+                                network.Members.Where(member => !member.IsSelf && (wholeScope != "desktop.mouse" || member.Kind is "desktop" or "phone")), original,
+                                agents ? agentChoices : null);
                             if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                                 current.Policy is not {} latest) return;
                             if (!Equals(original, read(latest.ServiceGrants ?? new())))
@@ -1217,11 +1342,12 @@ internal sealed class Desktop : Form
                 }
                 lines.Add(L.F("sharing_scheduler_tasks", OnOff(policy.OfferTasks)));
                 lines.Add(L.F("sharing_locked_control", OnOff(policy.AllowLockedControl)));
-                lines.Add(L.F("sharing_allowed_apps", policy.AxAllowlist.Count > 0 ? string.Join(", ", policy.AxAllowlist) : L.T("common_none")));
+                lines.Add(L.F("sharing_allowed_apps", policy.AxAllowlist.Count > 0 ? string.Join(", ", policy.AxAllowlist.Select(id =>
+                    agentChoices.FirstOrDefault(choice => choice.BundleId == id)?.Label ?? id)) : L.T("common_none")));
                 lines.Add(L.F("sharing_web_origin", policy.WebWindow?.Origin ?? L.T("common_off")));
                 AddAction(L.T("sharing_edit_permissions"), () =>
                 {
-                    using var dialog = new SharingDialog(policy, v.Network?.AccessMode == "basic");
+                    using var dialog = new SharingDialog(policy, v.Network?.AccessMode == "basic", agentChoices);
                     if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                         current.Policy is not {} latest) return;
                     if (!policy.Equals(latest) || current.Network?.AccessMode != v.Network?.AccessMode)
@@ -1257,7 +1383,7 @@ internal sealed class Desktop : Form
                     });
                 if (chatView.Session is { ParentSessionId.Length: > 0 } child)
                     Act(L.T("chat_open_parent"), () => new() { OpenAgent = new() { Session = child.ParentSessionId, DeviceId = chatView.DeviceId } });
-                transcript.AppendTo(lines, images, blocks, links, speakers, styles, compactMessages: true);
+                transcript.AppendTo(lines, images, blocks, links, speakers, styles, compactMessages: true, toggles: toggles);
                 if (transcript.HasCode)
                 {
                     int copyIndex = actionIndex;
@@ -1268,6 +1394,16 @@ internal sealed class Desktop : Form
                         var anchor = actions.Controls[copyIndex];
                         menu.ShowBelow(anchor);
                     });
+                }
+                if (images.Count > 0)
+                {
+                    int menuIndex = actionIndex;
+                    AddAction(L.T("chat_open_image"), () => transcript.ImageMenu(OpenImage)?.ShowBelow(actions.Controls[menuIndex]));
+                }
+                if (transcript.HasReplyActions)
+                {
+                    int menuIndex = actionIndex;
+                    AddAction(L.T("translation_reply_menu"), () => transcript.ReplyMenu(Send, AdjustTerm).ShowBelow(actions.Controls[menuIndex]));
                 }
                 if (transcript.HasDiffs)
                 {
@@ -1304,7 +1440,7 @@ internal sealed class Desktop : Form
                 lines.Add(chatView.LoadError);
                 if (chatView.ResponseError != chatView.Queue?.Error) lines.Add(chatView.ResponseError);
                 lines.Add(chatView.ComposerDisabledReason);
-                bool busy = chatView.Sending || chatView.Completing;
+                bool busy = chatView.Sending || chatView.Completing || chatView.HandoffBusy;
                 bool canSubmit = input.CanSubmit;
                 if (!input.FitsAttachmentLimits)
                     lines.Add(L.T("chat_attachment_limits_changed"));
@@ -1312,7 +1448,7 @@ internal sealed class Desktop : Form
                 {
                     lines.Add(L.F("chat_attachment_size", attachment.Name, attachment.Data.Length));
                     if (attachment.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                        AddAction(L.F("chat_preview_attachment", attachment.Name), async () => await ShowPreview(attachment));
+                        AddAction(L.F("chat_preview_attachment", attachment.Name), () => ShowPreview(attachment));
                     if (!busy)
                         AddAction(L.F("chat_remove_attachment", attachment.Name), () =>
                         {
@@ -1338,13 +1474,21 @@ internal sealed class Desktop : Form
                     composerSuggestion = chatView.ComposerSuggestion;
                     ComposerButton(L.T("chat_use_suggestion"), false, () => input.Text = chatView.ComposerSuggestion);
                 }
-                lines.Add(chatView.CompletionError);
+                if (chatView.CanComplete) lines.Add(chatView.CompletionError);
                 foreach (var i in chatView.Interactions)
                 {
                     lines.Add(i.Prompt);
                     if (chatView.ResponseUnknown || chatView.RespondingInteraction.Length > 0)
                         continue;
-                    if (i.Questions.Count > 0)
+                    bool wrapUp = chatView.CompactWrapUpIds.Contains(i.Id);
+                    if (wrapUp)
+                    {
+                        // The prompt is only the recap; the reply buttons answer this question.
+                        lines.Add(i.Questions[0].Prompt);
+                        foreach (var option in i.Questions[0].Options)
+                            AddAction(option.Label, () => Send(Questions.Reply(i, option)), hint: option.Description);
+                    }
+                    if (wrapUp ? i.Questions[0].AllowText : i.Questions.Count > 0)
                         AddAction(L.T("chat_answer_questions"),
                                   () =>
                                   {
@@ -1353,7 +1497,7 @@ internal sealed class Desktop : Form
                                           Send(new() { AgentRespond = new() { Interaction = i.Id,
                                                                               Answers = { dialog.Answers } } });
                                   });
-                    else
+                    else if (!wrapUp)
                         foreach (var action in i.Actions) // Rust supplies the labels; the id goes back
                             Act(action.Label, () => new() { AgentRespond = new() { Interaction = i.Id, Option = action.Id } });
                 }
@@ -1410,7 +1554,7 @@ internal sealed class Desktop : Form
         case Page.File:
             if (v.File is {} file)
             {
-                title.Text = file.Path;
+                title.Text = file.TranscriptImage ? L.T("chat_image_preview") : file.Path;
                 preview.ShowFile(file);
                 if (file.IsDiff && file.CurrentPath.Length > 0)
                     Act(L.T("files_current_file"), () => new() { OpenFile = new() { Path = file.CurrentPath } });
@@ -1500,10 +1644,11 @@ internal sealed class Desktop : Form
         chatSidebar.Display(showChatSidebar ? v.DesktopChats : null, chatKey?.Device ?? "", chatKey?.Session ?? "");
         bool showingSource = page == Page.File && v.File != null || page == Page.Git && v.Git is { DiffCommit.Length: > 0 };
         preview.Visible = showingSource;
+        if (!showingSource) preview.Release();
         bool showingTerminal = page == Page.Terminal && v.Terminal != null;
         conversationTerminal.Visible = inWorkspaceTerminal;
         conversationTerminal.Display(inWorkspaceTerminal ? v.Chat : null, inWorkspaceTerminal ? v.Terminal : null);
-        readingScope = selectedTab == SessionTab.Conversation ? chatKey : null;
+        if (!aside) readingScope = selectedTab == SessionTab.Conversation ? chatKey : null;
         bool latestPage = v.Chat?.HasNewer == false;
         // Keep a single selectable document across notices, prompts and streamed replies.
         bool showHistory = conversation != null;
@@ -1524,7 +1669,8 @@ internal sealed class Desktop : Form
             FocusNetworkList();
         }
         terminal.Display(showingTerminal ? v.Terminal : null);
-        history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles);
+        if (!aside) history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles, toggles,
+            transcript.HoldsPlace);
         var text = showHistory ? "" : string.Join("\r\n", lines.Where(x => !string.IsNullOrEmpty(x)));
         if (output.Text != text)
         {
@@ -1540,5 +1686,15 @@ internal sealed class Desktop : Form
             if (latestPage) TranscriptViewport.End(history);
         }
         jump.Display(readingScope != null ? v.Chat : null, history);
+        // The reader's own message belongs on screen once Rust admits it, wherever they had scrolled to.
+        // A refused one stays listed, and is the last again once a later one has been delivered.
+        if (!aside)
+        {
+            if (previousScope != readingScope) admitted.Clear();
+            var sent = v.Chat?.Timeline.Where(b => b.Kind == "admitted_send").Select(b => b.Id).ToArray() ?? []; // i18n: protocol block kind
+            bool more = !admitted.IsSupersetOf(sent);
+            admitted.UnionWith(sent);
+            if (more && readingScope != null && previousScope == readingScope) jump.ToLatest();
+        }
     }
 }

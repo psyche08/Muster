@@ -142,6 +142,26 @@ impl Host {
     }
 }
 
+/// Whether the person may still be waiting for a translation. macOS reports
+/// the background once no window is left; Windows does so as soon as another
+/// app is in front, while the conversation is still on screen and a prompt
+/// they sent is still theirs.
+pub(super) fn attended(state: &State) -> bool {
+    state.foreground || cfg!(windows) && !state.embedded
+}
+
+/// Going to the background ends every running chat call, which `epoch`
+/// numbered until then. A prompt that is still attended is not one of them:
+/// its translation goes on, and it is sent when that arrives.
+pub(super) fn keep(state: &mut State, epoch: u64) {
+    if attended(state)
+        && let Some(p) = &mut state.translation.pending
+        && p.epoch == epoch
+    {
+        p.epoch = state.chat_call_epoch;
+    }
+}
+
 pub(super) fn preferences(state: &mut State, ctx: &Ctx, prefs: app::TranslationPreferences) {
     if !cfg!(any(target_os = "macos", target_os = "ios")) || prefs == state.translation.preferences
     {
@@ -198,6 +218,7 @@ pub(crate) enum Job {
     },
     Settings {
         term: Option<(String, String)>,
+        edit: bool,
         voice: Option<Box<Result<v1::VoiceInputStatus, Error>>>,
     },
     Prompt(String),
@@ -282,7 +303,7 @@ fn start(
 /// Recheck when opening a conversation or changing the new session target.
 /// A stale reply can update neither another host nor a later lookup.
 pub(super) fn refresh(state: &mut State, ctx: &Ctx, device: &str, provider: &str) {
-    if !cfg!(any(target_os = "macos", target_os = "ios"))
+    if !cfg!(any(target_os = "macos", target_os = "ios", windows))
         || !supported(provider)
         || device.is_empty()
     {
@@ -321,7 +342,7 @@ pub(super) fn configure(
     mut edit: Option<app::GatewaySettings>,
     term: Option<(String, String)>,
 ) {
-    if state.embedded || !cfg!(target_os = "macos") {
+    if state.embedded || !cfg!(any(target_os = "macos", windows)) {
         return;
     }
     let voice = edit
@@ -340,8 +361,8 @@ pub(super) fn configure(
         state.voice_input.busy = true;
     }
     view.supported = true;
-    view.busy = true;
     view.error.clear();
+    let edited = edit.is_some();
     let request = match edit {
         None => LlmRequest::default(),
         Some(e) => LlmRequest {
@@ -351,6 +372,18 @@ pub(super) fn configure(
             ..Default::default()
         },
     };
+    settings(state, ctx, term, edited, voice, request);
+}
+
+fn settings(
+    state: &mut State,
+    ctx: &Ctx,
+    term: Option<(String, String)>,
+    edit: bool,
+    voice: Option<v1::VoiceInputRequest>,
+    request: LlmRequest,
+) {
+    state.translation.view.busy = true;
     let client = ctx.backend.local().clone();
     spawn(ctx, async move {
         // Save a changed local recognizer before deselecting the gateway.
@@ -373,7 +406,7 @@ pub(super) fn configure(
         } else {
             call(&client, request).await
         };
-        Msg::Gateway(Job::Settings { term, voice }, result)
+        Msg::Gateway(Job::Settings { term, edit, voice }, result)
     });
 }
 
@@ -790,14 +823,14 @@ fn prose(m: &v1::AgentMessage) -> bool {
 
 pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
     if state.translation.first_token.is_some()
-        && (!state.foreground || !state.agents.native_creating)
+        && (!attended(state) || !state.agents.native_creating)
     {
         state.translation.first_guard = None;
         state.translation.first_token = None;
         state.agents.native_creating = false;
     }
     if let Some(p) = &state.translation.pending
-        && (!state.foreground || !p.current(state))
+        && (!attended(state) || !p.current(state))
     {
         state.translation.pending = None;
     }
@@ -908,6 +941,12 @@ impl Pending {
     }
 }
 
+/// A daemon from before the gateways answers any request it does not know
+/// this way. It has none, unlike a host that could not be asked.
+fn unknown_request(e: &Error) -> bool {
+    matches!(e, Error::Invalid(text) if text.english == "empty request")
+}
+
 pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply) {
     match job {
         Job::Services { host, token } => {
@@ -919,8 +958,15 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             }
             entry.token = None;
-            entry.error = result.as_ref().err().map(|e| e.shown()).unwrap_or_default();
-            let next = result.ok().and_then(|r| r.services);
+            entry.error = match &result {
+                Err(e) if !unknown_request(e) => e.shown(),
+                _ => String::new(),
+            };
+            let next = match result {
+                Ok(reply) => reply.services,
+                Err(e) if unknown_request(&e) => Some(v1::LlmServices::default()),
+                Err(_) => None,
+            };
             if entry.services != next {
                 if entry.services.is_some() && !state.translation.preferences.on_device {
                     state.translation.sessions.retain(|s| s.host != host);
@@ -933,7 +979,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 state.translation.revision += 1;
             }
         }
-        Job::Settings { term, voice } => {
+        Job::Settings { term, edit, voice } => {
             if let Some(voice) = voice {
                 let failed = voice.is_err();
                 super::voice::apply_result(state, *voice);
@@ -979,6 +1025,14 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                     if term.is_some() {
                         state.toast(e.shown(), true);
                     }
+                    if edit && cfg!(windows) {
+                        // Another window or an earlier save may have moved the
+                        // revision, and every later save would be refused too.
+                        // Read it once; the error stays until the next edit.
+                        // The Apple form takes a new revision over the edit
+                        // on screen, so there the edit stays unsaved instead.
+                        settings(state, ctx, None, false, None, LlmRequest::default());
+                    }
                 }
             }
         }
@@ -1000,7 +1054,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             };
             let host = Host::new(state, &input.device_id, &input.provider);
-            if !state.foreground
+            if !attended(state)
                 || host.busy(state)
                 || state.network.as_ref().map(|n| n.network_id.clone()) != network
                 || host.translation_revision(state).as_ref() != Some(&revision)
@@ -1033,7 +1087,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
             }
             let p = state.translation.pending.take().unwrap();
             if !p.current(state)
-                || !state.foreground
+                || !attended(state)
                 || chat_host(state).is_some_and(|h| h.busy(state))
             {
                 return;
@@ -1106,7 +1160,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             }
             state.translation.playing = None;
-            if !state.foreground
+            if !attended(state)
                 || state.screen != Screen::Chat
                 || state.chat.as_ref().is_none_or(|c| identity(c) != session)
             {
@@ -1544,6 +1598,7 @@ mod tests {
             &ctx,
             Job::Settings {
                 term: None,
+                edit: true,
                 voice: Some(Box::new(Err(unexpected()))),
             },
             Err(unexpected()),
@@ -1607,6 +1662,12 @@ mod tests {
         };
         assert!(a.busy(&state) && asr(&state).is_none());
         assert!(!super::super::voice::available(&state));
+        // Only this device's own recognizer could serve such a chat, so a
+        // device without one has nothing to set up.
+        assert_eq!(
+            super::super::voice::needs_setup(&state),
+            muster_agent::voice::ON_DEVICE
+        );
         let send = app::AgentSend {
             text: "检查模块".into(),
             ..Default::default()
@@ -1618,6 +1679,18 @@ mod tests {
         finish(&mut state, &ctx, status("new"), reply());
         assert_eq!(asr(&state).as_deref(), Some("host-a"));
         assert!(super::super::voice::available(&state));
+        // The owner's own switch still counts; "off" on a device that never
+        // had a service of its own is only where it starts.
+        state.voice_input.enabled = false;
+        state.voice_input.base_url = "https://example.com/v1".into();
+        assert!(!super::super::voice::available(&state));
+        assert!(super::super::voice::needs_setup(&state));
+        state.voice_input.base_url.clear();
+        assert_eq!(
+            super::super::voice::available(&state),
+            !muster_agent::voice::ON_DEVICE
+        );
+        state.voice_input.enabled = true;
         assert!(enabled(&state, state.chat.as_ref().unwrap()));
         assert!(a.services(&state).unwrap().tts && state.translation.view.config.is_none());
         assert!(switch(&state, "other", "codex", None).is_none());
@@ -1637,6 +1710,80 @@ mod tests {
         assert!(a.services(&state).is_none());
         assert_eq!(state.translation.sessions.len(), 1);
         assert_eq!(state.translation.sessions[0].id, "two");
+    }
+
+    /// A host from before the gateways has none, so a draft goes to it as it
+    /// is. One that could not be asked still stops the draft.
+    #[tokio::test]
+    async fn a_host_without_gateways_takes_the_draft_untranslated() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        let chat = state.chat.as_mut().unwrap();
+        chat.session.provider = "codex".into();
+        let host = chat_host(&state).unwrap();
+        let send = app::AgentSend {
+            text: "检查模块".into(),
+            ..Default::default()
+        };
+        let asked = |state: &mut State, code, message: &str| {
+            state.translation.hosts.insert(
+                host.clone(),
+                Lookup {
+                    error: String::new(),
+                    token: Some("t".into()),
+                    services: None,
+                },
+            );
+            let error = muster_rpc::Error::Remote {
+                code,
+                message: message.into(),
+                text: None,
+            };
+            let job = Job::Services {
+                host: host.clone(),
+                token: "t".into(),
+            };
+            finish(state, &ctx, job, Err(error.into()));
+            intercept(state, &ctx, &send)
+        };
+        use v1::error::Code;
+        assert!(!asked(&mut state, Code::Invalid, "empty request"));
+        assert!(asr(&state).is_none());
+        assert!(asked(&mut state, Code::Unauthorized, "not a member"));
+        assert!(asked(&mut state, Code::Invalid, "check the settings"));
+    }
+
+    /// Every edit names the revision it was made on, so a refusal re-reads
+    /// the settings once and keeps saying why the edit was refused.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_refused_edit_reads_the_settings_again_and_keeps_its_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let job = |edit| Job::Settings {
+            term: None,
+            edit,
+            voice: None,
+        };
+        finish(&mut state, &ctx, job(true), Err(unexpected()));
+        let refused = state.translation.view.error.clone();
+        assert!(!refused.is_empty() && state.translation.view.busy);
+        let reply = Ok(LlmReply {
+            config: Some(Box::new(v1::LlmConfig {
+                revision: "newer".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        });
+        finish(&mut state, &ctx, job(false), reply);
+        let view = &state.translation.view;
+        assert_eq!(view.config.as_ref().unwrap().revision, "newer");
+        assert_eq!(view.error, refused);
+        assert!(!view.busy);
+        // A read that fails is not asked again.
+        finish(&mut state, &ctx, job(false), Err(unexpected()));
+        assert!(!state.translation.view.busy);
     }
 
     #[tokio::test]
@@ -1731,6 +1878,34 @@ mod tests {
             state.translation.sessions.front().unwrap().history.front(),
             Some(&pair)
         );
+    }
+
+    /// Alt-Tab during a translation: on Windows the prompt is still sent when
+    /// its translation arrives. Leaving the conversation still ends it.
+    #[tokio::test]
+    async fn a_prompt_being_translated_survives_another_app_in_front() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        send(&mut state, &ctx);
+        state.chat_call_epoch += 1; // the conversation changed in another way
+        super::super::lifecycle(&mut state, &ctx, app::Lifecycle::Background);
+        observe(&mut state, &ctx);
+        assert!(state.translation.pending.is_none());
+
+        state.foreground = true;
+        let token = send(&mut state, &ctx);
+        let epoch = state.chat_call_epoch;
+        super::super::lifecycle(&mut state, &ctx, app::Lifecycle::Background);
+        assert_ne!(state.chat_call_epoch, epoch, "chat calls are cancelled");
+        observe(&mut state, &ctx);
+        assert_eq!(state.translation.pending.is_some(), cfg!(windows));
+        assert_eq!(
+            translating(&state, state.chat.as_ref().unwrap()),
+            cfg!(windows)
+        );
+        finish(&mut state, &ctx, Job::Prompt(token), answer());
+        assert_eq!(state.chat.as_ref().unwrap().sending, cfg!(windows));
     }
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]

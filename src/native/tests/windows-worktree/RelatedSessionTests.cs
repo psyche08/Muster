@@ -10,6 +10,7 @@ internal static class RelatedSessionTests
         {
             if (!ok) throw new InvalidOperationException(message);
         }
+        if (captures != null) Capture = Path.Combine(captures, "subagent-groups.png");
         using var host = new Form { Size = new Size(800, 420), StartPosition = FormStartPosition.Manual,
             Location = new Point(-20000, -20000), ShowInTaskbar = false };
         var pane = new RelatedSessions { Dock = DockStyle.Fill };
@@ -34,6 +35,10 @@ internal static class RelatedSessionTests
         pane.Display(parent, SessionTab.Subagents);
         var list = pane.Controls.OfType<ListView>().Single();
         Check(list.Visible && list.Items.Count == 2 && list.Items[0].SubItems[1].Text == "Subagent · read only", "Read-only projection");
+        Check(list.Items[0].SubItems[2].Text == "Idle" && list.Items[1].SubItems[2].Text == "Working"
+            && list.Groups.Count == 0, "Readable states, and no groups unless Rust projects them");
+        Grouped(pane, list, parent);
+        pane.Display(parent, SessionTab.Subagents);
         list.Items[0].Selected = true;
         var changed = parent.Clone();
         changed.Session.Subagents.RemoveAt(0);
@@ -53,6 +58,7 @@ internal static class RelatedSessionTests
         Check(opened == null && list.SelectedItems.Count == 0, "Removed rows cannot activate");
         pane.Display(parent, SessionTab.Sessions);
         tabs.Display(parent, SessionTab.Sessions);
+        Check(list.Groups.Count == 0 && list.Items[1].SubItems[2].Text == "Unknown", "An unreported state is unknown");
         Check(list.Items.Count == 2 && list.Items[0].Text == "side" && list.Items[0].SubItems[1].Text == "Side chat"
             && list.Items[1].SubItems[1].Text == "Fork", "Independent list with title fallback and relation");
         list.Items[1].Selected = true;
@@ -82,6 +88,38 @@ internal static class RelatedSessionTests
             "Narrow strip scrolls to the selected tab");
         pane.Display(null, SessionTab.Conversation);
         Check(list.Items.Count == 0, "Leaving clears rows");
-        Console.WriteLine("Passed related-session tabs, empty views, refresh, identity and exact navigation.");
+        Console.WriteLine("Passed related-session tabs, subagent groups, empty views, refresh, identity and exact navigation.");
     }
+
+    // Rust orders and names the groups; a regrouping alone refreshes the list.
+    static void Grouped(RelatedSessions pane, ListView list, ChatView parent)
+    {
+        static void Check(bool ok, string message)
+        {
+            if (!ok) throw new InvalidOperationException(message);
+        }
+        string Rows() => string.Join("; ", list.Items.Cast<ListViewItem>().Select(i => $"{i.Group?.Header}/{((i.Tag!).ToString()!.Split("Id = ")[1].Split(',')[0])}"));
+        var grouped = parent.Clone();
+        grouped.SubagentGroups.Add(new SubagentGroup { Key = "working", Title = "Working group", SessionIds = { "other" } });
+        grouped.SubagentGroups.Add(new SubagentGroup { Key = "unknown", Title = "Unknown group", SessionIds = { "missing", "read" } });
+        pane.Display(grouped, SessionTab.Subagents);
+        Check(Rows() == "Working group/other; Unknown group/read" && list.Groups.Count == 2, "Rust's groups: " + Rows());
+        list.Items[1].Selected = true;
+        var moved = grouped.Clone();
+        moved.SubagentGroups[0].SessionIds.Insert(0, "read");
+        moved.SubagentGroups.RemoveAt(1);
+        pane.Display(moved, SessionTab.Subagents);
+        Check(Rows() == "Working group/read; Working group/other" && list.SelectedIndices.Count == 1 && list.SelectedIndices[0] == 0,
+            "A session that only changed its group: " + Rows());
+        pane.Display(grouped, SessionTab.Subagents);
+        if (list.FindForm() is {} host && Capture is {} path)
+        {
+            using var bitmap = new Bitmap(host.ClientSize.Width, host.ClientSize.Height);
+            host.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+            bitmap.Save(path);
+        }
+        list.SelectedItems.Clear();
+    }
+
+    static string? Capture;
 }

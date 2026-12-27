@@ -24,7 +24,7 @@ Implements the decisions in [ARCHITECTURE.md](ARCHITECTURE.md) §3.4, §3.5, and
 
 **Out of scope (decisions D3 and D2)**:
 
-- Malicious software running under the same user account: it can read musterd's Unix socket, roster copy, and ledger, and is equivalent to the user.
+- Malicious software running under the same user account: it can read musterd's Unix socket, roster copy, and ledger, and is equivalent to the user. On Windows it can also open the stored API keys (section 7).
 - Compromise of the device OS or security chip itself.
 - Migration from the old system: a clean cutover inherits no legacy trust state.
 
@@ -108,6 +108,7 @@ before requesting a Presence signature; mask/watchdog acknowledgments come from 
 
 - SQLite: identity (SEP blob or software key), roster entries, policies, kv, and ledger.
 - Log upload state: `log-upload.json` beside the store, mode 0600: per-file cursors, the redaction salt, and the owner's `"enabled": false`.
+- API keys of the LLM gateways and voice input ([ADR 0010](adr/0010-conversation-view.md)): on a Mac, musterd's own login-Keychain items; on Windows, `secrets\*.dpapi` beside the store, each sealed with the signed-in user's DPAPI key and bound to its item name, in a folder whose access list names that user alone ([ADR 0019](adr/0019-windows-app.md) §8). This protects them from other accounts, a copied disk and backups. It does not protect them from programs of the same user, from an administrator who can act as that user, or from a domain's DPAPI recovery key. Windows shows no prompt when a key is read. Resetting the account's password from another account makes the files unreadable; the owner then clears the settings and enters the keys again. Restoring an older file is not detected. Keys never leave the host, and neither RPC replies nor logs carry them.
 - Local storage encryption (deferred by D3): currently relies on OS user-directory permissions; software keys are for development only.
 
 ## 8. Known Gaps

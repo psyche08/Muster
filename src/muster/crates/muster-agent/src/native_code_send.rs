@@ -1,9 +1,23 @@
-//! Submit one ordinary desktop prompt only after verifying the live thread.
+//! Submit one ordinary desktop prompt only after verifying the live
+//! conversation: the steps of a Windows host's send, the same for each app
+//! it drives (ADR 0005). The adapter reads and acts on the window; which
+//! app that is, is its profile's data.
 use crate::{
-    Error, control_guard, native_sidebar, receipt,
+    Error,
+    ax_engine::{
+        capture::{Capture, replay},
+        controls, plan,
+    },
+    claude_identity::{self, Lookup, Unproven},
+    control_guard,
+    desktop_chat::AxTree,
+    native_send, native_sidebar,
+    profile::{App, CodePage},
+    questions, receipt,
     unconfirmed::{Origin, WriteGuard},
 };
 use std::{
+    path::PathBuf,
     thread,
     time::{Duration, Instant},
 };
@@ -68,13 +82,133 @@ pub fn thread_headers(
     titles
 }
 
+/// The conversation a send or an answer goes to: its app and session, the
+/// link that asks the app to open it, and how the address a window shows
+/// proves that it is the one.
+#[derive(Clone, Debug)]
+pub struct Conversation {
+    app: &'static App,
+    session: String,
+    route: String,
+    /// The app's own list of its desktop conversations, for an app whose
+    /// page names one of those (`CodePage::DesktopId`).
+    registry: Option<PathBuf>,
+}
+
+impl Conversation {
+    /// `session` of `app`, as this user's desktop app knows it. Refuses a
+    /// session the app has no conversation for.
+    pub fn of(app: &'static App, session: &str) -> Result<Self, Error> {
+        let registry = match app.controls.and_then(|controls| controls.pages.code) {
+            Some(CodePage::DesktopId) => crate::claude::desktop_registry(),
+            _ => None,
+        };
+        Self::within(app, session, registry)
+    }
+
+    /// [`Conversation::of`] with the app's list at `registry`.
+    pub fn within(
+        app: &'static App,
+        session: &str,
+        registry: Option<PathBuf>,
+    ) -> Result<Self, Error> {
+        let route = match app.controls.and_then(|controls| controls.pages.code) {
+            Some(CodePage::Thread) => native_sidebar::exact_session_route(app.provider(), session)
+                .ok_or_else(|| {
+                    Error::Unavailable(crate::display!(
+                        agent_errors::CODEX_DID_NOT_PUBLISH_DESKTOP_THREAD
+                    ))
+                }),
+            Some(CodePage::DesktopId) => {
+                let own = match registry.as_deref() {
+                    Some(root) => match claude_identity::lookup_desktop(root, session) {
+                        // What the read that ran out of time parsed is kept,
+                        // so the next one goes further (ADR 0009).
+                        Lookup::Unproven(Unproven::Budget) => {
+                            claude_identity::lookup_desktop(root, session)
+                        }
+                        found => found,
+                    },
+                    None => Lookup::Absent,
+                };
+                if own.clone().resolved().is_none() {
+                    log::warn!(
+                        "{} desktop has no conversation to open registry={}",
+                        app.app.source_label,
+                        own.name()
+                    );
+                }
+                own.resolved()
+                    .and_then(|id| native_sidebar::exact_session_route(app.provider(), &id))
+                    .ok_or_else(|| {
+                        Error::Unavailable(crate::display!(
+                            agent_errors::DESKTOP_APP_LISTS_NO_CONVERSATION,
+                            app = app.app.source_label
+                        ))
+                    })
+            }
+            None => Err(Error::Unavailable(crate::display!(
+                agent_errors::DESKTOP_APP_LISTS_NO_CONVERSATION,
+                app = app.app.source_label
+            ))),
+        }?;
+        Ok(Self {
+            app,
+            session: session.to_owned(),
+            route,
+            registry,
+        })
+    }
+
+    pub fn app(&self) -> &'static App {
+        self.app
+    }
+
+    /// How users and the log know the app.
+    pub fn name(&self) -> &'static str {
+        self.app.app.source_label
+    }
+
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    /// The link that asks the app to open the conversation.
+    pub fn route(&self) -> &str {
+        &self.route
+    }
+
+    /// Whether `address` is this conversation's. The app's list is asked
+    /// each time: it may name another session meanwhile.
+    pub fn shown_by(&self, address: &str) -> bool {
+        let shown = match self.app.controls.and_then(|controls| controls.pages.code) {
+            Some(CodePage::Thread) => native_sidebar::codex_thread_id(address),
+            Some(CodePage::DesktopId) => self
+                .registry
+                .as_deref()
+                .zip(claude_identity::session_from_url(address))
+                .and_then(|(root, id)| claude_identity::cli_for_desktop(root, &id)),
+            None => None,
+        };
+        shown.is_some_and(|shown| shown.eq_ignore_ascii_case(&self.session))
+    }
+}
+
 /// Each observation and OS operation belongs to the same signed process,
 /// window and physical input generation.
 pub trait Window {
     type Editor;
     type Submit;
     fn check(&self) -> Result<(), Error>;
+    /// Whether the window shows `to` on screen now. Only an adapter that
+    /// reads this without a press, a menu or the clipboard answers; then
+    /// the app is not asked to open what it already shows, which would
+    /// bring its window to the front (ADR 0005).
+    fn already_shows(&self, _to: &Conversation) -> Result<bool, Error> {
+        Ok(false)
+    }
     fn navigate(&self, route: &str) -> Result<(), Error>;
+    /// The address of the conversation the window shows.
     fn thread_link(&self) -> Result<String, Error>;
     fn editor(&self) -> Result<(Self::Editor, String), Error>;
     fn write(&self, editor: &Self::Editor, text: &str) -> Result<(), Error>;
@@ -84,33 +218,41 @@ pub trait Window {
     /// it is.
     fn clear(&self, editor: &Self::Editor, text: &str) -> Result<(), Error>;
     fn submit_control(&self, editor: &Self::Editor, text: &str) -> Result<Self::Submit, Error>;
+    /// The last look before the press: whether the control still submits
+    /// the prompt. A refusal here is a definite one, and the prompt is taken
+    /// back; one inside [`Window::press`] could no longer be told from a
+    /// press that was carried out.
+    fn still_sends(&self, _control: &Self::Submit) -> Result<(), Error> {
+        self.check()
+    }
     fn press(&self, control: &Self::Submit) -> Result<(), Error>;
 }
 
-fn wrong_thread() -> Error {
+fn wrong_thread(to: &Conversation) -> Error {
     Error::Conflict(crate::display!(
-        agent_errors::CODEX_DID_NOT_OPEN_SELECTED_THREAD
+        agent_errors::DESKTOP_APP_DID_NOT_OPEN_CONVERSATION,
+        app = to.name()
     ))
 }
 
-fn exact(window: &impl Window, session: &str) -> Result<(), Error> {
+fn exact(window: &impl Window, to: &Conversation) -> Result<(), Error> {
     window.check()?;
-    if native_sidebar::codex_thread_id(&window.thread_link()?).as_deref() != Some(session) {
-        return Err(wrong_thread());
+    if !to.shown_by(&window.thread_link()?) {
+        return Err(wrong_thread(to));
     }
     window.check()
 }
 
-/// How long Codex may keep showing the previous thread after it was asked
+/// How long an app may keep showing the previous conversation after it was asked
 /// to open another (ADR 0005). The launch returns once Windows hands the
 /// link over, before the app has switched threads.
 const OPEN_WAIT: Duration = Duration::from_secs(4);
 const OPEN_POLL: Duration = Duration::from_millis(150);
 
-/// Wait until the window shows `session` after it was asked to open it.
-/// Only another thread's link is waited out; any other stop the adapter
+/// Wait until the window shows `to` after it was asked to open it.
+/// Only another conversation's link is waited out; any other stop the adapter
 /// reports, and a failed [`Window::check`], end the wait at once.
-pub(crate) fn opened(window: &impl Window, session: &str) -> Result<(), Error> {
+pub(crate) fn opened(window: &impl Window, to: &Conversation) -> Result<(), Error> {
     // Unit tests advance one poll at a time. The same deadline and
     // link checks apply regardless of how long the OS deschedules us.
     #[cfg(test)]
@@ -119,13 +261,13 @@ pub(crate) fn opened(window: &impl Window, session: &str) -> Result<(), Error> {
     let started = Instant::now();
     loop {
         window.check()?;
-        if native_sidebar::codex_thread_id(&window.thread_link()?).as_deref() == Some(session) {
+        if to.shown_by(&window.thread_link()?) {
             return window.check();
         }
         #[cfg(not(test))]
         let elapsed = started.elapsed();
         if elapsed >= OPEN_WAIT {
-            return Err(wrong_thread());
+            return Err(wrong_thread(to));
         }
         #[cfg(not(test))]
         thread::sleep(OPEN_POLL);
@@ -143,35 +285,53 @@ pub fn blank(value: &str) -> bool {
     value.trim().is_empty()
 }
 
+/// What the user is told about a prompt that was written and not sent:
+/// `error`, or that the prompt could not be taken back.
+pub fn not_sent(to: &Conversation, error: Error, taken_back: Result<(), Error>) -> Error {
+    let Err(left) = taken_back else {
+        return error;
+    };
+    log::warn!(
+        "{} desktop kept a prompt it did not send ({error}): {left}",
+        to.name()
+    );
+    Error::Conflict(crate::display!(
+        agent_errors::DESKTOP_APP_PROMPT_LEFT,
+        app = to.name()
+    ))
+}
+
 pub fn send(
     window: &impl Window,
-    session: &str,
+    to: &Conversation,
     text: &str,
     source: &receipt::Source,
     pending: &WriteGuard,
 ) -> Result<(), Error> {
+    let text = native_send::composer_text(text, false)?;
+    let text = text.as_ref();
     pending.admit()?;
-    let route = native_sidebar::catalog_session_route("codex", session).ok_or_else(|| {
-        Error::Unavailable(crate::display!(
-            agent_errors::CODEX_DID_NOT_PUBLISH_DESKTOP_THREAD
-        ))
-    })?;
     window.check()?;
-    window.navigate(&route)?;
-    opened(window, session)?;
+    if !window.already_shows(to)? {
+        window.navigate(to.route())?;
+        opened(window, to)?;
+    }
     let (editor, draft) = window.editor()?;
     if !blank(&draft) {
         return Err(Error::Conflict(crate::display!(
-            agent_errors::CODEX_CONTAINS_EXISTING_DRAFT_PRESERVED
+            agent_errors::DESKTOP_APP_CONTAINS_DRAFT_PRESERVED,
+            app = to.name()
         )));
     }
     window.check()?;
     window.write(&editor, text)?;
     let armed = (|| {
-        exact(window, session)?;
+        exact(window, to)?;
         let submit = window.submit_control(&editor, text)?;
+        // Not before the control is ready: until then a running turn may
+        // record an earlier prompt of the same words.
         let receipt = source(text)?;
-        window.check()?;
+        window.still_sends(&submit)?;
         control_guard::delivery_attempt();
         control_guard::check()?;
         let origin = Origin::now("send");
@@ -184,10 +344,7 @@ pub fn send(
         Err(error) => {
             // Nothing was submitted: the prompt must neither linger as a
             // draft nor stop the next send as one.
-            if let Err(left) = window.clear(&editor, text) {
-                log::warn!("codex desktop kept a prompt it did not send: {left}");
-            }
-            return Err(error);
+            return Err(not_sent(to, error, window.clear(&editor, text)));
         }
     };
     let _ = window.press(&submit);
@@ -198,7 +355,8 @@ pub fn send(
         }
         if Instant::now() >= deadline {
             return Err(Error::UnknownOutcome(crate::display!(
-                agent_errors::CODEX_HAS_NOT_RECORDED_SUBMITTED_USER
+                agent_errors::DESKTOP_APP_HAS_NOT_RECORDED_PROMPT,
+                app = to.name()
             )));
         }
         thread::sleep(Duration::from_millis(100));
@@ -211,7 +369,7 @@ pub fn send(
 /// text, a title, an address or conversation content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
-    /// Finding the one verified Codex process and its one window.
+    /// Finding the one verified process of the app and its one window.
     Process,
     /// Asking the provider to open the thread's link.
     Open,
@@ -240,7 +398,7 @@ impl Stage {
     /// The stage as the user's error and the log name it.
     pub fn name(self) -> &'static str {
         match self {
-            Stage::Process => "Codex window",
+            Stage::Process => "app window",
             Stage::Open => "open thread",
             Stage::Snapshot => "window snapshot",
             Stage::Dialog => "dialog",
@@ -272,9 +430,9 @@ impl Stage {
         }
     }
 
-    /// [`Stage::missing`] as the error the operation fails with.
-    pub fn fail(self, detail: impl Into<String>) -> Error {
-        self.missing(detail).error()
+    /// [`Stage::missing`] as the error an operation in `app` fails with.
+    pub fn fail(self, app: &str, detail: impl Into<String>) -> Error {
+        self.missing(detail).error(app)
     }
 }
 
@@ -289,11 +447,12 @@ pub struct Stop {
 }
 
 impl Stop {
-    /// The error the user sees. Logs the stage once at WARN, so a host
-    /// whose log keeps only warnings still says where it stopped.
-    pub fn error(self) -> Error {
+    /// The error the user of `app` sees. Logs the stage once at WARN, so a
+    /// host whose log keeps only warnings still says where it stopped.
+    pub fn error(self, app: &str) -> Error {
         log::warn!(
-            "codex desktop stopped stage={:?} ambiguous={} {}",
+            "{} desktop stopped stage={:?} ambiguous={} {}",
+            app.to_ascii_lowercase(),
             self.stage.name(),
             self.ambiguous,
             self.detail
@@ -302,22 +461,164 @@ impl Stop {
         let detail = &self.detail;
         if self.ambiguous {
             return Error::Conflict(crate::display!(
-                agent_errors::CODEX_CONTROLS_AMBIGUOUS,
+                agent_errors::DESKTOP_APP_CONTROLS_AMBIGUOUS,
+                app = app,
                 name = name,
                 detail = detail
             ));
         }
         Error::Unavailable(match self.stage {
-            Stage::Dialog => format!("Close the open Codex dialog and retry ({detail})").into(),
-            Stage::Process => {
-                format!("Open the official Codex desktop app in one window ({detail})").into()
-            }
-            _ => format!(
-                "Codex desktop does not expose the required thread controls ({name}: {detail})"
-            )
-            .into(),
+            Stage::Dialog => crate::display!(
+                agent_errors::DESKTOP_APP_DIALOG_OPEN,
+                app = app,
+                detail = detail
+            ),
+            Stage::Process => crate::display!(
+                agent_errors::DESKTOP_APP_NOT_ONE_WINDOW,
+                app = app,
+                detail = detail
+            ),
+            _ => crate::display!(
+                agent_errors::DESKTOP_APP_CONTROLS_MISSING,
+                app = app,
+                name = name,
+                detail = detail
+            ),
         })
     }
+}
+
+/// What a snapshot of an app's window shows of a conversation whose page
+/// names it: its controls, as indices into the snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub composer: usize,
+    /// The one button that submits the composer. While a turn runs and the
+    /// composer is empty, Stop stands in its place and this is `None`.
+    pub submit: Option<usize>,
+    /// How many buttons could submit it; above one, none is named.
+    pub submits: usize,
+}
+
+/// The pages of `tree` that show `to`, by their address alone: a title is
+/// never evidence (ADR 0005).
+pub fn pages_of(to: &Conversation, tree: &AxTree) -> Vec<usize> {
+    (0..tree.nodes.len())
+        .filter(|&i| {
+            let node = &tree.nodes[i];
+            node.role == "AXWebArea" && !node.url.is_empty() && to.shown_by(&node.url)
+        })
+        .collect()
+}
+
+/// The controls of `to` in `tree`, one whole snapshot of the app's window,
+/// by the rules a Mac's control scan uses (`ax_engine::controls`): only
+/// inside the one page that shows the conversation, never a side chat's,
+/// and only a button in the composer's own branch.
+pub fn shown_controls(to: &Conversation, tree: &AxTree) -> Result<Shown, Stop> {
+    let controls = to
+        .app()
+        .controls
+        .ok_or_else(|| Stage::Composer.missing("no recorded controls"))?;
+    let page = match pages_of(to, tree)[..] {
+        [one] => one,
+        [] => return Err(Stage::Page.missing("0 pages show the conversation")),
+        ref many => return Err(Stage::Page.ambiguous(many.len())),
+    };
+    // A Mac marks the transcript as an application group, which the scan
+    // does not enter; UI Automation gives only its name. A button in a
+    // message must not count as the composer's.
+    let mut marked = tree.clone();
+    for node in &mut marked.nodes {
+        if node.role == "AXGroup"
+            && node.subrole.is_empty()
+            && controls.transcript_regions.contains(&node.label())
+        {
+            node.subrole = "AXApplicationGroup".into();
+        }
+    }
+    let mut window = Capture::recorded(marked, 1);
+    for (facts, node) in window.facts.iter_mut().zip(&tree.nodes) {
+        facts.enabled = Some(node.enabled);
+    }
+    // The snapshot has its own node limit; a walk of it needs no other.
+    let limit = tree.nodes.len();
+    let (view, origin) = replay(&window, page, limit, 2, plan::controls(controls));
+    let found = controls::resolve(controls, &view);
+    let composer = match found.composer[..] {
+        [one] if view.complete() => origin[one],
+        // A page behind a modal dialog hides its composer.
+        [] => {
+            let dialogs = view
+                .tree
+                .nodes
+                .iter()
+                .filter(|n| n.subrole == "AXApplicationDialog")
+                .count();
+            return Err(if dialogs > 0 {
+                Stage::Dialog.missing(format!("{dialogs} open"))
+            } else {
+                Stage::Composer.missing(format!("0 of {} text boxes", found.candidates))
+            });
+        }
+        _ => return Err(Stage::Composer.ambiguous(found.composer.len())),
+    };
+    Ok(Shown {
+        composer,
+        submit: match found.send[..] {
+            [one] => Some(origin[one]),
+            _ => None,
+        },
+        submits: found.send.len(),
+    })
+}
+
+/// What a rich-text composer holds, line by line. The editor keeps each
+/// line as a paragraph, and Chromium drops an empty one from the value it
+/// gives through UI Automation, so the value alone cannot tell whether a
+/// prompt with blank lines arrived whole (ADR 0005). `None` for a composer
+/// that shows no paragraphs.
+pub fn composer_lines(tree: &AxTree, composer: usize) -> Option<String> {
+    let paragraphs = &tree.nodes.get(composer)?.children;
+    let mut lines = Vec::with_capacity(paragraphs.len());
+    for &paragraph in paragraphs {
+        if tree.nodes.get(paragraph)?.role == "AXStaticText" {
+            return None;
+        }
+        let line: String = tree
+            .preorder(paragraph)
+            .into_iter()
+            .map(|i| &tree.nodes[i])
+            .filter(|node| node.role == "AXStaticText")
+            .map(|node| node.title.as_str())
+            .collect();
+        // An empty paragraph holds the line break that gives it its height.
+        lines.push(if line == "\n" { String::new() } else { line });
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// What the composer at `composer` holds: its lines, or its value where it
+/// shows none.
+pub fn composer_holds(tree: &AxTree, composer: usize) -> String {
+    composer_lines(tree, composer).unwrap_or_else(|| tree.nodes[composer].value.clone())
+}
+
+/// Refuses while a question card waits for the user's answer: a prompt
+/// would go around the card, or into it. Clients do not show the card of a
+/// host that takes no answers for it, so the words say where it is.
+pub fn no_card_waits(app: &str, questions: &questions::Source) -> Result<(), Error> {
+    if questions().is_some_and(|asked| {
+        asked
+            .iter()
+            .any(|q| !q.optional && !crate::claude_cards::uses_composer(q))
+    }) {
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::DESKTOP_APP_QUESTION_WAITS,
+            app = app
+        )));
+    }
+    Ok(())
 }
 
 /// What an adapter knows of one rich-text editor in the window, in flags
@@ -437,6 +738,8 @@ pub fn restorable_clipboard(formats: &[u32]) -> Option<Vec<u32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Provider;
+    use crate::profile::{CLAUDE_APP, CODEX_APP};
     use crate::receipt::Receipt;
     use std::{
         cell::{Cell, RefCell},
@@ -447,6 +750,36 @@ mod tests {
     };
     const ID: &str = "10000000-0000-4000-8000-000000000001";
     const OTHER: &str = "20000000-0000-4000-8000-000000000002";
+    /// The desktop app's own ids of the conversations that run `ID` and
+    /// `OTHER`.
+    const DESKTOP: &str = "local_30000000-0000-4000-8000-000000000003";
+    const DESKTOP_OTHER: &str = "local_40000000-0000-4000-8000-000000000004";
+
+    /// Claude's list of desktop conversations: `DESKTOP` runs `ID` and
+    /// `DESKTOP_OTHER` runs `OTHER`.
+    fn registry() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("org/user");
+        std::fs::create_dir_all(&user).unwrap();
+        for (desktop, cli) in [(DESKTOP, ID), (DESKTOP_OTHER, OTHER)] {
+            std::fs::write(
+                user.join(format!("{desktop}.json")),
+                serde_json::json!({"sessionId": desktop, "cliSessionId": cli, "isArchived": false})
+                    .to_string(),
+            )
+            .unwrap();
+        }
+        dir
+    }
+    fn codex() -> Conversation {
+        Conversation::within(&CODEX_APP, ID, None).unwrap()
+    }
+    fn claude(registry: &tempfile::TempDir) -> Conversation {
+        Conversation::within(&CLAUDE_APP, ID, Some(registry.path().into())).unwrap()
+    }
+    fn page(desktop: &str) -> String {
+        format!("https://claude.ai/epitaxy/{desktop}")
+    }
 
     #[test]
     fn only_the_chat_toolbar_can_supply_a_dynamic_menu() {
@@ -521,6 +854,7 @@ mod tests {
 
     struct Fixture {
         _dir: tempfile::TempDir,
+        to: Conversation,
         path: PathBuf,
         draft: RefCell<String>,
         links: RefCell<std::collections::VecDeque<&'static str>>,
@@ -529,14 +863,36 @@ mod tests {
         ambiguous: bool,
         acknowledge: bool,
         interrupted: bool,
+        /// The window shows the conversation, and its adapter can tell.
+        open: bool,
+        opened: Cell<usize>,
+        /// Send became something else once it was found.
+        relabelled: bool,
+        /// The prompt cannot be taken back.
+        stuck: bool,
+        /// An earlier prompt of the same words is recorded while the
+        /// composer is getting ready.
+        earlier: bool,
     }
     impl Fixture {
         fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
+            Self::showing(tempfile::tempdir().unwrap(), codex())
+        }
+        /// A Claude window; `_dir` holds the app's list of conversations.
+        fn claude() -> Self {
+            let dir = registry();
+            let to = claude(&dir);
+            Self::showing(dir, to)
+        }
+        fn both() -> [Self; 2] {
+            [Self::new(), Self::claude()]
+        }
+        fn showing(dir: tempfile::TempDir, to: Conversation) -> Self {
             let path = dir.path().join("thread.jsonl");
             std::fs::write(&path, b"").unwrap();
             Self {
                 _dir: dir,
+                to,
                 path,
                 draft: RefCell::default(),
                 links: RefCell::new([ID, ID].into()),
@@ -545,10 +901,22 @@ mod tests {
                 ambiguous: false,
                 acknowledge: true,
                 interrupted: false,
+                open: false,
+                opened: Cell::new(0),
+                relabelled: false,
+                stuck: false,
+                earlier: false,
             }
         }
+        fn codex(&self) -> bool {
+            self.to.app().provider() == "codex"
+        }
         fn record(&self) {
-            let record = serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"sample prompt"}]}});
+            let record = if self.codex() {
+                serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"sample prompt"}]}})
+            } else {
+                serde_json::json!({"type":"queue-operation","operation":"enqueue","content":"sample prompt"})
+            };
             writeln!(
                 OpenOptions::new().append(true).open(&self.path).unwrap(),
                 "{record}"
@@ -556,12 +924,16 @@ mod tests {
             .unwrap();
         }
         fn run(&self, pending: &WriteGuard) -> Result<(), Error> {
+            self.run_text("sample prompt", pending)
+        }
+        fn run_text(&self, text: &str, pending: &WriteGuard) -> Result<(), Error> {
             let path = self.path.clone();
+            let provider = Provider::parse(self.to.app().provider()).unwrap();
             let source: receipt::Source = Arc::new(move |text| {
-                Receipt::new(&path, crate::codex::PROVIDER, text)
+                Receipt::new(&path, provider, text)
                     .map_err(|e| Error::Unavailable(e.to_string().into()))
             });
-            send(self, ID, "sample prompt", &source, pending)
+            send(self, &self.to, text, &source, pending)
         }
     }
     impl Window for Fixture {
@@ -574,8 +946,20 @@ mod tests {
                 Ok(())
             }
         }
+        fn already_shows(&self, to: &Conversation) -> Result<bool, Error> {
+            assert_eq!(to.session(), ID);
+            Ok(self.open)
+        }
         fn navigate(&self, route: &str) -> Result<(), Error> {
-            assert_eq!(route, format!("codex://threads/{ID}"));
+            assert_eq!(
+                route,
+                if self.codex() {
+                    format!("codex://threads/{ID}")
+                } else {
+                    format!("claude://code/continue?session={DESKTOP}")
+                }
+            );
+            self.opened.set(self.opened.get() + 1);
             Ok(())
         }
         fn thread_link(&self) -> Result<String, Error> {
@@ -586,7 +970,12 @@ mod tests {
                 links.front().copied()
             };
             self.reads.set(self.reads.get() + 1);
-            Ok(format!("codex://threads/{}", link.unwrap()))
+            let link = link.unwrap();
+            Ok(if self.codex() {
+                format!("codex://threads/{link}")
+            } else {
+                page(if link == ID { DESKTOP } else { DESKTOP_OTHER })
+            })
         }
         fn editor(&self) -> Result<((), String), Error> {
             if self.ambiguous {
@@ -599,6 +988,9 @@ mod tests {
             Ok(())
         }
         fn clear(&self, _: &(), text: &str) -> Result<(), Error> {
+            if self.stuck {
+                return Err(Error::Unavailable("not on screen".into()));
+            }
             let mut draft = self.draft.borrow_mut();
             if *draft == text {
                 draft.clear();
@@ -607,7 +999,16 @@ mod tests {
         }
         fn submit_control(&self, _: &(), text: &str) -> Result<(), Error> {
             assert_eq!(&*self.draft.borrow(), text);
+            if self.earlier {
+                self.record();
+            }
             Ok(())
+        }
+        fn still_sends(&self, _: &()) -> Result<(), Error> {
+            if self.relabelled {
+                return Err(Error::Unavailable("the button is Stop now".into()));
+            }
+            self.check()
         }
         fn press(&self, _: &()) -> Result<(), Error> {
             self.submits.set(self.submits.get() + 1);
@@ -619,49 +1020,86 @@ mod tests {
     }
     #[test]
     fn exact_thread_requires_new_provider_record() {
-        let f = Fixture::new();
-        let pending = WriteGuard::default();
-        f.run(&pending).unwrap();
-        assert_eq!(f.submits.get(), 1);
-        assert!(!pending.is_unconfirmed());
+        for f in Fixture::both() {
+            let pending = WriteGuard::default();
+            f.run(&pending).unwrap();
+            assert_eq!(f.submits.get(), 1);
+            assert!(!pending.is_unconfirmed());
+        }
     }
     #[test]
     fn wrong_thread_existing_draft_and_ambiguous_editor_stop_before_writing() {
-        let mut f = Fixture::new();
-        let pending = WriteGuard::default();
-        *f.links.borrow_mut() = [OTHER].into();
-        assert!(f.run(&pending).is_err());
-        assert!(f.draft.borrow().is_empty());
-        *f.links.borrow_mut() = [ID, ID].into();
-        f.ambiguous = true;
-        assert!(f.run(&pending).is_err());
-        assert!(f.draft.borrow().is_empty());
-        f.ambiguous = false;
-        *f.draft.borrow_mut() = "unfinished".into();
-        assert!(f.run(&pending).is_err());
-        assert_eq!(&*f.draft.borrow(), "unfinished");
-        assert_eq!(f.submits.get(), 0);
+        for mut f in Fixture::both() {
+            let pending = WriteGuard::default();
+            *f.links.borrow_mut() = [OTHER].into();
+            assert!(f.run(&pending).is_err());
+            assert!(f.draft.borrow().is_empty());
+            *f.links.borrow_mut() = [ID, ID].into();
+            f.ambiguous = true;
+            assert!(f.run(&pending).is_err());
+            assert!(f.draft.borrow().is_empty());
+            f.ambiguous = false;
+            *f.draft.borrow_mut() = "unfinished".into();
+            assert!(matches!(
+                f.run(&pending),
+                Err(Error::Conflict(m)) if m == format!("{} contains an existing draft; it was preserved", f.to.name())
+            ));
+            assert_eq!(&*f.draft.borrow(), "unfinished");
+            assert_eq!(f.submits.get(), 0);
+        }
     }
     #[test]
     fn the_previous_thread_is_waited_out_after_opening_the_selected_one() {
-        let f = Fixture::new();
-        *f.links.borrow_mut() = [OTHER, OTHER, ID, ID].into();
-        let pending = WriteGuard::default();
-        f.run(&pending).unwrap();
-        assert_eq!(f.submits.get(), 1);
-        assert_eq!(f.reads.get(), 4);
+        for f in Fixture::both() {
+            *f.links.borrow_mut() = [OTHER, OTHER, ID, ID].into();
+            let pending = WriteGuard::default();
+            f.run(&pending).unwrap();
+            assert_eq!(f.submits.get(), 1);
+            assert_eq!(f.reads.get(), 4);
+        }
     }
     #[test]
     fn a_thread_that_never_opens_is_refused_after_the_wait() {
-        let f = Fixture::new();
+        for f in Fixture::both() {
+            *f.links.borrow_mut() = [OTHER].into();
+            assert!(matches!(
+                f.run(&WriteGuard::default()),
+                Err(Error::Conflict(m)) if m == format!("{} did not open the selected conversation; nothing submitted", f.to.name())
+            ));
+            let polls = OPEN_WAIT.as_millis().div_ceil(OPEN_POLL.as_millis());
+            assert_eq!(f.reads.get() as u128, polls + 1);
+            assert_eq!(f.submits.get(), 0);
+        }
+    }
+    #[test]
+    fn a_conversation_on_screen_is_not_opened_again_but_still_proven() {
+        for open in [false, true] {
+            let mut f = Fixture::claude();
+            f.open = open;
+            f.run(&WriteGuard::default()).unwrap();
+            assert_eq!(f.opened.get(), usize::from(!open));
+            assert_eq!(f.submits.get(), 1);
+        }
+        // The window moved on to another conversation once the prompt was
+        // written: it is taken back and nothing is pressed.
+        let mut f = Fixture::claude();
+        f.open = true;
         *f.links.borrow_mut() = [OTHER].into();
-        assert!(matches!(
-            f.run(&WriteGuard::default()),
-            Err(Error::Conflict(m)) if m.starts_with("Codex did not open the selected thread")
-        ));
-        let polls = OPEN_WAIT.as_millis().div_ceil(OPEN_POLL.as_millis());
-        assert_eq!(f.reads.get() as u128, polls + 1);
+        assert!(f.run(&WriteGuard::default()).is_err());
+        assert!(f.draft.borrow().is_empty());
         assert_eq!(f.submits.get(), 0);
+    }
+    #[test]
+    fn a_prompt_with_windows_line_ends_is_written_as_the_editor_reads_it() {
+        let f = Fixture::claude();
+        let error = f.run_text("one\r\ntwo\u{7}", &WriteGuard::default());
+        assert!(matches!(error, Err(Error::Invalid(_))));
+        assert_eq!((f.opened.get(), f.submits.get()), (0, 0));
+        let mut f = Fixture::claude();
+        f.interrupted = true;
+        assert!(f.run_text("one\r\ntwo", &WriteGuard::default()).is_err());
+        // Taken back, so what was written is what `clear` was given.
+        assert!(f.draft.borrow().is_empty());
     }
     #[test]
     fn a_blank_composer_holds_no_draft() {
@@ -677,14 +1115,55 @@ mod tests {
     }
     #[test]
     fn target_change_or_user_input_stops_submission() {
-        for interrupted in [false, true] {
-            let mut f = Fixture::new();
+        for (interrupted, mut f) in [false, true]
+            .into_iter()
+            .flat_map(|interrupted| Fixture::both().map(|f| (interrupted, f)))
+        {
             f.interrupted = interrupted;
             *f.links.borrow_mut() = [ID, OTHER].into();
             assert!(f.run(&WriteGuard::default()).is_err());
             assert_eq!(f.submits.get(), 0);
             // The prompt this send wrote is taken back.
             assert!(f.draft.borrow().is_empty());
+        }
+    }
+    #[test]
+    fn a_send_button_that_changed_is_a_definite_refusal() {
+        for mut f in Fixture::both() {
+            f.relabelled = true;
+            let pending = WriteGuard::default();
+            assert!(matches!(f.run(&pending), Err(Error::Unavailable(_))));
+            assert_eq!(f.submits.get(), 0);
+            assert!(!pending.is_unconfirmed());
+            assert!(f.draft.borrow().is_empty());
+        }
+    }
+    #[test]
+    fn a_prompt_that_stays_behind_is_told() {
+        for mut f in Fixture::both() {
+            f.relabelled = true;
+            f.stuck = true;
+            let pending = WriteGuard::default();
+            let error = f.run(&pending).unwrap_err();
+            assert!(matches!(error, Error::Conflict(_)));
+            assert!(error.to_string().contains("still be in its composer"));
+            assert!(!pending.is_unconfirmed());
+        }
+    }
+    #[tokio::test]
+    async fn an_earlier_prompt_of_the_same_words_confirms_nothing() {
+        for mut f in Fixture::both() {
+            f.earlier = true;
+            f.acknowledge = false;
+            let pending = WriteGuard::default();
+            let scope = control_guard::Delivery::default();
+            scope.set_receipt_budget(Duration::ZERO);
+            scope
+                .scope(async {
+                    assert!(matches!(f.run(&pending), Err(Error::UnknownOutcome(_))));
+                })
+                .await;
+            assert!(pending.is_unconfirmed());
         }
     }
     #[test]
@@ -729,23 +1208,254 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_names_its_stage_and_counts_and_nothing_else() {
+    fn a_stop_names_its_app_its_stage_and_counts_and_nothing_else() {
         let missing = Stage::Composer.missing("0 editors on screen, 2 off screen");
         assert!(matches!(
-            missing.error(),
-            Error::Unavailable(m) if m == "Codex desktop does not expose the required thread controls (composer: 0 editors on screen, 2 off screen)"
+            missing.error("Codex"),
+            Error::Unavailable(m) if m == "Codex desktop does not expose the required controls (composer: 0 editors on screen, 2 off screen)"
         ));
         assert!(matches!(
-            Stage::Submit.ambiguous(2).error(),
-            Error::Conflict(m) if m == "Codex desktop controls are ambiguous (Send button: 2 candidates)"
+            Stage::Submit.ambiguous(2).error("Claude"),
+            Error::Conflict(m) if m == "Claude desktop controls are ambiguous (Send button: 2 candidates)"
         ));
         assert!(matches!(
-            Stage::Dialog.fail("1 dialog"),
+            Stage::Dialog.fail("Codex", "1 dialog"),
             Error::Unavailable(m) if m.starts_with("Close the open Codex dialog")
         ));
         assert!(matches!(
-            Stage::Process.fail("2 verified windows"),
-            Error::Unavailable(m) if m.starts_with("Open the official Codex desktop app in one window")
+            Stage::Process.fail("Claude", "2 verified windows"),
+            Error::Unavailable(m) if m.starts_with("Open the official Claude desktop app in one window")
+        ));
+    }
+
+    #[test]
+    fn a_claude_conversation_is_known_by_the_apps_own_list_and_address() {
+        let list = registry();
+        let to = claude(&list);
+        assert_eq!(
+            to.route(),
+            format!("claude://code/continue?session={DESKTOP}")
+        );
+        assert!(to.shown_by(&page(DESKTOP)));
+        for other in [
+            page(DESKTOP_OTHER),
+            page(&format!("{DESKTOP}/files")),
+            page(DESKTOP).replace("claude.ai", "example.com"),
+            // The session's own id is not the app's id of the conversation.
+            page(ID),
+            format!("claude://code/continue?session={DESKTOP}"),
+            String::new(),
+        ] {
+            assert!(!to.shown_by(&other), "{other}");
+        }
+        // The app now runs another session in that conversation, as after
+        // a clear: the address proves this one no longer.
+        std::fs::write(
+            list.path().join(format!("org/user/{DESKTOP}.json")),
+            serde_json::json!({"sessionId": DESKTOP, "cliSessionId": "50000000-0000-4000-8000-000000000005", "isArchived": false, "title": "x"})
+                .to_string(),
+        )
+        .unwrap();
+        assert!(!to.shown_by(&page(DESKTOP)));
+        for registry in [None, Some(list.path().to_path_buf())] {
+            assert!(matches!(
+                Conversation::within(&CLAUDE_APP, ID, registry),
+                Err(Error::Unavailable(m)) if m.starts_with("The Claude desktop app lists no open conversation")
+            ));
+        }
+        // An app Muster drives no window of has no conversation to open.
+        assert!(Conversation::within(&crate::profile::DEEPSEEK_APP, ID, None).is_err());
+    }
+
+    /// A window as Windows UI Automation gives it: a control's name is its
+    /// title, never its description, and few subroles have a counterpart.
+    fn on_windows(dump: &str) -> AxTree {
+        let mut tree = crate::desktop_chat::tests::tree(dump);
+        for node in &mut tree.nodes {
+            if node.title.is_empty() {
+                node.title = std::mem::take(&mut node.description);
+            }
+            node.description.clear();
+            if !matches!(
+                node.subrole.as_str(),
+                "AXLandmarkMain"
+                    | "AXLandmarkNavigation"
+                    | "AXLandmarkComplementary"
+                    | "AXLandmarkRegion"
+                    | "AXApplicationDialog"
+                    | "AXDocumentArticle"
+            ) {
+                node.subrole.clear();
+            }
+        }
+        tree
+    }
+    const RECORDED: &str = "https://claude.ai/epitaxy/id0000000000000000000000000000000000000002";
+
+    #[test]
+    fn a_claude_window_shows_the_conversations_composer_and_send() {
+        let list = registry();
+        let to = claude(&list);
+        for (dump, sends) in [
+            (
+                include_str!("../tests/fixtures/ax/claude-code-running.dump"),
+                false,
+            ),
+            (
+                include_str!("../tests/fixtures/ax/claude-code-running-draft.dump"),
+                true,
+            ),
+        ] {
+            assert!(dump.contains(RECORDED));
+            for tree in [
+                crate::desktop_chat::tests::tree(&dump.replace(RECORDED, &page(DESKTOP))),
+                on_windows(&dump.replace(RECORDED, &page(DESKTOP))),
+            ] {
+                let shown = shown_controls(&to, &tree).unwrap();
+                assert_eq!(tree.nodes[shown.composer].role, "AXTextArea");
+                assert_eq!(tree.nodes[shown.composer].label(), "Prompt");
+                assert_eq!(shown.submits, usize::from(sends));
+                assert_eq!(
+                    shown.submit.map(|i| tree.nodes[i].label().to_owned()),
+                    sends.then(|| "Send".to_owned())
+                );
+            }
+            // The same window on another conversation offers nothing.
+            let other = on_windows(&dump.replace(RECORDED, &page(DESKTOP_OTHER)));
+            assert_eq!(shown_controls(&to, &other).unwrap_err().stage, Stage::Page);
+        }
+    }
+
+    #[test]
+    fn only_the_conversations_own_composer_takes_a_prompt() {
+        let list = registry();
+        let to = claude(&list);
+        let window = |page: &str, inside: &str| {
+            on_windows(&format!(
+                "AXWindow title=\"Claude\"\n  AXWebArea url=\"claude-ui://bundle/main_window/index.html\"\n  AXWebArea title=\"Sample\" url=\"{page}\"\n{inside}"
+            ))
+        };
+        let pane =
+            "    AXGroup/AXLandmarkMain\n      AXGroup/AXLandmarkRegion title=\"Primary pane\"\n";
+        let own = "        AXGroup\n          AXTextArea title=\"Prompt\"\n          AXButton title=\"Send\"\n";
+        let side = "        AXGroup/AXLandmarkRegion title=\"Side chat\"\n          AXGroup\n            AXTextArea title=\"Prompt\"\n            AXButton title=\"Send\"\n";
+        let shown = |inside: &str| shown_controls(&to, &window(&page(DESKTOP), inside));
+        let alone = shown(&format!("{pane}{own}")).unwrap();
+        assert_eq!(alone.submits, 1);
+        // An open side chat has its own Prompt and Send: they are never
+        // the session's, also when the session's own are not there.
+        assert_eq!(shown(&format!("{pane}{own}{side}")).unwrap(), alone);
+        let stop = shown(&format!("{pane}{side}")).unwrap_err();
+        assert_eq!((stop.stage, stop.ambiguous), (Stage::Composer, false));
+        // Two sessions side by side in one page.
+        let stop = shown(&format!("{pane}{own}{pane}{own}")).unwrap_err();
+        assert_eq!((stop.stage, stop.ambiguous), (Stage::Composer, true));
+        // A dialog in front of the page hides the composer.
+        let stop = shown("    AXGroup/AXApplicationDialog title=\"Sample\"\n").unwrap_err();
+        assert_eq!(stop.stage, Stage::Dialog);
+        // Two pages of the same conversation.
+        let twice = format!(
+            "{pane}{own}  AXWebArea url=\"{}\"\n{pane}{own}",
+            page(DESKTOP)
+        );
+        let stop = shown(&twice).unwrap_err();
+        assert_eq!((stop.stage, stop.ambiguous), (Stage::Page, true));
+        // A Send that a message shows is never the composer's, beside the
+        // composer's own or without it.
+        let message = "        AXGroup title=\"Chat messages\"\n          AXGroup\n            AXButton title=\"Send\"\n";
+        let quoted = shown(&format!("{pane}{message}{own}")).unwrap();
+        assert_eq!(quoted.submits, 1);
+        assert!(quoted.submit > Some(quoted.composer));
+        let unready = own.replace("          AXButton title=\"Send\"\n", "");
+        assert_eq!(
+            shown(&format!("{pane}{message}{unready}")).unwrap().submits,
+            0
+        );
+        // A Send that is not in the composer's branch submits nothing.
+        let apart = format!("{pane}        AXGroup\n          AXTextArea title=\"Prompt\"\n");
+        let elsewhere = shown(&format!("{apart}  AXGroup\n    AXButton title=\"Send\"\n")).unwrap();
+        assert_eq!(elsewhere.submits, 0);
+    }
+
+    /// Recorded from the Claude app on Windows: what the editor holds after
+    /// a prompt was written, beside the value it reports.
+    #[test]
+    fn a_composer_is_read_line_by_line_where_its_value_drops_blank_lines() {
+        let composer = |value: &str, paragraphs: &[&[&str]]| {
+            let mut dump = "AXTextArea title=\"Prompt\"\n".to_owned();
+            for paragraph in paragraphs {
+                dump.push_str("  AXGroup\n");
+                for _ in *paragraph {
+                    dump.push_str("    AXStaticText\n");
+                }
+            }
+            let mut tree = crate::desktop_chat::tests::tree(&dump);
+            tree.nodes[0].value = value.into();
+            let mut texts = paragraphs.iter().flat_map(|p| p.iter());
+            for node in tree.nodes.iter_mut().filter(|n| n.role == "AXStaticText") {
+                node.title = texts.next().unwrap().to_string();
+            }
+            tree
+        };
+        for (text, value, paragraphs) in [
+            ("one", "one", &[&["one"][..]][..]),
+            ("one\ntwo", "one\ntwo", &[&["one"], &["two"]]),
+            ("one\n\ntwo", "one\ntwo", &[&["one"], &["\n"], &["two"]]),
+            (
+                "one\n\n\ntwo",
+                "one\n\ntwo",
+                &[&["one"], &["\n"], &["\n"], &["two"]],
+            ),
+            (
+                "```js\n  let a = 1;\n```",
+                "```js  \nlet a = 1;\n```",
+                &[&["```js"], &["  let a = 1;"], &["```"]],
+            ),
+            // A line drawn in several pieces, such as one with a mention.
+            (
+                "see @file now",
+                "see @file now",
+                &[&["see ", "@file", " now"]],
+            ),
+        ] {
+            assert_eq!(composer_holds(&composer(value, paragraphs), 0), text);
+        }
+        // An empty composer is one empty paragraph.
+        assert!(blank(&composer_holds(&composer("\n", &[&["\n"]]), 0)));
+        // Without paragraphs there is only the value.
+        let plain = crate::desktop_chat::tests::tree("AXTextArea title=\"Prompt\" value=\"one\"");
+        assert_eq!(composer_lines(&plain, 0), None);
+        assert_eq!(composer_holds(&plain, 0), "one");
+    }
+
+    #[test]
+    fn a_waiting_question_card_stops_a_prompt() {
+        use muster_proto::v1::{InteractionQuestion, PendingInteraction};
+        let asked = |id: &str, optional: bool| -> questions::Source {
+            let card = PendingInteraction {
+                kind: "question".into(),
+                optional,
+                questions: vec![InteractionQuestion {
+                    id: id.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            Arc::new(move || {
+                Some(questions::Snapshot {
+                    pending: Some(card.clone()),
+                    ..Default::default()
+                })
+            })
+        };
+        let none: questions::Source = Arc::new(|| None);
+        no_card_waits("Claude", &none).unwrap();
+        no_card_waits("Claude", &asked("q0", true)).unwrap();
+        // The closing question is answered in the composer itself.
+        no_card_waits("Claude", &asked(crate::claude_cards::WRAP_QUESTION, false)).unwrap();
+        assert!(matches!(
+            no_card_waits("Claude", &asked("q0", false)),
+            Err(Error::Conflict(m)) if m.starts_with("Claude is waiting for the answer")
         ));
     }
 

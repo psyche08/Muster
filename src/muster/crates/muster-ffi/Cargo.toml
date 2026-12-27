@@ -25,5 +25,9 @@ env_logger.workspace = true
 muster-proto = { path = "../muster-proto" }
 tempfile = "3"
 
+# The ABI test starts a daemon without the user's TPM key (ADR 0003).
+[target.'cfg(windows)'.dev-dependencies]
+muster-platform = { path = "../muster-platform", features = ["windows-soft-key"] }
+
 [lints]
 workspace = true

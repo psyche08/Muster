@@ -73,6 +73,16 @@ impl Controller for NativeWork {
     async fn stop(&self) {}
 }
 
+/// Whether a Windows host refused the request: it drives a desktop session's
+/// prompts and question cards, no inspection and no approval (ADR 0005).
+fn host_refused(result: &Result<Resp, muster_rpc::Error>) -> bool {
+    matches!(
+        result,
+        Err(muster_rpc::Error::Remote { code: v1::error::Code::Unavailable, message, .. })
+            if message.contains("take prompts and answers to question cards only")
+    )
+}
+
 async fn independent_clients(cancel_first: bool, second_kind: ControllerKind) {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("codex");
@@ -188,11 +198,14 @@ async fn independent_clients(cancel_first: bool, second_kind: ControllerKind) {
             session: sessions[1].into(),
             op_id: "inspect-only".into(),
         }))
-        .await
-        .unwrap();
-    assert!(matches!(inspected, Resp::DebugText(r) if r.text == "read-only"));
-    for expected in ["inspect:refresh", "inspect:diagnostic"] {
-        assert_eq!(observed.recv().await.as_deref(), Some(expected));
+        .await;
+    if cfg!(windows) {
+        assert!(host_refused(&inspected), "{inspected:?}");
+    } else {
+        assert!(matches!(inspected.unwrap(), Resp::DebugText(r) if r.text == "read-only"));
+        for expected in ["inspect:refresh", "inspect:diagnostic"] {
+            assert_eq!(observed.recv().await.as_deref(), Some(expected));
+        }
     }
     assert!(
         observed.try_recv().is_err(),
@@ -233,7 +246,15 @@ async fn independent_clients(cancel_first: bool, second_kind: ControllerKind) {
     };
     assert!(second.call(respond(sessions[0], "wrong")).await.is_err());
     let session = if cancel_first { "" } else { sessions[1] };
-    let result = second.call(respond(session, "decision")).await.unwrap();
+    let result = second.call(respond(session, "decision")).await;
+    if cfg!(windows) {
+        assert!(host_refused(&result), "{result:?}");
+        assert!(observed.try_recv().is_err());
+        assert!(cards[1].lock().unwrap().is_some());
+        daemon.shutdown().await;
+        return;
+    }
+    let result = result.unwrap();
     assert!(
         matches!(result, Resp::OpResult(r) if r.status == v1::op_result::Status::Applied as i32)
     );

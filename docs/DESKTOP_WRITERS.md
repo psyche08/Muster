@@ -19,7 +19,7 @@ builds.
 | Muster's own app-server child | `muster-agent/src/codex_resume.rs`; `musterd/src/agent_bridge.rs` (`closed_app_thread`) |
 | Claude history and worker inspection | `muster-agent/src/claude_peer.rs`, `claude_peer/registry.rs` |
 | AX send (macOS) | `muster-agent/src/native_send.rs`, `native_code_send.rs`; [AGENT_CONTROL_DESIGN.md](AGENT_CONTROL_DESIGN.md) |
-| UI Automation send (Windows) | `muster-platform/src/windows/` (`link_clipboard.rs`, `code` diagnostics) |
+| UI Automation send (Windows) | `muster-agent/src/native_code_send.rs` (the steps, for both apps); `muster-platform/src/windows/code.rs` and `link_clipboard.rs` (Codex), `claude_code.rs` (Claude) |
 | Question cards (Windows) | `muster-agent/src/native_code_answer.rs`; `muster-platform/src/windows/code.rs` (`Cards for Surface`) |
 | Receipts and the unconfirmed latch | `muster-agent/src/receipt.rs`, `unconfirmed.rs`, `control_guard.rs` |
 | Ledger RPCs | `handler.rs` (`AgentSendStatus`, `AgentConfirmDelivered`); `muster-store` ledger |
@@ -41,6 +41,7 @@ locked Mac ([LOCKED_USE.md](LOCKED_USE.md)).
 | Codex on a Mac, app running, Accessibility granted | Accessibility (AX) | Only if AX could not reach the conversation and typed nothing: the Codex app-server writer |
 | Codex on a Mac, app closed or no Accessibility | Codex app-server writer (looked up only while Accessibility is granted) | Muster's own app-server child for a closed Codex app's thread, then AX |
 | Codex on Windows | Codex app-server writer | UI Automation |
+| Claude Desktop on Windows | UI Automation | Nothing else |
 | App plugin (DeepSeek Harness) | The plugin | Nothing else ([DEEPSEEK_HARNESS.md](DEEPSEEK_HARNESS.md)) |
 | A CLI in an Orca terminal | Orca's runtime | AX once, only when the runtime did not answer before anything was dispatched ([ORCA_ADAPTER.md](ORCA_ADAPTER.md)) |
 
@@ -329,10 +330,11 @@ also the answers to its question cards. It does not advertise the
 `agent.app.control.v1` service; it advertises `agent.app.questions.v1`, which
 gives Codex threads `SEND_AND_QUESTIONS` and other desktop app sessions
 `SEND_ONLY`. The daemon refuses other operations, so approvals, stop and the
-queue stay in the Codex app. Native thread creation on Windows is
+queue stay in the app. Native thread creation on Windows is
 unsupported. Each stage of a send is named in the host log; `muster debug
 ax-code` reports what the adapter sees, including the question card
-controls it counts.
+controls it counts, and `muster debug ax-code Claude` the same for the
+Claude window.
 
 A question card is answered in the thread's window as the user would answer
 it. The adapter opens the thread and checks its identity as for a send, then
@@ -342,6 +344,39 @@ same window, process and input generation and the same pending question.
 The composer bounds every card. An answer field that already holds other
 text is left as it is. The answer counts only once Codex's rollout records
 it; otherwise the outcome is unknown and nothing is pressed again.
+
+## Claude on Windows through UI Automation
+
+A prompt to a Claude Code session goes through the composer of the Claude
+desktop app, which must be running. There is no other route: a prompt sent
+through a peer would change the speaker.
+
+1. Claude's own list of conversations
+   (`%APPDATA%\Claude\claude-code-sessions`) maps the session to the app's
+   conversation id. No entry, or more than one, refuses the send.
+2. The page's address must name that conversation. When it does already, the
+   window stays as it is. Otherwise the app's own link opens the session,
+   addressed to the package of the running app only.
+3. The composer must be empty. A draft is never overwritten.
+4. The prompt is written, and must read back exactly, paragraph by
+   paragraph, with one enabled Send beside it. The button is checked once
+   more and pressed once.
+5. The session's own transcript must record the prompt within the receipt
+   budget. While a turn runs, Claude queues the prompt and records that at
+   once.
+
+Every look at the window repeats the proof of step 2. Typing or moving the
+mouse in Claude's window stops the send; doing so in another app does not,
+but the link and the write wait for a moment without either. A
+prompt that was written but not sent is taken back. A file attached in the
+composer without any text is not noticed, and goes out with the prompt.
+
+Claude's window must be drawn to be read. When other windows cover it, or the
+display is off, Muster shows it above them until Claude took the prompt and
+then puts the window order and the keyboard back. If the window still is not
+drawn, such as on another virtual desktop, nothing is written and the message
+says so. If a written prompt could not be taken back, the message says that
+it may still be in the composer: remove it there before you send again.
 
 ## Claude Desktop on macOS
 
