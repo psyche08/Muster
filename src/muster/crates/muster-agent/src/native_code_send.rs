@@ -285,6 +285,22 @@ pub fn blank(value: &str) -> bool {
     value.trim().is_empty()
 }
 
+/// What the user is told about a prompt that was written and not sent:
+/// `error`, or that the prompt could not be taken back.
+pub fn not_sent(to: &Conversation, error: Error, taken_back: Result<(), Error>) -> Error {
+    let Err(left) = taken_back else {
+        return error;
+    };
+    log::warn!(
+        "{} desktop kept a prompt it did not send ({error}): {left}",
+        to.name()
+    );
+    Error::Conflict(crate::display!(
+        agent_errors::DESKTOP_APP_PROMPT_LEFT,
+        app = to.name()
+    ))
+}
+
 pub fn send(
     window: &impl Window,
     to: &Conversation,
@@ -328,13 +344,7 @@ pub fn send(
         Err(error) => {
             // Nothing was submitted: the prompt must neither linger as a
             // draft nor stop the next send as one.
-            if let Err(left) = window.clear(&editor, text) {
-                log::warn!(
-                    "{} desktop kept a prompt it did not send: {left}",
-                    to.name()
-                );
-            }
-            return Err(error);
+            return Err(not_sent(to, error, window.clear(&editor, text)));
         }
     };
     let _ = window.press(&submit);
@@ -858,6 +868,8 @@ mod tests {
         opened: Cell<usize>,
         /// Send became something else once it was found.
         relabelled: bool,
+        /// The prompt cannot be taken back.
+        stuck: bool,
         /// An earlier prompt of the same words is recorded while the
         /// composer is getting ready.
         earlier: bool,
@@ -892,6 +904,7 @@ mod tests {
                 open: false,
                 opened: Cell::new(0),
                 relabelled: false,
+                stuck: false,
                 earlier: false,
             }
         }
@@ -975,6 +988,9 @@ mod tests {
             Ok(())
         }
         fn clear(&self, _: &(), text: &str) -> Result<(), Error> {
+            if self.stuck {
+                return Err(Error::Unavailable("not on screen".into()));
+            }
             let mut draft = self.draft.borrow_mut();
             if *draft == text {
                 draft.clear();
@@ -1120,6 +1136,18 @@ mod tests {
             assert_eq!(f.submits.get(), 0);
             assert!(!pending.is_unconfirmed());
             assert!(f.draft.borrow().is_empty());
+        }
+    }
+    #[test]
+    fn a_prompt_that_stays_behind_is_told() {
+        for mut f in Fixture::both() {
+            f.relabelled = true;
+            f.stuck = true;
+            let pending = WriteGuard::default();
+            let error = f.run(&pending).unwrap_err();
+            assert!(matches!(error, Error::Conflict(_)));
+            assert!(error.to_string().contains("still be in its composer"));
+            assert!(!pending.is_unconfirmed());
         }
     }
     #[tokio::test]

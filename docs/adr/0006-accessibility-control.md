@@ -373,6 +373,12 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   only when `native_send::may_focus` allows, expand a disclosure through
   `desktop_chat::toggle_disclosure`, and refuse an elevated target ("the
   app runs as administrator") (was 0414).
+- A Chromium window that is fully covered, or behind a display that is off,
+  does not update what UI Automation reads. The Claude adapter puts it above
+  the others for the time of a send, without activating it, and then puts
+  the order and the keyboard back
+  ([ADR 0005](0005-desktop-writers.md) §8). The Codex adapter does not yet:
+  its link normally brings the app to the front.
 
 ## Alternatives
 

@@ -331,8 +331,7 @@ through a peer would change the speaker.
    conversation id. No entry, or more than one, refuses the send.
 2. The page's address must name that conversation. When it does already, the
    window stays as it is. Otherwise the app's own link opens the session,
-   addressed to the package of the running app only. This may bring the
-   window to the front, so it waits until nobody types or points on the PC.
+   addressed to the package of the running app only.
 3. The composer must be empty. A draft is never overwritten.
 4. The prompt is written, and must read back exactly, paragraph by
    paragraph, with one enabled Send beside it. The button is checked once
@@ -342,9 +341,17 @@ through a peer would change the speaker.
    once.
 
 Every look at the window repeats the proof of step 2. Typing or moving the
-mouse in Claude's window stops the send; doing so in another app does not. A
+mouse in Claude's window stops the send; doing so in another app does not,
+but the link and the write wait for a moment without either. A
 prompt that was written but not sent is taken back. A file attached in the
 composer without any text is not noticed, and goes out with the prompt.
+
+Claude's window must be drawn to be read. When other windows cover it, or the
+display is off, Muster shows it above them until Claude took the prompt and
+then puts the window order and the keyboard back. If the window still is not
+drawn, such as on another virtual desktop, nothing is written and the message
+says so. If a written prompt could not be taken back, the message says that
+it may still be in the composer: remove it there before you send again.
 
 ## Claude Desktop on macOS
 

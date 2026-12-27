@@ -808,7 +808,7 @@ opened. Record how the composer reads the prompt back.
 On the installed build, run `debug ax-code Claude`. It prints counts and
 flags only:
 - the verified Claude processes and their windows;
-- the snapshot, and whether the window is minimized or in front;
+- the snapshot, and whether the window is drawn, minimized or in front;
 - the kinds of the page addresses, and how many show a session that
   Claude's list of conversations holds;
 - the composer, whether it holds a draft, and the Send buttons beside it.
@@ -816,7 +816,11 @@ flags only:
 Then send the approved test text once from Muster, with Claude behind
 another window, and check:
 - the session's transcript records it once;
-- the window that was in front stays in front;
+- the window that was in front has the keyboard and its place again, also on
+  a PC where `SystemParametersInfo(SPI_GETFOREGROUNDLOCKTIMEOUT)` returns the
+  default of 200000 (another program may have lowered it for the sign-in
+  session, whatever the registry says);
+- the same with the display off, and with Claude minimized;
 - a second send while a turn runs is queued by Claude;
 - a draft in the composer refuses the send and stays as it was.
 

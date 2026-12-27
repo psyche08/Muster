@@ -616,16 +616,29 @@ pub(super) fn write_blank(
     unsafe { value.SetValue(&BSTR::from(text)) }.map_err(refused(app, Stage::Automation))
 }
 /// Empty a composer that still holds what Muster wrote; one that holds
-/// anything else is left alone. Spaces and line ends do not count: an
+/// anything else is left alone, and that is an error: the prompt may be in it. `seen` runs before each look at it and
+/// `empty` around the write. Spaces and line ends do not count: an
 /// editor may give them back differently.
-pub(super) fn take_back(app: &str, editor: &Element, text: &str) -> Result<(), Error> {
+pub(super) fn take_back(
+    app: &str,
+    editor: &Element,
+    text: &str,
+    seen: impl Fn() -> Result<(), Error>,
+    empty: impl FnOnce(&dyn Fn() -> Result<(), Error>) -> Result<(), Error>,
+) -> Result<(), Error> {
     let refused = refused(app, Stage::Automation);
     let value = value_of(editor).map_err(&refused)?;
     let read = || {
+        seen()?;
         unsafe { value.CurrentValue() }
             .map(|held| held.to_string())
             .map_err(&refused)
     };
+    let holds = |held: &str| held.split_whitespace().eq(text.split_whitespace());
+    // Typed text may have joined it.
+    let bare = |text: &str| text.split_whitespace().collect::<String>();
+    let left = |held: &str| bare(held).contains(&bare(text));
+    let kept = || Error::Conflict(format!("{app} kept the prompt in its composer").into());
     // Chromium carries a write out after the call returned: a composer that
     // reads empty may be about to show the prompt.
     let deadline = Instant::now() + CLEARED;
@@ -634,23 +647,30 @@ pub(super) fn take_back(app: &str, editor: &Element, text: &str) -> Result<(), E
         thread::sleep(Duration::from_millis(50));
         held = read()?;
     }
-    if !held.split_whitespace().eq(text.split_whitespace()) {
+    if native_code_send::blank(&held) {
         return Ok(());
     }
-    // `BSTR::new()` and `BSTR::from("")` are null pointers, which
-    // Chromium's SetValue refuses; an allocated empty string is not
-    // (ADR 0005).
-    let empty = unsafe { SysAllocString(w!("")) };
-    unsafe { value.SetValue(&empty) }.map_err(&refused)?;
+    if !holds(&held) {
+        return Err(kept());
+    }
+    empty(&|| {
+        // `empty` may have waited.
+        if !holds(&read()?) {
+            return Ok(());
+        }
+        // `BSTR::new()` and `BSTR::from("")` are null pointers, which
+        // Chromium's SetValue refuses; an allocated empty string is not
+        // (ADR 0005).
+        let nothing = unsafe { SysAllocString(w!("")) };
+        unsafe { value.SetValue(&nothing) }.map_err(&refused)
+    })?;
     let deadline = Instant::now() + CLEARED;
     loop {
-        if native_code_send::blank(&read()?) {
+        if !left(&read()?) {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            return Err(Error::Conflict(
-                format!("{app} kept the prompt in its composer").into(),
-            ));
+            return Err(kept());
         }
         thread::sleep(STEADY);
     }
@@ -770,7 +790,7 @@ impl Window for Surface {
         if !same_app(&self.root, self.identity) {
             return Err(Error::Conflict("Codex changed".into()));
         }
-        take_back(CODEX, editor, text)
+        take_back(CODEX, editor, text, || Ok(()), |empty| empty())
     }
     fn submit_control(&self, editor: &Element, text: &str) -> Result<Self::Submit, Error> {
         let tree = self.tree()?;

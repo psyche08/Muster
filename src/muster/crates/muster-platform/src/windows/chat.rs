@@ -43,6 +43,12 @@ pub(crate) struct Element {
     hwnd: isize,
     node: Option<AgileReference<IUIAutomationElement>>,
 }
+impl Element {
+    /// The top-level window this element was read from.
+    pub(super) fn window(&self) -> isize {
+        self.hwnd
+    }
+}
 impl PartialEq for Element {
     fn eq(&self, other: &Self) -> bool {
         self.pid == other.pid && self.hwnd == other.hwnd && self.node == other.node

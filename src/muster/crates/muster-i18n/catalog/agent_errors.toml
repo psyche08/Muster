@@ -594,10 +594,20 @@ en = "Open the official {app} desktop app in one window ({detail})"
 zh-Hans = "请在一个窗口中打开官方 {app} 桌面应用（{detail}）"
 note = "Sent as unavailable."
 
+[desktop_app_prompt_left]
+en = "{app} did not send the prompt, and it may still be in its composer. Remove it there before you send again"
+zh-Hans = "{app} 没有发送这条消息，但它可能还留在输入框中。请先在那里删除，然后再发送"
+note = "Sent as conflict."
+
 [desktop_app_question_waits]
 en = "{app} is waiting for the answer to a question; answer it in the {app} app on this PC, then send again. Nothing was sent"
 zh-Hans = "{app} 正在等待一个问题的回答；请在这台电脑的 {app} 应用中回答后再发送。未发送任何内容"
 note = "Sent as conflict."
+
+[desktop_app_window_not_drawn]
+en = "The {app} window on this PC is not drawn: the display is off, it is on another desktop, or another window keeps covering it. Show the window, then send again. Nothing was sent"
+zh-Hans = "这台电脑上的 {app} 窗口没有显示画面：显示器已关闭、它在另一个桌面上，或者一直被别的窗口完全挡住。请让该窗口显示出来后再发送。未发送任何内容"
+note = "Sent as unavailable."
 
 [desktop_chat_conversations_have_no_working]
 en = "desktop chat conversations have no working directory"
