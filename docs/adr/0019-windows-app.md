@@ -391,9 +391,11 @@ entry here: what changed, why, and how it was verified.
   problem reports. Clicks were kept out of RichEdit's link ranges because
   links break a selection and cannot tell a drag from a click. Recording
   uses `winmm` and playback the WinRT player, so no package is added.
-  Verified with the five .NET suites at 192 and 96 DPI on synthetic views
-  and by screenshots. No microphone was attached, and the installed app
-  was not run.
+  Verified with the five .NET suites at 192 and 96 DPI on synthetic views,
+  by screenshots, and with the window and the core against the isolated
+  development daemon: gateways saved, refused and cleared, a voice service
+  on loopback tested, the styles and a report opened. No microphone was
+  attached, and the installed app was not run.
 
 - 2026-12-27: §8 stores API keys on Windows, which the gateways and voice
   input need. Verified with `muster-platform` `secret::` tests: sealed
