@@ -4,6 +4,7 @@ use crate::{
     node::{Node, NodeConfig, RelayConfig},
     relay_tls,
     secure_relay::{Carrier, SecureRelay, Strategy},
+    udp::one_datagram_failed,
 };
 use muster_core::{
     LocalPolicy, SharedSigner, SoftSigner,
@@ -18,11 +19,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{
-    net::{TcpListener, UdpSocket},
-    sync::watch,
-    task::JoinSet,
-};
+use tokio::{net::UdpSocket, sync::watch, task::JoinSet};
 
 struct Fixture {
     addr: SocketAddr,
@@ -58,9 +55,12 @@ impl Fixture {
         .await
         .unwrap();
         let target = relay.udp_addr().unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (listener, udp_sock) = muster_relay::bind_both("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
         let addr = listener.local_addr().unwrap();
-        let udp_sock = Arc::new(UdpSocket::bind(addr).await.unwrap());
+        udp_sock.set_nonblocking(true).unwrap();
+        let udp_sock = Arc::new(UdpSocket::from_std(udp_sock).unwrap());
         let (udp, udp_enabled) = watch::channel(true);
         let udp_limit = Arc::new(AtomicUsize::new(65535));
         let (tcp, tcp_enabled) = watch::channel(true);
@@ -95,7 +95,10 @@ impl Fixture {
             let mut readers = JoinSet::new();
             let mut buf = [0u8; 65535];
             loop {
-                let (n, peer) = udp_sock.recv_from(&mut buf).await.unwrap();
+                let (n, peer) = match udp_sock.recv_from(&mut buf).await {
+                    Err(error) if one_datagram_failed(&error) => continue,
+                    received => received.unwrap(),
+                };
                 if !*udp_enabled.borrow() || n > limit.load(Ordering::Relaxed) {
                     continue;
                 }
@@ -111,7 +114,12 @@ impl Fixture {
                     let limit = limit.clone();
                     readers.spawn(async move {
                         let mut bytes = [0u8; 65535];
-                        while let Ok(n) = source.recv(&mut bytes).await {
+                        loop {
+                            let n = match source.recv(&mut bytes).await {
+                                Ok(n) => n,
+                                Err(error) if one_datagram_failed(&error) => continue,
+                                Err(_) => break,
+                            };
                             if *enabled.borrow() && n <= limit.load(Ordering::Relaxed) {
                                 let _ = downstream.send_to(&bytes[..n], peer).await;
                             }

@@ -77,20 +77,32 @@ fn config(dir: &std::path::Path, relay: Option<String>, name: &str) -> DaemonCon
         claude_desktop: None,
         ..Default::default()
     });
-    // A PTY terminal on A, so the terminal RPCs run end to end on Linux.
+    // A PTY terminal on A, so the terminal RPCs run end to end on Linux, and
+    // with PowerShell on Windows.
     config.terminal = if name == "alpha" {
-        Some(muster_terminal::TerminalKind::Pty(
-            muster_terminal::pty::PtyConfig {
-                shell: "/bin/sh".into(),
-                cols: 40,
-                rows: 8,
-                ..Default::default()
-            },
-        ))
+        let mut pty = muster_terminal::pty::PtyConfig {
+            cols: 40,
+            rows: 8,
+            ..Default::default()
+        };
+        if cfg!(unix) {
+            pty.shell = "/bin/sh".into();
+        }
+        Some(muster_terminal::TerminalKind::Pty(pty))
     } else {
         None
     };
     config
+}
+
+/// The services a new Mac or Linux node offers. A new Windows node offers
+/// none until its owner turns them on.
+fn offer_services(daemon: &Daemon) {
+    let fresh = muster_core::LocalPolicy::default();
+    let mut policy = daemon.policy().write().unwrap();
+    policy.open_ports = fresh.open_ports;
+    policy.offer_agent = fresh.offer_agent;
+    policy.offer_terminal = fresh.offer_terminal;
 }
 
 async fn client(daemon: &Daemon) -> Client {
@@ -267,6 +279,7 @@ async fn create_invite_join_approve_call_and_remove() {
     )
     .await
     .unwrap();
+    offer_services(&a);
     // B starts without a relay: the invite tells it which one to use.
     let b = Daemon::start_with(
         config(dir_b.path(), None, "bravo"),
