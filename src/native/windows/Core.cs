@@ -61,6 +61,8 @@ internal sealed class Core : IDisposable
     nint handle;
     readonly bool attachOnly;
     readonly string? fixtureSocket;
+    readonly Action<ulong, Effect> effect;
+    readonly DesktopDiagnostics diagnostics = new(Path.Combine(StateDirectory, "Diagnostics"));
     // The language Rust text uses: the one this desktop's catalog resolved (ADR 0018).
     string locale = L.T("core_locale");
     bool localeSet;
@@ -69,9 +71,17 @@ internal sealed class Core : IDisposable
     {
         this.attachOnly = attachOnly || fixtureSocket != null;
         this.fixtureSocket = fixtureSocket;
+        this.effect = effect;
         if (fixtureSocket == null) platform.Presence = Presence.CopyCandidate;
         platform.View = (_, p, n) => view(ViewModel.Parser.ParseFrom(Copy(p, n)));
-        platform.Effect = (_, id, p, n) => effect(id, Effect.Parser.ParseFrom(Copy(p, n)));
+        platform.Effect = (_, id, p, n) => Received(id, Effect.Parser.ParseFrom(Copy(p, n)));
+    }
+    /// Takes an effect on Rust's thread. A diagnostic record goes straight to the local log: it expects no
+    /// answer (id 0) and must not wait for the window.
+    internal void Received(ulong id, Effect request)
+    {
+        if (request.SendDiagnostic is {} record) diagnostics.Append(record.Json.Span);
+        else effect(id, request);
     }
     static byte[] Copy(nint pointer, nuint length)
     {
@@ -199,5 +209,6 @@ internal sealed class Core : IDisposable
             handle = 0;
         }
         GC.KeepAlive(platform);
+        _ = diagnostics.Close();
     }
 }
