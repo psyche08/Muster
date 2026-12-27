@@ -75,22 +75,18 @@ internal sealed partial class TranscriptSteps
         }
     }
 
-    // What nobody has translated yet, wherever it is. Rust looks at the newest messages by itself.
-    static IEnumerable<string> Untranslated(IEnumerable<ChatBlock> blocks) => blocks.SelectMany(b =>
-        b.TranslationPending && b.Message != null ? Untranslated(b.Children).Prepend(b.Message.Id) : Untranslated(b.Children));
-
     readonly HashSet<string> asked = new();
 
-    /// <summary>Asks for the messages on screen that wait for a translation: each once, until Rust says otherwise.</summary>
+    /// <summary>Asks for the messages on screen that wait for a translation; Rust looks at the newest by itself.
+    /// Each once, until it no longer waits or leaves the view: Rust may have dropped the request since.</summary>
     public IReadOnlyList<Intent> TranslationsToAsk(IEnumerable<string> inView)
     {
-        var waiting = VisibleBlocks().Where(e => e.Expanded && e.Block is { TranslationPending: true, Message.Id.Length: > 0 }
-            && !asked.Contains(e.Block.Message.Id)).Select(e => e.Block).ToArray();
-        if (waiting.Length == 0) return [];
-        var shown = inView.ToHashSet();
-        var ask = waiting.Where(b => shown.Contains(b.Id)).Select(b => b.Message.Id).ToArray();
-        asked.UnionWith(ask);
-        return [.. ask.Select(id => Translation(ReplyAction.Visible, id))];
+        var waiting = VisibleBlocks().Where(e => e.Expanded && e.Block is { TranslationPending: true, Message.Id.Length: > 0 })
+            .Select(e => e.Block).ToArray();
+        var shown = waiting.Length == 0 ? [] : inView.ToHashSet();
+        var ids = waiting.Where(b => shown.Contains(b.Id)).Select(b => b.Message.Id).Distinct().ToArray();
+        asked.IntersectWith(ids);
+        return [.. ids.Where(asked.Add).Select(id => Translation(ReplyAction.Visible, id))];
     }
 
     Intent Translation(ReplyAction action, string message) => new() { TranslationAction = new() { Action = action,

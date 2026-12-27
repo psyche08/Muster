@@ -854,7 +854,7 @@ internal static class TranscriptStepsTests
             Check(Names(kept.Items).SequenceEqual(["Translate to Chinese"]), "terms are Rust's own offer: " + string.Join("|", Names(kept.Items)));
         first.CanEditTerms = true;
         using var single = Menu();
-        Check(steps.HasReplyActions && Names(single.Items).SequenceEqual(["Translate to Chinese", "Adjust term"]), "one reply: " + string.Join("|", Names(single.Items)));
+        Check(steps.HasReplyActions && Names(single.Items).SequenceEqual(["Translate", "Adjust term"]), "one reply: " + string.Join("|", Names(single.Items)));
         single.Items[0].PerformClick();
         Check(sent.Single().Equals(new TranslationAction { Action = TranslationAction.Types.Action.Retry, Device = "host", Session = "replies",
             MessageId = "m-first" }), "translate again");
@@ -869,7 +869,7 @@ internal static class TranscriptStepsTests
         Check(Names(both.Items).SequenceEqual(["1. Nested reply", "2. First && reply, longer"]), "newest first: " + string.Join("|", Names(both.Items)));
         var older = ((ToolStripMenuItem)both.Items[1]).DropDownItems;
         var newer = ((ToolStripMenuItem)both.Items[0]).DropDownItems;
-        Check(Names(newer).SequenceEqual(["Read aloud"]) && Names(older).SequenceEqual(["Read aloud", "Translate to Chinese", "Adjust term"]), "what each reply offers");
+        Check(Names(newer).SequenceEqual(["Read aloud"]) && Names(older).SequenceEqual(["Read aloud", "Translate", "Adjust term"]), "what each reply offers");
         newer[0].PerformClick();
         Check(sent.Count == 2 && sent[1].Equals(new TranslationAction { Action = TranslationAction.Types.Action.Speak, Device = "host", Session = "replies",
             MessageId = "m-nested" }), "read aloud");

@@ -786,12 +786,6 @@
   <data name="git_log" xml:space="preserve">
     <value>Git 日志</value>
   </data>
-  <data name="glossary_chinese" xml:space="preserve">
-    <value>指定中文译法</value>
-  </data>
-  <data name="glossary_english" xml:space="preserve">
-    <value>指定英文译法</value>
-  </data>
   <data name="glossary_hint" xml:space="preserve">
     <value>在原文中划选词组，加入网关术语表</value>
   </data>
@@ -800,6 +794,9 @@
   </data>
   <data name="glossary_source" xml:space="preserve">
     <value>原词</value>
+  </data>
+  <data name="glossary_target" xml:space="preserve">
+    <value>首选译文</value>
   </data>
   <data name="image_size" xml:space="preserve">
     <value>{0} × {1} 像素</value>
@@ -889,7 +886,7 @@
     <value>默认</value>
   </data>
   <data name="llm_edit" xml:space="preserve">
-    <value>编辑 LLM API 设置</value>
+    <value>编辑网关设置</value>
   </data>
   <data name="llm_gateway_add" xml:space="preserve">
     <value>添加网关</value>
@@ -916,7 +913,7 @@
     <value>术语数量：{0}</value>
   </data>
   <data name="llm_glossary_hint" xml:space="preserve">
-    <value>每行填写一条：中文 = 英文</value>
+    <value>每行填写一条：中文 = 英文。两个翻译方向通用。</value>
   </data>
   <data name="llm_key_keep" xml:space="preserve">
     <value>留空保留原密钥</value>
@@ -958,7 +955,13 @@
     <value>服务与模型</value>
   </data>
   <data name="llm_services_note" xml:space="preserve">
-    <value>为每项服务选择网关和模型。移除网关前，请先将使用它的服务切回默认设置。翻译网关会收到中文草稿、Codex 和 Claude 的近期回复、近期翻译记录和术语表。中文草稿译为英文，回复译为中文。ASR 会发送录音，TTS 会发送选定文本。</value>
+    <value>为每项服务选择网关和模型。移除网关前，请先将使用它的服务切回默认设置。翻译网关会收到 Codex、Claude 和 DeepSeek 对话的草稿、回复和推理，以及近期翻译记录和术语表。ASR 会发送录音，TTS 会发送选定文本。使用 DeepSeek 语音时，网关地址须为 https://api.deepseek.com，ASR 和 TTS 的模型请留空，音色 ID 可选 stella 或 tide。在 Windows 上，朗读需要选择 TTS 网关。</value>
+  </data>
+  <data name="llm_title" xml:space="preserve">
+    <value>网关设置</value>
+  </data>
+  <data name="llm_unavailable" xml:space="preserve">
+    <value>此设备没有 API 网关设置。</value>
   </data>
   <data name="llm_voice_id" xml:space="preserve">
     <value>音色 ID</value>
@@ -1245,7 +1248,7 @@
     <value>搜索名称或路径</value>
   </data>
   <data name="new_session_translation_help" xml:space="preserve">
-    <value>中文输入译成英文后发送。回复逐段显示原文和中文译文，代码与命令保持原样。</value>
+    <value>在 Agent 设置中选择草稿和回复的翻译语言。代码和命令保持不变。</value>
   </data>
   <data name="new_session_provider" xml:space="preserve">
     <value>提供方</value>
@@ -2134,20 +2137,68 @@
   <data name="translation_auto" xml:space="preserve">
     <value>自动翻译</value>
   </data>
+  <data name="translation_chinese" xml:space="preserve">
+    <value>中文</value>
+  </data>
+  <data name="translation_draft_target" xml:space="preserve">
+    <value>发送草稿的目标语言</value>
+  </data>
+  <data name="translation_english" xml:space="preserve">
+    <value>英文</value>
+  </data>
+  <data name="translation_exclude" xml:space="preserve">
+    <value>不翻译的语言</value>
+  </data>
+  <data name="translation_exclude_note" xml:space="preserve">
+    <value>不翻译的语言仅适用于回复和推理。已是目标语言的内容将保留原文。</value>
+  </data>
+  <data name="translation_exclude_target" xml:space="preserve">
+    <value>与目标语言相同</value>
+  </data>
+  <data name="translation_gateway_note" xml:space="preserve">
+    <value>使用主机的翻译网关和加密翻译缓存。请在对话中开启自动翻译。</value>
+  </data>
+  <data name="translation_japanese" xml:space="preserve">
+    <value>日语</value>
+  </data>
+  <data name="translation_korean" xml:space="preserve">
+    <value>韩语</value>
+  </data>
   <data name="translation_read_aloud" xml:space="preserve">
     <value>朗读</value>
+  </data>
+  <data name="translation_reconnect" xml:space="preserve">
+    <value>重新连接翻译服务</value>
   </data>
   <data name="translation_reply_menu" xml:space="preserve">
     <value>回复操作</value>
   </data>
+  <data name="translation_reply_target" xml:space="preserve">
+    <value>回复和推理的目标语言</value>
+  </data>
   <data name="translation_retry" xml:space="preserve">
-    <value>翻译为中文</value>
+    <value>翻译</value>
+  </data>
+  <data name="translation_settings" xml:space="preserve">
+    <value>翻译</value>
+  </data>
+  <data name="translation_show" xml:space="preserve">
+    <value>译文显示</value>
+  </data>
+  <data name="translation_show_both" xml:space="preserve">
+    <value>原文与译文对照</value>
+  </data>
+  <data name="translation_show_only" xml:space="preserve">
+    <value>仅显示译文</value>
+  </data>
+  <data name="translation_simplified_chinese" xml:space="preserve">
+    <value>简体中文</value>
   </data>
   <data name="translation_translating" xml:space="preserve">
     <value>正在翻译，完成后发送…</value>
   </data>
   <data name="translation_unavailable" xml:space="preserve">
-    <value>请在被控电脑的“设置 → LLM API”中选择翻译网关和模型。</value>
+    <value>请在主机的“设置 → Agent”中选择翻译网关和模型。</value>
   </data>
   <data name="voice_api_key" xml:space="preserve">
     <value>API 密钥</value>
@@ -2156,13 +2207,19 @@
     <value>API 地址</value>
   </data>
   <data name="voice_asr_override" xml:space="preserve">
-    <value>在“设置 → LLM API”中选择 ASR 网关后，录音将交由该网关识别。连接测试只检查这里的服务。</value>
+    <value>如果对话所在主机在“设置 → Agent”中选择了 ASR 网关，录音将交由该网关识别。连接测试只检查这里的服务。</value>
   </data>
   <data name="voice_delete_key" xml:space="preserve">
     <value>删除 API 密钥</value>
   </data>
   <data name="voice_discarded" xml:space="preserve">
     <value>录音已丢弃，请重试。</value>
+  </data>
+  <data name="voice_enable_microphone" xml:space="preserve">
+    <value>启用麦克风</value>
+  </data>
+  <data name="voice_gateway_note" xml:space="preserve">
+    <value>此对话使用主机的 ASR 网关。可在主机的“设置 → Agent”中管理。</value>
   </data>
   <data name="voice_key_required" xml:space="preserve">
     <value>必填</value>

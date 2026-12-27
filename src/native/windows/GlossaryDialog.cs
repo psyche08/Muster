@@ -8,7 +8,7 @@ namespace Muster.Windows;
 // Shared Rust checks and stores the term, and says what became of it.
 internal sealed class GlossaryDialog : Form
 {
-    readonly TextBox source = Field("GlossarySource", L.T("glossary_source")), target;
+    readonly TextBox source = Field("GlossarySource", L.T("glossary_source")), target = Field("GlossaryTarget", L.T("glossary_target"));
     readonly Button save = new() { Name = "GlossarySave", Text = L.T("glossary_save"), AutoSize = true };
     readonly bool reply;
 
@@ -18,7 +18,6 @@ internal sealed class GlossaryDialog : Form
     public GlossaryDialog(string text, bool reply)
     {
         this.reply = reply;
-        target = Field("GlossaryTarget", reply ? L.T("glossary_chinese") : L.T("glossary_english"));
         Text = L.T("translation_adjust_term");
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = MaximizeBox = false;
@@ -66,7 +65,7 @@ internal sealed class GlossaryDialog : Form
         Update();
     }
 
-    // A reply's term names its message; a draft's gives the English wording.
+    // A reply's term names its message. The field says only which of the two it is for: Rust knows the languages.
     public TranslationAction Term(string device, string session, string message)
     {
         var term = new TranslationAction { Action = TermAction.AddTerm, Device = device, Session = session,

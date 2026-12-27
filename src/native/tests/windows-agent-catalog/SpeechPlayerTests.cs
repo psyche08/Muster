@@ -17,6 +17,22 @@ internal static class SpeechPlayerTests
         return Enumerable.Repeat(frame, 80).SelectMany(b => b).ToArray();
     }
 
+    // Two seconds of silent PCM. A host that streams the answer cannot know the sizes in its header.
+    static byte[] SilentWave(bool sized)
+    {
+        const int bytes = 96_000;
+        var clip = new MemoryStream();
+        using var writer = new BinaryWriter(clip);
+        writer.Write("RIFF"u8);
+        writer.Write(sized ? 36 + bytes : -1);
+        writer.Write("WAVEfmt "u8);
+        foreach (int field in new[] { 16, 1 | 1 << 16, 24_000, 48_000, 2 | 16 << 16 }) writer.Write(field);
+        writer.Write("data"u8);
+        writer.Write(sized ? bytes : -1);
+        writer.Write(new byte[bytes]);
+        return clip.ToArray();
+    }
+
     static void Until(Func<bool> done, string message)
     {
         var clock = Stopwatch.StartNew();
@@ -30,6 +46,9 @@ internal static class SpeechPlayerTests
 
     public static void Run()
     {
+        Check(SpeechPlayer.MediaType(SilentWave(true)) == "audio/wav" && SpeechPlayer.MediaType(SilentWave(false)) == "audio/wav" &&
+              SpeechPlayer.MediaType(Silence()) == "audio/mpeg" && SpeechPlayer.MediaType("RIFF"u8) == "audio/mpeg" &&
+              SpeechPlayer.MediaType("RIFF----AVI LIST"u8) == "audio/mpeg", "the declared type follows the bytes");
         int thread = Environment.CurrentManagedThreadId;
         var answers = new List<bool>();
         void Answer(bool ok)
@@ -59,6 +78,13 @@ internal static class SpeechPlayerTests
             var clock = Stopwatch.StartNew();
             Until(() => clock.ElapsedMilliseconds > 2_600, "");
             Check(answers.Count == 3, "each request is answered once");
+            foreach (bool sized in new[] { true, false })
+            {
+                answers.Clear();
+                player.Play(SilentWave(sized), Answer);
+                Until(() => answers.Count == 1, "a WAV was never answered");
+                Check(answers[0], "a WAV plays, also with unknown sizes in its header");
+            }
         }
         answers.Clear();
         player.Play(Silence(), Answer);

@@ -25,6 +25,7 @@ internal static class TranslationBarTests
         var adjust = Find<Button>("AdjustDraftTerm");
         var hint = Find<Label>("TranslationHint");
         var progress = Find<Label>("TranslationProgress");
+        var reconnect = Find<Button>("TranslationReconnect");
         void Capture(string name)
         {
             if (captures == null) return;
@@ -39,18 +40,27 @@ internal static class TranslationBarTests
         Check(!bar.Visible, "Rust offers no translation here");
         chat.AutoTranslation = new();
         bar.Display(chat);
-        Check(bar.Visible && auto.Visible && !auto.Enabled && hint.Visible && hint.Text.Contains("LLM API") && !adjust.Visible
+        Check(bar.Visible && auto.Visible && !auto.Enabled && hint.Visible && hint.Text.Contains("Settings → Agent") && !adjust.Visible
             && !progress.Visible, "an unavailable switch says where to set it up");
-        Check(hint.Height >= hint.GetPreferredSize(new Size(hint.Width, 0)).Height && hint.Right <= bar.ClientSize.Width
-            && bar.Height >= hint.Bottom, "the hint wraps in a narrow column");
+        void Fits(string when) => Check(hint.Height >= hint.GetPreferredSize(new Size(hint.Width, 0)).Height && hint.Right <= bar.ClientSize.Width
+            && hint.Bottom <= reconnect.Top && reconnect.Right <= bar.ClientSize.Width && bar.Height >= reconnect.Bottom, "the hint wraps in a narrow column " + when);
+        Fits("without an error");
         Capture("translation-unavailable.png");
-        chat.AutoTranslation.Busy = true;
+        chat.AutoTranslation.Error = string.Join(' ', Enumerable.Repeat("Fixture host offline.", 8));
         bar.Display(chat);
-        Check(!auto.Enabled && !hint.Visible, "asking the host is not a refusal");
+        Check(hint.Text == chat.AutoTranslation.Error && reconnect.Visible && reconnect.Text == "Retry translation connection", "a failed lookup is shown as it is");
+        Fits("with a long error");
+        Capture("translation-offline.png");
+        reconnect.PerformClick();
+        Check(intents.Single().TranslationAction is { Action: TermAction.Reconnect, Device: "fixture-w", Session: "fixture-session" }, "another try for this conversation");
+        intents.Clear();
+        chat.AutoTranslation = new() { Busy = true };
+        bar.Display(chat);
+        Check(!auto.Enabled && !hint.Visible && !reconnect.Visible, "asking the host is not a refusal");
         chat.AutoTranslation = new() { Available = true };
         bar.Display(chat);
         int line = bar.Height;
-        Check(auto.Enabled && !auto.Checked && !hint.Visible, "available");
+        Check(auto.Enabled && !auto.Checked && !hint.Visible && !reconnect.Visible, "available");
         auto.Focus();
         typeof(CheckBox).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(auto, [EventArgs.Empty]);
@@ -74,6 +84,6 @@ internal static class TranslationBarTests
         chat.ComposerDisabledReason = "Fixture read only";
         bar.Display(chat);
         Check(bar.Visible && auto.Enabled && !adjust.Visible, "a read-only conversation keeps the switch");
-        Console.WriteLine($"Passed the translation switch, hint, draft term and progress at {form.DeviceDpi} DPI.");
+        Console.WriteLine($"Passed the translation switch, hint, reconnect, draft term and progress at {form.DeviceDpi} DPI.");
     }
 }

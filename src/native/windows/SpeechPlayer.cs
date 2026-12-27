@@ -3,7 +3,7 @@ using Windows.Media.Playback;
 
 namespace Muster.Windows;
 
-// Reads a reply aloud (ADR 0010): plays the MP3 bytes the host made, from memory and one clip at a time. Each
+// Reads a reply aloud (ADR 0010): plays the MP3 or WAV bytes the host made, from memory and one clip at a time. Each
 // request is answered once, on the UI thread, when its sound starts or cannot. Used on the UI thread only.
 internal sealed class SpeechPlayer : IDisposable
 {
@@ -18,12 +18,12 @@ internal sealed class SpeechPlayer : IDisposable
     public SpeechPlayer() => limit.Tick += (_, _) => End(false);
 
     /// Stops the clip that plays and starts this one; `answer` receives whether its sound started.
-    public void Play(byte[] mp3, Action<bool> answer)
+    public void Play(byte[] clip, Action<bool> answer)
     {
         // A clip replaced before it was heard did not fail.
         End(true);
         started = answer;
-        if (disposed || mp3.Length == 0)
+        if (disposed || clip.Length == 0)
         {
             End(false);
             return;
@@ -41,13 +41,17 @@ internal sealed class SpeechPlayer : IDisposable
             };
             player.MediaFailed += (_, _) => Report(() => End(false));
             player.MediaEnded += (_, _) => Report(() => End(true));
-            source = MediaSource.CreateFromStream(new MemoryStream(mp3, writable: false).AsRandomAccessStream(), "audio/mpeg");
+            source = MediaSource.CreateFromStream(new MemoryStream(clip, writable: false).AsRandomAccessStream(), MediaType(clip));
             player.Source = source;
             player.Play();
             limit.Start();
         }
         catch (Exception) { End(false); } // Windows N has no media support without the Media Feature Pack.
     }
+
+    // The bytes arrive without a type. A DeepSeek gateway answers with WAV, the others with MP3.
+    internal static string MediaType(ReadOnlySpan<byte> clip) =>
+        clip.Length >= 12 && clip[..4].SequenceEqual("RIFF"u8) && clip[8..12].SequenceEqual("WAVE"u8) ? "audio/wav" : "audio/mpeg";
 
     void Answer(bool ok)
     {

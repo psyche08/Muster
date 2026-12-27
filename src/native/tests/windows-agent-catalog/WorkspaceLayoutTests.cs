@@ -274,6 +274,7 @@ internal static class WorkspaceLayoutTests
         form.Render(vm);
         if (!confirmation.Checked) throw new Exception("Saved Locked Use preference missing from Settings");
         SettingsPagesTests.Run(form, vm, Capture);
+        TranslationSettingsTests.Page(form, vm, Capture);
         vm.Screen = vm.Workspace = Page.Terminals;
         vm.CanGoBack = false;
         vm.Terminals = new TerminalsView { DeviceId = "sample", CanCreate = true,

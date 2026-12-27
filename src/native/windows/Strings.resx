@@ -786,12 +786,6 @@
   <data name="git_log" xml:space="preserve">
     <value>Git log</value>
   </data>
-  <data name="glossary_chinese" xml:space="preserve">
-    <value>Preferred Chinese</value>
-  </data>
-  <data name="glossary_english" xml:space="preserve">
-    <value>Preferred English</value>
-  </data>
   <data name="glossary_hint" xml:space="preserve">
     <value>Select a phrase to add to the gateway glossary</value>
   </data>
@@ -800,6 +794,9 @@
   </data>
   <data name="glossary_source" xml:space="preserve">
     <value>Source phrase</value>
+  </data>
+  <data name="glossary_target" xml:space="preserve">
+    <value>Preferred translation</value>
   </data>
   <data name="image_size" xml:space="preserve">
     <value>{0} × {1} pixels</value>
@@ -889,7 +886,7 @@
     <value>Default</value>
   </data>
   <data name="llm_edit" xml:space="preserve">
-    <value>Edit LLM API settings</value>
+    <value>Edit gateway settings</value>
   </data>
   <data name="llm_gateway_add" xml:space="preserve">
     <value>Add gateway</value>
@@ -916,7 +913,7 @@
     <value>Glossary terms: {0}</value>
   </data>
   <data name="llm_glossary_hint" xml:space="preserve">
-    <value>One term per line: Chinese = English</value>
+    <value>One term per line: Chinese = English. Terms apply in both directions.</value>
   </data>
   <data name="llm_key_keep" xml:space="preserve">
     <value>Leave blank to keep the current key</value>
@@ -958,7 +955,13 @@
     <value>Service models</value>
   </data>
   <data name="llm_services_note" xml:space="preserve">
-    <value>Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. ASR sends recordings and TTS sends the chosen text.</value>
+    <value>Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends the drafts, replies and reasoning of Codex, Claude and DeepSeek conversations, with recent translation pairs and glossary terms. ASR sends recordings and TTS sends the chosen text. For DeepSeek speech, use a gateway at https://api.deepseek.com, leave the ASR and TTS models empty and use stella or tide for Voice ID. On Windows, Read aloud needs a TTS gateway.</value>
+  </data>
+  <data name="llm_title" xml:space="preserve">
+    <value>Gateway settings</value>
+  </data>
+  <data name="llm_unavailable" xml:space="preserve">
+    <value>This device has no API gateway settings.</value>
   </data>
   <data name="llm_voice_id" xml:space="preserve">
     <value>Voice ID</value>
@@ -1245,7 +1248,7 @@
     <value>Search names or paths</value>
   </data>
   <data name="new_session_translation_help" xml:space="preserve">
-    <value>Send Chinese drafts in English. Show each reply paragraph with Chinese underneath. Code and commands stay unchanged.</value>
+    <value>Choose draft and reply languages in Agent settings. Code and commands stay unchanged.</value>
   </data>
   <data name="new_session_provider" xml:space="preserve">
     <value>Provider</value>
@@ -2134,20 +2137,68 @@
   <data name="translation_auto" xml:space="preserve">
     <value>Auto-translate</value>
   </data>
+  <data name="translation_chinese" xml:space="preserve">
+    <value>Chinese</value>
+  </data>
+  <data name="translation_draft_target" xml:space="preserve">
+    <value>Draft target</value>
+  </data>
+  <data name="translation_english" xml:space="preserve">
+    <value>English</value>
+  </data>
+  <data name="translation_exclude" xml:space="preserve">
+    <value>Never translate</value>
+  </data>
+  <data name="translation_exclude_note" xml:space="preserve">
+    <value>The exclusion applies only to replies and reasoning. Text already in the target language stays unchanged.</value>
+  </data>
+  <data name="translation_exclude_target" xml:space="preserve">
+    <value>Same as target</value>
+  </data>
+  <data name="translation_gateway_note" xml:space="preserve">
+    <value>Uses the host’s translation gateway and encrypted translation cache. Turn on Auto-translate in the conversation.</value>
+  </data>
+  <data name="translation_japanese" xml:space="preserve">
+    <value>Japanese</value>
+  </data>
+  <data name="translation_korean" xml:space="preserve">
+    <value>Korean</value>
+  </data>
   <data name="translation_read_aloud" xml:space="preserve">
     <value>Read aloud</value>
+  </data>
+  <data name="translation_reconnect" xml:space="preserve">
+    <value>Retry translation connection</value>
   </data>
   <data name="translation_reply_menu" xml:space="preserve">
     <value>Reply actions</value>
   </data>
+  <data name="translation_reply_target" xml:space="preserve">
+    <value>Reply and reasoning target</value>
+  </data>
   <data name="translation_retry" xml:space="preserve">
-    <value>Translate to Chinese</value>
+    <value>Translate</value>
+  </data>
+  <data name="translation_settings" xml:space="preserve">
+    <value>Translation</value>
+  </data>
+  <data name="translation_show" xml:space="preserve">
+    <value>Show translations</value>
+  </data>
+  <data name="translation_show_both" xml:space="preserve">
+    <value>Original and translation</value>
+  </data>
+  <data name="translation_show_only" xml:space="preserve">
+    <value>Translation only</value>
+  </data>
+  <data name="translation_simplified_chinese" xml:space="preserve">
+    <value>Simplified Chinese</value>
   </data>
   <data name="translation_translating" xml:space="preserve">
     <value>Translating before sending…</value>
   </data>
   <data name="translation_unavailable" xml:space="preserve">
-    <value>Choose the translation gateway and model on the host computer in Settings → LLM API.</value>
+    <value>Choose the translation gateway and model on the host computer in Settings → Agent.</value>
   </data>
   <data name="voice_api_key" xml:space="preserve">
     <value>API key</value>
@@ -2156,13 +2207,19 @@
     <value>API URL</value>
   </data>
   <data name="voice_asr_override" xml:space="preserve">
-    <value>An ASR gateway chosen in Settings → LLM API replaces this service for recordings. Test connection checks this service only.</value>
+    <value>When a conversation’s host has an ASR gateway in Settings → Agent, that gateway replaces this service for its recordings. Test connection checks this service only.</value>
   </data>
   <data name="voice_delete_key" xml:space="preserve">
     <value>Delete API key</value>
   </data>
   <data name="voice_discarded" xml:space="preserve">
     <value>The recording was discarded; try again.</value>
+  </data>
+  <data name="voice_enable_microphone" xml:space="preserve">
+    <value>Enable microphone</value>
+  </data>
+  <data name="voice_gateway_note" xml:space="preserve">
+    <value>This conversation uses the host’s ASR gateway. Manage it in Settings → Agent on the host.</value>
   </data>
   <data name="voice_key_required" xml:space="preserve">
     <value>Required</value>

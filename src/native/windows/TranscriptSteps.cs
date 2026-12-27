@@ -41,7 +41,6 @@ internal sealed partial class TranscriptSteps
         if (chat?.Timeline.Any(b => b.Id == opening && b.Details is "unloaded" or "loading") != true) opening = ""; // i18n: step-load state ids
         // Rust took the request. Steps it drops later may be asked for again.
         requested.RemoveWhere(id => chat?.Timeline.Any(b => b.Id == id && b.Details == "unloaded") != true);
-        if (asked.Count > 0) asked.IntersectWith(Untranslated(chat?.Timeline ?? []));
     }
 
     static bool HasSteps(ChatBlock b) =>
