@@ -291,6 +291,8 @@ pub(super) fn remote_use(r: &LlmRequest) -> bool {
             Ok(Action::Services
                 | Action::TranslateDraft
                 | Action::TranslateToChinese
+                | Action::TranslateToEnglish
+                | Action::TranslateDraftToChinese
                 | Action::Transcribe
                 | Action::Speak)
         )
@@ -441,9 +443,11 @@ async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
     }
     let action = r.action();
     let (root, key) = settings.route(match action {
-        Action::Translate | Action::TranslateDraft | Action::TranslateToChinese => {
-            &c.translation_gateway
-        }
+        Action::Translate
+        | Action::TranslateDraft
+        | Action::TranslateToChinese
+        | Action::TranslateDraftToChinese
+        | Action::TranslateToEnglish => &c.translation_gateway,
         Action::Speak => &c.tts_gateway,
         Action::Transcribe => &c.asr_gateway,
         _ => return Err(invalid()),
@@ -464,7 +468,11 @@ async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
         reply.audio = post(root, key, path, body, MAX_AUDIO).await?;
     } else if matches!(
         action,
-        Action::Translate | Action::TranslateDraft | Action::TranslateToChinese
+        Action::Translate
+            | Action::TranslateDraft
+            | Action::TranslateToChinese
+            | Action::TranslateDraftToChinese
+            | Action::TranslateToEnglish
     ) {
         reply.text = translation::translate(c, &r, root, key).await?;
     } else {
@@ -796,6 +804,64 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn chinese_drafts_require_review_and_english_replies_remain_display_only() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let s = fixture(&format!("http://{}", listener.local_addr().unwrap()));
+        let server = tokio::spawn(async move {
+            for (language, review, content) in [
+                (
+                    "Simplified Chinese",
+                    false,
+                    json!({"segments":[{"id":1,"text":"检查输出。"}]}),
+                ),
+                (
+                    "Simplified Chinese",
+                    true,
+                    json!({"issue":"","faithful":true}),
+                ),
+                (
+                    "English",
+                    false,
+                    json!({"segments":[{"id":1,"text":"Check the output."}]}),
+                ),
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let raw = read_http(&mut socket).await;
+                let body: serde_json::Value =
+                    serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
+                let messages = &body["messages"];
+                assert!(messages[0]["content"].as_str().unwrap().contains(language));
+                let data: serde_json::Value =
+                    serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
+                assert_eq!(data.get("candidate").is_some(), review);
+                let reply=json!({"choices":[{"message":{"content":content.to_string()},"finish_reason":"stop"}]}).to_string();
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}",reply.len()).as_bytes()).await.unwrap();
+            }
+        });
+        for (action, source, expected) in [
+            (
+                Action::TranslateDraftToChinese,
+                "Check the output.",
+                "检查输出。",
+            ),
+            (
+                Action::TranslateToEnglish,
+                "检查输出。",
+                "Check the output.",
+            ),
+        ] {
+            let request = LlmRequest {
+                action: action as i32,
+                text: source.into(),
+                revision: s.config.revision.clone(),
+                ..Default::default()
+            };
+            assert_eq!(run(&s, request).await.unwrap().text, expected);
+        }
+        server.await.unwrap();
     }
 
     #[tokio::test]

@@ -11377,6 +11377,10 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
 
     /// host capabilities only, never a configuration read
     case services // = 8
+
+    /// Explicit direction and review requirements. Older hosts must refuse.
+    case translateToEnglish // = 9
+    case translateDraftToChinese // = 10
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -11394,6 +11398,8 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       case 6: self = .translateDraft
       case 7: self = .translateToChinese
       case 8: self = .services
+      case 9: self = .translateToEnglish
+      case 10: self = .translateDraftToChinese
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -11409,6 +11415,8 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       case .translateDraft: return 6
       case .translateToChinese: return 7
       case .services: return 8
+      case .translateToEnglish: return 9
+      case .translateDraftToChinese: return 10
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -11424,6 +11432,8 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       .translateDraft,
       .translateToChinese,
       .services,
+      .translateToEnglish,
+      .translateDraftToChinese,
     ]
 
   }
@@ -28685,7 +28695,7 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
 }
 
 nonisolated extension Muster_V1_LlmRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}CLEAR\0\u{1}TRANSLATE\0\u{1}SPEAK\0\u{1}TRANSCRIBE\0\u{1}TRANSLATE_DRAFT\0\u{1}TRANSLATE_TO_CHINESE\0\u{1}SERVICES\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}CLEAR\0\u{1}TRANSLATE\0\u{1}SPEAK\0\u{1}TRANSCRIBE\0\u{1}TRANSLATE_DRAFT\0\u{1}TRANSLATE_TO_CHINESE\0\u{1}SERVICES\0\u{1}TRANSLATE_TO_ENGLISH\0\u{1}TRANSLATE_DRAFT_TO_CHINESE\0")
 }
 
 nonisolated extension Muster_V1_LlmServices: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

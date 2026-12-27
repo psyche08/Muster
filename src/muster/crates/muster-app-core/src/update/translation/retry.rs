@@ -11,6 +11,7 @@ const BUDGET: Duration = Duration::from_secs(600);
 /// A growing reply may finish its first snapshot, but needs no stale retries.
 #[derive(Default)]
 pub(super) struct Control {
+    pub preferences: app::TranslationPreferences,
     pub owner: CancellationToken,
     pub stale: CancellationToken,
 }
@@ -62,23 +63,43 @@ where
     Fut: Future<Output = ResultReply>,
 {
     let deadline = Instant::now() + BUDGET;
-    let draft = match request.action() {
-        Action::TranslateDraft => true,
-        Action::TranslateToChinese => false,
-        _ => return Err(unexpected()),
-    };
+    let prefs = control.preferences;
+    let rule = Rule::for_action(request.action(), prefs).ok_or_else(unexpected)?;
     let original = std::mem::take(&mut request.text);
     use sha2::Digest;
     request.source_digest = sha2::Sha256::digest(original.as_bytes()).to_vec();
-    request.text = prose::masked(&original, draft);
+    request.text = prose::masked(&original, rule);
     if request.text.is_empty() {
         return Err(unexpected());
     }
-    for pair in &mut request.context {
-        pair.source = prose::masked(&pair.source, !pair.english.is_empty());
-        pair.english = prose::masked(&pair.english, false);
-        pair.chinese = prose::masked(&pair.chinese, true);
-    }
+    // Local pair fields distinguish drafts from replies for the timeline.
+    // Gateway history names the actual language. Never include a skipped
+    // sentence from a mixed reply through a later request's history.
+    request.context.retain_mut(|pair| {
+        let draft = !pair.english.is_empty();
+        let direction = if draft {
+            Rule::draft(prefs)
+        } else {
+            Rule::reply(prefs)
+        };
+        let Some(source) = prose::history_source(&pair.source, direction) else {
+            return false;
+        };
+        pair.source = source;
+        let target = if draft { &pair.english } else { &pair.chinese };
+        let translated = prose::reference(target, direction);
+        if translated.is_empty() {
+            return false;
+        }
+        pair.english.clear();
+        pair.chinese.clear();
+        if direction.english {
+            pair.english = translated;
+        } else {
+            pair.chinese = translated;
+        }
+        true
+    });
     let mut delay = Duration::from_secs(2);
     let mut retrying = false;
     let work = async {
@@ -90,9 +111,9 @@ where
             };
             match result {
                 Ok(mut reply) => {
-                    if let Some(text) = prose::restore(&original, &reply.text, draft)
+                    if let Some(text) = prose::restore(&original, &reply.text, rule)
                         && !text.trim().is_empty()
-                        && (!draft || text.trim() != original.trim())
+                        && (!rule.draft || text.trim() != original.trim())
                     {
                         reply.text = text;
                         return Ok(reply);
@@ -139,6 +160,63 @@ mod tests {
             text: text.into(),
             ..Default::default()
         })
+    }
+
+    #[tokio::test]
+    async fn incoming_exclusion_stays_out_of_history_and_does_not_filter_drafts() {
+        let prefs = app::TranslationPreferences {
+            excluded_language: app::translation_preferences::ExcludedLanguage::Japanese as i32,
+            reply_to_english: true,
+            draft_to_chinese: true,
+            ..Default::default()
+        };
+        let control = || Control {
+            preferences: prefs,
+            ..Default::default()
+        };
+        let request = LlmRequest {
+            action: Action::TranslateToEnglish as i32,
+            text: "設定を確認。请检查 `git status`。\nAlready done.".into(),
+            ..Default::default()
+        };
+        let answer = run(control(), request.clone(), |r| {
+            assert_eq!(r.text, "请检查 MUSTER_LITERAL_0。");
+            ready(reply("Check MUSTER_LITERAL_0."))
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            answer.text,
+            "設定を確認。Check `git status`.\nAlready done."
+        );
+        let draft = LlmRequest {
+            action: Action::TranslateDraftToChinese as i32,
+            text: "Check the output.\n保留原文。\n確認してください。".into(),
+            context: vec![
+                TranslationPair {
+                    source: request.text,
+                    chinese: answer.text,
+                    ..Default::default()
+                },
+                TranslationPair {
+                    source: "发现错误。".into(),
+                    chinese: "Found a problem.".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let checked = run(control(), draft, |r| {
+            assert_eq!(r.text, "Check the output.\n確認してください。");
+            assert_eq!(r.context.len(), 1);
+            assert_eq!(r.context[0].source, "发现错误。");
+            assert_eq!(r.context[0].english, "Found a problem.");
+            assert!(r.context[0].chinese.is_empty());
+            ready(reply("检查输出。\n请确认。"))
+        })
+        .await
+        .unwrap();
+        assert_eq!(checked.text, "检查输出。\n保留原文。\n请确认。");
     }
 
     #[tokio::test(start_paused = true)]

@@ -51857,6 +51857,8 @@ export const muster = $root.muster = (() => {
              * @property {number} TRANSLATE_DRAFT=6 TRANSLATE_DRAFT value
              * @property {number} TRANSLATE_TO_CHINESE=7 TRANSLATE_TO_CHINESE value
              * @property {number} SERVICES=8 SERVICES value
+             * @property {number} TRANSLATE_TO_ENGLISH=9 TRANSLATE_TO_ENGLISH value
+             * @property {number} TRANSLATE_DRAFT_TO_CHINESE=10 TRANSLATE_DRAFT_TO_CHINESE value
              */
             LlmRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -51869,6 +51871,8 @@ export const muster = $root.muster = (() => {
                 values[valuesById[6] = "TRANSLATE_DRAFT"] = 6;
                 values[valuesById[7] = "TRANSLATE_TO_CHINESE"] = 7;
                 values[valuesById[8] = "SERVICES"] = 8;
+                values[valuesById[9] = "TRANSLATE_TO_ENGLISH"] = 9;
+                values[valuesById[10] = "TRANSLATE_DRAFT_TO_CHINESE"] = 10;
                 return values;
             })();
 
@@ -60416,6 +60420,9 @@ export const muster = $root.muster = (() => {
              * @interface ITranslationPreferences
              * @property {boolean|null} [onDevice] TranslationPreferences onDevice
              * @property {boolean|null} [translationOnly] TranslationPreferences translationOnly
+             * @property {muster.app.TranslationPreferences.ExcludedLanguage|null} [excludedLanguage] TranslationPreferences excludedLanguage
+             * @property {boolean|null} [replyToEnglish] TranslationPreferences replyToEnglish
+             * @property {boolean|null} [draftToChinese] TranslationPreferences draftToChinese
              */
 
             /**
@@ -60450,6 +60457,30 @@ export const muster = $root.muster = (() => {
             TranslationPreferences.prototype.translationOnly = false;
 
             /**
+             * TranslationPreferences excludedLanguage.
+             * @member {muster.app.TranslationPreferences.ExcludedLanguage} excludedLanguage
+             * @memberof muster.app.TranslationPreferences
+             * @instance
+             */
+            TranslationPreferences.prototype.excludedLanguage = 0;
+
+            /**
+             * TranslationPreferences replyToEnglish.
+             * @member {boolean} replyToEnglish
+             * @memberof muster.app.TranslationPreferences
+             * @instance
+             */
+            TranslationPreferences.prototype.replyToEnglish = false;
+
+            /**
+             * TranslationPreferences draftToChinese.
+             * @member {boolean} draftToChinese
+             * @memberof muster.app.TranslationPreferences
+             * @instance
+             */
+            TranslationPreferences.prototype.draftToChinese = false;
+
+            /**
              * Creates a new TranslationPreferences instance using the specified properties.
              * @function create
              * @memberof muster.app.TranslationPreferences
@@ -60481,6 +60512,12 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 0 =*/8).bool(message.onDevice);
                 if (message.translationOnly != null && Object.hasOwnProperty.call(message, "translationOnly"))
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.translationOnly);
+                if (message.excludedLanguage != null && Object.hasOwnProperty.call(message, "excludedLanguage"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.excludedLanguage);
+                if (message.replyToEnglish != null && Object.hasOwnProperty.call(message, "replyToEnglish"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.replyToEnglish);
+                if (message.draftToChinese != null && Object.hasOwnProperty.call(message, "draftToChinese"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.draftToChinese);
                 return writer;
             };
 
@@ -60526,6 +60563,18 @@ export const muster = $root.muster = (() => {
                             message.translationOnly = reader.bool();
                             break;
                         }
+                    case 3: {
+                            message.excludedLanguage = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message.replyToEnglish = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.draftToChinese = reader.bool();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -60553,6 +60602,26 @@ export const muster = $root.muster = (() => {
                 }
                 return typeUrlPrefix + "/muster.app.TranslationPreferences";
             };
+
+            /**
+             * ExcludedLanguage enum.
+             * @name muster.app.TranslationPreferences.ExcludedLanguage
+             * @enum {number}
+             * @property {number} SAME_AS_TARGET=0 SAME_AS_TARGET value
+             * @property {number} CHINESE=1 CHINESE value
+             * @property {number} ENGLISH=2 ENGLISH value
+             * @property {number} JAPANESE=3 JAPANESE value
+             * @property {number} KOREAN=4 KOREAN value
+             */
+            TranslationPreferences.ExcludedLanguage = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "SAME_AS_TARGET"] = 0;
+                values[valuesById[1] = "CHINESE"] = 1;
+                values[valuesById[2] = "ENGLISH"] = 2;
+                values[valuesById[3] = "JAPANESE"] = 3;
+                values[valuesById[4] = "KOREAN"] = 4;
+                return values;
+            })();
 
             return TranslationPreferences;
         })();

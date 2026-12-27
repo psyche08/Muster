@@ -190,12 +190,24 @@ pub(super) async fn translate(
     root: &str,
     key: &str,
 ) -> Result<String, Error> {
-    let draft = r.action() == Action::TranslateDraft;
-    let chinese = r.action() == Action::TranslateToChinese;
+    let draft = matches!(
+        r.action(),
+        Action::TranslateDraft | Action::TranslateDraftToChinese
+    );
+    let chinese = matches!(
+        r.action(),
+        Action::TranslateToChinese | Action::TranslateDraftToChinese
+    );
     let input = request(c, r)?;
     let model = &c.translation_model;
     for attempt in 0..=u8::from(draft) {
-        let mut prompt = if chinese { TRANSLATE_REPLY } else { TRANSLATE }.to_owned();
+        let mut prompt = match r.action() {
+            Action::TranslateDraftToChinese => {
+                TRANSLATE_REPLY.replace("assistant's prose", "user’s request")
+            }
+            Action::TranslateToChinese => TRANSLATE_REPLY.to_owned(),
+            _ => TRANSLATE.to_owned(),
+        };
         if attempt != 0 {
             prompt.push_str(" The last attempt failed validation. Translate each source segment again in full. Preserve the speaker's intent and return the exact JSON schema.");
         }
@@ -215,7 +227,12 @@ pub(super) async fn translate(
         // A separate call sees neither the translator's instructions nor its
         // conversational history. No unchecked candidate enters a send or history.
         let pair = json!({"source":r.text,"candidate":candidate,"glossary":c.glossary});
-        let verdict = completion(root, key, model, REVIEW, &pair).await?;
+        let review = if chinese {
+            REVIEW.replace("English", "Simplified Chinese")
+        } else {
+            REVIEW.to_owned()
+        };
+        let verdict = completion(root, key, model, &review, &pair).await?;
         if matches!(
             serde_json::from_str::<Verdict>(&verdict),
             Ok(Verdict { faithful: true, issue }) if issue.trim().is_empty()

@@ -2945,7 +2945,60 @@ public nonisolated struct Muster_App_TranslationPreferences: Sendable {
 
   public var translationOnly: Bool = false
 
+  public var excludedLanguage: Muster_App_TranslationPreferences.ExcludedLanguage = .sameAsTarget
+
+  public var replyToEnglish: Bool = false
+
+  public var draftToChinese: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// Zero values preserve existing viewers and their saved preferences.
+  public nonisolated enum ExcludedLanguage: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case sameAsTarget // = 0
+    case chinese // = 1
+    case english // = 2
+    case japanese // = 3
+    case korean // = 4
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .sameAsTarget
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .sameAsTarget
+      case 1: self = .chinese
+      case 2: self = .english
+      case 3: self = .japanese
+      case 4: self = .korean
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .sameAsTarget: return 0
+      case .chinese: return 1
+      case .english: return 2
+      case .japanese: return 3
+      case .korean: return 4
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_TranslationPreferences.ExcludedLanguage] = [
+      .sameAsTarget,
+      .chinese,
+      .english,
+      .japanese,
+      .korean,
+    ]
+
+  }
 
   public init() {}
 }
@@ -13486,7 +13539,7 @@ nonisolated extension Muster_App_AutoTranslation: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Muster_App_TranslationPreferences: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TranslationPreferences"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}on_device\0\u{3}translation_only\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}on_device\0\u{3}translation_only\0\u{3}excluded_language\0\u{3}reply_to_english\0\u{3}draft_to_chinese\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13496,6 +13549,9 @@ nonisolated extension Muster_App_TranslationPreferences: SwiftProtobuf.Message, 
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBoolField(value: &self.onDevice) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.translationOnly) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.excludedLanguage) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.replyToEnglish) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.draftToChinese) }()
       default: break
       }
     }
@@ -13508,15 +13564,31 @@ nonisolated extension Muster_App_TranslationPreferences: SwiftProtobuf.Message, 
     if self.translationOnly != false {
       try visitor.visitSingularBoolField(value: self.translationOnly, fieldNumber: 2)
     }
+    if self.excludedLanguage != .sameAsTarget {
+      try visitor.visitSingularEnumField(value: self.excludedLanguage, fieldNumber: 3)
+    }
+    if self.replyToEnglish != false {
+      try visitor.visitSingularBoolField(value: self.replyToEnglish, fieldNumber: 4)
+    }
+    if self.draftToChinese != false {
+      try visitor.visitSingularBoolField(value: self.draftToChinese, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_TranslationPreferences, rhs: Muster_App_TranslationPreferences) -> Bool {
     if lhs.onDevice != rhs.onDevice {return false}
     if lhs.translationOnly != rhs.translationOnly {return false}
+    if lhs.excludedLanguage != rhs.excludedLanguage {return false}
+    if lhs.replyToEnglish != rhs.replyToEnglish {return false}
+    if lhs.draftToChinese != rhs.draftToChinese {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension Muster_App_TranslationPreferences.ExcludedLanguage: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SAME_AS_TARGET\0\u{1}CHINESE\0\u{1}ENGLISH\0\u{1}JAPANESE\0\u{1}KOREAN\0")
 }
 
 nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

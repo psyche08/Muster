@@ -20133,7 +20133,9 @@ export namespace muster {
                 TRANSCRIBE = 5,
                 TRANSLATE_DRAFT = 6,
                 TRANSLATE_TO_CHINESE = 7,
-                SERVICES = 8
+                SERVICES = 8,
+                TRANSLATE_TO_ENGLISH = 9,
+                TRANSLATE_DRAFT_TO_CHINESE = 10
             }
         }
 
@@ -23473,6 +23475,15 @@ export namespace muster {
 
             /** TranslationPreferences translationOnly */
             translationOnly?: (boolean|null);
+
+            /** TranslationPreferences excludedLanguage */
+            excludedLanguage?: (muster.app.TranslationPreferences.ExcludedLanguage|null);
+
+            /** TranslationPreferences replyToEnglish */
+            replyToEnglish?: (boolean|null);
+
+            /** TranslationPreferences draftToChinese */
+            draftToChinese?: (boolean|null);
         }
 
         /** Represents a TranslationPreferences. */
@@ -23489,6 +23500,15 @@ export namespace muster {
 
             /** TranslationPreferences translationOnly. */
             public translationOnly: boolean;
+
+            /** TranslationPreferences excludedLanguage. */
+            public excludedLanguage: muster.app.TranslationPreferences.ExcludedLanguage;
+
+            /** TranslationPreferences replyToEnglish. */
+            public replyToEnglish: boolean;
+
+            /** TranslationPreferences draftToChinese. */
+            public draftToChinese: boolean;
 
             /**
              * Creates a new TranslationPreferences instance using the specified properties.
@@ -23521,6 +23541,18 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace TranslationPreferences {
+
+            /** ExcludedLanguage enum. */
+            enum ExcludedLanguage {
+                SAME_AS_TARGET = 0,
+                CHINESE = 1,
+                ENGLISH = 2,
+                JAPANESE = 3,
+                KOREAN = 4
+            }
         }
 
         /** Properties of a NewSessionView. */
