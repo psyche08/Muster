@@ -112,10 +112,19 @@ pub(crate) fn on_device(state: &State) -> bool {
     !gateway_asr(state) && rules::ON_DEVICE && format(state).is_some_and(Format::on_device)
 }
 
+/// Whether the owner has voice input on for a host that recognizes speech
+/// itself. Without an on-device recognizer it starts off, and turning it on
+/// needs a service of this device's own, which the host's route makes
+/// unnecessary: only an owner who set one up can have turned it off.
+fn on_for_host(state: &State) -> bool {
+    let status = &state.voice_input;
+    status.enabled || !rules::ON_DEVICE && status.base_url.is_empty()
+}
+
 /// Whether the open chat's composer offers the microphone.
 pub(crate) fn available(state: &State) -> bool {
     if gateway_asr(state) {
-        return state.voice_input.enabled;
+        return on_for_host(state);
     }
     let status = &state.voice_input;
     let ready = match format(state) {
@@ -127,9 +136,14 @@ pub(crate) fn available(state: &State) -> bool {
 
 /// Whether this device could record but has no service set up yet: the
 /// composer still shows the microphone, as the way into the voice settings
-/// (ADR 0020), rather than hiding it until someone finds Settings.
+/// (ADR 0020), rather than hiding it until someone finds Settings. Not
+/// where those settings cannot help: a chat whose host has no speech route,
+/// on a device with no recognizer of its own.
 pub(crate) fn needs_setup(state: &State) -> bool {
-    state.voice_input.supported && !available(state)
+    let settings_help = rules::ON_DEVICE
+        || super::translation::asr(state).is_some()
+        || !super::translation::host_routed(state);
+    state.voice_input.supported && !available(state) && settings_help
 }
 
 /// One recording from the open chat's composer. The answer is kept only
@@ -832,6 +846,30 @@ mod tests {
         effect_result(&mut state, &ctx, late, facts(|_| {}));
         assert!(state.chat.as_ref().unwrap().voice.transcribing);
         assert!(state.voice_runtime.speech.is_empty());
+    }
+
+    /// The shell learns of another conversation only with the next view. A
+    /// recording that ends in between names the one it was made in.
+    #[tokio::test]
+    async fn a_recording_is_heard_only_in_its_own_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = super::super::send_recovery::tests::fixture(dir.path()).await;
+        let mut ended = |id: &str, key: &str| {
+            let action = app::ComposerAction {
+                draft: Some(app::ChatDraft {
+                    key: key.into(),
+                    ..Default::default()
+                }),
+                action: Some(Box::new(app::Intent {
+                    it: Some(It::VoiceTranscribe(recording_of(id))),
+                })),
+            };
+            let it = Some(It::ComposerAction(Box::new(action)));
+            super::super::intent(&mut state, &ctx, app::Intent { it });
+            state.chat.as_ref().unwrap().voice.transcript_id.clone()
+        };
+        assert_eq!(ended("r1", "another"), "");
+        assert_eq!(ended("r2", "draft"), "r2");
     }
 
     fn recording_of(id: &str) -> app::VoiceTranscribe {

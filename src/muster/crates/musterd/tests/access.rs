@@ -64,8 +64,8 @@ fn transcripts(dir: &std::path::Path) -> std::path::PathBuf {
     let mut file = std::fs::File::create(&codex).unwrap();
     writeln!(
         file,
-        r#"{{"type":"session_meta","payload":{{"id":"{CODEX}","cwd":"{}"}}}}"#,
-        dir.display()
+        r#"{{"type":"session_meta","payload":{{"id":"{CODEX}","cwd":{}}}}}"#,
+        serde_json::json!(dir)
     )
     .unwrap();
     writeln!(file, r#"{{"type":"turn_context","payload":{{}}}}"#).unwrap();
@@ -75,8 +75,8 @@ fn transcripts(dir: &std::path::Path) -> std::path::PathBuf {
     std::fs::write(
         project.join(format!("{CLAUDE}.jsonl")),
         format!(
-            "{{\"type\":\"user\",\"cwd\":\"{}\",\"message\":{{\"role\":\"user\",\"content\":\"hello claude\"}}}}\n",
-            dir.display()
+            "{{\"type\":\"user\",\"cwd\":{},\"message\":{{\"role\":\"user\",\"content\":\"hello claude\"}}}}\n",
+            serde_json::json!(dir)
         ),
     )
     .unwrap();
@@ -768,6 +768,13 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
     let a = Daemon::start_with(alpha, std::sync::Arc::new(musterd::DefaultPlatform), None)
         .await
         .unwrap();
+    {
+        // A new Windows host offers its agents and terminals only once its
+        // owner says so. The grants below decide, not that switch.
+        let mut policy = a.policy().write().unwrap();
+        policy.offer_agent = true;
+        policy.offer_terminal = true;
+    }
     let b = Daemon::start_with(
         config(dir_b.path(), None, "bravo"),
         std::sync::Arc::new(musterd::DefaultPlatform),
@@ -1405,7 +1412,7 @@ async fn multica_reservation_removes_catalog_search_and_child_access_and_ends_id
     let parent = transcripts(dir.path());
     let child = "00000000-0000-0000-0000-000000000001";
     std::fs::write(parent.parent().unwrap().join(format!("rollout-child-{child}.jsonl")),
-        format!("{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{child}\",\"parent_thread_id\":\"{CODEX}\",\"cwd\":\"{}\"}}}}\n",dir.path().display())).unwrap();
+        format!("{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{child}\",\"parent_thread_id\":\"{CODEX}\",\"cwd\":{}}}}}\n",serde_json::json!(dir.path()))).unwrap();
     let daemon = Daemon::start_with(
         config(dir.path(), None, "test-host"),
         std::sync::Arc::new(musterd::DefaultPlatform),

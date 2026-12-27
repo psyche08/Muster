@@ -64,14 +64,15 @@ internal sealed class ChatOptionsDialog : Form
     }
 
     Choice? Selected => choices.SelectedRows.Count == 1 ? choices.SelectedRows[0].Tag as Choice : null;
-    void UpdateApply() => apply.Enabled = current is { ChatOptionsBusy: false } && Selected is { Option.Selected: false };
+    // A model fixed by its runtime can be read here but not changed; the note says why.
+    void UpdateApply() => apply.Enabled = current is { ChatOptionsBusy: false, ModelEditable: true } && Selected is { Option.Selected: false };
     void LoadChoices()
     {
         if (current is { ChatOptionsBusy: false }) send(new() { ChatOptionsLoad = new() });
     }
     void Apply()
     {
-        if (current is not { ChatOptionsBusy: false } || Selected is not { Option.Selected: false } choice) return;
+        if (current is not { ChatOptionsBusy: false, ModelEditable: true } || Selected is not { Option.Selected: false } choice) return;
         send(new() { ChatSetOptions = choice.Model ? new() { Model = choice.Option.Name } : new() { Effort = choice.Option.Name } });
     }
 

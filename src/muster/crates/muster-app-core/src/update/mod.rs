@@ -91,6 +91,9 @@ pub enum Msg {
     UpdateLease(Result<crate::desktop_update::Lease, crate::desktop_update::LeaseError>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     UpdateTick(u64),
+    /// Whether this PC takes test versions, after a change (ADR 0021).
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    TestUpdates(Result<bool, String>),
     /// The phone download page's published build (ADR 0021).
     AppUpdateChecked(Result<crate::app_update::Release, String>),
     BrowserStatus {
@@ -702,6 +705,14 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             }
             return;
         }
+        // A recording belongs to the conversation it was made in; the open one
+        // may have changed since the shell last drew it.
+        if matches!(action, It::VoiceTranscribe(_))
+            && let Some(draft) = &snapshot.draft
+            && state.chat.as_ref().is_none_or(|c| c.draft.key != draft.key)
+        {
+            return;
+        }
         let durable = crate::drafts::saves_before(&action);
         if durable || matches!(action, It::AgentSend(_)) {
             if let Some(draft) = snapshot.draft {
@@ -970,6 +981,8 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
             multica::request(state, ctx, v1::MulticaRequest::default());
         }
         if screen == Screen::Settings {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            network::refresh_test_updates(state);
             ax_agent::request(state, ctx, v1::AxAgentRequest::default());
             translation::configure(state, ctx, None, None);
             voice::request(state, ctx, v1::VoiceInputRequest::default());
@@ -1007,6 +1020,8 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::UpdateDownloaded(result) => network::msg_update_downloaded(state, ctx, result),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         Msg::UpdateTick(generation) => network::msg_update_tick(state, ctx, generation),
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        Msg::TestUpdates(result) => network::msg_test_updates(state, ctx, result),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         Msg::UpdateLease(result) => network::msg_update_lease(state, ctx, result),
         Msg::AppUpdateChecked(result) => app_update::checked(state, result),

@@ -4,7 +4,7 @@ namespace Muster.Windows;
 
 internal sealed class RelatedSessions : UserControl
 {
-    sealed record Row(string Id, string Title, string Relation, string State);
+    sealed record Row(string Id, string Title, string Relation, string State, string Group = "", string Heading = "");
     readonly ListView list = new() { Name = "RelatedList", AccessibleName = L.T("related_sessions"),
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false,
         HideSelection = false, Activation = ItemActivation.OneClick, HeaderStyle = ColumnHeaderStyle.Nonclickable };
@@ -45,6 +45,7 @@ internal sealed class RelatedSessions : UserControl
             scope = null;
             rows = [];
             list.Items.Clear();
+            list.Groups.Clear();
             return;
         }
         var next = (chat.DeviceId, chat.Session.Id, tab);
@@ -54,8 +55,13 @@ internal sealed class RelatedSessions : UserControl
             string relation = s.Relationship switch { "sidechat" => L.T("related_side_chat"), "fork" => L.T("related_fork"),
                 _ => tab == SessionTab.Subagents ? L.T("related_subagent") : L.T("related_sub_session") };
             if (s.ReadOnly) relation += " · " + L.T("related_read_only");
-            return new Row(s.Id, s.Title.Length == 0 ? s.Id : s.Title, relation, s.State);
+            string state = AgentSidebar.ActivityLabel(s.State);
+            return new Row(s.Id, s.Title.Length == 0 ? s.Id : s.Title, relation, state.Length > 0 ? state : L.T("common_unknown"));
         }).ToArray();
+        // Rust groups the subagents by what each one is doing and names the groups; the Sessions tab has none.
+        if (tab == SessionTab.Subagents && chat.SubagentGroups.Count > 0)
+            items = chat.SubagentGroups.SelectMany(g => g.SessionIds.SelectMany(id => items.Where(r => r.Id == id))
+                .Select(r => r with { Group = g.Key, Heading = g.Title })).ToArray();
         if (scope == next && rows.SequenceEqual(items)) return;
         string? selected = scope == next && list.SelectedItems.Count == 1 ? (list.SelectedItems[0].Tag as Row)?.Id : null;
         scope = next;
@@ -64,9 +70,12 @@ internal sealed class RelatedSessions : UserControl
         try
         {
             list.Items.Clear();
+            list.Groups.Clear();
             foreach (var row in rows)
             {
                 var item = new ListViewItem([row.Title, row.Relation, row.State]) { Tag = row };
+                if (row.Heading.Length > 0)
+                    item.Group = list.Groups[row.Group] ?? list.Groups[list.Groups.Add(new ListViewGroup(row.Group, row.Heading))];
                 list.Items.Add(item);
                 if (row.Id == selected) { item.Selected = true; item.Focused = true; }
             }

@@ -73,6 +73,8 @@ async fn daemon_with_home(
         ..Default::default()
     });
     let daemon = Daemon::start_with(config, platform, None).await.unwrap();
+    // A new Windows host offers its agents only once its owner says so.
+    daemon.policy().write().unwrap().offer_agent = true;
     let deadline = Instant::now() + Duration::from_secs(5);
     while daemon.agent().unwrap().session(session).is_none() {
         assert!(Instant::now() < deadline, "the log was not listed");

@@ -75,7 +75,9 @@ replaces".
   (`muster_agent::places`). It lists one absolute folder (or home), marks
   Git repositories, never lists hidden entries or files, returns at most
   500 entries, and carries a sequence number so a slow answer cannot
-  overwrite a newer one. It needs the agent-control grant that would let
+  overwrite a newer one. Hidden is a leading dot, and on Windows also the
+  hidden attribute. The root of a Windows drive also lists the PC's other
+  drives, since nothing is above it. It needs the agent-control grant that would let
   the member start a session there, and is advertised as
   `agent.directories.v1`. (was 0389)
 - A CLI session's model travels in `OrcaCreate.model` and is validated like
@@ -220,8 +222,8 @@ here because the phone exposed them; they belong with
   (was 0389)
 - Choosing a model for a CLI session needs an updated host daemon.
   (was 0389)
-- Voice input is supported by the runtime only on macOS and iOS today; on
-  Android, HarmonyOS and Windows the setup button stays hidden until it is.
+- Voice input is supported by the runtime on macOS, iOS and Windows; on
+  Android and HarmonyOS the setup button stays hidden until it is.
   (was 0389)
 - The taller keyboard leaves less room above it on a small phone in
   portrait. (was 0389)
@@ -267,6 +269,11 @@ here because the phone exposed them; they belong with
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
+
+- 2026-12-27. Let folder browsing on a Windows PC leave the drive that
+  holds the home folder, and leave out folders its file manager hides. Read
+  Claude's environments there too. Offer voice input on Windows. Verify with
+  the `muster-agent` `places::` tests on Windows.
 
 - 2026-12-21, §7: the app module pins the same NDK as the core. The 1.9.4
   release build had no NDK for the plugin's default version, so Gradle

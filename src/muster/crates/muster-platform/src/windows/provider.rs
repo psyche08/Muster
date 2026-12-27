@@ -40,7 +40,7 @@ pub(crate) fn process_start(pid: u32) -> Option<u64> {
 unsafe extern "system" fn collect(hwnd: HWND, context: LPARAM) -> i32 {
     let mut class = [0; 64];
     unsafe {
-        if IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() {
+        if GetWindow(hwnd, GW_OWNER).is_null() {
             let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
             if class[..len.max(0) as usize]
                 .iter()
@@ -49,18 +49,35 @@ unsafe extern "system" fn collect(hwnd: HWND, context: LPARAM) -> i32 {
             {
                 let mut pid = 0;
                 GetWindowThreadProcessId(hwnd, &mut pid);
-                (*(context as *mut Vec<(u32, isize)>)).push((pid, hwnd as isize));
+                (*(context as *mut Vec<(u32, isize, bool)>)).push((
+                    pid,
+                    hwnd as isize,
+                    IsWindowVisible(hwnd) != 0,
+                ));
             }
         }
     }
     1
 }
-fn windows() -> Vec<(u32, isize)> {
-    let mut result: Vec<(u32, isize)> = Vec::new();
+/// Every top-level Electron window: its pid, its handle and whether it is
+/// shown. An app closed to the notification area keeps hidden ones.
+fn all_windows() -> Vec<(u32, isize, bool)> {
+    let mut result: Vec<(u32, isize, bool)> = Vec::new();
     unsafe {
         EnumWindows(Some(collect), &mut result as *mut _ as isize);
     }
     result
+}
+fn windows() -> Vec<(u32, isize)> {
+    all_windows()
+        .into_iter()
+        .filter_map(|(pid, hwnd, shown)| shown.then_some((pid, hwnd)))
+        .collect()
+}
+/// Whether the window is reduced to its taskbar button.
+pub(super) fn minimized(hwnd: isize) -> bool {
+    // SAFETY: a plain call on a window handle.
+    unsafe { IsIconic(hwnd as HWND) != 0 }
 }
 
 /// How long the hang probe waits for a window's message loop (ADR 0006).
@@ -285,6 +302,54 @@ pub(crate) fn process(app: ChatApp) -> Option<(u32, u64)> {
 
 pub(super) const CODE_PACKAGE: &str = "OpenAI.Codex_2p2nqsd0c76g0";
 
+/// The package of the official Claude desktop app. The part after the
+/// underscore is derived from the publisher that signs the package.
+pub(super) const CLAUDE_PACKAGE: &str = "Claude_pzs8sxrjxfjjc";
+
+/// A verified official Claude process that owns top-level windows.
+pub(super) struct ClaudeApp {
+    pub(super) pid: u32,
+    pub(super) start: u64,
+    /// How many of its windows are shown; none when it was closed to the
+    /// notification area.
+    pub(super) windows: usize,
+    pub(super) family: Option<String>,
+}
+
+/// The package family of the process, `None` for a program installed
+/// without a package.
+pub(super) fn package_family(pid: u32) -> Option<String> {
+    let process = handle(pid).ok()?;
+    let mut name = [0u16; 256];
+    let mut len = name.len() as u32;
+    // SAFETY: a process handle and a buffer of the stated length.
+    let read =
+        unsafe { GetPackageFamilyName(process.as_raw_handle(), &mut len, name.as_mut_ptr()) };
+    (read == 0 && len > 1).then(|| String::from_utf16_lossy(&name[..len as usize - 1]))
+}
+
+/// The running official Claude apps, each process once.
+pub(super) fn claude_app() -> Vec<ClaudeApp> {
+    let mut found: std::collections::BTreeMap<u32, usize> = Default::default();
+    for (pid, _, shown) in all_windows() {
+        *found.entry(pid).or_default() += usize::from(shown);
+    }
+    found
+        .into_iter()
+        .filter_map(|(pid, windows)| {
+            let process = handle(pid).ok()?;
+            let h = process.as_raw_handle();
+            is_provider(h, ChatApp::Claude).then_some(())?;
+            Some(ClaudeApp {
+                pid,
+                start: start(h).ok()?,
+                windows,
+                family: package_family(pid),
+            })
+        })
+        .collect()
+}
+
 /// One entry per visible top-level window of a verified official Codex
 /// process: its pid and that process's start time.
 pub(super) fn code_windows() -> Vec<(u32, u64)> {
@@ -293,11 +358,7 @@ pub(super) fn code_windows() -> Vec<(u32, u64)> {
         .filter_map(|(pid, _)| {
             let process = handle(pid).ok()?;
             let h = process.as_raw_handle();
-            let mut name = [0u16; 256];
-            let mut len = name.len() as u32;
-            if unsafe { GetPackageFamilyName(h, &mut len, name.as_mut_ptr()) } != 0
-                || len < 2
-                || String::from_utf16_lossy(&name[..len as usize - 1]) != CODE_PACKAGE
+            if package_family(pid).as_deref() != Some(CODE_PACKAGE)
                 || !is_provider(h, ChatApp::ChatGpt)
             {
                 return None;

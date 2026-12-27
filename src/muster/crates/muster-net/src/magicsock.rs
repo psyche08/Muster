@@ -26,6 +26,7 @@ use tokio::sync::oneshot;
 use crate::Error;
 use crate::reconnect::{CONNECT_TIMEOUT, Retry};
 use crate::relay_proto::{self as rp, Frame};
+use crate::udp::{self, one_datagram_failed};
 
 const PING: u8 = 0x10;
 const PONG: u8 = 0x11;
@@ -121,7 +122,7 @@ impl PlainUdp {
         if let Err(error) = &result
             && matches!(
                 error.raw_os_error(),
-                Some(libc::ENOTCONN | libc::EBADF | libc::ENOTSOCK)
+                Some(udp::ENOTCONN | udp::EBADF | udp::ENOTSOCK)
             )
         {
             self.fail(format!("local UDP {operation}: {error}"));
@@ -265,7 +266,7 @@ impl AsyncUdpSocket for PlainUdp {
             .lock()
             .unwrap()
             .as_ref()
-            .ok_or_else(|| io::Error::from_raw_os_error(libc::ENOTCONN))
+            .ok_or_else(|| io::Error::from_raw_os_error(udp::ENOTCONN))
             .and_then(|socket| socket.try_send_to(transmit.contents, transmit.destination))
             .map(|_| ());
         self.observe("send", result)
@@ -306,7 +307,11 @@ impl AsyncUdpSocket for PlainUdp {
                     };
                     return Poll::Ready(Ok(1));
                 }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+                Err(error)
+                    if error.kind() == io::ErrorKind::WouldBlock || one_datagram_failed(&error) =>
+                {
+                    continue;
+                }
                 Err(error) => return Poll::Ready(self.observe("receive", Err(error))),
             }
         }
@@ -772,7 +777,7 @@ impl MagicSock {
     /// dying on the error.
     fn send_raw(&self, destination: SocketAddr, contents: &[u8]) -> io::Result<()> {
         match self.send_raw_inner(destination, contents) {
-            Err(error) if error.raw_os_error() == Some(libc::EMSGSIZE) => {
+            Err(error) if error.raw_os_error() == Some(udp::EMSGSIZE) => {
                 log::debug!(
                     "datagram of {} bytes to {destination} exceeds the path MTU; dropped",
                     contents.len()
@@ -1008,6 +1013,14 @@ impl MagicSock {
             for frame in relay_frames {
                 if let Err(error) = self.send_to_relay(&frame) {
                     log::warn!("relay control send failed: {error}");
+                    // Tokio refuses a send until it has seen the new socket
+                    // writable. A HELLO that never left has no answer to wait
+                    // for: the next tick sends it.
+                    if error.kind() == io::ErrorKind::WouldBlock
+                        && matches!(frame, Frame::Hello { .. })
+                    {
+                        self.state.lock().unwrap().registration.unsent();
+                    }
                 }
             }
             for id in candidates_to {
@@ -1263,7 +1276,7 @@ impl AsyncUdpSocket for MagicSock {
         }
         #[cfg(test)]
         if self.fail_receive.swap(false, Ordering::Relaxed) {
-            return Poll::Ready(Err(io::Error::from_raw_os_error(libc::ENOTCONN)));
+            return Poll::Ready(Err(io::Error::from_raw_os_error(udp::ENOTCONN)));
         }
         #[cfg(target_vendor = "apple")]
         let mut retried_route = false;
@@ -1427,6 +1440,96 @@ mod tests {
             sock.poll_recv(&mut cx, &mut [IoSliceMut::new(&mut data)], &mut meta),
             Poll::Ready(Err(error)) if error.raw_os_error() == Some(libc::ENOTCONN)
         ));
+    }
+
+    /// A destination that is gone and a datagram longer than Quinn's buffer
+    /// are not a broken socket, and anyone can send the long one.
+    #[tokio::test]
+    async fn receive_goes_on_after_a_lost_and_an_oversized_datagram() {
+        let socket = PlainUdp::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = socket.local_addr().unwrap();
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gone = std::net::UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let mut writable = socket.clone().create_io_poller();
+        std::future::poll_fn(|cx| writable.as_mut().poll_writable(cx))
+            .await
+            .unwrap();
+        socket
+            .try_send(&Transmit {
+                destination: gone,
+                ecn: None,
+                contents: b"lost",
+                segment_size: None,
+                src_ip: None,
+            })
+            .unwrap();
+        peer.send_to(&[0; 4000], address).unwrap();
+        peer.send_to(b"next", address).unwrap();
+        let mut data = [0; 1472];
+        let mut meta = [RecvMeta::default()];
+        let mut received = Vec::new();
+        while received != b"next" {
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                std::future::poll_fn(|cx| {
+                    socket.poll_recv(cx, &mut [IoSliceMut::new(&mut data)], &mut meta)
+                }),
+            )
+            .await
+            .expect("the next datagram arrives")
+            .expect("the socket still receives");
+            received = data[..meta[0].len].to_vec();
+        }
+        assert!(socket.failure.borrow().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_datagram_too_long_is_dropped_and_a_dead_socket_is_reported() {
+        let sock = MagicSock::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            RelayLink::None,
+            Arc::new(SoftSigner::generate()),
+            MagicOptions::default(),
+        )
+        .unwrap();
+        let mut writable = sock.inner.clone().create_io_poller();
+        std::future::poll_fn(|cx| writable.as_mut().poll_writable(cx))
+            .await
+            .unwrap();
+        let destination = sock.local_addr().unwrap();
+        sock.send_raw(destination, &[0; 70_000]).unwrap();
+        assert!(sock.inner.failure.borrow().is_none());
+        sock.shutdown();
+        let error = sock.send_raw(destination, b"late").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+        assert!(sock.inner.failure.borrow().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_hello_the_socket_did_not_take_is_sent_again_at_once() {
+        let relay = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let sock = MagicSock::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            RelayLink::Udp(relay.local_addr().unwrap()),
+            Arc::new(SoftSigner::generate()),
+            MagicOptions::default(),
+        )
+        .unwrap();
+        // Before the driver's first tick.
+        sock.fail_next_send_for_test(udp::EWOULDBLOCK);
+        let mut frame = [0; 1500];
+        let (length, _) = tokio::time::timeout(Duration::from_secs(1), relay.recv_from(&mut frame))
+            .await
+            .expect("a HELLO long before the registration deadline")
+            .unwrap();
+        assert!(matches!(
+            Frame::decode(&frame[..length]),
+            Ok(Frame::Hello { .. })
+        ));
+        sock.shutdown();
     }
 
     #[tokio::test]

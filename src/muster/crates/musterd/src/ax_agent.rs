@@ -1030,7 +1030,7 @@ pub(super) async fn recovery_session(daemon: &Daemon) -> Result<v1::AxAgentSessi
 }
 
 async fn open_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {
-    let (config, key) = match crate::llm::ax().await? {
+    let (config, key) = match crate::llm::ax(&daemon.config.dir).await? {
         Some(pair) => pair,
         None => (
             stored(daemon)?,
@@ -2041,6 +2041,8 @@ mod tests {
             const { std::cell::RefCell::new(None) };
     }
 
+    /// Only a Mac runs the AX agent, so only there are gateways looked for.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_running_gateway_fills_in_settings_never_set_up_once() {
         use v1::ax_agent_request::Action;

@@ -188,13 +188,14 @@ fn local_context(
 mod tests {
     use super::*;
     use crate::codex_global_state::fixture::write_sqlite;
+    use crate::local_path::fixture::absolute;
     use serde_json::json;
 
     fn fixture() -> (tempfile::TempDir, Value) {
         let dir = tempfile::tempdir().unwrap();
         let host = format!("local:{}", dir.path().display());
         let state = json!({
-            "local-projects":{"old":{"id":"old","name":"Example","rootPaths":["/srv/example"]}},
+            "local-projects":{"old":{"id":"old","name":"Example","rootPaths":[absolute("/srv/example")]}},
             "electron-owner-value:selected-project:owner":null,
             "electron-owner-value:app-server-projects-migration-by-host:owner":{&host:{"projectsMigrated":true}},
             MAPPING:{&host:{"old":"new"}},
@@ -204,12 +205,13 @@ mod tests {
             }
         });
         let db = Connection::open(dir.path().join("state_5.sqlite")).unwrap();
-        db.execute_batch(
+        db.execute_batch(&format!(
             "CREATE TABLE projects(id TEXT,name TEXT);
             CREATE TABLE project_roots(project_id TEXT,path TEXT);
             INSERT INTO projects VALUES('new','Example');
-            INSERT INTO project_roots VALUES('new','/srv/example');",
-        )
+            INSERT INTO project_roots VALUES('new','{}');",
+            absolute("/srv/example")
+        ))
         .unwrap();
         (dir, state)
     }
@@ -219,10 +221,10 @@ mod tests {
         let (home, base) = fixture();
         let read = |s: &Value| {
             write_sqlite(home.path(), s);
-            RoutedProject::read(home.path(), Path::new("/srv/example"))
+            RoutedProject::read(home.path(), Path::new(&absolute("/srv/example")))
         };
         assert_eq!(read(&base).unwrap().name(), "Example");
-        assert!(RoutedProject::read(home.path(), Path::new("/other")).is_none());
+        assert!(RoutedProject::read(home.path(), Path::new(&absolute("/other"))).is_none());
         for (key, value) in [
             (
                 "selected-project",
@@ -267,7 +269,7 @@ mod tests {
         let (home, mut state) = fixture();
         let read = |s: &Value| {
             write_sqlite(home.path(), s);
-            RoutedProject::read(home.path(), Path::new("/srv/example"))
+            RoutedProject::read(home.path(), Path::new(&absolute("/srv/example")))
         };
         let owner = "electron-owner-atoms:owner";
         let selected = "electron-owner-value:selected-project:owner";
@@ -305,7 +307,7 @@ mod tests {
         let (home, mut state) = fixture();
         let read = |s: &Value| {
             write_sqlite(home.path(), s);
-            RoutedProject::read(home.path(), Path::new("/srv/example"))
+            RoutedProject::read(home.path(), Path::new(&absolute("/srv/example")))
         };
         let current = read(&state).unwrap();
         assert!(!current.needs_location());
@@ -334,24 +336,31 @@ mod tests {
         let (home, state) = fixture();
         write_sqlite(home.path(), &state);
         let db = Connection::open(home.path().join("state_5.sqlite")).unwrap();
-        let read = || RoutedProject::read(home.path(), Path::new("/srv/example"));
+        let read = || RoutedProject::read(home.path(), Path::new(&absolute("/srv/example")));
         assert!(read().is_some());
         for mutation in [
             "UPDATE projects SET id='changed'",
             "UPDATE projects SET name='Renamed'",
             "INSERT INTO projects VALUES('duplicate','Example')",
-            "INSERT INTO project_roots VALUES('new','/srv/extra')",
-            "UPDATE project_roots SET path='/srv/example-other'",
+            &format!(
+                "INSERT INTO project_roots VALUES('new','{}')",
+                absolute("/srv/extra")
+            ),
+            &format!(
+                "UPDATE project_roots SET path='{}'",
+                absolute("/srv/example-other")
+            ),
         ] {
             db.execute_batch("BEGIN").unwrap();
             db.execute_batch(mutation).unwrap();
             db.execute_batch("COMMIT").unwrap();
             assert!(read().is_none());
-            db.execute_batch(
+            db.execute_batch(&format!(
                 "DELETE FROM projects; DELETE FROM project_roots;
                 INSERT INTO projects VALUES('new','Example');
-                INSERT INTO project_roots VALUES('new','/srv/example');",
-            )
+                INSERT INTO project_roots VALUES('new','{}');",
+                absolute("/srv/example")
+            ))
             .unwrap();
         }
     }

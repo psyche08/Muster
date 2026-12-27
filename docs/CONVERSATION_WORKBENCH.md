@@ -143,21 +143,23 @@ the reading flow. Changing the presentation never rewrites the session.
 - **Cards.** Codex questions show where they were asked; their controls
   appear only while that call is pending. Claude's optional wrap-up shows
   open on Apple: a subdued recap, the question and the provider's buttons.
+  Windows shows the same recap and buttons above the composer.
 - **Uploads.** The user turn shows the draft and attachment names. New
   uploads can carry bounded previews bound to the session, filename and
   content. Older uploads keep their names. Codex's encoded leading spaces
   are accounted for when retiring pending rows. Delivery still requires a
   provider receipt ([ADR 0025](adr/0025-reply-and-upload-display.md)).
 - **Media.** Images that Claude, Codex and DeepSeek record arrive as small
-  JPEG previews inline. Opening an image on Apple fetches and verifies
-  the original from its session. A preview-only fallback is marked as
+  JPEG previews inline. Opening an image on Apple or Windows fetches and
+  verifies the original from its session. A preview-only fallback is marked as
   truncated ([ADR 0026](adr/0026-original-conversation-images.md)).
   To share a local image up to 512 KiB outside a session, run
   `python3 scripts/export-session-image.py /path/to/image.png` in the
   workspace and link the printed path. An old absolute Mac image link
   resolves to that exported copy on updated viewers (ADR 0029).
   Apple file previews add zoom, selectable
-  text and line navigation. Model fallback, handoff and provider activity
+  text and line navigation. Windows file previews add zoom, find, line
+  wrapping and copy. Model fallback, handoff and provider activity
   show as information.
 - **Mermaid.** A complete top-level `mermaid` fence renders as a diagram on
   Apple, offline, with the bundled script. Other shells show it as code.
@@ -226,8 +228,8 @@ by an input method is never sent, and Command+Return still sends.
 
 ### Working and Worked
 
-Apple Settings → Appearance, Android Display settings and HarmonyOS
-General settings offer two local choices. Working
+Apple and Windows Settings → Appearance, Android Display settings and
+HarmonyOS General settings offer two local choices. Working
 applies to work in progress. Worked applies once a turn finishes, even
 when another turn in the same conversation is running. The choices apply
 to both desktop and CLI conversations and survive a restart.
@@ -251,8 +253,11 @@ independently.
 
 ### LLM API gateways
 
-In Settings → Agent on the Mac hosting the session, add named API roots and keys
-under API gateways. Expand a profile to edit it. Choose routes and models
+In Settings → Agent on the Mac hosting the session, or in Settings → LLM API
+on a Windows PC hosting it, add named API roots and keys under API gateways.
+On Windows, Service models holds the gateway and model ID of each service,
+Save applies the page, and Default keeps the standalone voice settings.
+On a Mac, expand a profile to edit it. Choose routes and models
 independently for AX, translation, voice input (ASR) and read aloud (TTS).
 The translation section also holds the glossary. Save gateway settings applies the form.
 The voice service picker lists the device recognizer, standalone presets
@@ -263,13 +268,13 @@ updates that connection independently. Test connection probes its saved URL.
 Save gateway settings activates a route change for new sessions.
 Default translation is off.
 Read aloud uses system voices on Mac, iPhone and iPad unless the host has
-a TTS route. Change all services using a profile before removing it.
+a TTS route. On Windows it needs that route. Change all services using a profile before removing it.
 A blank key retains the saved credential
 only for the same profile and root. A final `/v1` is optional.
 
 | Service | Request | When it runs |
 | --- | --- | --- |
-| AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
+| AX agent (Mac only) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
 | Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in an enabled Codex, Claude or DSH session |
 | ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
 | TTS | Apple system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
@@ -289,7 +294,7 @@ device recognizer in Voice input and set Language to `zh`.
 
 iPhone and iPad have no LLM API editor. Voice input keeps the system
 recognizer and language choice. A previous phone gateway is ignored.
-When controlling a different Mac, the viewer uses that Mac's configured
+When controlling a different computer, the viewer uses that host's configured
 translation and speech routes for Codex, Claude and DSH. The host checks Agent
 control for the selected provider before returning service availability
 or running a request. It never shares gateway names, keys, models or the
@@ -329,7 +334,8 @@ active translations and pending requests.
 
 Use **Auto-translate** in New session. In a conversation, open the
 upper-right **…** menu on iPhone or use the switch beside **Read
-suggestion** on Mac. The Mac switch stays available while typing. A
+suggestion** on Mac or above the composer on Windows. The desktop switch
+stays available while typing. A
 configured translation route enables it by default for Codex, Claude and DSH desktop
 sessions. Codex CLI and Claude Code CLI start with it off. Each choice is
 saved on the viewer for that session. Turning it off cancels pending draft
@@ -358,7 +364,8 @@ lookups. The encrypted host cache survives restarts.
 
 SQLite keeps up to 2,048 entries and 4 MiB of translation text in memory.
 Muster atomically replaces an AES-256-GCM encrypted database image with a
-fresh nonce. The random key stays in the host gateway Keychain item.
+fresh nonce. The random key stays in the host's gateway record: its
+Keychain item on a Mac, a file sealed for the signed-in user on Windows.
 An unavailable key disables persistence. Authentication failure discards
 the cache. The provider's files remain unmodified.
 
@@ -382,8 +389,8 @@ Only translation repeats. Sending and creating a conversation still happen
 once after a successful draft check. A newer snapshot supersedes retries for older text.
 
 The viewer forwards assistant prose for translation as it arrives, even
-when the reader scrolls back, collapses the work or backgrounds a Mac
-window. On desktop, it also follows up to four recent enabled sessions
+when the reader scrolls back, collapses the work or backgrounds a Mac or
+Windows window. On desktop, it also follows up to four recent enabled sessions
 after switching away. Only those sessions are watched, with a bounded
 tail read on handover. A disconnected follow stops until reopening the
 session. Disabling translation, changing the route, losing access or
@@ -420,6 +427,7 @@ remains available on failure. Each completed turn shows a single compact
 action row under its final answer. Use the translation icon to request a
 fresh Chinese translation, the speaker to read the answer aloud, or More
 actions to adjust a term. Hover or use an accessibility reader for labels.
+On Windows the three actions are in **Reply actions**.
 The available actions depend on configured services. Interim steps keep
 their translations without repeated controls. Translations cannot open
 links or supply executable message parts.
@@ -432,12 +440,15 @@ and iOS the default provider recognizes speech on the device
 microphone and then Speech Recognition before it records. The locale is the
 configured one, else Simplified Chinese for a Chinese system and English
 otherwise. DeepSeek, OpenAI and a custom OpenAI-compatible endpoint are
-available on the Mac. Their requests use HTTPS, or HTTP to loopback,
-and carry at most 6 MiB of audio. The key is write-only and stays in the
-transcribing device's keychain. Voice settings are local only, so a remote
+available on every desktop, and on Windows one of them or the host's ASR
+gateway is the only way. Their requests use HTTPS, or HTTP to loopback,
+and carry at most 6 MiB of audio. The key is write-only and stays on the
+transcribing device: in its keychain, or in a file sealed for the signed-in
+user on Windows. Voice settings are local only, so a remote
 member can neither read them nor spend the key. The transcript is appended
 to the draft of the chat that recorded it. Use Settings › Agent › Voice input (ASR)
-on Mac or Settings › General › Voice input (ASR) on iPhone and iPad.
+on Mac, Settings › General › Voice input (ASR) on iPhone and iPad, or
+Settings › This device › Voice input on Windows.
 
 ## Command workbench
 
@@ -517,8 +528,10 @@ from the app's own directory on disk; see
   without touching the Mac. Its first send switches the app to Chat mode,
   presses New chat, drafts and sends; that send also works through Locked
   Use. The send answers with the conversation it became, and the chat view
-  follows it. If the app has not named the conversation within ten seconds,
-  the message is still sent and the view says it will appear in the list.
+  follows it. If the app has not named the conversation within the
+  initial wait, delivery remains unconfirmed. Windows Claude Chat waits
+  up to 20 seconds and keeps looking for the original receipt in the
+  background. A status check never sends the message again.
 - **Sending and Stop** use the Code-mode write rules
   ([ADR 0005](adr/0005-desktop-writers.md)): the page must resolve to the
   requested conversation before drafting and again before the press,

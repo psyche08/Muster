@@ -29,19 +29,19 @@ pub(crate) fn apps_on(state: &State, device: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// The members a desktop session can be created on.
+/// The members a desktop session can be created on, judged by what each last
+/// reported: a Windows PC is not offered while it reconnects either.
 pub(crate) fn hosts(state: &State) -> Vec<v1::MemberView> {
     state
         .reachable_service_devices()
         .into_iter()
         .filter(|m| {
-            let info = if m.is_self {
-                state.self_info.as_ref()
+            let platform = if m.is_self {
+                state.self_info.as_ref().map(|i| i.platform.as_str())
             } else {
-                state.manual_devices.get(&m.device_id)
+                crate::render::host_services(state, &m.device_id).map(|(platform, _)| platform)
             };
-            m.kind == "desktop"
-                && info.is_none_or(|i| i.platform.is_empty() || i.platform == "macos")
+            m.kind == "desktop" && platform.is_none_or(|p| p.is_empty() || p == "macos")
         })
         .collect()
 }

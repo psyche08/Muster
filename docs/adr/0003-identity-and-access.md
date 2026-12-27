@@ -186,6 +186,11 @@ the decisions in force and why.
   separate SCM services with narrow operations, and each checks the pipe
   peer. The installer still starts the daemon interactively until the
   background path passes device acceptance. (was 0318)
+- Test builds sign with a software key in each test's own store
+  (`windows-soft-key`, enabled only by dev-dependencies) instead of the
+  signed-in user's TPM key. They neither take nor wait for the ownership
+  lock, except when resuming, and refuse to open the installed account
+  profile.
 - A Windows Presence request first shows an owned, top-right prompt with
   the operation's reason and needs an explicit Continue; unanswered
   requests expire. The provider interaction runs in a dedicated,
@@ -321,6 +326,13 @@ the decisions in force and why.
 | [0519](archive/0519-attach-presence-enrollment-only-with-a-proof.md) | Attach the Presence enrollment only to calls with a presence proof | In force: §2 |
 
 ## Amendments
+
+- 2026-12-27. Give Windows tests a software key (§5). Every test daemon
+  opened the signed-in user's own TPM identity and waited for the lock the
+  installed daemon holds, so about 250 daemon tests had never run on
+  Windows. A release build has no such feature. Verify with the `musterd`,
+  `muster-app-core` and `muster-ffi` tests on a PC whose installed daemon
+  is running.
 
 - 2026-12-25. Require provider control for fixed host gateway operations.
   Keep configuration local so a controller cannot select or inspect the

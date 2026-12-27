@@ -223,10 +223,12 @@ mod launcher {
             .build()?;
         let mut startup = Some(IpcIssue::Listener);
         let result = rt.block_on(serve(&path, &cli, &args, &mut startup));
-        #[cfg(target_os = "macos")]
         if let Some(issue) = startup {
             // The listener has exited, and no reader has touched stdin.
+            #[cfg(target_os = "macos")]
             health::note(&path, Some(issue));
+            #[cfg(windows)]
+            eprintln!("Muster desktop IPC unavailable. {}", issue.reason());
             drop(rt);
             drop(_lock);
             return passthrough(&cli, &args);

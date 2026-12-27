@@ -15,6 +15,10 @@ internal class ChatInput : TextBox
     public bool HasPayload => attachments.Count != 0 || !string.IsNullOrWhiteSpace(Text);
     public bool FitsAttachmentLimits => attachments.Count <= countLimit && RemainingBytes >= 0;
     public bool CanSubmitPayload => CanSubmit && HasPayload && FitsAttachmentLimits;
+    // While a recording runs, Send ends it and sends once its words are in (ADR 0010).
+    [System.ComponentModel.DefaultValue(false)]
+    public bool Dictating { get; set; }
+    public bool CanSend => CanSubmit && FitsAttachmentLimits && (HasPayload || Dictating);
     public string? DraftKey => key;
     public event Action? ReturnPressed;
     uint countLimit;
@@ -38,7 +42,7 @@ internal class ChatInput : TextBox
         if (key != null && e.KeyData == Keys.Return && !composing)
         {
             e.SuppressKeyPress = true;
-            if (CanSubmitPayload) ReturnPressed?.Invoke();
+            if (CanSend) ReturnPressed?.Invoke();
             return;
         }
         base.OnKeyDown(e);
@@ -51,8 +55,19 @@ internal class ChatInput : TextBox
         base.OnTextChanged(e);
     }
 
+    // The edit control breaks lines only at CR LF; a draft handed over by a phone has LF.
+    static string EditLines(string text) => text.Replace("\r\n", "\n").Replace("\n", "\r\n");
+
+    // A transcript goes after what is already typed, as an edit of its own.
+    public void AppendWords(string words)
+    {
+        string gap = TextLength == 0 || char.IsWhiteSpace(Text[^1]) ? "" : " ";
+        AppendText(gap + EditLines(words));
+    }
+
     void DisplayText(string text)
     {
+        text = EditLines(text);
         if (Text == text)
             return;
         rendering = true;
@@ -63,7 +78,10 @@ internal class ChatInput : TextBox
     public void ShowDraft(ChatView? chat)
     {
         var draft = chat?.Draft;
-        CanSubmit = chat is { Draft: not null, Sending: false, Completing: false, ComposerDisabledReason.Length: 0 };
+        CanSubmit = chat is { Draft: not null, Sending: false, Completing: false, HandoffBusy: false, ComposerDisabledReason.Length: 0 };
+        // Text typed during a handoff would keep the received draft out of the editor. What is typed while
+        // a prompt is translated would not be sent with it, and would keep the sent text in the editor.
+        ReadOnly = chat is { HandoffBusy: true } or { Translating: true };
         countLimit = chat?.AttachmentCountLimit ?? 0;
         byteLimit = chat?.AttachmentBytesLimit ?? 0;
         if (key != draft?.Key)
@@ -78,6 +96,12 @@ internal class ChatInput : TextBox
         {
             // A receipt may have arrived while this conversation was closed.
             DisplayText("");
+        }
+        else if (draft != null && draft.Revision != revision && chat!.HandoffPreviousRevision == revision)
+        {
+            // A handoff replaced exactly the draft shown here (ADR 0005). Text typed since has its own revision and stays.
+            revision = draft.Revision;
+            DisplayText(draft.Text);
         }
         if (submitted is {} pending && pending.Id == chat?.SentDraftId)
         {

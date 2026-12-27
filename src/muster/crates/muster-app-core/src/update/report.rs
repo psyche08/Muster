@@ -127,7 +127,8 @@ fn prepare(state: &mut State, ctx: &Ctx, a: app::ReportAction) {
     report.prepared = None;
     report.issue_url.clear();
     report.error.clear();
-    report.seq += 1;
+    state.report_seq += 1;
+    report.seq = state.report_seq;
     let seq = report.seq;
     let device = a.device_id;
     let self_id = state.self_id.clone();
@@ -183,7 +184,8 @@ fn submit(state: &mut State, ctx: &Ctx, title: String) {
     }
     report.submitting = true;
     report.error.clear();
-    report.seq += 1;
+    state.report_seq += 1;
+    report.seq = state.report_seq;
     let seq = report.seq;
     let self_id = state.self_id.clone();
     let backend = ctx.backend.clone();

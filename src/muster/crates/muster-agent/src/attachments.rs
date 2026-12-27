@@ -33,13 +33,27 @@ struct Upload<'a> {
     files: Vec<AgentAttachment>,
 }
 
+/// The batch folder and file name of an absolute path as the host that wrote
+/// it spells one: `/a/b` on a Mac, `C:\a\b` or `\\server\share\b` on Windows.
+/// The reader may be the other kind, so this is not `Path`.
+fn split(path: &str) -> Option<(&str, &str)> {
+    let b = path.as_bytes();
+    let drive = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':';
+    let windows = drive && matches!(b[2], b'\\' | b'/') || path.starts_with(r"\\");
+    if windows {
+        path.rsplit_once(['\\', '/'])
+    } else {
+        path.strip_prefix('/')?;
+        path.rsplit_once('/')
+    }
+}
+
 /// Recognize the indexed filename for a view event. Never open a path here.
-pub(crate) fn viewed_name(path: &Path) -> Option<&str> {
-    let batch = path.parent()?;
-    let id = batch.file_name()?.to_str()?;
-    let (index, name) = path.file_name()?.to_str()?.split_once('-')?;
-    (path.is_absolute()
-        && batch.parent()?.file_name()? == "attachments"
+pub(crate) fn viewed_name(path: &str) -> Option<&str> {
+    let (batch, file) = split(path)?;
+    let (root, id) = split(batch)?;
+    let (index, name) = file.split_once('-')?;
+    (split(root)?.1 == "attachments"
         && id.len() == 32
         && id.bytes().all(|b| b.is_ascii_hexdigit())
         && index.len() == 1
@@ -68,15 +82,16 @@ fn parse(text: &str) -> Option<Upload<'_>> {
         let mut stream = serde_json::Deserializer::from_str(row).into_iter::<String>();
         let name = stream.next()?.ok()?;
         let quoted_path = row[stream.byte_offset()..].strip_prefix(": ")?;
-        let path = std::path::PathBuf::from(serde_json::from_str::<String>(quoted_path).ok()?);
-        let dir = path.parent()?;
+        let path = serde_json::from_str::<String>(quoted_path).ok()?;
+        let (dir, file) = split(&path)?;
+        let dir = std::path::PathBuf::from(dir);
         if viewed_name(&path)? != name
-            || path.file_name()?.to_str()? != format!("{i}-{name}")
-            || batch.as_deref().is_some_and(|prior| prior != dir)
+            || file != format!("{i}-{name}")
+            || batch.as_ref().is_some_and(|prior| *prior != dir)
         {
             return None;
         }
-        batch = Some(dir.to_owned());
+        batch = Some(dir);
         files.push(AgentAttachment {
             name,
             ..Default::default()
@@ -256,6 +271,32 @@ pub fn prepare_for_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_viewer_reads_the_paths_of_every_kind_of_host() {
+        let id = "0123456789abcdef0123456789abcdef";
+        for batch in [
+            format!("/srv/muster/attachments/{id}/"),
+            format!(r"C:\Users\sample\Muster\attachments\{id}\"),
+            format!(r"\\server\share\attachments\{id}\"),
+        ] {
+            let path = format!("{batch}0-notes.md");
+            assert_eq!(viewed_name(&path), Some("notes.md"), "{path}");
+            let row = serde_json::to_string(&path).unwrap();
+            let prompt = format!("Review\n\n{HEADER}- \"notes.md\": {row}\n{FOOTER}");
+            assert_eq!(display(&prompt), "Review\n📎 notes.md", "{path}");
+        }
+        for path in [
+            format!("srv/attachments/{id}/0-notes.md"),
+            format!(r"C:srv\attachments\{id}\0-notes.md"),
+            format!(r"/srv\attachments\{id}\0-notes.md"),
+            format!("/srv/other/{id}/0-notes.md"),
+            format!("/srv/attachments/{id}/notes.md"),
+        ] {
+            assert_eq!(viewed_name(&path), None, "{path}");
+        }
+    }
+
     #[test]
     fn upload_preview_is_bound_to_the_exact_session_file_and_root() {
         let dir = tempfile::tempdir().unwrap();

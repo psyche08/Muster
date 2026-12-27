@@ -7,10 +7,14 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+// The bridge serves tasks and an image is mounted on Unix only. Elsewhere
+// nothing calls these rules but their tests.
+#[cfg_attr(not(unix), allow(dead_code))]
 mod bridge;
 mod browse;
 mod guest_shell;
 mod host_state;
+#[cfg_attr(not(unix), allow(dead_code))]
 mod image;
 mod installation;
 pub(crate) mod operations;
@@ -1253,6 +1257,7 @@ mod tests {
         assert!(args.contains(&"MULTICA_CODEX_PATH=/usr/local/bin/codex".into()));
         assert!(!args.iter().any(|a| a.starts_with("MULTICA_CLAUDE_PATH=")));
     }
+    #[cfg(unix)]
     fn request(path: &Path) -> v1::MulticaRequest {
         v1::MulticaRequest {
             data_dir: path.to_string_lossy().into_owned(),
@@ -1261,6 +1266,9 @@ mod tests {
             ..Default::default()
         }
     }
+    // The data folder is mounted as `source:destination` in Apple's container
+    // runtime, so no path with a drive letter can name it.
+    #[cfg(unix)]
     #[test]
     fn config_rejects_injection_and_unsafe_paths() {
         let old = Config::default();
@@ -1292,6 +1300,7 @@ mod tests {
             assert!(validate(r.clone(), &old).is_err());
         }
     }
+    #[cfg(unix)] // As above: a Windows folder is refused.
     #[test]
     fn config_survives_restart_without_embedding_credentials() {
         let dir = tempfile::tempdir().unwrap();
@@ -1304,6 +1313,7 @@ mod tests {
         );
         assert!(default_root().ends_with("/Documents/Multica"));
     }
+    #[cfg(unix)] // As above: a Windows folder is refused.
     #[test]
     fn adopted_native_bridge_survives_settings_save_and_restart() {
         let dir = tempfile::tempdir().unwrap();

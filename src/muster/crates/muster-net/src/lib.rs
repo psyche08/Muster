@@ -23,6 +23,7 @@ pub mod secure_relay;
 pub mod stream;
 mod system_dns;
 pub mod tls;
+pub mod udp;
 #[cfg(feature = "vnet")]
 pub mod vnet;
 

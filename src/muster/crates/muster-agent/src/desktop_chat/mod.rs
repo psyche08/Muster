@@ -887,6 +887,39 @@ mod send_receipt_tests {
     use super::*;
     use crate::model::Role;
     #[test]
+    fn late_new_chat_requires_a_fresh_page_and_matching_first_user() {
+        let blank = Conversation {
+            key: ChatKey::New,
+            title: String::new(),
+            web_area: 0,
+            lines: vec![],
+            composer: vec![],
+            send: vec![],
+            stop: None,
+        };
+        let old = ChatKey::Id("old".into());
+        let mut proof = SendReceipt::new(blank.clone(), "one two", [old.clone()]);
+        assert!(!proof.matches(&blank));
+        let mut page = Conversation {
+            key: ChatKey::Id("fresh".into()),
+            ..blank.clone()
+        };
+        assert!(!proof.matches(&page));
+        page.lines.push(ChatLine {
+            role: Role::Assistant,
+            text: "one two".into(),
+        });
+        assert!(!proof.matches(&page));
+        page.lines[0].role = Role::User;
+        page.lines[0].text = "one\ntwo".into();
+        assert!(proof.matches(&page));
+        page.key = ChatKey::Id("other".into());
+        assert!(!proof.matches(&page));
+        page.key = old.clone();
+        assert!(!SendReceipt::new(blank, "one two", [old]).matches(&page));
+    }
+
+    #[test]
     fn delivery_requires_new_user_text_in_the_same_conversation() {
         let before = Conversation {
             key: ChatKey::New,

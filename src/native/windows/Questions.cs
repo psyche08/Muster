@@ -1,3 +1,4 @@
+using Muster.App;
 using Muster.V1;
 
 namespace Muster.Windows;
@@ -6,6 +7,13 @@ internal sealed class Questions : Form
 {
     readonly List<Func<QuestionAnswer>> readers = new();
     public IEnumerable<QuestionAnswer> Answers => readers.Select(read => read());
+
+    // The answer a wrap-up's button gives (ChatView.compact_wrap_up_ids): Rust lists only
+    // interactions with one single-choice question.
+    public static Intent Reply(PendingInteraction interaction, QuestionOption option) => new() { AgentRespond = new() {
+        Interaction = interaction.Id,
+        Answers = { new QuestionAnswer { QuestionId = interaction.Questions[0].Id, OptionIds = { option.Id } } }
+    } };
 
     public Questions(PendingInteraction interaction)
     {

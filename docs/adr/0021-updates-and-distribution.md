@@ -294,6 +294,38 @@ bullets that come from them cite those numbers.
   rechecks the signed feed, installed version and package digest and runs
   Windows Installer after the service exits, so MSI can replace the
   service itself. Only the original user reopens the GUI.
+- Test versions reach a Windows PC through the same path without a UAC
+  prompt for each one, but only where an administrator allows them. They
+  have their own feed, `msi.win-x64.test.json`, in the same directory and
+  their own compiled-in key. The signature covers the feed's file name, so
+  neither key can sign for the other channel. The rules for the MSI, the
+  strictly newer version and the service's arguments are the same.
+- The permission is the key `HKLM\SOFTWARE\Muster\TestUpdates`, off when
+  absent. Settings › Updates starts the installed `muster-update.exe`
+  elevated to create it. That option takes only `on` or `off`: no key,
+  address or file. The key's protected ACL gives SYSTEM and administrators
+  everything, lets every account read it and lets the enrolled account
+  delete it, so turning it off needs no approval. No package creates it, and
+  a build without a test key refuses to. An upgrade keeps it and a completed
+  removal of Muster removes it.
+- The app and the service each read the permission whenever they act: the
+  app right before it closes for the installation, the service again right
+  before it installs. A staged test version is refused once the permission
+  is gone. The highest version of the accepted feeds wins; of the same
+  version, the release. A feed that cannot be read, or a version that cannot
+  be downloaded or failed on this PC, never hides what the other feed offers.
+- The test key lives in the TPM of the PC that builds test versions.
+  `test-feed.ps1` creates it there as non-exportable, with a PIN that
+  Windows asks for at every signature. Before it names the key and before
+  each signature it checks that the key refuses to sign silently. It never
+  adopts a key it finds. Each publication is the owner's decision, as for a
+  release. An empty `test-public.pem` means that the build has no test
+  channel, and Settings does not offer it.
+- Test versions and releases share one number sequence, and a test version
+  built on a branch can be numbered above `main`. A signed test version
+  spends its number: `test-versions.txt` records it, and `msi-feed.py` and
+  `desktop-version.py` refuse a later number that is not above it. PCs on
+  that test version would not take such a release.
 
 ### 6. Phone update reminders
 
@@ -343,6 +375,17 @@ bullets that come from them cite those numbers.
 - Cumulative MSP patches bind elevation to a certificate and require every
   baseline to be retained. A separate ZIP installer in SYSTEM would duplicate
   Windows Installer rollback and service management. (was 0444)
+- Sign test versions with the release key. Rejected: every test build
+  would travel to the release Mac, and a mistaken feed would reach every
+  Windows installation instead of the PCs that asked for it.
+- Install test versions with a UAC prompt each. Replaced: the owner tests
+  on PCs nobody sits at, and a habit of approving prompts is worse than one
+  approval with a stated meaning.
+- Let the administrator register any public key. Rejected: the approval
+  would then depend on reading a key, and any program of the account could
+  offer its own.
+- Allow test versions with a setting of the account. Rejected: any program
+  of the account could then widen what a SYSTEM service installs.
 - Sign the phone version file. Rejected: a second release key on phones, for
   a file that can only open a fixed page. (was 0417)
 - Prune superseded files as soon as the new aliases verify. Rejected: a
@@ -371,6 +414,15 @@ bullets that come from them cite those numbers.
   (was 0359)
 - A reminder shown before the HarmonyOS manifest is published opens the
   release page and uses up that version's reminder for the day. (was 0535)
+- On a PC that allows test versions, the test key counts as much as the
+  release key: whoever can use it and publish to the site can run code as
+  SYSTEM there. Using it takes the PC that holds it, its PIN and write access
+  to the site. Other installations never trust it.
+- The first build that knows the test channel must arrive as a release or
+  with one approved installation. Replacing the test key, or losing it when
+  the TPM is cleared, needs the same.
+- Turning test versions off does not go back: the PC keeps its version until
+  a newer release is published.
 - Superseded files stay on the site until the owner approves a prune, which
   can be several releases later. Their URLs keep working until then.
 - A key copy the owner makes is outside every check in this repository; only
@@ -381,6 +433,11 @@ bullets that come from them cite those numbers.
 - `cargo test -p muster-app-core desktop_update` covers the policy, feed and
   MSI selection, including
   `an_unattended_lease_is_deferred_while_work_is_in_progress`.
+- `cargo test -p muster-app-core desktop_update` also covers the test
+  channel: which key counts for which feed, a package staged before the
+  permission went away, and a broken feed or package beside a good one.
+  `cargo test -p muster-local admin_switch` covers the permission's ACL.
+  `test_msi_channel.py` covers the numbers that test versions spent.
 - `cargo test -p muster-app-core app_update` covers the reminders, including
   `reminds_of_each_newer_build_at_most_once_a_day`,
   `pages_past_releases_without_the_package` and
@@ -431,6 +488,15 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
 [0050](archive/0050-paired-release-1-0-94.md), [0057](archive/0057-targeted-deployment-1-1-0.md), [0059](archive/0059-first-public-apple-release.md), [0081](archive/0081-paired-release-1-1-8.md), [0085](archive/0085-paired-release-1-1-9.md), [0089](archive/0089-paired-release-1-1-10.md), [0138](archive/0138-paired-release-1-1-22.md), [0143](archive/0143-paired-release-1-1-23.md), [0152](archive/0152-install-1-1-26-for-desktop-session-acceptance.md), [0166](archive/0166-release-apple-1-1-28.md), [0182](archive/0182-publish-native-create-options.md), [0402](archive/0402-product-version-1-5-0.md), [0403](archive/0403-product-version-1-6-0-on-main.md), [0407](archive/0407-product-version-1-6-1.md), [0453](archive/0453-release-1-7-0-beta1.md), [0466](archive/0466-release-1-7-2.md), [0487](archive/0487-release-1-8-0.md), [0512](archive/0512-release-1-9-0.md), [0518](archive/0518-release-1-9-1.md), [0523](archive/0523-release-1-9-2.md), [0541](archive/0541-release-1-9-3.md).
 
 ## Amendments
+
+- 2026-12-27. Add a test channel for Windows (§5) with its own key, off
+  until an administrator allows it on a PC. The owner asked for test builds
+  to arrive as automatic updates without a UAC prompt for each, and chose a
+  separate key over signing them with the release key. Verified by Rust and
+  packaging tests and by a dry run of `test-feed.ps1` with a throwaway TPM
+  key without a PIN: the script refused that key, and with the check taken
+  out OpenSSL accepted the signature. Open: the PIN dialog, turning the
+  permission on through UAC, and an installed test version.
 
 - 2026-12-27. Preserve the Apple candidate and AX verification build
   numbers when joining the two branches. Check that the integration and

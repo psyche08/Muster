@@ -264,6 +264,38 @@ pub async fn connect_named_pipe_owned_by(name: &str, sid: &str) -> io::Result<Na
     Ok(pipe)
 }
 
+/// Create the credential directory with a protected, inheritable user-only DACL.
+pub fn create_private_directory(path: &Path) -> io::Result<()> {
+    let sid = current_sid()?;
+    let sddl: Vec<_> = format!("O:{sid}D:P(A;OICI;FA;;;{sid})")
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let path: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe {
+        let mut descriptor = null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut descriptor,
+            null_mut(),
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let allocation = Local(descriptor);
+        let sa = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as _,
+            lpSecurityDescriptor: allocation.0,
+            bInheritHandle: 0,
+        };
+        if windows_sys::Win32::Storage::FileSystem::CreateDirectoryW(path.as_ptr(), &sa) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,36 +330,4 @@ mod tests {
             .unwrap_err();
         assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
     }
-}
-
-/// Create the credential directory with a protected, inheritable user-only DACL.
-pub fn create_private_directory(path: &Path) -> io::Result<()> {
-    let sid = current_sid()?;
-    let sddl: Vec<_> = format!("O:{sid}D:P(A;OICI;FA;;;{sid})")
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
-    let path: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    unsafe {
-        let mut descriptor = null_mut();
-        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            sddl.as_ptr(),
-            1,
-            &mut descriptor,
-            null_mut(),
-        ) == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        let allocation = Local(descriptor);
-        let sa = SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as _,
-            lpSecurityDescriptor: allocation.0,
-            bInheritHandle: 0,
-        };
-        if windows_sys::Win32::Storage::FileSystem::CreateDirectoryW(path.as_ptr(), &sa) == 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
 }

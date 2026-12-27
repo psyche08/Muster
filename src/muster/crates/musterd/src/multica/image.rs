@@ -1,5 +1,7 @@
 //! Prepare stage: mount the data root's disk image before the container starts.
-use super::{Config, Manager, io, run};
+use super::{Config, Manager};
+#[cfg(unix)]
+use super::{io, run};
 use crate::Error;
 use std::path::{Path, PathBuf};
 

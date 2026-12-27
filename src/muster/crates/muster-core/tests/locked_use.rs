@@ -1869,6 +1869,12 @@ fn local_switches_and_a_locked_console_gate_an_unattended_lease() {
     }
 }
 
+const PROJECT: &str = if cfg!(windows) {
+    r"C:\work\project"
+} else {
+    "/work/project"
+};
+
 fn reservation(op_id: &str) -> muster_core::scheduler_grant::Reservation {
     use muster_core::scheduler_grant::*;
     let mut grant = Grant::new(
@@ -1876,7 +1882,7 @@ fn reservation(op_id: &str) -> muster_core::scheduler_grant::Reservation {
             task_id: "task-1".into(),
             contract_sha256: "ab".repeat(32),
             provider: "claude".into(),
-            directory: "/work/project".into(),
+            directory: PROJECT.into(),
             model: "Model A".into(),
             effort: "High".into(),
         },
@@ -1889,7 +1895,7 @@ fn reservation(op_id: &str) -> muster_core::scheduler_grant::Reservation {
         kind: Kind::Create,
         role: Role::Producer,
         provider: "claude",
-        directory: "/work/project",
+        directory: PROJECT,
         session: "",
         model: "",
         effort: "",
@@ -2016,7 +2022,7 @@ fn dispatch_reservations() -> [muster_core::scheduler_grant::Reservation; 2] {
     let scope = Scope::new(
         "review-service".into(),
         vec!["claude".into()],
-        vec!["/work".into()],
+        vec![if cfg!(windows) { r"C:\work" } else { "/work" }.into()],
     )
     .unwrap();
     let mut grant = Grant::new(scope, 1_000, 60_000).unwrap();
@@ -2028,7 +2034,7 @@ fn dispatch_reservations() -> [muster_core::scheduler_grant::Reservation; 2] {
         op_id: "dispatch-create-1",
         kind: Kind::Create,
         provider: "claude",
-        directory: "/work/project",
+        directory: PROJECT,
         session: "",
         body: [7; 32],
     };

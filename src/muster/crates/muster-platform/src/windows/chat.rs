@@ -1,5 +1,5 @@
 //! Translate Chromium's Windows UI Automation tree into the shared chat tree.
-use super::{Windows, provider};
+use super::{Windows, provider, visit::Visit};
 use crate::Platform;
 use muster_agent::{
     Error,
@@ -12,7 +12,10 @@ use windows::{
     Win32::{Foundation::HWND, System::Com::*, UI::Accessibility::*},
     core::{AgileReference, BSTR, Interface, Result as WinResult},
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+    WindowsAndMessaging::{SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, ShowWindowAsync},
+};
 
 thread_local! { static CLIENT: OnceCell<IUIAutomation> = const { OnceCell::new() }; }
 /// The longest one UI Automation connection or transaction may wait for
@@ -43,6 +46,12 @@ pub(crate) struct Element {
     hwnd: isize,
     node: Option<AgileReference<IUIAutomationElement>>,
 }
+impl Element {
+    /// The top-level window this element was read from.
+    pub(super) fn window(&self) -> isize {
+        self.hwnd
+    }
+}
 impl PartialEq for Element {
     fn eq(&self, other: &Self) -> bool {
         self.pid == other.pid && self.hwnd == other.hwnd && self.node == other.node
@@ -63,6 +72,10 @@ impl Element {
             hwnd: provider::window(pid).unwrap_or(0),
             node: None,
         }
+    }
+    /// Whether its window is reduced to its taskbar button.
+    pub(super) fn minimized(&self) -> bool {
+        provider::minimized(self.hwnd)
     }
     pub(crate) fn enable_manual_accessibility(&self) {} // UIA activates the Chromium provider on first request.
     pub(super) fn control(&self) -> WinResult<IUIAutomationElement> {
@@ -170,6 +183,124 @@ impl Element {
         }
     }
 }
+/// Keep the verified page drawn through the receipt wait. Drop the visit
+/// first to restore the keyboard and window order before minimizing again.
+pub(crate) struct ChatWindow {
+    visit: Visit,
+    restore: RestoreMinimized,
+}
+
+struct RestoreMinimized {
+    pid: u32,
+    start: u64,
+    hwnd: isize,
+    input: u64,
+    minimized: bool,
+}
+
+impl RestoreMinimized {
+    fn unchanged(&self) -> bool {
+        console_ready().is_ok()
+            && process_start(self.pid) == Some(self.start)
+            && provider::window(self.pid) == Some(self.hwnd)
+            && target_input_generation(self.pid) == self.input
+    }
+}
+
+impl Drop for RestoreMinimized {
+    fn drop(&mut self) {
+        if self.minimized && self.unchanged() && !provider::minimized(self.hwnd) {
+            // SAFETY: the same verified window, without activating another.
+            unsafe { ShowWindowAsync(self.hwnd as _, SW_SHOWMINNOACTIVE) };
+        }
+    }
+}
+
+impl ChatWindow {
+    pub(crate) async fn prepare(
+        app: ChatApp,
+        root: &Element,
+        start: u64,
+    ) -> Result<Option<Self>, Error> {
+        if app != ChatApp::Claude {
+            return Ok(None);
+        }
+        muster_agent::control_guard::check()?;
+        console_ready()?;
+        window(root)?;
+        if process_start(root.pid) != Some(start) || provider::hung(root.hwnd) {
+            return Err(Error::Unavailable("Claude window unavailable".into()));
+        }
+        let guard = Self {
+            visit: Visit::new(root.hwnd),
+            restore: RestoreMinimized {
+                pid: root.pid,
+                start,
+                hwnd: root.hwnd,
+                input: target_input_generation(root.pid),
+                minimized: root.minimized(),
+            },
+        };
+        if guard.restore.minimized {
+            guard.check()?;
+            // SAFETY: request a non-activating restore of the bound HWND.
+            if unsafe { ShowWindowAsync(root.hwnd as _, SW_SHOWNOACTIVATE) } == 0 {
+                return Err(Error::Unavailable(
+                    "Could not restore the Claude window".into(),
+                ));
+            }
+            let started = Instant::now();
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                guard.check()?;
+                if !root.minimized() {
+                    break;
+                }
+                if started.elapsed() >= Duration::from_secs(3) {
+                    return Err(Error::Unavailable("Claude window did not restore".into()));
+                }
+            }
+        }
+        guard.draw()?;
+        Ok(Some(guard))
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        muster_agent::control_guard::check()?;
+        if !self.restore.unchanged() {
+            return Err(Error::Conflict(
+                "Claude window or local input changed".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn draw(&self) -> Result<(), Error> {
+        self.check()?;
+        self.visit.give_back();
+        if !self.visit.draw(|| self.check())? {
+            return Err(Error::Unavailable(
+                "Claude conversation is not drawn".into(),
+            ));
+        }
+        self.check()
+    }
+}
+
+/// Request a fresh layout from Chromium without typing, rewriting the
+/// prompt or activating a background editor through SetFocus.
+pub(crate) fn refresh_composer(editor: &Element) {
+    if let Ok(n) = editor.control() {
+        unsafe {
+            if let Ok(scroll) =
+                n.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+            {
+                let _ = scroll.ScrollIntoView();
+            }
+        }
+    }
+}
+
 pub(crate) fn draft(_: ChatApp, e: &Element, text: &str) -> WinResult<()> {
     let n = e.control()?;
     unsafe {
@@ -196,6 +327,22 @@ pub(crate) fn target_input_generation(_: u32) -> u64 {
     // A failed observation must never produce two matching generation reads.
     static FAILED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 32);
     FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+/// How long nobody has typed or moved the mouse on this desktop; zero when
+/// that cannot be read.
+pub(super) fn input_idle() -> Duration {
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: an out-pointer whose size is stated, and a plain call.
+    unsafe {
+        if GetLastInputInfo(&mut info) == 0 {
+            return Duration::ZERO;
+        }
+        let now = windows_sys::Win32::System::SystemInformation::GetTickCount();
+        Duration::from_millis(now.wrapping_sub(info.dwTime).into())
+    }
 }
 /// Whether focusing a control can bring the app to the front: UIA
 /// `SetFocus` activates the target's window (ADR 0006).
@@ -235,6 +382,7 @@ fn role(control: UIA_CONTROLTYPE_ID, aria: &str, properties: &str) -> (&'static 
         "navigation" => return ("AXGroup", "AXLandmarkNavigation"),
         "main" => return ("AXGroup", "AXLandmarkMain"),
         "complementary" => return ("AXGroup", "AXLandmarkComplementary"),
+        "region" => return ("AXGroup", "AXLandmarkRegion"),
         "dialog" | "alertdialog" => return ("AXGroup", "AXApplicationDialog"),
         "article" => return ("AXGroup", "AXDocumentArticle"),
         "heading" => return ("AXHeading", ""),
@@ -308,6 +456,14 @@ impl std::fmt::Display for Read {
             write!(f, " {code:#010x}")?;
         }
         Ok(())
+    }
+}
+
+impl Read {
+    /// Whether the read stopped because a node went away while the app drew
+    /// its window anew: another read may get past that.
+    pub(super) fn redrawn(&self) -> bool {
+        self.hresult == Some(UIA_E_ELEMENTNOTAVAILABLE)
     }
 }
 
@@ -464,6 +620,25 @@ pub(crate) fn measured(root: &Element) -> (AxTree, Vec<Element>, Read) {
 pub(crate) fn snapshot(root: &Element, _: bool) -> (AxTree, Vec<Element>) {
     let (tree, elements, _) = measured(root);
     (tree, elements)
+}
+
+#[cfg(test)]
+mod roles {
+    use super::*;
+
+    /// The shared rules leave a side chat's composer out by its region.
+    #[test]
+    fn a_landmark_keeps_its_kind() {
+        for (aria, subrole) in [
+            ("main", "AXLandmarkMain"),
+            ("region", "AXLandmarkRegion"),
+            ("complementary", "AXLandmarkComplementary"),
+            ("dialog", "AXApplicationDialog"),
+        ] {
+            assert_eq!(role(UIA_GroupControlTypeId, aria, ""), ("AXGroup", subrole));
+        }
+        assert_eq!(role(UIA_GroupControlTypeId, "group", ""), ("AXGroup", ""));
+    }
 }
 
 #[cfg(test)]

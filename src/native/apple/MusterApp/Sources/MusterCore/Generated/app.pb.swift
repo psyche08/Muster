@@ -2114,6 +2114,8 @@ public nonisolated struct Muster_App_DesktopUpdateAction: Sendable {
 
   /// AUTO_ON/AUTO_OFF carry the shell's stored preference for unattended
   /// updates; Shared Rust owns when to check, download and install.
+  /// TEST_ON/TEST_OFF change test_updates; Windows asks for an administrator's
+  /// approval when it must.
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
     public typealias RawValue = Int
     case check // = 0
@@ -2121,6 +2123,8 @@ public nonisolated struct Muster_App_DesktopUpdateAction: Sendable {
     case install // = 2
     case autoOn // = 3
     case autoOff // = 4
+    case testOn // = 5
+    case testOff // = 6
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -2134,6 +2138,8 @@ public nonisolated struct Muster_App_DesktopUpdateAction: Sendable {
       case 2: self = .install
       case 3: self = .autoOn
       case 4: self = .autoOff
+      case 5: self = .testOn
+      case 6: self = .testOff
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -2145,6 +2151,8 @@ public nonisolated struct Muster_App_DesktopUpdateAction: Sendable {
       case .install: return 2
       case .autoOn: return 3
       case .autoOff: return 4
+      case .testOn: return 5
+      case .testOff: return 6
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -2156,6 +2164,8 @@ public nonisolated struct Muster_App_DesktopUpdateAction: Sendable {
       .install,
       .autoOn,
       .autoOff,
+      .testOn,
+      .testOff,
     ]
 
   }
@@ -2184,9 +2194,22 @@ public nonisolated struct Muster_App_DesktopUpdateView: Sendable {
 
   public var automatic: Bool = false
 
+  /// Whether this PC also takes test versions (ADR 0021). Absent where the
+  /// choice does not exist: anywhere but a Windows Installer installation.
+  public var testUpdates: Bool {
+    get {_testUpdates ?? false}
+    set {_testUpdates = newValue}
+  }
+  /// Returns true if `testUpdates` has been explicitly set.
+  public var hasTestUpdates: Bool {self._testUpdates != nil}
+  /// Clears the value of `testUpdates`. Subsequent reads from it will return its default value.
+  public mutating func clearTestUpdates() {self._testUpdates = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _testUpdates: Bool? = nil
 }
 
 /// A phone's reminder that a newer build is published (ADR 0021).
@@ -12092,12 +12115,12 @@ nonisolated extension Muster_App_DesktopUpdateAction: SwiftProtobuf.Message, Swi
 }
 
 nonisolated extension Muster_App_DesktopUpdateAction.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CHECK\0\u{1}DOWNLOAD\0\u{1}INSTALL\0\u{1}AUTO_ON\0\u{1}AUTO_OFF\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CHECK\0\u{1}DOWNLOAD\0\u{1}INSTALL\0\u{1}AUTO_ON\0\u{1}AUTO_OFF\0\u{1}TEST_ON\0\u{1}TEST_OFF\0")
 }
 
 nonisolated extension Muster_App_DesktopUpdateView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DesktopUpdateView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}status\0\u{1}version\0\u{1}error\0\u{3}can_check\0\u{3}can_download\0\u{3}can_install\0\u{1}automatic\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}status\0\u{1}version\0\u{1}error\0\u{3}can_check\0\u{3}can_download\0\u{3}can_install\0\u{1}automatic\0\u{3}test_updates\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -12113,12 +12136,17 @@ nonisolated extension Muster_App_DesktopUpdateView: SwiftProtobuf.Message, Swift
       case 6: try { try decoder.decodeSingularBoolField(value: &self.canDownload) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.canInstall) }()
       case 8: try { try decoder.decodeSingularBoolField(value: &self.automatic) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self._testUpdates) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if self.supported != false {
       try visitor.visitSingularBoolField(value: self.supported, fieldNumber: 1)
     }
@@ -12143,6 +12171,9 @@ nonisolated extension Muster_App_DesktopUpdateView: SwiftProtobuf.Message, Swift
     if self.automatic != false {
       try visitor.visitSingularBoolField(value: self.automatic, fieldNumber: 8)
     }
+    try { if let v = self._testUpdates {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 9)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -12155,6 +12186,7 @@ nonisolated extension Muster_App_DesktopUpdateView: SwiftProtobuf.Message, Swift
     if lhs.canDownload != rhs.canDownload {return false}
     if lhs.canInstall != rhs.canInstall {return false}
     if lhs.automatic != rhs.automatic {return false}
+    if lhs._testUpdates != rhs._testUpdates {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

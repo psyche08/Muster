@@ -368,7 +368,7 @@ fn send_mark(session: &str, operation: &str) -> [u8; 16] {
 impl Bridge {
     /// The link of the Orca whose data directory is `home`. It reads
     /// nothing until the daemon refreshes it.
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     fn new(home: PathBuf) -> Arc<Self> {
         Self::configured(home, true, None)
     }

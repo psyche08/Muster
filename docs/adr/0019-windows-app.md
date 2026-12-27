@@ -62,7 +62,10 @@ replaces".
 - Desktop chats drive signed Claude and ChatGPT windows in the interactive
   session through UI Automation. Conversation resolution, input fencing and
   send receipts are shared with the macOS adapter
-  ([ADR 0005](0005-desktop-writers.md)). The Codex title menu is found by
+  ([ADR 0005](0005-desktop-writers.md)). For Claude Chat the adapter
+  temporarily restores an iconic window without asking for focus and
+  guards cleanup against intervening input ([ADR 0006](0006-accessibility-control.md)).
+  The Codex title menu is found by
   the legacy selector, or else by the one named, enabled, expandable button
   in the chat toolbar; the exact thread link is verified before drafting
   and again before submitting. (was 0234, 0488)
@@ -201,6 +204,36 @@ replaces".
   and draft text. (was 0545)
 - Each RichEdit window is named for UI Automation with `EM_SETUIANAME`
   (`NamedRichTextBox`). (was 0270)
+- Headings, step rows and pictures answer a plain click or Enter at the
+  caret. They are not RichEdit links: a selection can run across them, and
+  a drag, a modified click or a click that only clears a selection opens
+  nothing. What was pressed is what opens, also when the view moves before
+  the release. A line whose state has changed since is ignored. The menus
+  stay for the keyboard and for screen readers.
+- A clicked line stays where it is, also until the steps it asked for have
+  come or the reader has moved the view. Otherwise the first block that
+  starts in the upper half of the view keeps its place, so steps arriving
+  above do not push the text being read away; without one, or once it is
+  gone, the line at the top does. The reader's own message brings the latest
+  row on screen when it is admitted, once.
+- Characters RichEdit cannot hold (NUL, U+FFF9 to U+FFFF) are drawn as one
+  visible sign each. RichEdit refuses or drops them, and every offset after
+  them would be wrong.
+- The editor is read-only while a draft is translated before its send, as
+  during a handoff.
+- The step rows under a closed group, their states, paired translations,
+  the reply actions, the translation switch, the draft handoff, wrap-up
+  replies and whether the model can change all come from Rust's projection
+  ([ADR 0010](0010-conversation-view.md)). The shell adds the drawing.
+- Opening a transcript picture fetches the original
+  ([ADR 0026](0026-original-conversation-images.md)). A page opened from
+  the conversation leaves the hidden transcript untouched, so Back returns
+  to the same place.
+- Recording and playback are effects only Windows provides. The clip and
+  the reply's sound stay in process memory. A recording that nobody can see
+  any more (another conversation or tab, a closed window, a locked or
+  disconnected session) is thrown away. One that has ended goes on. Playback answers Rust once, when sound starts or
+  cannot start.
 
 ### 7. Files and terminals
 
@@ -229,10 +262,25 @@ replaces".
 - An invite shows as a QR code drawn locally with ZXing.Net from the exact
   `InviteView` text. `ScanQr` on Windows is a paste dialog; Rust validates
   and joins. (was 0253)
+- Settings lists its pages by identity, and follows a section that Rust
+  asks for once per request. It covers the Working and Worked styles, the
+  LLM API gateways, voice input and problem reports
+  ([ADR 0022](0022-diagnostics.md)). An edited gateway draft never moves to
+  a revision it did not start from, and a typed key is sent with one save
+  and then forgotten.
 - The browser panel renders `BrowserView`, checks status, and offers the
   same request presets as the Apple app. For Chrome it copies the
   `chrome://extensions/` address and shows the extension folder; Chrome owns
   navigation and approval. (was 0260, 0261)
+- The API keys of the LLM gateways and voice input
+  ([ADR 0010](0010-conversation-view.md) §5a, §6) are files in the daemon's
+  own directory, `secrets\<item>.dpapi`, sealed with the signed-in user's
+  DPAPI key and bound to the item's name. The folder admits that user
+  alone, and a link in its place is refused. Another account, a
+  copied disk or a backup cannot open them; another program of the same
+  user can, unlike a Mac Keychain item. Credential Manager was not used: it
+  caps an entry at 2,560 bytes, less than a full gateway record, and gives
+  the same protection.
 
 ### 9. Power and language
 
@@ -276,21 +324,26 @@ replaces".
 
 ## Verification
 
-- .NET test projects under `src/native/tests`: `windows-agent-catalog`
-  (sidebar, browser panel, chat options, desktop chats sidebar, device
+- .NET test projects under `src/native/tests`, run together by
+  `windows-shell-tests.ps1` and by CI: `windows-agent-catalog`
+  (settings pages, gateways, reports, composer layout, recording, playback,
+  sidebar, browser panel, chat options, desktop chats sidebar, device
   picker, invites, language, Locked Use status, new session, Power menu,
   presence prompt, queued messages, voice input, workspace layout),
   `windows-composer`, `windows-terminal` (button menus, conversation
   terminal, run history), `windows-window`, and `windows-worktree`
-  (images, related sessions, traces, links, steps, viewport).
+  (images, previews, clicks, related sessions, traces, links, steps,
+  viewport).
 - Scripts: `src/native/tests/windows-uia-fixture.ps1`,
   `windows-installer-command.ps1`, `windows-node-upgrade.ps1`.
-- Rust: `muster-agent` `local_path` tests;
-  `musterd/tests/windows_managed_terminal.rs`; the shared intent tests in
+- Rust: every crate's tests run on Windows, in CI too, except
+  `muster-fileguard-ffi`, which is Unix code. Among them are the
+  `muster-agent` `local_path` tests,
+  `musterd/tests/windows_managed_terminal.rs` and the shared intent tests in
   `muster-app-core`.
 - Open acceptance: TPM presence registration on real hardware, desktop chat
-  control against signed Claude and ChatGPT apps, and the high-DPI and
-  high-contrast checks in
+  control against signed Claude and ChatGPT apps, a real microphone and one
+  that Windows withholds, and the high-DPI and high-contrast checks in
   [WINDOWS_AGENT_DEVELOPMENT.md](../WINDOWS_AGENT_DEVELOPMENT.md). These
   need an interactive Windows session.
 
@@ -345,8 +398,32 @@ replaces".
 
 ## Amendments
 
+- 2026-12-27 — Support minimized Claude Chat and stale UIA editors.
+  Verify a single matching turn from each paired viewer and check the
+  original foreground and minimized state afterward.
+
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
+
+- 2026-12-27: §6 and §8 bring the conversation, the composer and Settings
+  level with the Mac app of the same date: step rows and translations in the
+  transcript, reply actions, originals of pictures, the microphone,
+  playback, the draft handoff, the Working and Worked styles, gateways and
+  problem reports. Clicks were kept out of RichEdit's link ranges because
+  links break a selection and cannot tell a drag from a click. Recording
+  uses `winmm` and playback the WinRT player, so no package is added.
+  Verified with the five .NET suites at 192 and 96 DPI on synthetic views,
+  by screenshots, and with the window and the core against the isolated
+  development daemon: gateways saved, refused and cleared, a voice service
+  on loopback tested, the styles and a report opened. No microphone was
+  attached, and the installed app was not run. A review of the whole change
+  then found, and tests now hold, the rules on pressed lines, the reading
+  position, unprintable characters and the read-only editor.
+
+- 2026-12-27: §8 stores API keys on Windows, which the gateways and voice
+  input need. Verified with `muster-platform` `secret::` tests: sealed
+  bytes, item binding, damage, the folder's access list and a junction in
+  its place.
 
 - 2026-12-18: §6 paints the session list and the conversation after
   layout. A refresh in the installed viewer exposed a partly cleared list,

@@ -799,6 +799,30 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
         },
     );
     assert!(state.locked.is_some() && state.presence.is_none() && state.effects.is_empty());
+    // Behind another app nothing is authorized. Windows still translates
+    // there, so it says why the send it promised did not happen.
+    let locked = state.locked.take();
+    state.foreground = false;
+    let toasts = state.toasts.len();
+    msg(
+        &mut state,
+        &ctx,
+        Msg::PresenceNeeded {
+            response_origin: None,
+            what: "native_create",
+            device: device.clone(),
+            call_id: 8,
+            request: Box::new(Req::LockedUseExecute(v1::LockedUseExecuteRequest {
+                challenge: challenge.encode(),
+                signature: vec![],
+            })),
+            message: challenge.signing_message(),
+        },
+    );
+    assert!(state.locked.is_none());
+    assert_eq!(state.toasts.len() - toasts, usize::from(cfg!(windows)));
+    state.foreground = true;
+    state.locked = locked;
     // The test daemon never issued this nonce. Its reply proves the reducer
     // dispatched and retained the original draft identity for reconciliation.
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -3977,6 +4001,109 @@ async fn automatic_updates_follow_the_shell_choice_and_ignore_stale_ticks() {
     assert!(state.desktop_update.can_check);
 }
 
+/// Only on an MSI-managed Windows installation does the choice exist; a change
+/// runs alone, and a declined approval loses nothing (ADR 0021).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[tokio::test]
+async fn test_versions_change_only_where_offered_and_one_step_at_a_time() {
+    use app::desktop_update_action::Action;
+    let (_dir, ctx, mut state) = phone().await;
+    state.desktop_update.supported = true;
+    let act = |state: &mut State, action: Action| {
+        let action = app::DesktopUpdateAction {
+            action: action as i32,
+        };
+        network::desktop_update_intent(state, &ctx, action);
+    };
+    let idle = |state: &State| state.desktop_update.can_check;
+    // Not offered here: neither action does anything.
+    assert_eq!(state.desktop_update.test_updates, None);
+    act(&mut state, Action::TestOn);
+    act(&mut state, Action::TestOff);
+    assert!(idle(&state));
+
+    state.desktop_update.test_updates = Some(false);
+    act(&mut state, Action::TestOff);
+    assert!(idle(&state));
+    state.desktop_update.status = "ready".into();
+    act(&mut state, Action::TestOn);
+    // Windows is asking. Shown as off, and no update step starts meanwhile.
+    assert_eq!(state.desktop_update.test_updates, Some(false));
+    assert!(!idle(&state));
+    act(&mut state, Action::Check);
+    assert_eq!(state.desktop_update.status, "ready");
+    // Declined: everything is as before.
+    network::msg_test_updates(&mut state, &ctx, Ok(false));
+    assert_eq!(state.desktop_update.test_updates, Some(false));
+    assert!(idle(&state) && !state.desktop_update.can_install);
+    assert_eq!(state.desktop_update.status, "ready");
+    assert!(state.desktop_update.error.is_empty());
+    // An earlier problem keeps its reason through a declined approval.
+    state.desktop_update.error = "earlier".into();
+    act(&mut state, Action::TestOn);
+    network::msg_test_updates(&mut state, &ctx, Ok(false));
+    assert_eq!(state.desktop_update.error, "earlier");
+    // Failed: the reason is shown and logged.
+    act(&mut state, Action::TestOn);
+    let logged = network_warnings(|| {
+        network::msg_test_updates(&mut state, &ctx, Err("denied".into()));
+    });
+    assert_eq!(logged, ["test updates could not be changed: denied"]);
+    assert!(state.desktop_update.error.contains("denied"));
+    assert!(idle(&state));
+    // Changed: check at once with the new choice.
+    state.desktop_update.version = "1.2.3".into();
+    act(&mut state, Action::TestOn);
+    network::msg_test_updates(&mut state, &ctx, Ok(true));
+    assert!(state.desktop_update.version.is_empty());
+    assert_eq!(state.desktop_update.test_updates, Some(true));
+    assert_eq!(state.desktop_update.status, "checking");
+    assert!(state.desktop_update.error.is_empty());
+    // Not while that check runs.
+    act(&mut state, Action::TestOff);
+    assert_eq!(state.desktop_update.status, "checking");
+}
+
+/// An administrator, or another window, can take the permission away while a
+/// test version waits to be installed (ADR 0021).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[tokio::test]
+async fn a_permission_changed_elsewhere_drops_what_was_found_under_it() {
+    let (_dir, _ctx, mut state) = phone().await;
+    let ready = |state: &mut State| {
+        state.desktop_update.test_updates = Some(true);
+        state.desktop_update.status = "ready".into();
+        state.desktop_update.version = "1.2.3".into();
+        state.desktop_update.can_check = true;
+        state.desktop_update.can_install = true;
+    };
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(3000);
+    // The same, or unreadable: nothing changes.
+    for now in [Some(true), None] {
+        ready(&mut state);
+        network::observe_test_updates(&mut state, now);
+        assert!(state.desktop_update.can_install);
+        assert_eq!(state.desktop_update.test_updates, Some(true));
+    }
+    // While a step runs, it is left for the next look.
+    state.desktop_update.can_check = false;
+    network::observe_test_updates(&mut state, Some(false));
+    assert_eq!(state.desktop_update.test_updates, Some(true));
+    ready(&mut state);
+    state.auto_update.next_check = Some(later);
+    network::observe_test_updates(&mut state, Some(false));
+    assert_eq!(state.desktop_update.test_updates, Some(false));
+    assert!(!state.desktop_update.can_install && state.desktop_update.can_check);
+    assert_eq!(state.desktop_update.status, "idle");
+    assert!(state.desktop_update.version.is_empty());
+    // The schedule checks again at the next tick.
+    assert!(state.auto_update.next_check.unwrap() < later);
+    // Where the choice does not exist, a value in the registry means nothing.
+    state.desktop_update.test_updates = None;
+    network::observe_test_updates(&mut state, Some(true));
+    assert_eq!(state.desktop_update.test_updates, None);
+}
+
 /// The warnings `network` logs on this thread while `f` runs. The test
 /// binary has no other logger, so this one is installed once for all tests
 /// and keeps only what the calling thread asked for.
@@ -4391,6 +4518,20 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         .map(|m| m.device_id.as_str())
         .collect();
     assert_eq!(hosts, ["mini"], "only an online Mac hosts a desktop app");
+    // A reconnect clears the live answer; what the PC last said still counts.
+    state.manual_devices.remove("peer");
+    state.known_hosts.insert(
+        "peer".into(),
+        crate::state::KnownHost {
+            platform: "windows".into(),
+            services: Vec::new(),
+        },
+    );
+    let left: Vec<_> = native_create::hosts(&state)
+        .into_iter()
+        .map(|m| m.device_id)
+        .collect();
+    assert_eq!(left, ["mini"]);
     assert_eq!(
         view.native_create_apps,
         ["claude", "codex", "orca-ide", "deepseek"]
@@ -4782,6 +4923,52 @@ async fn expanded_work_loads_once_and_reports_failure_for_a_retry() {
         Err(Error::Unavailable("late".into())),
     );
     assert_eq!(details(&state).0, "");
+}
+
+/// Every activation of a desktop window starts a new watch and cancels the old
+/// one, and with it the loads that ran under it.
+#[tokio::test]
+async fn a_step_load_survives_a_new_watch() {
+    let (_dir, mut ctx, mut state) = phone().await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    ctx.tx = tx;
+    let all: Vec<_> = (0..2).flat_map(outline_turn).collect();
+    state.chat = Some(outline_chat(&all));
+    let stub = state.chat.as_ref().unwrap().messages[1].clone();
+    let block = muster_proto::outline::group_id(stub.work.as_ref().unwrap());
+    let key = agents::work_cache_key(&state.chat.as_ref().unwrap().cache_key, &stub);
+    let page = v1::AgentMessagePage {
+        messages: all[1..4].to_vec(),
+        outline: true,
+        ..Default::default()
+    };
+    ctx.cache.put_while(key, &page, || true);
+    agents::watch_agent(&mut state, &ctx, "mac".into(), "s".into());
+    agents::intent_agent_load_work(&mut state, &ctx, &block);
+    agents::watch_agent(&mut state, &ctx, "mac".into(), "s".into());
+    let work = |state: &State| state.chat.as_ref().unwrap().work.get(&stub.id).cloned();
+    assert_eq!(work(&state), Some(crate::state::Work::Loading));
+    while work(&state) == Some(crate::state::Work::Loading) {
+        let reply = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("the steps are asked for again")
+            .unwrap();
+        if let Loop::Msg(message) = reply
+            && let Msg::ChatWork {
+                token,
+                device,
+                session,
+                work,
+                result,
+            } = *message
+        {
+            agents::msg_chat_work(&mut state, token, &device, &session, work, result);
+        }
+    }
+    assert!(matches!(
+        work(&state),
+        Some(crate::state::Work::Loaded { records, omitted: 0 }) if records.len() == 3
+    ));
 }
 
 /// A locked target answers a permission-card read and a completion alike with
@@ -5664,13 +5851,37 @@ async fn a_problem_report_is_prepared_on_a_device_reviewed_and_filed() {
     assert_eq!(filed.issue_url, "https://example.invalid/reports/issues/1");
     assert!(!filed.submitting && filed.files.is_empty(), "filed once");
 
-    act(
-        &mut state,
-        app::ReportAction {
-            kind: Kind::Close as i32,
-            ..Default::default()
-        },
-    );
+    // An answer to a report closed meanwhile is not taken for the next one's.
+    let prepare = app::ReportAction {
+        kind: Kind::Prepare as i32,
+        device_id: "mini".into(),
+        logs: true,
+        ..Default::default()
+    };
+    let kind = |kind: Kind| app::ReportAction {
+        kind: kind as i32,
+        ..Default::default()
+    };
+    act(&mut state, prepare.clone());
+    let closed = state.report.as_ref().unwrap().seq;
+    act(&mut state, kind(Kind::Close));
+    act(&mut state, kind(Kind::Open));
+    act(&mut state, prepare);
+    let answer = |name: &str| {
+        Ok(v1::ReportPrepared {
+            report: name.into(),
+            files: vec![file(name)],
+            expires_unix: 0,
+        })
+    };
+    report::prepared(&mut state, closed, "mini".into(), answer("closed.log"));
+    let waiting = view(&state).unwrap();
+    assert!(waiting.preparing && waiting.files.is_empty());
+    let seq = state.report.as_ref().unwrap().seq;
+    report::prepared(&mut state, seq, "mini".into(), answer("next.log"));
+    assert_eq!(view(&state).unwrap().files[0].name, "next.log");
+
+    act(&mut state, kind(Kind::Close));
     assert!(view(&state).is_none());
 }
 

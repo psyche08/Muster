@@ -1,0 +1,4 @@
+# MSI versions signed for the Windows test channel (ADR 0021), each with the
+# SHA-256 of its MSI. test-feed.ps1 adds the line. Every later test version and
+# release is numbered above the last one, so commit the line to a branch that
+# reaches main.

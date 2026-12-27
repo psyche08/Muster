@@ -787,6 +787,46 @@ the Windows daemon, before any queue or ledger entry. A Windows host that
 does not advertise `agent.app.questions.v1` (an older build) takes prompts
 only, and its clients hide the card.
 
+## Accept a prompt to a Claude Code session
+
+Use a session the operator owns, open in the Claude desktop app, with an
+empty composer. First read the window, then go through every step of a send
+but the press. Both are ignored tests of `muster-platform`:
+
+```powershell
+cargo test -p muster-platform --lib -- --ignored --nocapture --exact windows::claude_code::device::the_open_session_reads_as_one_composer
+```
+
+```powershell
+cargo test -p muster-platform --lib -- --ignored --nocapture --exact windows::claude_code::device::a_written_prompt_is_ready_to_send_and_is_taken_back
+```
+
+The second one writes a test prompt, waits for the enabled Send, and takes
+the prompt back. `MUSTER_CLAUDE_SESSION` names another session, which is then
+opened. Record how the composer reads the prompt back.
+
+On the installed build, run `debug ax-code Claude`. It prints counts and
+flags only:
+- the verified Claude processes and their windows;
+- the snapshot, and whether the window is drawn, minimized or in front;
+- the kinds of the page addresses, and how many show a session that
+  Claude's list of conversations holds;
+- the composer, whether it holds a draft, and the Send buttons beside it.
+
+Then send the approved test text once from Muster, with Claude behind
+another window, and check:
+- the session's transcript records it once;
+- the window that was in front has the keyboard and its place again, also on
+  a PC where `SystemParametersInfo(SPI_GETFOREGROUNDLOCKTIMEOUT)` returns the
+  default of 200000 (another program may have lowered it for the sign-in
+  session, whatever the registry says);
+- the same with the display off, and with Claude minimized;
+- a second send while a turn runs is queued by Claude;
+- a draft in the composer refuses the send and stays as it was.
+
+A failed send names its stage in the client and in one WARN line of
+`musterd.log`, `claude desktop stopped stage=<Stage> ambiguous=<bool> <detail>`.
+
 ## Accept answers to a Codex question card
 
 Use an idle Codex desktop test thread and a synthetic question: ask Codex,

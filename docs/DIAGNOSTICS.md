@@ -36,7 +36,7 @@ Every diagnostic follows these rules:
 | `musterd.log`, `musterd.log.1` | musterd (`--log`) | `muster_paths::log_dir()` | 16 MiB each |
 | `app.log`, `app.log.1` | macOS app, through `muster_log_init_file` | same directory | 8 MiB each |
 | `l4forwarder.log`, `l4forwarder.log.1` | the l4forwarder add-on's standard error, copied by musterd | same directory | 8 MiB each |
-| `performance.jsonl`, `performance.previous.jsonl` | Apple shells, rows from Shared Rust | the app's diagnostics directory (mode 0700) | 2 MiB each |
+| `performance.jsonl`, `performance.previous.jsonl` | Apple and Windows shells, rows from Shared Rust | the app's diagnostics directory (mode 0700); `Diagnostics` in the state directory on Windows | 2 MiB each |
 | `log-upload.json` | musterd's uploader | beside the store, mode 0600 | cursors and salt only |
 
 `muster_paths::log_dir()` is `~/Library/Logs/Muster` on macOS and the
@@ -117,9 +117,10 @@ Three retry loops report repeats at `debug`:
 ## Client diagnostic rows
 
 Shared Rust builds diagnostic rows and hands them to the shell through a
-fire-and-forget Effect. The Apple shells append each row, unread, to
-`performance.jsonl` (`Sources/MusterCore/PerformanceLog.swift`); Rust owns
-the schema and Swift checks only framing and size. The rows are exported with
+fire-and-forget Effect. The Apple and Windows shells append each row, unread,
+to `performance.jsonl` (`Sources/MusterCore/PerformanceLog.swift`,
+`DesktopDiagnostics.cs`); Rust owns the schema and the shell checks only
+framing and size. On Apple the rows are exported with
 the OS performance samples from Settings, or sent to a Mac as described in
 [IOS_PERFORMANCE_DIAGNOSTICS.md](IOS_PERFORMANCE_DIAGNOSTICS.md).
 

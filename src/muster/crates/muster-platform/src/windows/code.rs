@@ -1,10 +1,13 @@
 //! Adapt public Windows package activation and UI Automation to Code threads.
 //!
+//! The controller of a desktop session is here for both apps; what it does
+//! in a Claude window is [`super::claude_code`]'s.
+//!
 //! Each stop names its stage (ADR 0005): the user's error says it briefly and
 //! one WARN line says it with counts and flags. Neither carries UI text.
 use super::{
     chat::{self, Element},
-    link_clipboard, provider,
+    claude_code, link_clipboard, provider,
 };
 use muster_agent::{
     Error,
@@ -14,7 +17,7 @@ use muster_agent::{
     desktop_chat::{AxNode, AxTree},
     model::{ControllerKind, PendingInteraction, SessionState},
     native_code_answer::{self, Cards},
-    native_code_send::{self, EditorFacts, Stage, Stop, Window},
+    native_code_send::{self, Conversation, EditorFacts, Stage, Stop, Window},
     native_send, native_sidebar, questions, receipt,
     unconfirmed::WriteGuard,
 };
@@ -30,6 +33,8 @@ use windows::{
     core::{BSTR, HSTRING, w},
 };
 
+/// The app this adapter's own refusals name.
+const CODEX: &str = "Codex";
 /// The labels the adapter acts on or waits out.
 const SEND: [&str; 4] = ["Send", "Send message", "发送", "发送消息"];
 const BUSY: [&str; 7] = [
@@ -50,7 +55,8 @@ const SETTLE: Duration = Duration::from_secs(4);
 /// How long the header's Chat actions button must stay the same element
 /// before its menu is opened, and the pause between reads.
 const STEADY: Duration = Duration::from_millis(200);
-/// How long a composer may take to read back empty after it was cleared.
+/// How long a composer may take to show a prompt that was just written, and
+/// to read back empty after it was cleared.
 const CLEARED: Duration = Duration::from_secs(1);
 
 /// Why reading the thread's link stopped: Codex was still re-rendering the
@@ -74,7 +80,7 @@ impl From<Error> for LinkStop {
 impl LinkStop {
     fn error(self) -> Error {
         match self {
-            LinkStop::Changing(stop) | LinkStop::Opened(stop) => stop.error(),
+            LinkStop::Changing(stop) | LinkStop::Opened(stop) => stop.error(CODEX),
             LinkStop::MenuOpen => {
                 log::warn!(
                     "codex desktop stopped stage=\"thread link\" the Chat actions menu stayed open"
@@ -95,11 +101,11 @@ fn gone(error: &windows::core::Error) -> bool {
 
 /// What a refused UI Automation or WinRT call says at `stage`: its HRESULT,
 /// never its message.
-fn refused(stage: Stage) -> impl Fn(windows::core::Error) -> Error {
-    move |error| stage.fail(format!("call refused {:#010x}", error.code().0 as u32))
+fn refused(app: &str, stage: Stage) -> impl Fn(windows::core::Error) -> Error {
+    move |error| stage.fail(app, format!("call refused {:#010x}", error.code().0 as u32))
 }
 fn uia(error: windows::core::Error) -> Error {
-    refused(Stage::Automation)(error)
+    refused(CODEX, Stage::Automation)(error)
 }
 /// The one of `items`, or where the choice stopped at `stage`; `what`
 /// names the items when there are none.
@@ -107,8 +113,8 @@ fn unique<T>(stage: Stage, what: &str, items: impl IntoIterator<Item = T>) -> Re
     let mut items: Vec<T> = items.into_iter().collect();
     match items.len() {
         1 => Ok(items.remove(0)),
-        0 => Err(stage.fail(format!("0 {what}"))),
-        n => Err(stage.ambiguous(n).error()),
+        0 => Err(stage.fail(CODEX, format!("0 {what}"))),
+        n => Err(stage.ambiguous(n).error(CODEX)),
     }
 }
 struct Surface {
@@ -155,7 +161,7 @@ impl Tree {
     fn control(&self, stage: Stage, index: usize) -> Result<IUIAutomationElement, Error> {
         let node = self.elements[index].control().map_err(uia)?;
         if unsafe { node.CurrentIsOffscreen().map_err(uia)? }.as_bool() {
-            return Err(stage.fail("the control is off screen"));
+            return Err(stage.fail(CODEX, "the control is off screen"));
         }
         Ok(node)
     }
@@ -298,26 +304,29 @@ impl Tree {
             &composer,
             elements,
         )
-        .ok_or_else(|| Stage::Snapshot.fail("a partial snapshot"))?;
+        .ok_or_else(|| Stage::Snapshot.fail(CODEX, "a partial snapshot"))?;
         if !tree.nodes.iter().any(|n| n.composer) {
-            return Err(Stage::Composer.fail("no composer bounds the question card"));
+            return Err(Stage::Composer.fail(CODEX, "no composer bounds the question card"));
         }
         Ok(tree)
     }
     fn composer(&self) -> Result<(usize, usize, IUIAutomationValuePattern), Error> {
         let editors = self.editors()?;
         if editors.is_empty() {
-            return Err(Stage::Composer.fail(format!(
-                "0 ProseMirror editors among {} text boxes",
-                self.text_boxes()
-            )));
+            return Err(Stage::Composer.fail(
+                CODEX,
+                format!(
+                    "0 ProseMirror editors among {} text boxes",
+                    self.text_boxes()
+                ),
+            ));
         }
         let facts: Vec<EditorFacts> = editors.iter().map(|(_, facts, _)| *facts).collect();
         let (one, footer) =
-            native_code_send::choose_composer(&facts).map_err(|stop| stop.error())?;
+            native_code_send::choose_composer(&facts).map_err(|stop| stop.error(CODEX))?;
         match editors.into_iter().nth(one) {
             Some((index, _, Some(value))) => Ok((index, footer, value)),
-            _ => Err(Stage::Composer.fail("the editor has no value")),
+            _ => Err(Stage::Composer.fail(CODEX, "the editor has no value")),
         }
     }
 }
@@ -332,10 +341,10 @@ impl Surface {
         let (ax, elements, read) = chat::measured(&self.root);
         if !ax.complete || ax.nodes.is_empty() {
             let stop = Stage::Snapshot.missing(read.to_string());
-            return Err(if read.hresult == Some(UIA_E_ELEMENTNOTAVAILABLE) {
+            return Err(if read.redrawn() {
                 LinkStop::Changing(stop)
             } else {
-                LinkStop::Failed(stop.error())
+                LinkStop::Failed(stop.error(CODEX))
             });
         }
         let dialogs = ax
@@ -344,7 +353,7 @@ impl Surface {
             .filter(|n| n.subrole == "AXApplicationDialog")
             .count();
         if dialogs > 0 {
-            return Err(Stage::Dialog.fail(format!("{dialogs} open")).into());
+            return Err(Stage::Dialog.fail(CODEX, format!("{dialogs} open")).into());
         }
         Ok(Tree { ax, elements })
     }
@@ -493,7 +502,7 @@ impl Surface {
         if unsafe { pattern.CurrentExpandCollapseState() }.map_err(uia)?
             != ExpandCollapseState_Collapsed
         {
-            return Err(stage.fail("the menu is already open"));
+            return Err(stage.fail(CODEX, "the menu is already open"));
         }
         self.check()?;
         unsafe { pattern.Expand() }.map_err(uia)?;
@@ -511,7 +520,7 @@ impl Surface {
                     tree.find(&BUTTONS, &CHAT_ACTIONS, |_| true).len()
                 ))));
             }
-            ref many => return Err(Stage::ThreadLink.ambiguous(many.len()).error().into()),
+            ref many => return Err(Stage::ThreadLink.ambiguous(many.len()).error(CODEX).into()),
         };
         let title = tree.ax.nodes[index].title.as_str();
         let opened = match self.open_menu(&tree.elements[index]) {
@@ -576,17 +585,109 @@ impl Surface {
         result
     }
 }
+/// Whether the window still belongs to the process it was found in.
+pub(super) fn same_app(root: &Element, identity: ProcessIdentity) -> bool {
+    chat::window(root).is_ok() && provider::process_start(identity.pid) == Some(identity.start)
+}
+pub(super) fn value_of(control: &Element) -> windows::core::Result<IUIAutomationValuePattern> {
+    unsafe {
+        control
+            .control()?
+            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+    }
+}
+/// Write `text` into a composer that holds nothing; `check` runs last
+/// before the write.
+pub(super) fn write_blank(
+    app: &str,
+    editor: &Element,
+    text: &str,
+    check: impl Fn() -> Result<(), Error>,
+) -> Result<(), Error> {
+    let value = value_of(editor).map_err(refused(app, Stage::Automation))?;
+    let draft = unsafe { value.CurrentValue() }.map_err(refused(app, Stage::Automation))?;
+    if !native_code_send::blank(&draft.to_string()) {
+        return Err(Error::Conflict(muster_agent::display!(
+            agent_errors::DESKTOP_APP_CONTAINS_DRAFT_PRESERVED,
+            app = app
+        )));
+    }
+    check()?;
+    unsafe { value.SetValue(&BSTR::from(text)) }.map_err(refused(app, Stage::Automation))
+}
+/// Empty a composer that still holds what Muster wrote; one that holds
+/// anything else is left alone, and that is an error: the prompt may be in it. `seen` runs before each look at it and
+/// `empty` around the write. Spaces and line ends do not count: an
+/// editor may give them back differently.
+pub(super) fn take_back(
+    app: &str,
+    editor: &Element,
+    text: &str,
+    seen: impl Fn() -> Result<(), Error>,
+    empty: impl FnOnce(&dyn Fn() -> Result<(), Error>) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let refused = refused(app, Stage::Automation);
+    let value = value_of(editor).map_err(&refused)?;
+    let read = || {
+        seen()?;
+        unsafe { value.CurrentValue() }
+            .map(|held| held.to_string())
+            .map_err(&refused)
+    };
+    let holds = |held: &str| held.split_whitespace().eq(text.split_whitespace());
+    // Typed text may have joined it.
+    let bare = |text: &str| text.split_whitespace().collect::<String>();
+    let left = |held: &str| bare(held).contains(&bare(text));
+    let kept = || Error::Conflict(format!("{app} kept the prompt in its composer").into());
+    // Chromium carries a write out after the call returned: a composer that
+    // reads empty may be about to show the prompt.
+    let deadline = Instant::now() + CLEARED;
+    let mut held = read()?;
+    while native_code_send::blank(&held) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+        held = read()?;
+    }
+    if native_code_send::blank(&held) {
+        return Ok(());
+    }
+    if !holds(&held) {
+        return Err(kept());
+    }
+    empty(&|| {
+        // `empty` may have waited.
+        if !holds(&read()?) {
+            return Ok(());
+        }
+        // `BSTR::new()` and `BSTR::from("")` are null pointers, which
+        // Chromium's SetValue refuses; an allocated empty string is not
+        // (ADR 0005).
+        let nothing = unsafe { SysAllocString(w!("")) };
+        unsafe { value.SetValue(&nothing) }.map_err(&refused)
+    })?;
+    let deadline = Instant::now() + CLEARED;
+    loop {
+        if !left(&read()?) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(kept());
+        }
+        thread::sleep(STEADY);
+    }
+}
 /// Dispatch only to the verified desktop package, while the caller's
 /// process and input guards remain valid.
-pub(crate) fn launch_route(
+pub(super) fn launch_route(
+    app: &str,
+    family: &str,
     route: &str,
     check: impl Fn() -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let open = refused(Stage::Open);
+    let open = refused(app, Stage::Open);
     let uri = Uri::CreateUri(&HSTRING::from(route)).map_err(&open)?;
     let options = LauncherOptions::new().map_err(&open)?;
     options
-        .SetTargetApplicationPackageFamilyName(&HSTRING::from(provider::CODE_PACKAGE))
+        .SetTargetApplicationPackageFamilyName(&HSTRING::from(family))
         .map_err(&open)?;
     check()?;
     let launch = Launcher::LaunchUriWithOptionsAsync(&uri, &options).map_err(&open)?;
@@ -598,14 +699,21 @@ pub(crate) fn launch_route(
         }
         if Instant::now() >= deadline {
             let _ = launch.Cancel();
-            return Err(Stage::Open.fail("the launch did not finish within 4 s"));
+            return Err(Stage::Open.fail(app, "the launch did not finish within 4 s"));
         }
         thread::sleep(Duration::from_millis(30));
     }
     if !launch.GetResults().map_err(&open)? {
-        return Err(Stage::Open.fail("Windows declined the launch"));
+        return Err(Stage::Open.fail(app, "Windows declined the launch"));
     }
     Ok(())
+}
+/// Open a page of the ChatGPT app, which is the package Codex is in.
+pub(crate) fn launch_chatgpt(
+    route: &str,
+    check: impl Fn() -> Result<(), Error>,
+) -> Result<(), Error> {
+    launch_route("ChatGPT", provider::CODE_PACKAGE, route, check)
 }
 impl Window for Surface {
     type Editor = Element;
@@ -613,18 +721,18 @@ impl Window for Surface {
     fn check(&self) -> Result<(), Error> {
         control_guard::check()?;
         chat::console_ready()?;
-        chat::window(&self.root)?;
-        if provider::process_start(self.identity.pid) != Some(self.identity.start)
+        if !same_app(&self.root, self.identity)
             || chat::target_input_generation(self.identity.pid) != self.input
         {
-            return Err(Error::Conflict(
-                "Codex changed or local input interrupted the operation".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                agent_errors::DESKTOP_APP_CHANGED_OR_INPUT,
+                app = CODEX
+            )));
         }
         Ok(())
     }
     fn navigate(&self, route: &str) -> Result<(), Error> {
-        launch_route(route, || self.check())
+        launch_route(CODEX, provider::CODE_PACKAGE, route, || self.check())
     }
     /// Wait for a steady header, then read; read again while Codex is still
     /// re-rendering the thread, for up to [`SETTLE`] (ADR 0005). Any other
@@ -673,55 +781,16 @@ impl Window for Surface {
         ))
     }
     fn write(&self, editor: &Element, text: &str) -> Result<(), Error> {
-        let value = unsafe {
-            editor
-                .control()
-                .map_err(uia)?
-                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-        }
-        .map_err(uia)?;
-        if !native_code_send::blank(&unsafe { value.CurrentValue() }.map_err(uia)?.to_string()) {
-            return Err(Error::Conflict("Codex has an existing draft".into()));
-        }
-        self.check()?;
-        unsafe { value.SetValue(&BSTR::from(text)) }.map_err(uia)
+        write_blank(CODEX, editor, text, || self.check())
     }
     /// Only the process and its window are checked, not local input: input
     /// that changed the composer leaves it alone, since its value then
     /// differs from `text`.
     fn clear(&self, editor: &Element, text: &str) -> Result<(), Error> {
-        chat::window(&self.root)?;
-        if provider::process_start(self.identity.pid) != Some(self.identity.start) {
+        if !same_app(&self.root, self.identity) {
             return Err(Error::Conflict("Codex changed".into()));
         }
-        let value = unsafe {
-            editor
-                .control()
-                .map_err(uia)?
-                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-        }
-        .map_err(uia)?;
-        if unsafe { value.CurrentValue() }.map_err(uia)? != text {
-            return Ok(());
-        }
-        // `BSTR::new()` and `BSTR::from("")` are null pointers, which
-        // Chromium's SetValue refuses; an allocated empty string is not
-        // (ADR 0005).
-        let empty = unsafe { SysAllocString(w!("")) };
-        unsafe { value.SetValue(&empty) }.map_err(uia)?;
-        let deadline = Instant::now() + CLEARED;
-        loop {
-            let left = unsafe { value.CurrentValue() }.map_err(uia)?.to_string();
-            if native_code_send::blank(&left) {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                return Err(Error::Conflict(
-                    "Codex kept the prompt in its composer".into(),
-                ));
-            }
-            thread::sleep(STEADY);
-        }
+        take_back(CODEX, editor, text, || Ok(()), |empty| empty())
     }
     fn submit_control(&self, editor: &Element, text: &str) -> Result<Self::Submit, Error> {
         let tree = self.tree()?;
@@ -734,10 +803,11 @@ impl Window for Surface {
             )
         }
         .map_err(uia)?;
-        if !same.as_bool() || unsafe { value.CurrentValue() }.map_err(uia)?.to_string() != text {
-            return Err(Error::Conflict(
-                "The Codex composer changed before submission".into(),
-            ));
+        if !same.as_bool() || unsafe { value.CurrentValue() }.map_err(uia)? != text {
+            return Err(Error::Conflict(muster_agent::display!(
+                agent_errors::DESKTOP_APP_COMPOSER_CHANGED,
+                app = CODEX
+            )));
         }
         let nodes: Vec<_> = tree
             .ax
@@ -754,15 +824,18 @@ impl Window for Surface {
         let index = match native_send::composer_submits_for(&nodes, i)[..] {
             [one] => one,
             [] => {
-                return Err(Stage::Submit.fail(format!(
-                    "0 for this composer, {} enabled in the window",
-                    nodes.iter().filter(|n| n.submit).count()
-                )));
+                return Err(Stage::Submit.fail(
+                    CODEX,
+                    format!(
+                        "0 for this composer, {} enabled in the window",
+                        nodes.iter().filter(|n| n.submit).count()
+                    ),
+                ));
             }
-            ref many => return Err(Stage::Submit.ambiguous(many.len()).error()),
+            ref many => return Err(Stage::Submit.ambiguous(many.len()).error(CODEX)),
         };
         if !tree.ax.preorder(footer).contains(&index) {
-            return Err(Stage::Submit.fail("the button is outside the composer footer"));
+            return Err(Stage::Submit.fail(CODEX, "the button is outside the composer footer"));
         }
         unsafe {
             tree.control(Stage::Submit, index)?
@@ -776,17 +849,6 @@ impl Window for Surface {
     }
 }
 
-impl Surface {
-    fn value(control: &Element) -> Result<IUIAutomationValuePattern, Error> {
-        unsafe {
-            control
-                .control()
-                .map_err(uia)?
-                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-        }
-        .map_err(uia)
-    }
-}
 /// A Codex thread's question card, answered as the user would on it (ADR
 /// 0005): `native_code_answer` decides which controls answer the question.
 impl Cards for Surface {
@@ -802,12 +864,14 @@ impl Cards for Surface {
         control.element.press().map_err(uia)
     }
     fn field_value(&self, control: &Choice) -> Result<String, Error> {
-        Ok(unsafe { Self::value(&control.element)?.CurrentValue() }
-            .map_err(uia)?
-            .to_string())
+        Ok(
+            unsafe { value_of(&control.element).map_err(uia)?.CurrentValue() }
+                .map_err(uia)?
+                .to_string(),
+        )
     }
     fn write_field(&self, control: &Choice, text: &str) -> Result<(), Error> {
-        let value = Self::value(&control.element)?;
+        let value = value_of(&control.element).map_err(uia)?;
         self.check()?;
         unsafe { value.SetValue(&BSTR::from(text)) }.map_err(uia)
     }
@@ -958,14 +1022,27 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     Ok(out)
 }
 
-/// What Muster does with a Codex desktop thread on Windows: it sends, and
-/// answers question cards (ADR 0005).
-const SENDS_ONLY: &str = "Muster only sends prompts and answers question cards in Codex desktop on Windows; approve and stop turns in the Codex app";
+/// What Muster does with a desktop session on Windows (ADR 0005): it sends
+/// a prompt to either app, and answers the question cards of Codex.
+fn sends_only(to: &Conversation) -> Error {
+    let app = to.name();
+    let does = if to.app().provider() == "codex" {
+        "sends prompts and answers question cards"
+    } else {
+        "sends prompts"
+    };
+    Error::Unavailable(
+        format!(
+            "Muster only {does} in {app} desktop on Windows; do anything else in the {app} app"
+        )
+        .into(),
+    )
+}
 
 #[derive(Clone)]
 struct Code {
     process: ProcessIdentity,
-    session: String,
+    to: Conversation,
     source: receipt::Source,
     questions: questions::Source,
     pending: Arc<WriteGuard>,
@@ -981,27 +1058,38 @@ impl Code {
             root: chat::chat_window(pid)?,
         })
     }
+    fn stopped(&self, what: &str) -> Error {
+        Error::Unavailable(format!("The {} desktop {what} stopped", self.to.name()).into())
+    }
 }
 // Only one operation may drive the app, even when requests name different threads.
 static WINDOW: Mutex<()> = Mutex::new(());
 pub fn attach_code(
-    session: String,
+    to: Conversation,
     source: receipt::Source,
     questions: questions::Source,
     pending: Arc<WriteGuard>,
 ) -> Result<Arc<dyn Controller>, Error> {
-    let windows = provider::code_windows();
-    let [(pid, start)] = windows[..] else {
-        return Err(Stage::Process.fail(format!("{} verified top-level windows", windows.len())));
+    let process = if to.app().provider() == "codex" {
+        let windows = provider::code_windows();
+        let [(pid, start)] = windows[..] else {
+            return Err(Stage::Process.fail(
+                CODEX,
+                format!("{} verified top-level windows", windows.len()),
+            ));
+        };
+        ProcessIdentity { pid, start }
+    } else {
+        claude_code::process(&to)?
     };
     // UIPI drops input to a process above this daemon's integrity level:
     // a Definite refusal instead of presses that do nothing (ADR 0006).
-    if provider::elevated(pid) {
-        return Err(Stage::Process.fail("the app runs as administrator"));
+    if provider::elevated(process.pid) {
+        return Err(Stage::Process.fail(to.name(), "the app runs as administrator"));
     }
     Ok(Arc::new(Code {
-        process: ProcessIdentity { pid, start },
-        session,
+        process,
+        to,
         source,
         questions,
         pending,
@@ -1013,7 +1101,7 @@ impl Controller for Code {
         ControllerKind::NativeApp
     }
     fn session_id(&self) -> String {
-        self.session.clone()
+        self.to.session().to_owned()
     }
     fn state(&self) -> SessionState {
         SessionState::Unknown
@@ -1037,7 +1125,7 @@ impl Controller for Code {
         control_guard::spawn_blocking(move || matches!(guard.reconcile(),
             muster_agent::unconfirmed::Reconciled::Confirmed(origin,_) if origin.operation.as_deref()==Some(&token)))
             .await
-            .map_err(|_| Error::Unavailable("The Codex desktop receipt check stopped".into()))
+            .map_err(|_| self.stopped("receipt check"))
     }
     fn release_unconfirmed(&self, op: &str) -> Result<(), Error> {
         self.pending.release(op)
@@ -1053,31 +1141,44 @@ impl Controller for Code {
         let this = self.clone();
         let text = text.to_owned();
         control_guard::spawn_blocking(move || {
-            let _lock = WINDOW
-                .try_lock()
-                .map_err(|_| Error::Conflict("Another Codex desktop send is in progress".into()))?;
+            let _lock = WINDOW.try_lock().map_err(|_| {
+                Error::Conflict("Another desktop app operation is in progress".into())
+            })?;
+            if this.to.app().provider() != "codex" {
+                return claude_code::send(
+                    &this.to,
+                    this.process,
+                    &text,
+                    &this.source,
+                    &this.questions,
+                    &this.pending,
+                );
+            }
             let surface = this.surface()?;
-            native_code_send::send(&surface, &this.session, &text, &this.source, &this.pending)
+            native_code_send::send(&surface, &this.to, &text, &this.source, &this.pending)
         })
         .await
-        .map_err(|_| Error::Unavailable("The Codex desktop send worker stopped".into()))?
+        .map_err(|_| self.stopped("send worker"))?
     }
     async fn answer_questions(
         &self,
         interaction: &str,
         answers: &[muster_proto::v1::QuestionAnswer],
     ) -> Result<(), Error> {
+        if self.to.app().provider() != "codex" {
+            return Err(sends_only(&self.to));
+        }
         let this = self.clone();
         let interaction = interaction.to_owned();
         let answers = answers.to_vec();
         control_guard::spawn_blocking(move || {
             let _lock = WINDOW.try_lock().map_err(|_| {
-                Error::Conflict("Another Codex desktop operation is in progress".into())
+                Error::Conflict("Another desktop app operation is in progress".into())
             })?;
             let surface = this.surface()?;
             native_code_answer::answer(
                 &surface,
-                &this.session,
+                &this.to,
                 &interaction,
                 &answers,
                 &this.questions,
@@ -1085,13 +1186,13 @@ impl Controller for Code {
             )
         })
         .await
-        .map_err(|_| Error::Unavailable("The Codex desktop answer worker stopped".into()))?
+        .map_err(|_| self.stopped("answer worker"))?
     }
     async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), Error> {
-        Err(Error::Unavailable(SENDS_ONLY.into()))
+        Err(sends_only(&self.to))
     }
     async fn interrupt(&self) -> Result<(), Error> {
-        Err(Error::Unavailable(SENDS_ONLY.into()))
+        Err(sends_only(&self.to))
     }
     async fn stop(&self) {}
 }

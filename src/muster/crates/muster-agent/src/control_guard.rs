@@ -25,6 +25,10 @@ pub fn execution<F: Future>(
 /// It must be idempotent: a receipt can race the synchronous completion path.
 pub type Confirmation = Arc<dyn Fn() -> Result<(), crate::Error> + Send + Sync>;
 
+/// A first desktop chat send settles with the id assigned by the provider.
+/// Like Confirmation, the closure is bound to one operation and request hash.
+pub type ChatConfirmation = Arc<dyn Fn(&str) -> Result<(), crate::Error> + Send + Sync>;
+
 /// Where one ledgered operation stands relative to its provider submission.
 /// Nothing can be submitted before a controller method starts. A controller
 /// that reports its submit boundary calls [`delivery_attempt`] immediately
@@ -40,6 +44,7 @@ struct DeliveryState {
     /// The ledger operation this delivery belongs to, for diagnostics.
     operation: Option<String>,
     confirmation: Option<Confirmation>,
+    chat_confirmation: Option<ChatConfirmation>,
     receipt_budget: Option<std::time::Duration>,
     console_deadline: Option<std::time::Instant>,
     /// The last Accessibility failure turned into an error, with that
@@ -65,6 +70,12 @@ impl Delivery {
     pub fn confirmation(&self) -> Option<Confirmation> {
         self.0.lock().unwrap().confirmation.clone()
     }
+    pub fn set_chat_confirmation(&self, confirm: ChatConfirmation) {
+        self.0.lock().unwrap().chat_confirmation = Some(confirm);
+    }
+    pub fn chat_confirmation(&self) -> Option<ChatConfirmation> {
+        self.0.lock().unwrap().chat_confirmation.clone()
+    }
     /// Scheduling hint only. The live console check still owns admission.
     pub fn set_console_deadline(&self, deadline: std::time::Instant) {
         self.0.lock().unwrap().console_deadline = Some(deadline);
@@ -87,6 +98,7 @@ impl Delivery {
         let mut state = self.0.lock().unwrap();
         state.operation = Some(operation.to_owned());
         state.confirmation = None;
+        state.chat_confirmation = None;
     }
 }
 pub fn console_remaining() -> Option<std::time::Duration> {

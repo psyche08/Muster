@@ -13,10 +13,10 @@
 ## Context
 
 Muster drives the Codex desktop app (ChatGPT.app) and Claude's desktop app
-through the macOS Accessibility (AX) API, and the Windows Codex app through
-UI Automation. Neither app offers a supported way to answer a question card,
-answer a permission card or press a control in an existing session, so
-Muster reads the app's accessibility tree and acts on it.
+through the macOS Accessibility (AX) API, and the Windows Codex and Claude
+apps through UI Automation. Neither app offers a supported way to answer a
+question card, answer a permission card or press a control in an existing
+session, so Muster reads the app's accessibility tree and acts on it.
 
 The forces are the same everywhere in this domain. The apps are Chromium
 renderers whose trees change between builds and between two reads. A press
@@ -226,6 +226,14 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   Before Muster activates another app, the outgoing foreground window must
   be quiet the same way. Background controls are preferred whenever they
   work (was 0190, 0196, 0298).
+- **Windows Claude Chat.** An explicit open or send may restore the one
+  signed, responsive, minimized window without requesting activation.
+  Use the same window visit as Code mode if the page is fully covered.
+  Refresh a stale composer through its scroll pattern and the existing
+  focus policy. Require a fresh draft read even after a successful UIA
+  call. Only restore prior window state while the same window, process,
+  console and input generation still match. Receipt observation cannot
+  restore, focus, type, navigate or press.
 - **No foreground waits inside a provider queue.** Navigation that needs
   the foreground is not waited for while holding a provider queue: it
   returns a conflict. Only the guarded Locked Use OS worker may take
@@ -372,11 +380,17 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 
 ### 10. Windows UI Automation
 
-- The Windows Codex adapter uses `IUIAutomation2` with 2 s timeouts, probes
-  a hung window with a 500 ms `WM_NULL` round trip, focuses only when
-  `native_send::may_focus` allows, expands a disclosure through
-  `desktop_chat::toggle_disclosure`, and refuses an elevated target ("the
+- The Windows Codex and Claude adapters use `IUIAutomation2` with 2 s
+  timeouts, probe a hung window with a 500 ms `WM_NULL` round trip, focus
+  only when `native_send::may_focus` allows, expand a disclosure through
+  `desktop_chat::toggle_disclosure`, and refuse an elevated target ("the
   app runs as administrator") (was 0414).
+- A Chromium window that is fully covered, or behind a display that is off,
+  does not update what UI Automation reads. The Claude adapter puts it above
+  the others for the time of a send, without activating it, and then puts
+  the order and the keyboard back
+  ([ADR 0005](0005-desktop-writers.md) §8). The Codex adapter does not yet:
+  its link normally brings the app to the front.
 
 ## Alternatives
 
@@ -494,6 +508,10 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-27 — Handle frozen Chromium accessibility trees without a
+  second draft write or submit. Check minimized and background sends,
+  guarded focus and exact echo on the Windows desktop.
 
 - 2026-12-25. Recognize the heading-only Claude command panel to keep
   its scope and command visible. Verify exact buttons, disabled controls,

@@ -2135,6 +2135,18 @@ async fn chat_options_wait_for_signed_unlock_and_reply_only_after_relock() {
         );
         assert!(!os.unlock_started.load(Ordering::SeqCst));
         daemon.policy().write().unwrap().allow_locked_control = true;
+        if cfg!(windows) {
+            // A Windows host offers no model or effort choices (ADR 0005), so
+            // it opens no challenge for them.
+            assert!(matches!(
+                owner.prepare(daemon.clone(), peer, operation).await,
+                Err(Error::Unavailable(_))
+            ));
+            assert!(!os.unlock_started.load(Ordering::SeqCst));
+            assert!(run.entered.lock().unwrap().is_empty());
+            daemon.shutdown().await;
+            continue;
+        }
         let Resp::LockedUseChallenge(prepared) = owner
             .prepare(daemon.clone(), peer, operation)
             .await
@@ -2784,8 +2796,8 @@ fn codex_session(home: &std::path::Path, id: &str, cwd: &std::path::Path, text: 
     let day = home.join("codex/sessions/2026/11/06");
     std::fs::create_dir_all(&day).unwrap();
     let meta = format!(
-        r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{}"}}}}"#,
-        cwd.display()
+        r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":{}}}}}"#,
+        serde_json::json!(cwd)
     );
     let user = format!(
         r#"{{"type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"{text}"}}]}}}}"#

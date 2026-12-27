@@ -287,6 +287,9 @@
   <data name="chat_file_diffs_menu" xml:space="preserve">
     <value>File diffs…</value>
   </data>
+  <data name="chat_handoff" xml:space="preserve">
+    <value>Hand off this conversation</value>
+  </data>
   <data name="chat_image_preview" xml:space="preserve">
     <value>Image preview</value>
   </data>
@@ -308,6 +311,9 @@
   </data>
   <data name="chat_newer_messages" xml:space="preserve">
     <value>Newer messages</value>
+  </data>
+  <data name="chat_open_image" xml:space="preserve">
+    <value>Open image</value>
   </data>
   <data name="chat_open_parent" xml:space="preserve">
     <value>Open parent conversation</value>
@@ -622,6 +628,12 @@
   <data name="desktop_update_status_waiting" xml:space="preserve">
     <value>Waiting for protection work to finish; the background service keeps running…</value>
   </data>
+  <data name="desktop_update_test" xml:space="preserve">
+    <value>Also install test versions on this PC</value>
+  </data>
+  <data name="desktop_update_test_note" xml:space="preserve">
+    <value>Test versions can be less stable and are signed with a separate test key. Turning this on needs an administrator’s approval once. After you turn it off, this PC keeps its version until a newer release is published.</value>
+  </data>
   <data name="desktop_update_unavailable" xml:space="preserve">
     <value>Updates are not available for this window.</value>
   </data>
@@ -774,6 +786,34 @@
   <data name="git_log" xml:space="preserve">
     <value>Git log</value>
   </data>
+  <data name="glossary_chinese" xml:space="preserve">
+    <value>Preferred Chinese</value>
+  </data>
+  <data name="glossary_english" xml:space="preserve">
+    <value>Preferred English</value>
+  </data>
+  <data name="glossary_hint" xml:space="preserve">
+    <value>Select a phrase to add to the gateway glossary</value>
+  </data>
+  <data name="glossary_save" xml:space="preserve">
+    <value>Save term</value>
+  </data>
+  <data name="glossary_source" xml:space="preserve">
+    <value>Source phrase</value>
+  </data>
+  <data name="image_size" xml:space="preserve">
+    <value>{0} × {1} pixels</value>
+    <comment>{0} is the width and {1} the height of a picture</comment>
+  </data>
+  <data name="image_zoom_fit" xml:space="preserve">
+    <value>Fit to window</value>
+  </data>
+  <data name="image_zoom_in" xml:space="preserve">
+    <value>Zoom in</value>
+  </data>
+  <data name="image_zoom_out" xml:space="preserve">
+    <value>Zoom out</value>
+  </data>
   <data name="invite_copy" xml:space="preserve">
     <value>Copy invite</value>
   </data>
@@ -829,6 +869,99 @@
   </data>
   <data name="language_system" xml:space="preserve">
     <value>System</value>
+  </data>
+  <data name="llm_ax_header" xml:space="preserve">
+    <value>Use x-api-key for AX</value>
+  </data>
+  <data name="llm_ax_note" xml:space="preserve">
+    <value>AX sends app content.</value>
+  </data>
+  <data name="llm_changed_elsewhere" xml:space="preserve">
+    <value>These settings were changed elsewhere. Reload shows the current ones and discards your changes here.</value>
+  </data>
+  <data name="llm_clear_all" xml:space="preserve">
+    <value>Clear all</value>
+  </data>
+  <data name="llm_clear_confirm" xml:space="preserve">
+    <value>Remove all gateways, keys and glossary terms?</value>
+  </data>
+  <data name="llm_default" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="llm_edit" xml:space="preserve">
+    <value>Edit LLM API settings</value>
+  </data>
+  <data name="llm_gateway_add" xml:space="preserve">
+    <value>Add gateway</value>
+  </data>
+  <data name="llm_gateway_name" xml:space="preserve">
+    <value>Gateway name</value>
+  </data>
+  <data name="llm_gateway_remove" xml:space="preserve">
+    <value>Remove gateway</value>
+  </data>
+  <data name="llm_gateway_removed" xml:space="preserve">
+    <value>{0} (removed)</value>
+  </data>
+  <data name="llm_gateway_unnamed" xml:space="preserve">
+    <value>Unnamed gateway</value>
+  </data>
+  <data name="llm_gateways" xml:space="preserve">
+    <value>API gateways</value>
+  </data>
+  <data name="llm_glossary" xml:space="preserve">
+    <value>Translation glossary</value>
+  </data>
+  <data name="llm_glossary_count" xml:space="preserve">
+    <value>Glossary terms: {0}</value>
+  </data>
+  <data name="llm_glossary_hint" xml:space="preserve">
+    <value>One term per line: Chinese = English</value>
+  </data>
+  <data name="llm_key_keep" xml:space="preserve">
+    <value>Leave blank to keep the current key</value>
+  </data>
+  <data name="llm_key_retype" xml:space="preserve">
+    <value>Muster keeps no copy of a typed API key. Type it again before you save.</value>
+  </data>
+  <data name="llm_loading" xml:space="preserve">
+    <value>Loading settings…</value>
+  </data>
+  <data name="llm_not_read" xml:space="preserve">
+    <value>The settings have not been read yet.</value>
+  </data>
+  <data name="llm_reload" xml:space="preserve">
+    <value>Reload</value>
+  </data>
+  <data name="llm_saved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="llm_service_asr" xml:space="preserve">
+    <value>Speech recognition (ASR)</value>
+  </data>
+  <data name="llm_service_ax" xml:space="preserve">
+    <value>AX agent</value>
+  </data>
+  <data name="llm_service_gateway" xml:space="preserve">
+    <value>{0}: gateway</value>
+  </data>
+  <data name="llm_service_model" xml:space="preserve">
+    <value>{0}: model</value>
+  </data>
+  <data name="llm_service_translation" xml:space="preserve">
+    <value>Translation agent</value>
+  </data>
+  <data name="llm_service_tts" xml:space="preserve">
+    <value>Read aloud (TTS)</value>
+  </data>
+  <data name="llm_services" xml:space="preserve">
+    <value>Service models</value>
+  </data>
+  <data name="llm_services_note" xml:space="preserve">
+    <value>Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. ASR sends recordings and TTS sends the chosen text.</value>
+  </data>
+  <data name="llm_voice_id" xml:space="preserve">
+    <value>Voice ID</value>
   </data>
   <data name="locked_use" xml:space="preserve">
     <value>Locked Use</value>
@@ -899,8 +1032,14 @@
   <data name="new_session_choose_model" xml:space="preserve">
     <value>Choose a model</value>
   </data>
+  <data name="new_session_choose_orca_agent" xml:space="preserve">
+    <value>Choose an Orca agent</value>
+  </data>
   <data name="new_session_create" xml:space="preserve">
     <value>Create</value>
+  </data>
+  <data name="new_session_effort" xml:space="preserve">
+    <value>Effort</value>
   </data>
   <data name="new_session_first_message" xml:space="preserve">
     <value>First message</value>
@@ -935,14 +1074,48 @@
   <data name="new_session_no_sub_folders" xml:space="preserve">
     <value>No sub-folders</value>
   </data>
-  <data name="new_session_places" xml:space="preserve">
-    <value>Recent, projects and environments</value>
+  <data name="new_session_orca_agent" xml:space="preserve">
+    <value>Orca Agent</value>
   </data>
-  <data name="new_session_unlocked" xml:space="preserve">
-    <value>Unlock the Mac before creating this session. The app must be ready to receive the first message.</value>
+  <data name="new_session_orca_agent_help" xml:space="preserve">
+    <value>Enter an installed agent ID, such as dsh, or leave blank for the Orca default. The device checks availability before creating the chat.</value>
+  </data>
+  <data name="new_session_orca_agent_id" xml:space="preserve">
+    <value>Orca Agent ID</value>
+  </data>
+  <data name="new_session_places_environments" xml:space="preserve">
+    <value>Claude environments</value>
+  </data>
+  <data name="new_session_places_loading" xml:space="preserve">
+    <value>Loading locations…</value>
+  </data>
+  <data name="new_session_places_no_match" xml:space="preserve">
+    <value>No matches</value>
+  </data>
+  <data name="new_session_places_none" xml:space="preserve">
+    <value>No saved locations for this provider</value>
+  </data>
+  <data name="new_session_places_projects" xml:space="preserve">
+    <value>Codex projects</value>
+  </data>
+  <data name="new_session_places_recent" xml:space="preserve">
+    <value>Recent folders</value>
+  </data>
+  <data name="new_session_places_workspaces" xml:space="preserve">
+    <value>Recent workspaces</value>
   </data>
   <data name="new_session_prompt_help" xml:space="preserve">
-    <value>Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.</value>
+    <value>Opens a new session in the app on {0} and sends this message. Muster checks your Locked Use permission when {0} is locked.</value>
+  </data>
+  <data name="new_session_refresh_places" xml:space="preserve">
+    <value>Refresh: {0}</value>
+    <comment>{0} is the heading of the list of places</comment>
+  </data>
+  <data name="new_session_search_places" xml:space="preserve">
+    <value>Search names or paths</value>
+  </data>
+  <data name="new_session_translation_help" xml:space="preserve">
+    <value>Send Chinese drafts in English. Show each reply paragraph with Chinese underneath. Code and commands stay unchanged.</value>
   </data>
   <data name="new_session_provider" xml:space="preserve">
     <value>Provider</value>
@@ -955,6 +1128,9 @@
   </data>
   <data name="new_session_the_device" xml:space="preserve">
     <value>the device</value>
+  </data>
+  <data name="new_session_unlocked" xml:space="preserve">
+    <value>Unlock {0} before creating this session. The app must be ready to receive the first message.</value>
   </data>
   <data name="new_session_up_to" xml:space="preserve">
     <value>Up to {0}</value>
@@ -1094,11 +1270,17 @@
   <data name="preview_contents" xml:space="preserve">
     <value>Preview contents</value>
   </data>
+  <data name="preview_copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
   <data name="preview_current_file" xml:space="preserve">
     <value>Current file contents</value>
   </data>
   <data name="preview_empty_file" xml:space="preserve">
     <value>Empty file.</value>
+  </data>
+  <data name="preview_find" xml:space="preserve">
+    <value>Find in preview</value>
   </data>
   <data name="preview_loading_commit" xml:space="preserve">
     <value>Loading commit…</value>
@@ -1106,17 +1288,26 @@
   <data name="preview_loading_file" xml:space="preserve">
     <value>Loading file…</value>
   </data>
+  <data name="preview_next_match" xml:space="preserve">
+    <value>Next match</value>
+  </data>
   <data name="preview_no_changes" xml:space="preserve">
     <value>No recorded changes.</value>
   </data>
   <data name="preview_no_diff" xml:space="preserve">
     <value>No diff to display.</value>
   </data>
+  <data name="preview_previous_match" xml:space="preserve">
+    <value>Previous match</value>
+  </data>
   <data name="preview_recorded_changes" xml:space="preserve">
     <value>Recorded turn changes</value>
   </data>
   <data name="preview_truncated" xml:space="preserve">
     <value>Preview truncated</value>
+  </data>
+  <data name="preview_wrap" xml:space="preserve">
+    <value>Wrap lines</value>
   </data>
   <data name="questions_answer_each" xml:space="preserve">
     <value>Choose an option or enter an answer for each question.</value>
@@ -1208,6 +1399,72 @@
     <value>{0} is using this desktop. Disconnect it and connect this device?</value>
     <comment>{0} names the device in control</comment>
   </data>
+  <data name="report_description" xml:space="preserve">
+    <value>What went wrong</value>
+  </data>
+  <data name="report_description_hint" xml:space="preserve">
+    <value>Steps, what you expected, what happened</value>
+  </data>
+  <data name="report_excerpt" xml:space="preserve">
+    <value>Start of the selected file</value>
+  </data>
+  <data name="report_filed" xml:space="preserve">
+    <value>Report filed</value>
+  </data>
+  <data name="report_filed_note" xml:space="preserve">
+    <value>The issue is in your private reports repository.</value>
+  </data>
+  <data name="report_files" xml:space="preserve">
+    <value>Files to publish</value>
+  </data>
+  <data name="report_issue_title" xml:space="preserve">
+    <value>Issue title</value>
+  </data>
+  <data name="report_logs" xml:space="preserve">
+    <value>Include this device's logs</value>
+  </data>
+  <data name="report_logs_note" xml:space="preserve">
+    <value>The device reads the last 1 MB of each Muster log and the chosen sessions, and redacts them before anything is shown here.</value>
+  </data>
+  <data name="report_no_devices" xml:space="preserve">
+    <value>No device here takes problem reports yet.</value>
+  </data>
+  <data name="report_no_sessions" xml:space="preserve">
+    <value>No sessions of this device are loaded. Open the device on the Agents page to list them.</value>
+  </data>
+  <data name="report_open" xml:space="preserve">
+    <value>Report a problem…</value>
+  </data>
+  <data name="report_prepare" xml:space="preserve">
+    <value>Prepare</value>
+  </data>
+  <data name="report_publish" xml:space="preserve">
+    <value>Publish</value>
+  </data>
+  <data name="report_review_note" xml:space="preserve">
+    <value>Publishing files an issue in your private reports repository with these files. Redaction removes keys, tokens, email addresses, your home folder and device names, but not everything you wrote: read the files first.</value>
+  </data>
+  <data name="report_sessions" xml:space="preserve">
+    <value>Sessions with the problem</value>
+  </data>
+  <data name="report_sessions_note" xml:space="preserve">
+    <value>Up to 8. Each is included as text: messages, tool calls and results, shortened.</value>
+  </data>
+  <data name="report_settings_note" xml:space="preserve">
+    <value>Report a problem publishes a device's logs and the sessions you choose, redacted on that device, as an issue in your private reports repository. You review every file first.</value>
+  </data>
+  <data name="report_start_over" xml:space="preserve">
+    <value>Start over</value>
+  </data>
+  <data name="report_title" xml:space="preserve">
+    <value>Report a problem</value>
+  </data>
+  <data name="report_untitled" xml:space="preserve">
+    <value>Untitled session</value>
+  </data>
+  <data name="report_working" xml:space="preserve">
+    <value>Preparing or publishing the report…</value>
+  </data>
   <data name="run_command" xml:space="preserve">
     <value>Command</value>
   </data>
@@ -1294,6 +1551,9 @@
   <data name="settings_desktop_version" xml:space="preserve">
     <value>Desktop version</value>
   </data>
+  <data name="settings_group_appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
   <data name="settings_group_device" xml:space="preserve">
     <value>This device</value>
   </data>
@@ -1360,6 +1620,15 @@
     <value>Agent access: {0}</value>
     <comment>{0} is On or Off</comment>
   </data>
+  <data name="sharing_agent_control" xml:space="preserve">
+    <value>Desktop Agent control</value>
+  </data>
+  <data name="sharing_agent_control_hint" xml:space="preserve">
+    <value>While agent sessions are shared, authorized devices can control the checked apps. To assign individual agents, including CLI sessions, use the Agents access rules.</value>
+  </data>
+  <data name="sharing_all_agents" xml:space="preserve">
+    <value>All agents</value>
+  </data>
   <data name="sharing_all_paired_desktops" xml:space="preserve">
     <value>All paired desktops</value>
   </data>
@@ -1377,10 +1646,10 @@
     <comment>{0} lists application identifiers</comment>
   </data>
   <data name="sharing_app_identifiers" xml:space="preserve">
-    <value>Allowed application identifiers</value>
+    <value>Other application identifiers</value>
   </data>
   <data name="sharing_app_identifiers_hint" xml:space="preserve">
-    <value>Allowed application identifiers, one per line</value>
+    <value>Other application identifiers, one per line</value>
   </data>
   <data name="sharing_assigned_devices" xml:space="preserve">
     <value>Assigned devices</value>
@@ -1413,6 +1682,9 @@
   <data name="sharing_locked_control" xml:space="preserve">
     <value>Locked control: {0}</value>
     <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_member_permissions" xml:space="preserve">
+    <value>Member permissions</value>
   </data>
   <data name="sharing_network_offer" xml:space="preserve">
     <value>Network offer: {0}</value>
@@ -1726,14 +1998,41 @@
   <data name="transcript_you" xml:space="preserve">
     <value>You</value>
   </data>
+  <data name="translation_adjust_term" xml:space="preserve">
+    <value>Adjust term</value>
+  </data>
+  <data name="translation_auto" xml:space="preserve">
+    <value>Auto-translate</value>
+  </data>
+  <data name="translation_read_aloud" xml:space="preserve">
+    <value>Read aloud</value>
+  </data>
+  <data name="translation_reply_menu" xml:space="preserve">
+    <value>Reply actions</value>
+  </data>
+  <data name="translation_retry" xml:space="preserve">
+    <value>Translate to Chinese</value>
+  </data>
+  <data name="translation_translating" xml:space="preserve">
+    <value>Translating before sending…</value>
+  </data>
+  <data name="translation_unavailable" xml:space="preserve">
+    <value>Choose the translation gateway and model on the host computer in Settings → LLM API.</value>
+  </data>
   <data name="voice_api_key" xml:space="preserve">
     <value>API key</value>
   </data>
   <data name="voice_api_url" xml:space="preserve">
     <value>API URL</value>
   </data>
+  <data name="voice_asr_override" xml:space="preserve">
+    <value>An ASR gateway chosen in Settings → LLM API replaces this service for recordings. Test connection checks this service only.</value>
+  </data>
   <data name="voice_delete_key" xml:space="preserve">
     <value>Delete API key</value>
+  </data>
+  <data name="voice_discarded" xml:space="preserve">
+    <value>The recording was discarded; try again.</value>
   </data>
   <data name="voice_key_required" xml:space="preserve">
     <value>Required</value>
@@ -1748,8 +2047,17 @@
   <data name="voice_language_placeholder" xml:space="preserve">
     <value>Optional, such as zh or en; leave empty to detect automatically</value>
   </data>
+  <data name="voice_microphone_denied" xml:space="preserve">
+    <value>Muster may not use the microphone. Allow desktop apps to use it in Settings › Privacy &amp; security › Microphone.</value>
+  </data>
   <data name="voice_model_placeholder" xml:space="preserve">
     <value>Speech-to-text model</value>
+  </data>
+  <data name="voice_no_microphone" xml:space="preserve">
+    <value>No microphone was found. Connect one and try again.</value>
+  </data>
+  <data name="voice_open_privacy" xml:space="preserve">
+    <value>Open microphone settings</value>
   </data>
   <data name="voice_service" xml:space="preserve">
     <value>Service</value>
@@ -1760,11 +2068,29 @@
   <data name="voice_show_microphone" xml:space="preserve">
     <value>Show the microphone in the composer</value>
   </data>
+  <data name="voice_start_failed" xml:space="preserve">
+    <value>The microphone could not start recording.</value>
+  </data>
+  <data name="voice_starting" xml:space="preserve">
+    <value>Opening the microphone</value>
+  </data>
+  <data name="voice_stop" xml:space="preserve">
+    <value>Stop recording</value>
+  </data>
+  <data name="voice_stop_hint" xml:space="preserve">
+    <value>Stop recording and transcribe</value>
+  </data>
   <data name="voice_test" xml:space="preserve">
     <value>Test connection</value>
   </data>
   <data name="voice_title" xml:space="preserve">
     <value>Voice input</value>
+  </data>
+  <data name="voice_too_short" xml:space="preserve">
+    <value>The recording was too short.</value>
+  </data>
+  <data name="voice_transcribing" xml:space="preserve">
+    <value>Transcribing</value>
   </data>
   <data name="welcome_agents_description" xml:space="preserve">
     <value>Choose a Claude or Codex session on the left to follow it and send it messages.</value>
@@ -1781,6 +2107,42 @@
   </data>
   <data name="welcome_your_chats" xml:space="preserve">
     <value>Your chats</value>
+  </data>
+  <data name="work_display_changes_checks" xml:space="preserve">
+    <value>Changes and checks</value>
+  </data>
+  <data name="work_display_collapse" xml:space="preserve">
+    <value>Collapse commands</value>
+  </data>
+  <data name="work_display_final" xml:space="preserve">
+    <value>Final output only</value>
+  </data>
+  <data name="work_display_issue_history" xml:space="preserve">
+    <value>Issue history</value>
+  </data>
+  <data name="work_display_issues" xml:space="preserve">
+    <value>Issues only</value>
+  </data>
+  <data name="work_display_latest_step" xml:space="preserve">
+    <value>Latest step only</value>
+  </data>
+  <data name="work_display_note" xml:space="preserve">
+    <value>Working applies while a turn is running, Worked once it has finished. Both only change what conversations show on this PC; nothing is removed from a session.</value>
+  </data>
+  <data name="work_display_one_line" xml:space="preserve">
+    <value>One-line summary</value>
+  </data>
+  <data name="work_display_show_all" xml:space="preserve">
+    <value>Show all steps</value>
+  </data>
+  <data name="work_display_step_list" xml:space="preserve">
+    <value>Step list</value>
+  </data>
+  <data name="work_display_worked" xml:space="preserve">
+    <value>Worked</value>
+  </data>
+  <data name="work_display_working" xml:space="preserve">
+    <value>Working</value>
   </data>
   <data name="worktree_changed_files" xml:space="preserve">
     <value>{0} changed files</value>

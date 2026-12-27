@@ -94,13 +94,16 @@ security-framework = "3"
 rustls-platform-verifier = "0.7.1"
 
 [target.'cfg(windows)'.dependencies]
+# The owner's own LLM and speech endpoints may sit behind a CA Windows trusts
+# (ADR 0010).
+rustls-platform-verifier = "0.7.1"
 muster-secure-surface = { path = "../muster-secure-surface" }
 winreg = "0.10"
 windows-sys = { version = "0.61", features = ["Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_Security"] }
 
 [dev-dependencies]
 # Tests start daemons without a TPM (ADR 0003).
-muster-platform = { path = "../muster-platform", features = ["linux-soft-key"] }
+muster-platform = { path = "../muster-platform", features = ["linux-soft-key", "windows-soft-key"] }
 futures-util.workspace = true
 # The monitors actor's tests run on tokio's paused clock (ADR 0017).
 tokio = { workspace = true, features = ["test-util"] }

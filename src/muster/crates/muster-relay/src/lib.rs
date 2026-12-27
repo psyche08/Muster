@@ -24,6 +24,7 @@ use anyhow::Result;
 use muster_core::DeviceId;
 use muster_net::relay_proto::{FEATURES_PRESENCE, Frame, MAX_FRAME, verify_auth};
 use muster_net::relay_tls::{self, RELAY_ALPN};
+use muster_net::udp::one_datagram_failed;
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::{Semaphore, mpsc};
@@ -802,6 +803,22 @@ impl Relay {
     }
 }
 
+/// Binds TCP and UDP to one port. Port zero, in tests, chooses one that is
+/// available to both. Windows reserves ports for each protocol on its own,
+/// hundreds in a row, and hands TCP ports out in order: a choice that UDP
+/// refuses is followed by more of them.
+pub async fn bind_both(addr: SocketAddr) -> std::io::Result<(TcpListener, std::net::UdpSocket)> {
+    let mut attempts = 0;
+    loop {
+        let tcp = TcpListener::bind(addr).await?;
+        match std::net::UdpSocket::bind(tcp.local_addr()?) {
+            Ok(udp) => return Ok((tcp, udp)),
+            Err(_) if addr.port() == 0 && attempts < 4096 => attempts += 1,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// A bound relay. Production binds both TLS carriers to the same port;
 /// `bind` remains an explicit plaintext UDP API for local tests.
 pub struct RelayServer {
@@ -849,11 +866,12 @@ impl RelayServer {
             config.alpn_protocols == [RELAY_ALPN.to_vec()],
             "relay ALPN required"
         );
-        let tcp = TcpListener::bind(addr).await?;
-        // Port zero in tests chooses one available port for both transports.
-        let quic = quinn::Endpoint::server(
-            relay_tls::quic_server_config(config.clone())?,
-            tcp.local_addr()?,
+        let (tcp, udp) = bind_both(addr).await?;
+        let quic = quinn::Endpoint::new(
+            quinn::EndpointConfig::default(),
+            Some(relay_tls::quic_server_config(config.clone())?),
+            udp,
+            Arc::new(quinn::TokioRuntime),
         )?;
         Ok(Self {
             relay: Self::relay(None, options),
@@ -986,7 +1004,13 @@ impl RelayServer {
                 log::warn!("explicit plaintext UDP relay {}", udp.local_addr()?);
                 let mut buf = vec![0u8; 65536];
                 loop {
-                    let (n, from) = udp.recv_from(&mut buf).await?;
+                    let (n, from) = match udp.recv_from(&mut buf).await {
+                        Ok(received) => received,
+                        // One device whose socket is gone must not end the
+                        // relay for the others.
+                        Err(error) if one_datagram_failed(&error) => continue,
+                        Err(error) => return Err(error.into()),
+                    };
                     relay.handle(&buf[..n], Route::Udp(from), from).await;
                 }
             });
