@@ -16,6 +16,7 @@ use muster_net::node::{Node, NodeConfig, RelayConfig, ServiceHandler};
 use muster_net::pair::{Candidate, Verdict};
 use muster_net::relay_proto::DELIVER;
 use muster_net::stream::{Hello, read_message, write_message};
+use muster_net::udp::one_datagram_failed;
 use muster_net::{SharedPolicy, SharedRoster};
 use quinn::{RecvStream, SendStream};
 use tokio::net::UdpSocket;
@@ -66,8 +67,11 @@ impl Proxy {
             let mut upstreams: HashMap<SocketAddr, Arc<UdpSocket>> = HashMap::new();
             let mut buf = vec![0u8; 2048];
             loop {
-                let Ok((n, client)) = f.recv_from(&mut buf).await else {
-                    return;
+                let (n, client) = match f.recv_from(&mut buf).await {
+                    Ok(received) => received,
+                    // A client that left must not end the proxy.
+                    Err(error) if one_datagram_failed(&error) => continue,
+                    Err(_) => return,
                 };
                 let upstream = match upstreams.get(&client) {
                     Some(u) => u.clone(),
@@ -79,8 +83,10 @@ impl Proxy {
                         tokio::spawn(async move {
                             let mut buf = vec![0u8; 2048];
                             loop {
-                                let Ok(n) = u2.recv(&mut buf).await else {
-                                    return;
+                                let n = match u2.recv(&mut buf).await {
+                                    Ok(n) => n,
+                                    Err(error) if one_datagram_failed(&error) => continue,
+                                    Err(_) => return,
                                 };
                                 if let Some(bytes) = mangle(m2.load(Ordering::Relaxed), &buf[..n]) {
                                     r2.lock().unwrap().push((
