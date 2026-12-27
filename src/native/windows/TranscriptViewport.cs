@@ -87,6 +87,9 @@ internal sealed class TranscriptViewport
     public static void End(TextBoxBase reader) =>
         Message(reader.Handle, 0x0115, 7, 0); // WM_VSCROLL, SB_BOTTOM
 
+    public static void Page(TextBoxBase reader, bool up) =>
+        Message(reader.Handle, 0x0115, up ? 2 : 3, 0); // SB_PAGEUP, SB_PAGEDOWN
+
     public void Restore(TextBoxBase reader, List<BlockOffset> next, bool latestPage)
     {
         int Resolve(int index, out bool survived)

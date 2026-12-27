@@ -1,9 +1,11 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using Markdig;
+using Markdig.Parsers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 using Markdig.Extensions.Tables;
+using ComparisonRow = Muster.App.MessagePart.Types.ComparisonRow;
 
 namespace Muster.Windows;
 
@@ -14,7 +16,7 @@ internal enum TextStyle
     Normal = 0, Bold = 1, Italic = 2, Code = 4, Heading = 8, Quote = 16, Prompt = 32, Notice = 64,
     WorkHeading = 128, WorkDetail = 256,
     // Attention: a failed or unconfirmed line. Translation: the Chinese under a reply's paragraph.
-    // Paragraph: opens the next paragraph of a translated message, whose parts have no blank line between them.
+    // Paragraph: opens the next part of a message that Rust split, which has no blank line before it.
     // Trailing: the state of the prompt below it, on the prompt's side.
     Attention = 512, Translation = 1024, Paragraph = 2048, Trailing = 4096
 }
@@ -23,19 +25,65 @@ internal sealed record TranscriptStyle(int Line, int Start, int Length, TextStyl
 internal static class MarkdownLinks
 {
     sealed record Parsed(string Text, List<TranscriptLink> Links, List<TranscriptStyle> Styles);
-    static readonly ConditionalWeakTable<string, Parsed> cache = new();
-    static readonly MarkdownPipeline pipeline = new MarkdownPipelineBuilder().UsePipeTables().Build();
+    // The same text is another document as a translation or as a table's cell.
+    static readonly ConditionalWeakTable<string, Parsed> cache = new(), translations = new(), cells = new();
+    static readonly MarkdownPipeline pipeline = new MarkdownPipelineBuilder().UsePipeTables().Build(), cellPipeline = CellPipeline();
+    const string CellGap = "   │   ";
+
+    // A cell is a line of its own: what starts like a heading or a list is text.
+    static MarkdownPipeline CellPipeline()
+    {
+        var builder = new MarkdownPipelineBuilder();
+        builder.BlockParsers.Clear();
+        builder.BlockParsers.Add(new ParagraphBlockParser());
+        return builder.Build();
+    }
 
     public static string Display(string text, string prefix, int line, List<TranscriptLink> links, List<TranscriptStyle>? styles = null)
     {
-        var parsed = cache.GetValue(text, Parse);
+        var parsed = cache.GetValue(text, key => Parse(key, pipeline));
         foreach (var link in parsed.Links) links.Add(link with { Line = line, Start = prefix.Length + link.Start });
         if (styles != null)
             foreach (var span in parsed.Styles) styles.Add(span with { Line = line, Start = prefix.Length + span.Start });
         return prefix + parsed.Text;
     }
 
-    static Parsed Parse(string text)
+    /// <summary>A translation only looks like the Markdown above it: its links are words (ADR 0010). Every run carries
+    /// `style`, because spans may not overlap.</summary>
+    public static string Translation(string text, int line, List<TranscriptStyle>? styles, TextStyle style)
+    {
+        var parsed = translations.GetValue(text, key => Parse(key, pipeline, translated: true));
+        if (styles != null)
+            foreach (var span in parsed.Styles) styles.Add(span with { Line = line, Style = span.Style | style });
+        return parsed.Text;
+    }
+
+    /// <summary>A translated table, drawn like its source. The first row is its heading.</summary>
+    public static string Table(IReadOnlyList<ComparisonRow> rows, int line, List<TranscriptStyle>? styles, TextStyle style)
+    {
+        var output = new StringBuilder();
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (i > 0) output.Append('\n');
+            for (int j = 0; j < rows[i].Cells.Count; j++)
+            {
+                if (j > 0)
+                {
+                    styles?.Add(new(line, output.Length, CellGap.Length, style));
+                    output.Append(CellGap);
+                }
+                var cell = cells.GetValue(rows[i].Cells[j], key => Parse(key, cellPipeline, translated: true));
+                if (styles != null)
+                    foreach (var span in cell.Styles)
+                        styles.Add(span with { Line = line, Start = output.Length + span.Start,
+                            Style = span.Style | style | (i == 0 ? TextStyle.Bold : TextStyle.Normal) });
+                output.Append(cell.Text);
+            }
+        }
+        return output.ToString();
+    }
+
+    static Parsed Parse(string text, MarkdownPipeline rules, bool translated = false)
     {
         string source = text.ReplaceLineEndings("\n");
         var output = new StringBuilder();
@@ -43,7 +91,7 @@ internal static class MarkdownLinks
         List<TranscriptStyle> styles = [];
         void Write(string value, TextStyle style)
         {
-            if (style != TextStyle.Normal && value.Length > 0)
+            if ((translated || style != TextStyle.Normal) && value.Length > 0)
                 styles.Add(new(0, output.Length, value.Length, style));
             output.Append(value);
         }
@@ -74,8 +122,8 @@ internal static class MarkdownLinks
             if (links.Count > 0 && links[^1].Start + links[^1].Length == output.Length) output.Append(' ');
             int start = output.Length;
             label();
-            if (output.Length == start) output.Append(target);
-            links.Add(new(0, start, output.Length - start, target));
+            if (output.Length == start) Write(target, TextStyle.Normal);
+            if (!translated) links.Add(new(0, start, output.Length - start, target));
         }
         void Blocks(ContainerBlock container, TextStyle style, int depth, string separator)
         {
@@ -83,7 +131,7 @@ internal static class MarkdownLinks
             foreach (var block in container)
             {
                 if (block is LinkReferenceDefinitionGroup) continue;
-                if (!first) output.Append(separator);
+                if (!first) Write(separator, TextStyle.Normal);
                 first = false;
                 switch (block)
                 {
@@ -99,7 +147,7 @@ internal static class MarkdownLinks
                         for (int i = 0; i < list.Count; ++i)
                         {
                             if (i > 0) output.Append('\n');
-                            output.Append(' ', depth * 2).Append(list.IsOrdered ? $"{number + i}. " : "• ");
+                            Write(new string(' ', depth * 2) + (list.IsOrdered ? $"{number + i}. " : "• "), TextStyle.Normal);
                             Blocks((ListItemBlock)list[i], style, depth + 1, "\n");
                         }
                         break;
@@ -111,7 +159,7 @@ internal static class MarkdownLinks
                         foreach (var row in table.OfType<TableRow>())
                         {
                             if (row != table[0]) output.Append('\n');
-                            Blocks(row, row.IsHeader ? style | TextStyle.Bold : style, depth, "   │   ");
+                            Blocks(row, row.IsHeader ? style | TextStyle.Bold : style, depth, CellGap);
                         }
                         break;
                     case ContainerBlock nested: Blocks(nested, style, depth, "\n"); break;
@@ -119,7 +167,9 @@ internal static class MarkdownLinks
                 }
             }
         }
-        Blocks(Markdown.Parse(source, pipeline), TextStyle.Normal, 0, "\n\n");
+        Blocks(Markdown.Parse(source, rules), TextStyle.Normal, 0, "\n\n");
+        // A link's definition alone draws nothing. A translation has no other place to show it.
+        if (translated && output.Length == 0) Write(source, TextStyle.Normal);
         return new(output.ToString(), links, styles);
     }
 }

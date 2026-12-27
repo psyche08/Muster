@@ -22,6 +22,9 @@ internal sealed partial class TranscriptSteps
     /// Its heading stays where it was clicked.</summary>
     public bool HoldsPlace { get; private set; }
 
+    // The heading of a merged group inside a turn. Rust gives each member the group's id and the first its title.
+    internal const string Merge = "merge";
+
     public void Display(ChatView? next)
     {
         if (chat?.DeviceId != next?.DeviceId || chat?.Session?.Id != next?.Session?.Id)
@@ -29,6 +32,7 @@ internal sealed partial class TranscriptSteps
             choices.Clear();
             requested.Clear();
             expandedDiffs.Clear();
+            asked.Clear();
             scope = new();
             opening = "";
         }
@@ -37,12 +41,14 @@ internal sealed partial class TranscriptSteps
         if (chat?.Timeline.Any(b => b.Id == opening && b.Details is "unloaded" or "loading") != true) opening = ""; // i18n: step-load state ids
         // Rust took the request. Steps it drops later may be asked for again.
         requested.RemoveWhere(id => chat?.Timeline.Any(b => b.Id == id && b.Details == "unloaded") != true);
+        if (asked.Count > 0) asked.IntersectWith(Untranslated(chat?.Timeline ?? []));
     }
 
     static bool HasSteps(ChatBlock b) =>
         b.Kind == "working" && (b.Children.Count > 0 || b.Details.Length > 0)
-        || b.Kind == "activity" && b.ActivityRows.Count > 0;
-    static bool Discloses(ChatBlock b) => HasSteps(b) || TranscriptKinds.Folds(b.Kind);
+        || b.Kind == "activity" && b.ActivityRows.Count > 0 && !TranscriptKinds.Direct(b)
+        || b.Kind == Merge;
+    static bool Discloses(ChatBlock b) => HasSteps(b) || TranscriptKinds.Folds(b);
     public bool HasStepsMenu => VisibleBlocks().Any(e => Discloses(e.Block));
 
     // Rust's token label and a running turn's clock beside its Working title
@@ -97,6 +103,10 @@ internal sealed partial class TranscriptSteps
             if (style != TextStyle.Normal) Mark(styles, lines.Count, text, style);
             lines.Add(text);
         }
+        void TranslationError(ChatBlock block)
+        {
+            if (block.TranslationError.Length > 0) Line(block.TranslationError, TextStyle.Notice | TextStyle.Attention);
+        }
         if (chat == null) return;
         if (chat.MessageCount == 0)
         {
@@ -125,19 +135,27 @@ internal sealed partial class TranscriptSteps
                     toggles?.Add(new(lines.Count, scope, Key(block, work), false));
                     Line(StepLine(row), StepStyle(row));
                 }
-            if (TranscriptKinds.Folds(block.Kind) && !expanded) continue;
+            if (TranscriptKinds.Folds(block) && !expanded)
+            {
+                // A closed message keeps its translation error, and its actions (Replies), as on the Mac.
+                if (block.Kind == "message") TranslationError(block);
+                continue;
+            }
             if (TranscriptKinds.Speaker(block.Kind) && block.Message is { Role.Length: > 0 } author)
             {
                 speakers?.Add(lines.Count);
                 // Keep the line anchor for spacing and image order. In the conversation
                 // the prompt treatment distinguishes ordinary turns without an extra heading.
-                lines.Add(compactMessages && block.Kind == "message" && author.Role is "user" or "assistant" ? "" : // i18n: protocol block and role identifiers
-                    author.Role switch { "user" => L.T("transcript_you"), "assistant" => L.T("transcript_assistant"), _ => author.Role });
+                // Reasoning is named by its own heading, or by nothing when it is shown directly.
+                bool unnamed = block.Kind == "reasoning" ? compactMessages || TranscriptKinds.Direct(block)
+                    : compactMessages && block.Kind == "message" && author.Role is "user" or "assistant"; // i18n: protocol block and role identifiers
+                lines.Add(unnamed ? "" : TranscriptKinds.Author(author.Role));
             }
             if (block.Message is {} message)
                 foreach (var picture in Pictures(message, lines.Count)) images.Add(picture);
             if (!TranscriptKinds.Body(block)) continue;
             foreach (var text in Block(block, work, expanded, lines, links, styles, toggles)) lines.Add(text);
+            TranslationError(block);
         }
     }
 
@@ -152,8 +170,25 @@ internal sealed partial class TranscriptSteps
             bool expanded = !Discloses(block) || IsOpen(block, work);
             yield return (block, work, expanded);
             if (!expanded) yield break;
+            string merged = "";
+            bool open = true;
             foreach (var child in block.Children)
+            {
+                // One heading stands before the first member. A closed group gives nothing but that heading.
+                // Its key has no phase, so a choice made while the turn runs stays once it has ended.
+                if (child.StepGroup is { Id.Length: > 0 } group)
+                {
+                    if (group.Id != merged)
+                    {
+                        merged = group.Id;
+                        var heading = new ChatBlock { Id = group.Id, Kind = Merge, Title = group.Title, DefaultExpanded = group.Expanded };
+                        open = IsOpen(heading, work);
+                        yield return (heading, work, open);
+                    }
+                    if (!open) continue;
+                }
                 foreach (var entry in Walk(child, work)) yield return entry;
+            }
         }
     }
 
@@ -178,43 +213,8 @@ internal sealed partial class TranscriptSteps
                 foreach (var line in TurnFooter(summary)) yield return line;
             yield break;
         }
-        if (b.Message is {} m)
-        {
-            string Prose(string text, string prefix) => links == null ? prefix + text
-                : MarkdownLinks.Display(text, prefix, lines.Count, links, styles);
-            TextStyle role = m.Role == "user" ? TextStyle.Prompt : TextStyle.Normal;
-            string Styled(string text, TextStyle style = TextStyle.Normal)
-            {
-                if ((role | style) != TextStyle.Normal)
-                    styles?.Add(new(lines.Count, 0, text.ReplaceLineEndings("\n").Length, role | style));
-                return text;
-            }
-            if (b.Parts.Any(p => p.Chinese.Length > 0))
-            {
-                foreach (var (text, style, markdown) in Paired(b))
-                {
-                    // Markdown brings its own spans, so its paragraph's gap is an empty one.
-                    if (markdown && style != TextStyle.Normal) styles?.Add(new(lines.Count, 0, 0, style));
-                    yield return markdown ? Prose(text, "") : Styled(text.ReplaceLineEndings(Environment.NewLine), style);
-                }
-            }
-            else if (b.Parts.Any(p => p.Kind != "markdown"))
-            {
-                foreach (var part in b.Parts)
-                {
-                    // Any kind but Markdown (code, mermaid, a later kind) shows as code.
-                    if (part.Kind != "markdown") yield return Styled(CodeLabel(part));
-                    yield return part.Kind == "markdown" && m.Role != "user" ? Prose(part.Text, "")
-                        : Styled(part.Text.ReplaceLineEndings(Environment.NewLine), part.Kind == "markdown" ? TextStyle.Normal : TextStyle.Code);
-                }
-            }
-            else yield return m.Role == "user" ? Styled(m.Text) : Prose(m.Text, "");
-            if (b.TranslationError.Length > 0)
-            {
-                Mark(styles, lines.Count, b.TranslationError, TextStyle.Notice | TextStyle.Attention);
-                yield return b.TranslationError;
-            }
-        }
+        if (b.Message != null)
+            foreach (var text in Prose(b, lines, links, styles)) yield return text;
         if (!expanded) yield break;
         string Detail(string value, TextStyle style = TextStyle.WorkDetail)
         {
@@ -227,9 +227,15 @@ internal sealed partial class TranscriptSteps
         foreach (var row in b.ActivityRows)
         {
             var key = Key(b, work, row);
-            bool more = HasMore(row), open = more && choices.GetValueOrDefault(key);
+            bool more = Opens(b, row), open = more && choices.GetValueOrDefault(key);
             if (more) toggles?.Add(new(lines.Count, scope, key, open));
             yield return Detail(more ? StepLine(row) + Chevron(open) : StepLine(row), StepStyle(row));
+            if (ShowsRows(b))
+            {
+                if (row.Detail.Length > 0 && row.Detail != row.Title) yield return Detail(row.Detail);
+                if (row.Output.Length > 0) yield return Detail(row.Output);
+                continue;
+            }
             if (!open) continue;
             if (row.ToolName.Length > 0) yield return Detail(row.ToolName);
             if (row.Detail.Length > 0) yield return Detail(row.Detail);
@@ -237,7 +243,11 @@ internal sealed partial class TranscriptSteps
         }
     }
 
-    static bool HasMore(ChatActivityRow row) => row.ToolName.Length > 0 || row.Detail.Length > 0 || row.Output.Length > 0;
+    // A direct step shows all it has. Inside a merged group its rows are ordinary closed ones: a CLI group
+    // leaves the members' group empty, so its presence decides and not its id.
+    static bool ShowsRows(ChatBlock b) => TranscriptKinds.Direct(b) && b.StepGroup == null;
+    static bool Opens(ChatBlock b, ChatActivityRow row) =>
+        !ShowsRows(b) && (row.ToolName.Length > 0 || row.Detail.Length > 0 || row.Output.Length > 0);
 
     static IEnumerable<string> TurnFooter(Muster.V1.AgentMessage message)
     {
@@ -274,7 +284,7 @@ internal sealed partial class TranscriptSteps
     {
         foreach (var (block, _, expanded) in VisibleBlocks())
         {
-            if (block.Message == null || (TranscriptKinds.Folds(block.Kind) && !expanded)) continue;
+            if (block.Message == null || (TranscriptKinds.Folds(block) && !expanded)) continue;
             for (int index = 0; index < block.Parts.Count; index++)
                 if (block.Parts[index] is { Kind: not "markdown", Text.Length: > 0 } part)
                     yield return new(block.Message.Id, index, part.Language, part.Text);
@@ -306,12 +316,14 @@ internal sealed partial class TranscriptSteps
         return menu;
     }
 
-    static string Label(string text)
+    static string Label(string text) => Short(text).Replace("&", "&&");
+
+    internal static string Short(string text)
     {
         int length = Math.Min(text.Length, 60);
         if (length > 0 && length < text.Length && char.IsHighSurrogate(text[length - 1])) length--;
         string line = string.Join(" ", text[..length].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return (length < text.Length ? line + "…" : line).Replace("&", "&&");
+        return length < text.Length ? line + "…" : line;
     }
 
     static Intent LoadWork(string block) => new() { AgentLoadWork = new() { Block = block } };
@@ -323,7 +335,7 @@ internal sealed partial class TranscriptSteps
         {
             if (Discloses(block)) yield return (Key(block, work), expanded, block);
             if (!expanded) continue;
-            foreach (var row in block.ActivityRows.Where(HasMore))
+            foreach (var row in block.ActivityRows.Where(row => Opens(block, row)))
                 yield return (Key(block, work, row), choices.GetValueOrDefault(Key(block, work, row)), block);
         }
     }
@@ -361,8 +373,15 @@ internal sealed partial class TranscriptSteps
         foreach (var (b, work, expanded) in VisibleBlocks())
         {
             var key = Key(b, work);
-            if (TranscriptKinds.Folds(b.Kind))
+            if (TranscriptKinds.Folds(b))
             {
+                // A message is listed by the line it is drawn with.
+                if (b.Kind == "message")
+                {
+                    if (b.Id == work && b.Message.Role == "user") prompt = Label(b.Message.Text);
+                    menu.Items.Add(new ToolStripMenuItem($"{++ordinal}. {Label(TranscriptKinds.Heading(b))}", null, Flip(key, expanded)) { Checked = expanded });
+                    continue;
+                }
                 string action = b.Kind == "compact_context"
                     ? expanded ? L.T("transcript_hide_compacted") : L.T("transcript_show_compacted")
                     : expanded ? L.T("transcript_hide_reasoning") : L.T("transcript_show_reasoning");
@@ -384,10 +403,10 @@ internal sealed partial class TranscriptSteps
                             send(LoadWork(b.Id));
                     });
             }
-            else if (!HasSteps(b) || group == null) continue;
-            else AddItem(b.Title, key, expanded);
+            else if (group == null) continue;
+            else if (HasSteps(b)) AddItem(b.Title, key, expanded);
             if (!expanded) continue;
-            foreach (var row in b.ActivityRows.Where(HasMore))
+            foreach (var row in b.ActivityRows.Where(row => Opens(b, row)))
                 AddItem(row.Title, Key(b, work, row), choices.GetValueOrDefault(Key(b, work, row)));
         }
         return menu;

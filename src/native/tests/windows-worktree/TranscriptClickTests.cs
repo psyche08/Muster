@@ -198,6 +198,8 @@ internal static class TranscriptClickTests
         Trailing();
         Left();
         Characters();
+        Merged();
+        Translated();
         Check(asked == "group;slow;", "only the groups without steps asked for them: " + asked);
         Console.WriteLine($"Passed clicks and Enter on headings, previews and pictures, and blocks in view at {reader.DeviceDpi} DPI.");
 
@@ -354,6 +356,72 @@ internal static class TranscriptClickTests
             Check(steps.HoldsPlace && !JumpToLatest.CanScrollDown(reader), "a reader who went to the end no longer follows it");
             Next("Third while loading");
             Check(!JumpToLatest.CanScrollDown(reader), "the second reply after leaving");
+        }
+
+        // The heading of a merged group stays where it was clicked, and a closed one leaves only itself on screen.
+        void Merged()
+        {
+            view = Fresh("merged");
+            var turn = new ChatBlock { Id = "turn", Kind = "working", Title = "Worked · turn", Completed = true, DefaultExpanded = true };
+            for (int i = 0; i < 200; i++)
+                turn.Children.Add(new ChatBlock { Id = $"member-{i}", Kind = "activity", Title = "1 command", Presentation = WorkDisplay.Types.Presentation.Direct,
+                    StepGroup = new() { Id = "merge:4:member-0", Title = i == 0 ? "Checks · 200 steps" : "" },
+                    ActivityRows = { new ChatActivityRow { Id = $"row-{i}", Title = $"Step {i}.", Status = "completed", Output = $"result {i}" } } });
+            turn.Children.Add(Reply("after", "After the group"));
+            view.Timeline.AddRange([Reply("intro", "Intro"), turn]);
+            Show();
+            int y = Y("Checks · 200 steps");
+            Check(At("Step 0.") < 0 && !reader.BlocksInView().Any(id => id.StartsWith("member-")) && reader.BlocksInView().Contains("merge:4:member-0"), "a closed group");
+            Click(On("Checks · 200 steps"));
+            Check(At("Step 199. · Completed  ▸") > 0 && Y("Checks · 200 steps") == y && JumpToLatest.CanScrollDown(reader) &&
+                reader.BlocksInView().Contains("member-0") && !reader.BlocksInView().Contains("member-199"), $"an open group moved its heading from {y} to {Y("Checks · 200 steps")}");
+            Click(On("Step 1."));
+            Capture("transcript-merged");
+            Check(At("result 1") > 0 && At("result 2") < 0, "a member's row opens");
+            reader.Select(At("Checks"), 0);
+            Message(reader.Handle, 0x0100, 13, 0);
+            Check(At("Step 0.") < 0 && At("After the group") > 0 && Y("Checks · 200 steps") == y, "Enter closes the group in place");
+        }
+
+        // The Chinese is formatted like the text above it, without anything to open in it.
+        void Translated()
+        {
+            view = Fresh("translated");
+            var table = Text("| Name | See |\n| --- | --- |\n| Fast | [guide](docs/a.md) |\n");
+            table.Comparison.AddRange([new() { Cells = { "名称", "参见" } }, new() { Cells = { "快", "[指南](docs/skip.md)" } }]);
+            var reply = Reply("reply", "Whole source");
+            reply.Parts.AddRange([Text("Read the [first page](docs/one.md).\n\n", "请读**第一页**，[链接](docs/skip.md)。"), table, Text("The end.", "- 结束")]);
+            view.Timeline.AddRange([new ChatBlock { Id = "said", Kind = "message", Message = new() { Id = "said", Role = "user", Text = "Fix it.\n\nThen stop." },
+                Parts = { Text("Fix it.\n\n", "修正**这里**。\n- 一项"), Text("Then stop.", "然后停下。") } }, reply]);
+            Show();
+            Check(reader.Text == "修正这里。\n\n• 一项\nFix it.\n然后停下。\nThen stop.\nRead the first page.\n请读第一页，链接。\nName   │   See\nFast   │   guide\n" +
+                "名称   │   参见\n快   │   指南\nThe end.\n• 结束", "the text of a translated conversation: " + reader.Text);
+            void Drawn(string text, Color color, bool bold)
+            {
+                // One by one: RichEdit takes another font for some of them.
+                foreach (int index in Enumerable.Range(At(text), text.Length))
+                {
+                    reader.Select(index, 1);
+                    Check(reader.SelectionColor.ToArgb() == color.ToArgb() && reader.SelectionFont?.Bold == bold, $"'{text}' is {reader.SelectionColor}, {reader.SelectionFont}");
+                }
+            }
+            Drawn("这里", reader.ForeColor, true);
+            foreach (var (text, bold) in new[] { ("请读", false), ("第一页", true), ("链接。", false), ("名称", true), ("参见", true), ("快   │   指南", false), ("• 结束", false) })
+                Drawn(text, WorkspaceStyle.Muted, bold);
+            Check(Indent("快   │") > Indent("Fast   │") && Indent("请读") == Indent("快   │"), "the Chinese is set in, the table's too");
+            // One bubble holds the whole prompt, and its padding follows the last line.
+            Check(Y("Read the first page.") - Y("Then stop.") > Y("然后停下。") - Y("Fix it."), "the prompt's end");
+            List<string> followed = [];
+            void Follow(string destination) => followed.Add(destination);
+            reader.ActivateLink += Follow;
+            foreach (string text in new[] { "链接。", "指南", "first page", "guide" })
+            {
+                reader.Select(At(text) + 1, 0);
+                Message(reader.Handle, 0x0100, 13, 0);
+            }
+            reader.ActivateLink -= Follow;
+            Check(followed.SequenceEqual(["docs/one.md", "docs/a.md"]), "links of the source only: " + string.Join(",", followed));
+            Capture("transcript-translated");
         }
 
         // RichEdit has no NUL and no U+FFF9 to U+FFFF. Every offset after one still has to be right.
