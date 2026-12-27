@@ -72,6 +72,7 @@ internal sealed class NewSessionDialog : Form
     public NewSessionDialog(NewSessionView form, NativeCreate? draft, Action<Intent> send)
     {
         promptHelp.Name = "PromptHelp";
+        translateHelp.Name = "AutoTranslateHelp";
         SuspendLayout();
         this.form = form;
         this.send = send;
@@ -337,7 +338,8 @@ internal sealed class NewSessionDialog : Form
         translate.Visible = status != null;
         translate.Enabled = status is { Available: true, Busy: false };
         translate.Checked = status is { Available: true } && (autoTranslation ?? status.Enabled);
-        translateHelp.Text = status is { Available: true } ? L.T("new_session_translation_help") : L.T("translation_unavailable");
+        translateHelp.Text = status is { Available: true } ? L.T("new_session_translation_help")
+            : status is { Error.Length: > 0 } ? status.Error : L.T("translation_unavailable");
         translateHelp.Visible = status is { Busy: false } or { Available: true };
     }
 

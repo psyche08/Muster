@@ -16,6 +16,7 @@ internal sealed class Desktop : Form
     readonly FlowLayoutPanel nav = Bar(), actions = Bar();
     readonly SettingsGroups settingsGroups = new() { Visible = false };
     readonly WorkDisplaySettings workDisplay = new();
+    readonly TranslationSettings translationSettings = new();
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
         Text = L.T("settings_require_locked_use_auth"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
@@ -24,7 +25,7 @@ internal sealed class Desktop : Form
         Dock = DockStyle.Top, AutoSize = true, Margin = Padding.Empty };
     readonly NotedSwitch testUpdates = new("TestUpdates", L.T("desktop_update_test"), L.T("desktop_update_test_note"));
     // Rows keep their order; docked siblings change places when first shown.
-    readonly ChoicesPanel updateChoices;
+    readonly ChoicesPanel updateChoices, translationChoices;
     readonly FlowLayoutPanel utilities = Bar();
     readonly Button back, agentsTab, terminalsTab, remoteTab, multicaTab;
     readonly FlowLayoutPanel switcher = new() { Name = "WorkspaceSwitcher", AutoSize = true,
@@ -241,7 +242,7 @@ internal sealed class Desktop : Form
         };
         microphone.Setup += () =>
         {
-            using var dialog = new VoiceInputDialog(current?.VoiceInput, Send);
+            using var dialog = new VoiceInputDialog(current?.VoiceInput, Send, gatewayAsr: current?.Chat?.Voice?.GatewayAsr == true);
             voiceSetup = dialog;
             try { dialog.ShowDialog(this); }
             finally { voiceSetup = null; }
@@ -261,6 +262,7 @@ internal sealed class Desktop : Form
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
         detail.Controls.Add(updateChoices = new(automaticUpdates, testUpdates));
+        detail.Controls.Add(translationChoices = new(translationSettings));
         detail.Controls.Add(workDisplay);
         detail.Controls.Add(header);
         Controls.Add(workspace);
@@ -292,6 +294,7 @@ internal sealed class Desktop : Form
         queue.Intent += Send;
         lockedUse.Intent += Send;
         workDisplay.Intent += Send;
+        translationSettings.Intent += Send;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
         testUpdates.Toggled += on => core.Send(DesktopUpdates.Action(on
@@ -935,6 +938,8 @@ internal sealed class Desktop : Form
         testUpdates.Display(update is { HasTestUpdates: true } ? update.TestUpdates : null, ready: update?.CanCheck == true);
         workDisplay.Visible = page == Page.Settings && group == SettingsGroup.Appearance && v.WorkDisplay != null;
         if (v.WorkDisplay != null) workDisplay.Display(v.WorkDisplay);
+        translationChoices.Visible = page == Page.Settings && group == SettingsGroup.LlmApi && v.TranslationPreferences != null;
+        if (v.TranslationPreferences != null) translationSettings.Display(v.TranslationPreferences);
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);
@@ -955,7 +960,7 @@ internal sealed class Desktop : Form
         output.WordWrap = page is Page.Chat or Page.Settings;
         runHistory?.Display(page == Page.Chat ? v.Chat : null);
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
-        voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true);
+        voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true, v.Chat?.Voice?.GatewayAsr == true);
         llmApi?.Display(v.Gateway);
         report?.Display(v.Report);
         title.Text = page switch
@@ -1152,10 +1157,10 @@ internal sealed class Desktop : Form
                 AddAction(L.T("report_open"), ReportProblem);
             }
             if (page == Page.Settings && group == SettingsGroup.Appearance) lines.Add(L.T("work_display_note"));
-            if (page == Page.Settings && group == SettingsGroup.LlmApi && v.Gateway is {} gateway)
+            if (page == Page.Settings && group == SettingsGroup.LlmApi)
             {
-                lines.AddRange(LlmApiDialog.Describe(gateway, v.AxAgent?.Supported == true));
-                AddAction(L.T("llm_edit"), EditLlmApi);
+                lines.AddRange(LlmApiDialog.Describe(v.Gateway, v.AxAgent?.Supported == true));
+                if (v.Gateway?.Supported == true) AddAction(L.T("llm_edit"), EditLlmApi);
             }
             if (page == Page.Settings && group == SettingsGroup.Updates)
             {

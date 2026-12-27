@@ -9,6 +9,8 @@ namespace Muster.Windows;
 // Settings. Presets fill the fields, the key is write-only, and Shared Rust
 // validates, stores and tests; the composer's dialog closes once Rust reports
 // the microphone available, the one from Settings stays for further changes.
+// In a conversation whose host recognizes speech itself, the composer's dialog
+// only turns the microphone on.
 internal sealed class VoiceInputDialog : Form
 {
     sealed record Choice(string Id, string Label)
@@ -24,13 +26,14 @@ internal sealed class VoiceInputDialog : Form
         language = Field("VoiceLanguage", L.T("voice_language")), apiKey = Field("VoiceApiKey", L.T("voice_api_key"));
     readonly CheckBox enabled = new() { Name = "VoiceEnabled", Text = L.T("voice_show_microphone"), AutoSize = true, Checked = true };
     readonly Button save = Command("VoiceSave", L.T("common_save")), test = Command("VoiceTest", L.T("voice_test")),
-        clearKey = Command("VoiceClearKey", L.T("voice_delete_key"));
+        clearKey = Command("VoiceClearKey", L.T("voice_delete_key")), enable = Command("VoiceEnable", L.T("voice_enable_microphone"));
     readonly Label message = Note("VoiceMessage"), hint = Note("VoiceHint"), route = Note("VoiceRoute");
     readonly TableLayoutPanel settings = new() { Name = "VoiceSettings", Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
+    readonly FlowLayoutPanel gateway = new() { Name = "VoiceGateway", Dock = DockStyle.Top, AutoSize = true };
     readonly Control[] openai;
     VoiceInputStatus status = new();
     string chosen = "custom", format = "openai";
-    bool loaded, rendering;
+    bool loaded, rendering, hostHears;
 
     static TextBox Field(string name, string label) => new() { Name = name, AccessibleName = label, Dock = DockStyle.Fill };
     static Button Command(string name, string text) => new() { Name = name, Text = text, AutoSize = true,
@@ -38,7 +41,7 @@ internal sealed class VoiceInputDialog : Form
     static Label Note(string name) => new() { Name = name, AutoSize = true, Dock = DockStyle.Top,
         ForeColor = WorkspaceStyle.Muted, Padding = new Padding(0, 6, 0, 0), MaximumSize = new Size(400, 0) };
 
-    public VoiceInputDialog(VoiceInputStatus? status, Action<Intent> send, bool closesWhenReady = true)
+    public VoiceInputDialog(VoiceInputStatus? status, Action<Intent> send, bool closesWhenReady = true, bool gatewayAsr = false)
     {
         this.send = send;
         this.closesWhenReady = closesWhenReady;
@@ -78,14 +81,19 @@ internal sealed class VoiceInputDialog : Form
         done.DialogResult = DialogResult.Cancel;
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
         buttons.Controls.Add(done);
-        route.Text = L.T("voice_asr_override");
-        Controls.AddRange([route, hint, message, settings, buttons]);
+        gateway.Controls.Add(enable);
+        Controls.AddRange([route, hint, message, gateway, settings, buttons]);
         CancelButton = done;
         preset.SelectedIndexChanged += (_, _) =>
         {
             if (!rendering && preset.SelectedItem is Choice choice) Choose(choice.Id);
         };
+        foreach (var field in new[] { baseUrl, model, language, apiKey }) field.TextChanged += (_, _) => ShowCommands();
+        enabled.CheckedChanged += (_, _) => ShowCommands();
         save.Click += (_, _) => Save();
+        // The stored service stays as it is: the host's gateway hears the recording.
+        enable.Click += (_, _) => send(new() { VoiceInput = new() { Action = VoiceAction.Save, Enabled = true, ApiFormat = this.status.ApiFormat,
+            BaseUrl = this.status.BaseUrl, Model = this.status.Model, Language = this.status.Language } });
         test.Click += (_, _) => send(new() { VoiceInput = new() { Action = VoiceAction.Test } });
         clearKey.Click += (_, _) =>
         {
@@ -97,7 +105,7 @@ internal sealed class VoiceInputDialog : Form
         // Also once loaded: scaling for the display's DPI has scaled the first widths too.
         Resize += (_, _) => WrapNotes();
         Load += (_, _) => WrapNotes();
-        Display(status, false);
+        Display(status, false, gatewayAsr);
         ResumeLayout(true);
     }
 
@@ -106,14 +114,18 @@ internal sealed class VoiceInputDialog : Form
 
     VoiceInputPreset? Current => status.Presets.FirstOrDefault(p => p.Id == chosen);
 
-    // A preset fills the fields; Custom keeps what is typed.
+    // A preset fills the fields; Custom keeps what is typed. A key typed for one service never goes to another.
     void Choose(string id)
     {
         chosen = id;
         if (status.Presets.FirstOrDefault(p => p.Id == id) is {} next)
         {
             format = next.ApiFormat.Length == 0 ? "openai" : next.ApiFormat;
-            if (next.BaseUrl.Length > 0) baseUrl.Text = next.BaseUrl;
+            if (next.BaseUrl.Length > 0 && next.BaseUrl != baseUrl.Text.Trim())
+            {
+                apiKey.Clear();
+                baseUrl.Text = next.BaseUrl;
+            }
             if (id != "custom") model.Text = next.Model;
             if (format != "openai") language.Text = "";
         }
@@ -129,7 +141,19 @@ internal sealed class VoiceInputDialog : Form
         foreach (var control in openai) control.Visible = format == "openai";
         baseUrl.PlaceholderText = Current is { BaseUrl.Length: > 0 } url ? url.BaseUrl : "https://example.com/v1"; // i18n: example URL
         hint.Text = Current?.Hint ?? "";
-        hint.Visible = hint.Text.Length > 0 && status.Supported;
+        hint.Visible = hint.Text.Length > 0 && status.Supported && !hostHears;
+        ShowCommands();
+    }
+
+    bool Edits => enabled.Checked != status.Enabled || format != status.ApiFormat || baseUrl.Text.Trim() != status.BaseUrl ||
+        model.Text.Trim() != status.Model || language.Text.Trim() != status.Language || apiKey.TextLength > 0;
+
+    void ShowCommands()
+    {
+        save.Enabled = clearKey.Enabled = !status.Busy;
+        // Rust tests the saved service, which must be the one on screen.
+        test.Enabled = !status.Busy && status.KeyStored && status.BaseUrl.Length > 0 && !Edits;
+        enable.Enabled = !status.Busy && status.Presets.Count > 0;
     }
 
     void Restore()
@@ -160,7 +184,8 @@ internal sealed class VoiceInputDialog : Form
             BaseUrl = baseUrl.Text.Trim(), Model = model.Text.Trim(), Language = language.Text.Trim(), ApiKey = key } });
     }
 
-    public void Display(VoiceInputStatus? next, bool ready)
+    // `gatewayAsr`: the open conversation's host recognizes speech itself. Settings always edits this device's service.
+    public void Display(VoiceInputStatus? next, bool ready, bool gatewayAsr = false)
     {
         if (ready && closesWhenReady)
         {
@@ -168,6 +193,7 @@ internal sealed class VoiceInputDialog : Form
             return;
         }
         status = next ?? new();
+        hostHears = gatewayAsr && closesWhenReady;
         var choices = status.Presets.Select(p => new Choice(p.Id, p.Label)).ToArray();
         if (!preset.Items.Cast<Choice>().SequenceEqual(choices))
         {
@@ -181,12 +207,12 @@ internal sealed class VoiceInputDialog : Form
         }
         Restore();
         ShowPreset();
-        settings.Visible = route.Visible = status.Supported;
+        settings.Visible = status.Supported && !hostHears;
+        gateway.Visible = status.Supported && hostHears;
+        route.Visible = status.Supported;
+        route.Text = hostHears ? L.T("voice_gateway_note") : L.T("voice_asr_override");
         apiKey.PlaceholderText = status.KeyStored ? L.T("voice_key_saved") : L.T("voice_key_required");
-        save.Enabled = !status.Busy;
-        test.Enabled = !status.Busy && status.KeyStored && status.BaseUrl.Length > 0;
         clearKey.Visible = status.KeyStored;
-        clearKey.Enabled = !status.Busy;
         message.Text = status.Message;
         message.Visible = status.Message.Length > 0;
     }

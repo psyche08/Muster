@@ -288,13 +288,19 @@ internal static class NewSessionDialogTests
 
                 ready.AutoTranslation = new() { Busy = true };
                 dialog.Display(ready);
-                Check(!translate.Enabled && !create.Enabled, "creation waits for the host's translation answer");
+                var help = Field<Label>(dialog, "AutoTranslateHelp");
+                Check(!translate.Enabled && !create.Enabled && !help.Visible, "creation waits for the host's translation answer");
+                ready.AutoTranslation = new() { Error = "Fixture offline" };
+                dialog.Display(ready);
+                Check(!translate.Enabled && create.Enabled && help.Visible && help.Text == "Fixture offline", "why the host was not asked");
                 ready.AutoTranslation = new();
                 dialog.Display(ready);
-                Check(!translate.Enabled && !translate.Checked && create.Enabled, "no translator on the host");
+                Check(!translate.Enabled && !translate.Checked && create.Enabled && help.Text == L.T("translation_unavailable"), "no translator on the host");
                 ready.AutoTranslation = new() { Available = true, Enabled = true };
                 dialog.Display(ready);
                 Check(!translate.Checked, "the person's choice outlives a lookup");
+                Check(help.Visible && help.Text == "Choose draft and reply languages in Agent settings. Code and commands stay unchanged.",
+                      "the languages are chosen elsewhere");
 
                 var orca = ready.Clone();
                 orca.SelectsOrcaAgent = true;

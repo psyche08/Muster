@@ -50,7 +50,7 @@ internal static class LlmApiDialogTests
             var clear = Find<Button>(dialog, "LlmApiClear");
             var reload = Find<Button>(dialog, "LlmApiReload");
             var status = Find<Label>(dialog, "LlmApiStatus");
-            Check(sent.Count == 0 && list.Items.Count == 2 && list.Text == "Fixture gateway" && url.Text == "https://api.example.com" && save.Enabled,
+            Check(dialog.Text == "Gateway settings" && sent.Count == 0 && list.Items.Count == 2 && list.Text == "Fixture gateway" && url.Text == "https://api.example.com" && save.Enabled,
                   "the projected gateways");
             Check(key.UseSystemPasswordChar && key.TextLength == 0 && key.PlaceholderText == L.T("llm_key_keep"), "a stored key is never shown");
             key.Text = "fixture-key-a";
@@ -223,6 +223,21 @@ internal static class LlmApiDialogTests
             Check(sent.Single().GatewaySettings.Clear && Find<ListBox>(dialog, "GatewayList").Items.Count == 0, "Clear all keeps an unsaved gateway");
         });
 
+        // DeepSeek's speech takes no model; the form says so and sends the empty ones as they are.
+        Dialog(Configured(), ax: false, never, (dialog, sent) =>
+        {
+            Find<TabControl>(dialog, "LlmApiTabs").SelectedIndex = 1;
+            string note = All(dialog).OfType<Label>().Single(label => label.Text == L.T("llm_services_note")).Text;
+            foreach (string named in new[] { "Codex, Claude and DeepSeek", "drafts, replies and reasoning", "https://api.deepseek.com", "stella or tide", "TTS gateway" })
+                Check(note.Contains(named), "the note names " + named);
+            Find<ComboBox>(dialog, "TtsGateway").SelectedIndex = 1;
+            Find<TextBox>(dialog, "TtsVoice").Text = "tide";
+            Find<TextBox>(dialog, "AsrModel").Clear();
+            Find<Button>(dialog, "LlmApiSave").PerformClick();
+            Check(sent.Single().GatewaySettings.Config is { TtsGateway: "gateway-a", TtsModel: "", Voice: "tide", AsrGateway: "gateway-b", AsrModel: "" },
+                  "speech without a model");
+        });
+
         // Settings that were never read cannot be saved, but can be cleared and read again.
         Dialog(new() { Supported = true, Error = "Fixture storage error" }, ax: false, () => true, (dialog, sent) =>
         {
@@ -237,6 +252,8 @@ internal static class LlmApiDialogTests
         var lines = string.Join("\n", LlmApiDialog.Describe(Configured(), ax: false));
         Check(lines.Contains("Fixture gateway    https://api.example.com") && lines.Contains("Translation agent    Fixture gateway · fixture-translate") &&
               lines.Contains("Read aloud (TTS)    Default") && lines.Contains("Glossary terms: 2") && !lines.Contains("AX"), "the page's summary");
+        foreach (var none in new GatewayView?[] { null, new() })
+            Check(LlmApiDialog.Describe(none, ax: false).SequenceEqual(["This device has no API gateway settings."]), "a device without gateway settings says so");
         if (captures != null) Capture(captures);
         Console.WriteLine("Passed the LLM API settings: gateways, write-only keys, services, glossary, refusals, revisions and clearing.");
     }

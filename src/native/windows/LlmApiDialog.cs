@@ -85,7 +85,7 @@ internal sealed class LlmApiDialog : Form
             MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK);
         routes = Routes(ax);
         SuspendLayout();
-        Text = "LLM API"; // i18n: the same in both languages
+        Text = L.T("llm_title");
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;
@@ -455,8 +455,9 @@ internal sealed class LlmApiDialog : Form
     }
 
     // The settings page's lines: what the host uses, without any key.
-    public static IEnumerable<string> Describe(GatewayView view, bool ax)
+    public static IEnumerable<string> Describe(GatewayView? view, bool ax)
     {
+        if (view is not { Supported: true }) return [L.T("llm_unavailable")];
         var lines = new List<string>();
         if (view.Error.Length > 0) lines.Add(view.Error + Environment.NewLine);
         if (view.Config is not {} config)

@@ -36,7 +36,7 @@ internal static class GlossaryDialogTests
                 text.SelectionLength = 0;
                 Select(text, "");
                 Check(source.Text == "sample daemon" && !save.Enabled, "clearing the selection keeps it; the wording is needed");
-                Check(target.AccessibleName == "Preferred Chinese", "a reply's term is Chinese");
+                Check(target.AccessibleName == "Preferred translation", "a reply's term names no language");
                 target.Text = " 示例 daemon ";
                 Check(save.Enabled, "both halves");
                 source.Text = " ";
@@ -53,7 +53,7 @@ internal static class GlossaryDialogTests
         {
             var result = NewSessionDialogTests.Modal(dialog, () =>
             {
-                Check(Field<TextBox>(dialog, "GlossaryTarget").AccessibleName == "Preferred English", "a draft's term is English");
+                Check(Field<TextBox>(dialog, "GlossaryTarget").AccessibleName == "Preferred translation", "a draft's term names no language");
                 Field<TextBox>(dialog, "GlossarySource").Text = "草稿";
                 Field<TextBox>(dialog, "GlossaryTarget").Text = "draft";
                 dialog.CancelButton!.PerformClick();

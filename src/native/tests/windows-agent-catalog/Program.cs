@@ -61,6 +61,7 @@ internal static class Program
         NewSessionDialogTests.Run(captures);
         VoiceInputDialogTests.Run(captures);
         WorkDisplaySettingsTests.Run();
+        TranslationSettingsTests.Run(captures);
         LlmApiDialogTests.Run(captures);
         ReportDialogTests.Run(captures);
         SharingDialogTests.Run(captures);
