@@ -23,7 +23,7 @@ use crate::{Daemon, Error};
 const CONFIG_KEY: &str = "voice.config";
 /// Includes the certificate check, in which Windows may wait 10 s for a
 /// revocation list it cannot reach before it goes on without one.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) { 20 } else { 10 });
 /// Longest reply body kept; a transcript of two minutes is far smaller.
 const MAX_BODY: usize = 1024 * 1024;
 const MAX_KEY: usize = 4096;

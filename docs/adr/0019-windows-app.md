@@ -208,9 +208,11 @@ replaces".
   the release. A line whose state has changed since is ignored. The menus
   stay for the keyboard and for screen readers.
 - A clicked line stays where it is, also until the steps it asked for have
-  come. Otherwise the first block that starts on screen keeps its place, so
-  steps arriving above do not push the text being read away. The reader's
-  own admitted message brings the latest row on screen.
+  come or the reader has moved the view. Otherwise the first block that
+  starts in the upper half of the view keeps its place, so steps arriving
+  above do not push the text being read away; without one, or once it is
+  gone, the line at the top does. The reader's own message brings the latest
+  row on screen when it is admitted, once.
 - Characters RichEdit cannot hold (NUL, U+FFF9 to U+FFFF) are drawn as one
   visible sign each. RichEdit refuses or drops them, and every offset after
   them would be wrong.

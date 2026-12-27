@@ -4742,6 +4742,52 @@ async fn expanded_work_loads_once_and_reports_failure_for_a_retry() {
     assert_eq!(details(&state).0, "");
 }
 
+/// Every activation of a desktop window starts a new watch and cancels the old
+/// one, and with it the loads that ran under it.
+#[tokio::test]
+async fn a_step_load_survives_a_new_watch() {
+    let (_dir, mut ctx, mut state) = phone().await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    ctx.tx = tx;
+    let all: Vec<_> = (0..2).flat_map(outline_turn).collect();
+    state.chat = Some(outline_chat(&all));
+    let stub = state.chat.as_ref().unwrap().messages[1].clone();
+    let block = muster_proto::outline::group_id(stub.work.as_ref().unwrap());
+    let key = agents::work_cache_key(&state.chat.as_ref().unwrap().cache_key, &stub);
+    let page = v1::AgentMessagePage {
+        messages: all[1..4].to_vec(),
+        outline: true,
+        ..Default::default()
+    };
+    ctx.cache.put_while(key, &page, || true);
+    agents::watch_agent(&mut state, &ctx, "mac".into(), "s".into());
+    agents::intent_agent_load_work(&mut state, &ctx, &block);
+    agents::watch_agent(&mut state, &ctx, "mac".into(), "s".into());
+    let work = |state: &State| state.chat.as_ref().unwrap().work.get(&stub.id).cloned();
+    assert_eq!(work(&state), Some(crate::state::Work::Loading));
+    while work(&state) == Some(crate::state::Work::Loading) {
+        let reply = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("the steps are asked for again")
+            .unwrap();
+        if let Loop::Msg(message) = reply
+            && let Msg::ChatWork {
+                token,
+                device,
+                session,
+                work,
+                result,
+            } = *message
+        {
+            agents::msg_chat_work(&mut state, token, &device, &session, work, result);
+        }
+    }
+    assert!(matches!(
+        work(&state),
+        Some(crate::state::Work::Loaded { records, omitted: 0 }) if records.len() == 3
+    ));
+}
+
 /// A locked target answers a permission-card read and a completion alike with
 /// LockedUseRequired. Only the completion reserves Claude's provider queue:
 /// the target refuses a read-only inspection that names one (ADR 0004).

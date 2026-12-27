@@ -194,8 +194,11 @@ internal static class TranscriptClickTests
             Math.Abs(reader.GetPositionFromCharIndex(At("Row 30")).Y - place) <= reader.Font.Height, "a translation moved the reader");
         Aim();
         Loading();
-        Characters();
         Check(asked == "group;", "only the group without steps asked for them: " + asked);
+        Trailing();
+        Left();
+        Characters();
+        Check(asked == "group;slow;", "only the groups without steps asked for them: " + asked);
         Console.WriteLine($"Passed clicks and Enter on headings, previews and pictures, and blocks in view at {reader.DeviceDpi} DPI.");
 
         ChatView Fresh(string id) => new() { DeviceId = "fixture-host", Session = new() { Id = id }, MessageCount = 40 };
@@ -282,6 +285,75 @@ internal static class TranscriptClickTests
                 Show();
                 Check(At("Run early 39.") > 0 && Math.Abs(Y("Answer 0.") - answer) <= 1, $"the text being read moved from {answer} to {Y("Answer 0.")}");
             }
+        }
+
+        // A sent message is replaced once the provider has it, and the text above it stays where it is read.
+        void Trailing()
+        {
+            static ChatBlock Sent(string id, string kind) => new() { Id = id, Kind = kind, Title = kind == "message" ? "" : "Sending",
+                Message = new() { Id = id, Role = "user", Text = string.Join("\n\n", Enumerable.Range(0, 60).Select(i => $"Paragraph {i}.")) } };
+            string answer = string.Join("\n\n", Enumerable.Range(0, 60).Select(i => $"Answer {i}."));
+            void Place(string text, int y)
+            {
+                Message(reader.Handle, 0x0115, 6, 0);
+                var scroll = new Point(0, Y(text) - y);
+                ScrollTo(reader.Handle, 0x04DE, 0, ref scroll);
+            }
+            int half = reader.ClientSize.Height / 2;
+            // The message starts in the upper half, then in the lower one, and then fills the window.
+            foreach (var (seen, y) in new[] { ("Answer 59.", half / 4), ("Answer 59.", half * 3 / 2), ("Paragraph 30.", half) })
+            {
+                view = Fresh($"sent {seen} {y}");
+                view.Timeline.AddRange([Reply("reply", answer), Sent("admitted:1", "admitted_send")]);
+                Show();
+                Place(seen, y);
+                int before = Y(seen);
+                Check(JumpToLatest.CanScrollDown(reader), "a place above the end");
+                view = view.Clone();
+                view.Timeline[1] = Sent("said", "message");
+                Show();
+                if (seen.StartsWith("Answer")) Check(Math.Abs(Y(seen) - before) <= 1, $"a delivered message moved '{seen}' from {before} to {Y(seen)}");
+                else Check(Y("Paragraph 0.") is var start && start >= 0 && start < half, $"its own replacement is off screen: {Y("Paragraph 0.")}");
+            }
+            // A reply that still grows above such a row does not push away what is read.
+            view = Fresh("grows");
+            view.Timeline.AddRange([Reply("reply", answer), Sent("admitted:2", "admitted_send")]);
+            Show();
+            Place("Paragraph 0.", half * 3 / 2);
+            int line = Y("Answer 59.");
+            Check(line > 0 && JumpToLatest.CanScrollDown(reader), "the end of the reply is on screen");
+            view = view.Clone();
+            view.Timeline[0].Message.Text += "\n\nOne more.\n\nAnother one.";
+            Show();
+            Check(At("Another one.") > 0 && Math.Abs(Y("Answer 59.") - line) <= 1, $"a growing reply moved from {line} to {Y("Answer 59.")}");
+        }
+
+        // The steps of an opened group hold its heading only while the reader stays there.
+        void Left()
+        {
+            view = Fresh("left");
+            view.Timeline.AddRange([Reply("intro", string.Join("\n\n", Enumerable.Range(0, 60).Select(i => $"Line {i}"))), Unloaded("slow", "unloaded"),
+                Reply("reply", string.Join("\n\n", Enumerable.Range(0, 60).Select(i => $"Answer {i}.")))]);
+            Show();
+            Message(reader.Handle, 0x0115, 6, 0);
+            var scroll = new Point(0, Y("Worked · slow") - 40);
+            ScrollTo(reader.Handle, 0x04DE, 0, ref scroll);
+            Click(On("Worked · slow"));
+            void Next(string text)
+            {
+                view = view.Clone();
+                view.Timeline[1].Details = "loading";
+                view.Timeline.Add(Reply(text, text));
+                Show();
+            }
+            int heading = Y("Worked · slow");
+            Next("First while loading");
+            Check(Y("Worked · slow") == heading, "the heading moved while its steps load");
+            TranscriptViewport.End(reader);
+            Next("Second while loading");
+            Check(steps.HoldsPlace && !JumpToLatest.CanScrollDown(reader), "a reader who went to the end no longer follows it");
+            Next("Third while loading");
+            Check(!JumpToLatest.CanScrollDown(reader), "the second reply after leaving");
         }
 
         // RichEdit has no NUL and no U+FFF9 to U+FFFF. Every offset after one still has to be right.

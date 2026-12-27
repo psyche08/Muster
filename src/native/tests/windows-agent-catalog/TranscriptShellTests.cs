@@ -167,6 +167,18 @@ internal static class TranscriptShellTests
         form.Render(sending);
         Application.DoEvents();
         Check(At("Delivery not confirmed") > 0 && JumpToLatest.CanScrollDown(transcript), "its next state moved the reader");
+        // A later message goes on screen too. Once it is delivered, the older one is the last again and nothing is new.
+        sending = sending.Clone();
+        sending.Chat.Timeline.Add(new ChatBlock { Id = "later", Kind = "admitted_send", Title = "Sending", Message = new() { Id = "m4", Role = "user", Text = "Later" } });
+        form.Render(sending);
+        Application.DoEvents();
+        Check(!JumpToLatest.CanScrollDown(transcript), "a second message stayed below the view");
+        ToTop();
+        sending = sending.Clone();
+        sending.Chat.Timeline.RemoveAt(sending.Chat.Timeline.Count - 1);
+        form.Render(sending);
+        Application.DoEvents();
+        Check(JumpToLatest.CanScrollDown(transcript), "a delivered message brought the reader to an older one");
         Console.WriteLine("Passed the live step, a translated conversation, clicks and an opened picture in the window.");
     }
 }

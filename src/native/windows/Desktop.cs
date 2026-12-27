@@ -73,7 +73,7 @@ internal sealed class Desktop : Form
     readonly ComposerVoice microphone;
     readonly SpeechPlayer speech = new();
     readonly ToolTip tips = new();
-    string admitted = "";
+    readonly HashSet<string> admitted = new();
     readonly Panel column = new() { Name = "ReadingColumn", Dock = DockStyle.Fill };
     readonly ComposerSurface composerSurface = new();
     readonly Panel composerTools = new() { Dock = DockStyle.Bottom, Visible = false };
@@ -1681,11 +1681,14 @@ internal sealed class Desktop : Form
         }
         jump.Display(readingScope != null ? v.Chat : null, history);
         // The reader's own message belongs on screen once Rust admits it, wherever they had scrolled to.
-        string sent = v.Chat?.Timeline.LastOrDefault(b => b.Kind == "admitted_send")?.Id ?? ""; // i18n: protocol block kind
+        // A refused one stays listed, and is the last again once a later one has been delivered.
         if (!aside)
         {
-            if (readingScope != null && previousScope == readingScope && sent.Length > 0 && sent != admitted) jump.ToLatest();
-            admitted = sent;
+            if (previousScope != readingScope) admitted.Clear();
+            var sent = v.Chat?.Timeline.Where(b => b.Kind == "admitted_send").Select(b => b.Id).ToArray() ?? []; // i18n: protocol block kind
+            bool more = !admitted.IsSupersetOf(sent);
+            admitted.UnionWith(sent);
+            if (more && readingScope != null && previousScope == readingScope) jump.ToLatest();
         }
     }
 }

@@ -551,7 +551,13 @@ async fn fixed_engine_channels_carry_tcp_half_closes_and_udp_for_only_the_select
         let host_udp = UdpSocket::bind(engine_port).await.unwrap();
         viewer_udp.send_to(b"ping", (bind, base + 9)).await.unwrap();
         let mut packet = [0u8; 1200];
-        let (n, return_to) = host_udp.recv_from(&mut packet).await.unwrap();
+        let (n, return_to) = loop {
+            let received = host_udp.recv_from(&mut packet).await.unwrap();
+            // A slow machine may deliver it once the port is open again.
+            if &packet[..received.0] != b"early" {
+                break received;
+            }
+        };
         assert_eq!(&packet[..n], b"ping");
         host_udp.send_to(&[0x55; 1050], return_to).await.unwrap();
         let (n, _) = viewer_udp.recv_from(&mut packet).await.unwrap();

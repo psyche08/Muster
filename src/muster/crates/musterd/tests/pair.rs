@@ -279,7 +279,10 @@ async fn create_invite_join_approve_call_and_remove() {
     )
     .await
     .unwrap();
-    offer_services(&a);
+    // The Unix defaults are asserted below, so only Windows changes them.
+    if cfg!(windows) {
+        offer_services(&a);
+    }
     // B starts without a relay: the invite tells it which one to use.
     let b = Daemon::start_with(
         config(dir_b.path(), None, "bravo"),

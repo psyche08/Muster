@@ -111,9 +111,10 @@ message is [ADR 0015](0015-terminals.md).
   `working` block with `details = "unloaded"`. Expanding it sends
   `AgentLoadWork`. Rust serves the work from memory, then the disk cache,
   then the daemon (`work_id`, `work_hash`), shows loading, then the rows or a
-  retryable failure. A span over 2,000 records loads its newest 2,000 and
-  says how many steps it leaves out. Loaded work is cached by session, work
-  id and span hash. (was 0160)
+  retryable failure. A load that a new watch interrupts, as each activation
+  of a desktop window starts one, is asked for again. A span over 2,000
+  records loads its newest 2,000 and says how many steps it leaves out.
+  Loaded work is cached by session, work id and span hash. (was 0160)
 - **Live turns.** The watch streams every record. When a turn completes,
   the client collapses it with the same shared function and keeps its
   records as loaded work. (was 0160)
@@ -509,6 +510,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-27. Ask again for the steps whose load a new watch cancelled (§2).
+  Their group showed that it was loading until the conversation was opened
+  again. Verified with `a_step_load_survives_a_new_watch`, which fails
+  without the change.
 
 - 2026-12-27. Bring the gateways, translation and voice input to Windows
   (§5a, §5b, §6). A PC could neither keep a key nor ask a host for its

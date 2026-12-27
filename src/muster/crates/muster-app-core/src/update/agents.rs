@@ -884,6 +884,7 @@ fn watch_agent_traced(
         }
         _ => return,
     }
+    reload_work(state, ctx);
     let cache = ctx.cache.clone();
     let key = state.chat.as_ref().expect("chat watch").cache_key.clone();
     let self_id = state.self_id.clone();
@@ -1602,6 +1603,29 @@ pub(super) fn intent_agent_load_earlier(state: &mut State, ctx: &Ctx, load: app:
 
 /// Expanding a Worked group whose work is not loaded: serve it from the disk
 /// cache, else from the Mac, verified against the work record's hash.
+/// Asks again for the steps whose answer went with the previous watch. Their
+/// groups are still open and would show that they load for good.
+fn reload_work(state: &mut State, ctx: &Ctx) {
+    let Some(chat) = &mut state.chat else { return };
+    let mut lost = std::collections::HashSet::new();
+    chat.work.retain(|id, work| {
+        let loading = *work == crate::state::Work::Loading;
+        if loading {
+            lost.insert(id.clone());
+        }
+        !loading
+    });
+    let blocks: Vec<_> = chat
+        .messages
+        .iter()
+        .filter(|m| lost.contains(&m.id))
+        .filter_map(|m| m.work.as_ref().map(muster_proto::outline::group_id))
+        .collect();
+    for block in blocks {
+        intent_agent_load_work(state, ctx, &block);
+    }
+}
+
 pub(super) fn intent_agent_load_work(state: &mut State, ctx: &Ctx, block: &str) {
     let Some(chat) = &mut state.chat else { return };
     let Some(work) = chat

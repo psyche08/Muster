@@ -100,10 +100,12 @@ clipboard, file pickers, the TPM presence prompt, and the power request.
 - A plain click, or Enter at the caret, on a heading, a step or a picture
   opens or closes it (`HistoryTranscript.Pointer.cs`). These lines are not
   RichEdit links, so a selection can still run across them, and the line
-  stays where it was clicked, also while its steps load.
+  stays where it was clicked, also while its steps load, until the reader
+  moves the view.
 - Otherwise a reader at the end follows it, and anyone else keeps the first
-  block that starts on screen (`TranscriptViewport`). A message the reader
-  sends brings the end on screen.
+  block that starts in the upper half of the view, or else the line at the
+  top (`TranscriptViewport`). A message the reader sends brings the end on
+  screen.
 - `RichText.AppendLiteral` replaces NUL and U+FFF9 to U+FFFF, one character
   for one. RichEdit has none of them, and lines, links and pictures are found
   by their offset.
