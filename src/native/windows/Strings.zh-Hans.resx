@@ -309,6 +309,9 @@
   <data name="chat_newer_messages" xml:space="preserve">
     <value>较新的消息</value>
   </data>
+  <data name="chat_open_image" xml:space="preserve">
+    <value>打开图片</value>
+  </data>
   <data name="chat_open_parent" xml:space="preserve">
     <value>打开父对话</value>
   </data>
@@ -1817,6 +1820,15 @@
   </data>
   <data name="translation_auto" xml:space="preserve">
     <value>自动翻译</value>
+  </data>
+  <data name="translation_read_aloud" xml:space="preserve">
+    <value>朗读</value>
+  </data>
+  <data name="translation_reply_menu" xml:space="preserve">
+    <value>回复操作</value>
+  </data>
+  <data name="translation_retry" xml:space="preserve">
+    <value>翻译为中文</value>
   </data>
   <data name="translation_unavailable" xml:space="preserve">
     <value>请在被控电脑的“设置 → LLM API”中选择翻译网关和模型。</value>

@@ -176,7 +176,7 @@ internal static class WorkspaceLayoutTests
                 longChat.Chat.ContentRevision++;
                 form.Render(longChat);
                 Application.DoEvents();
-                if (!transcript.Text.EndsWith("Read sample · completed") ||
+                if (!transcript.Text.EndsWith("Read sample · Completed") ||
                     transcript.GetPositionFromCharIndex(detailIndex).X != indent)
                     throw new Exception("Tool row lost its indent or gained a newline at the end of a live turn");
             }

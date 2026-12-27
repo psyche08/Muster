@@ -309,6 +309,9 @@
   <data name="chat_newer_messages" xml:space="preserve">
     <value>Newer messages</value>
   </data>
+  <data name="chat_open_image" xml:space="preserve">
+    <value>Open image</value>
+  </data>
   <data name="chat_open_parent" xml:space="preserve">
     <value>Open parent conversation</value>
   </data>
@@ -1817,6 +1820,15 @@
   </data>
   <data name="translation_auto" xml:space="preserve">
     <value>Auto-translate</value>
+  </data>
+  <data name="translation_read_aloud" xml:space="preserve">
+    <value>Read aloud</value>
+  </data>
+  <data name="translation_reply_menu" xml:space="preserve">
+    <value>Reply actions</value>
+  </data>
+  <data name="translation_retry" xml:space="preserve">
+    <value>Translate to Chinese</value>
   </data>
   <data name="translation_unavailable" xml:space="preserve">
     <value>Choose the translation gateway and model on the host computer in Settings → LLM API.</value>

@@ -19,7 +19,7 @@ internal static class TranscriptLinkTests
         steps.Display(view);
         var lines = new List<string>();
         var links = new List<TranscriptLink>();
-        var images = new List<TranscriptImage>();
+        var images = new List<TranscriptPicture>();
         steps.AppendTo(lines, images, links: links);
         if (!links.Select(l => l.Destination).SequenceEqual(new[] { "docs/a%20b.md", "docs/b.txt" }))
             throw new Exception("Wrong Markdown destinations");

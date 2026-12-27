@@ -14,6 +14,16 @@ internal static class TranscriptKinds
     /// The block's first line: Rust's title, or a label for compacted context, which has none.
     public static string Heading(ChatBlock block) => block.Kind == "compact_context" ? L.T("transcript_context_compacted") : block.Title;
 
+    /// A heading is secondary to the conversation, except where it is the block's own subject. Only
+    /// Rust's tone marks a send that needs attention, never the title's words (ADR 0018).
+    public static TextStyle HeadingStyle(ChatBlock block) => block.Kind switch
+    {
+        "working" or "activity" or "reasoning" or "compact_context" => TextStyle.WorkHeading,
+        "notice" => TextStyle.Notice,
+        "admitted_send" => TextStyle.Notice | TextStyle.Trailing | (block.Tone is "attention" or "failed" ? TextStyle.Attention : TextStyle.Normal),
+        _ => TextStyle.Normal
+    };
+
     /// Whether the author's name precedes the body. A notice, a turn summary, a diff and compacted context have none.
     public static bool Speaker(string kind) => kind is not ("summary" or "diff" or "notice" or "compact_context");
 

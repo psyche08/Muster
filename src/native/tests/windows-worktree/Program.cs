@@ -99,6 +99,7 @@ internal static class Program
         RelatedSessionTests.Run(captures);
         TraceTests.Run(captures);
         TranscriptViewportTests.Run();
+        TranscriptClickTests.Run(captures);
         HistoryImageTests.Run(captures);
         using var menu = new ContextMenuStrip();
         Intent? sent = null;

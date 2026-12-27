@@ -2,30 +2,40 @@ using Muster.App;
 
 namespace Muster.Windows;
 
+// One disclosure of a turn: a group, or a tool row inside its activity group. A working group's
+// kind is its phase, so one opened while the turn ran follows the Worked default once it ends (ADR 0010).
+internal readonly record struct StepKey(string Work, string Kind, string Id, string Tool = "");
+
+// A drawn line that opens or closes something, with the conversation and the state it was drawn in.
+internal sealed record TranscriptToggle(int Line, object Scope, StepKey Key, bool Open);
+
 // The core supplies ordered blocks, tool/result pairing, status and lazy detail state.
 internal sealed partial class TranscriptSteps
 {
     ChatView? chat;
     object scope = new();
-    readonly Dictionary<string, bool> groups = new();
-    readonly HashSet<(string Work, string Activity, string Tool)> tools = new();
+    readonly Dictionary<StepKey, bool> choices = new();
+    readonly HashSet<string> requested = new();
 
     public void Display(ChatView? next)
     {
         if (chat?.DeviceId != next?.DeviceId || chat?.Session?.Id != next?.Session?.Id)
         {
-            groups.Clear();
-            tools.Clear();
+            choices.Clear();
+            requested.Clear();
             expandedDiffs.Clear();
             scope = new();
         }
         chat = next;
+        // Rust took the request. Steps it drops later may be asked for again.
+        requested.RemoveWhere(id => chat?.Timeline.Any(b => b.Id == id && b.Details == "unloaded") != true);
     }
 
     static bool HasSteps(ChatBlock b) =>
         b.Kind == "working" && (b.Children.Count > 0 || b.Details.Length > 0)
         || b.Kind == "activity" && b.ActivityRows.Count > 0;
-    public bool HasStepsMenu => VisibleBlocks().Any(e => HasSteps(e.Block) || TranscriptKinds.Folds(e.Block.Kind));
+    static bool Discloses(ChatBlock b) => HasSteps(b) || TranscriptKinds.Folds(b.Kind);
+    public bool HasStepsMenu => VisibleBlocks().Any(e => Discloses(e.Block));
 
     // Rust's token label and a running turn's clock beside its Working title
     // (ADR 0010). Rust leaves out what it does not know; only the clock is
@@ -54,12 +64,31 @@ internal sealed partial class TranscriptSteps
         clocks = next;
         return true;
     }
-    bool IsOpen(ChatBlock b) => groups.GetValueOrDefault(b.Id, b.DefaultExpanded);
 
-    public void AppendTo(List<string> lines, List<TranscriptImage> images, List<TranscriptBlock>? blocks = null,
+    static StepKey Key(ChatBlock b, string work) =>
+        new(work, b.Kind != "working" ? b.Kind : b.Completed ? "worked" : "working", b.Id); // i18n: disclosure phase ids
+    static StepKey Key(ChatBlock activity, string work, ChatActivityRow row) => new(work, "tool", activity.Id, row.Id);
+    bool IsOpen(ChatBlock b, string work) => choices.GetValueOrDefault(Key(b, work), b.DefaultExpanded);
+    static string Chevron(bool open) => open ? "  ▾" : "  ▸";
+
+    // Rust chose the row; an unknown status adds nothing.
+    static string StepLine(ChatActivityRow row) =>
+        AgentSidebar.ActivityLabel(row.Status) is { Length: > 0 } status ? $"{row.Title} · {status}" : row.Title;
+    static TextStyle StepStyle(ChatActivityRow row) =>
+        row.Status is "failed" or "interrupted" ? TextStyle.WorkDetail | TextStyle.Attention : TextStyle.WorkDetail;
+
+    static void Mark(List<TranscriptStyle>? styles, int line, string text, TextStyle style) =>
+        styles?.Add(new(line, 0, text.ReplaceLineEndings("\n").Length, style));
+
+    public void AppendTo(List<string> lines, List<TranscriptPicture> images, List<TranscriptBlock>? blocks = null,
         List<TranscriptLink>? links = null, HashSet<int>? speakers = null, List<TranscriptStyle>? styles = null,
-        bool compactMessages = false)
+        bool compactMessages = false, List<TranscriptToggle>? toggles = null)
     {
+        void Line(string text, TextStyle style)
+        {
+            if (style != TextStyle.Normal) Mark(styles, lines.Count, text, style);
+            lines.Add(text);
+        }
         if (chat == null) return;
         if (chat.MessageCount == 0)
         {
@@ -73,11 +102,21 @@ internal sealed partial class TranscriptSteps
         {
             if (block.Id.Length > 0) blocks?.Add(new(block.Id, lines.Count, images.Count));
             string heading = block.Progress is null ? TranscriptKinds.Heading(block) : WorkingTitle(block, now);
-            if (block.Kind == "notice" && heading.Length > 0)
-                styles?.Add(new(lines.Count, 0, heading.ReplaceLineEndings("\n").Length, TextStyle.Notice));
-            if (heading.Length > 0 && block.Kind is "working" or "reasoning" or "activity")
-                styles?.Add(new(lines.Count, 0, heading.ReplaceLineEndings("\n").Length, TextStyle.WorkHeading));
-            if (heading.Length > 0) lines.Add(heading);
+            if (heading.Length > 0)
+            {
+                if (Discloses(block))
+                {
+                    toggles?.Add(new(lines.Count, scope, Key(block, work), expanded));
+                    heading += Chevron(expanded);
+                }
+                Line(heading, TranscriptKinds.HeadingStyle(block));
+            }
+            if (block.Kind == "working" && !expanded)
+                foreach (var row in block.StepPreview)
+                {
+                    toggles?.Add(new(lines.Count, scope, Key(block, work), false));
+                    Line(StepLine(row), StepStyle(row));
+                }
             if (TranscriptKinds.Folds(block.Kind) && !expanded) continue;
             if (TranscriptKinds.Speaker(block.Kind) && block.Message is { Role.Length: > 0 } author)
             {
@@ -88,10 +127,9 @@ internal sealed partial class TranscriptSteps
                     author.Role switch { "user" => L.T("transcript_you"), "assistant" => L.T("transcript_assistant"), _ => author.Role });
             }
             if (block.Message is {} message)
-                foreach (var bytes in message.PreviewJpegs)
-                    images.Add(new TranscriptImage(lines.Count, bytes));
+                foreach (var picture in Pictures(message, lines.Count)) images.Add(picture);
             if (!TranscriptKinds.Body(block)) continue;
-            foreach (var text in Block(block, work, expanded, lines, links, styles)) lines.Add(text);
+            foreach (var text in Block(block, work, expanded, lines, links, styles, toggles)) lines.Add(text);
         }
     }
 
@@ -99,19 +137,20 @@ internal sealed partial class TranscriptSteps
     {
         if (chat == null) yield break;
         foreach (var root in chat.Timeline)
-            foreach (var entry in Walk(root, root.Id, !HasSteps(root) || IsOpen(root))) yield return entry;
+            foreach (var entry in Walk(root, root.Id)) yield return entry;
 
-        IEnumerable<(ChatBlock, string, bool)> Walk(ChatBlock block, string work, bool expanded)
+        IEnumerable<(ChatBlock, string, bool)> Walk(ChatBlock block, string work)
         {
-            if (TranscriptKinds.Folds(block.Kind)) expanded = IsOpen(block);
+            bool expanded = !Discloses(block) || IsOpen(block, work);
             yield return (block, work, expanded);
-            if (expanded)
-                foreach (var child in block.Children)
-                    foreach (var entry in Walk(child, work, true)) yield return entry;
+            if (!expanded) yield break;
+            foreach (var child in block.Children)
+                foreach (var entry in Walk(child, work)) yield return entry;
         }
     }
 
-    IEnumerable<string> Block(ChatBlock b, string work, bool expanded, List<string> lines, List<TranscriptLink>? links, List<TranscriptStyle>? styles)
+    IEnumerable<string> Block(ChatBlock b, string work, bool expanded, List<string> lines, List<TranscriptLink>? links,
+        List<TranscriptStyle>? styles, List<TranscriptToggle>? toggles)
     {
         if (b.Kind == "diff" && b.Diffs.Count != 0)
         {
@@ -125,7 +164,10 @@ internal sealed partial class TranscriptSteps
         }
         if (b.Kind == "summary" && b.Message is {} summary)
         {
-            foreach (var line in TurnFooter(summary)) yield return line;
+            if (summary.Usage is { Changes.Count: > 0 and var changed }) yield return L.F("worktree_changed_files", changed);
+            if (summary.Usage?.ChangesIncomplete == true) yield return L.T("worktree_changes_unavailable");
+            if (!b.ChangesOnly)
+                foreach (var line in TurnFooter(summary)) yield return line;
             yield break;
         }
         if (b.Message is {} m)
@@ -139,7 +181,16 @@ internal sealed partial class TranscriptSteps
                     styles?.Add(new(lines.Count, 0, text.ReplaceLineEndings("\n").Length, role | style));
                 return text;
             }
-            if (b.Parts.Any(p => p.Kind == "code"))
+            if (b.Parts.Any(p => p.Chinese.Length > 0))
+            {
+                foreach (var (text, style, markdown) in Paired(b))
+                {
+                    // Markdown brings its own spans, so its paragraph's gap is an empty one.
+                    if (markdown && style != TextStyle.Normal) styles?.Add(new(lines.Count, 0, 0, style));
+                    yield return markdown ? Prose(text, "") : Styled(text.ReplaceLineEndings(Environment.NewLine), style);
+                }
+            }
+            else if (b.Parts.Any(p => p.Kind != "markdown"))
             {
                 foreach (var part in b.Parts)
                 {
@@ -150,24 +201,35 @@ internal sealed partial class TranscriptSteps
                 }
             }
             else yield return m.Role == "user" ? Styled(m.Text) : Prose(m.Text, "");
+            if (b.TranslationError.Length > 0)
+            {
+                Mark(styles, lines.Count, b.TranslationError, TextStyle.Notice | TextStyle.Attention);
+                yield return b.TranslationError;
+            }
         }
         if (!expanded) yield break;
-        string Detail(string value)
+        string Detail(string value, TextStyle style = TextStyle.WorkDetail)
         {
-            styles?.Add(new(lines.Count, 0, value.ReplaceLineEndings("\n").Length, TextStyle.WorkDetail));
+            Mark(styles, lines.Count, value, style);
             return value;
         }
-        if (b.Details == "loading") yield return L.T("transcript_loading_steps");
-        if (b.Details == "failed") yield return b.DetailsError;
+        // An open group asks for its steps once it is in view.
+        if (b.Details is "unloaded" or "loading") yield return Detail(L.T("transcript_loading_steps")); // i18n: step-load state ids
+        if (b.Details == "failed") yield return Detail(b.DetailsError);
         foreach (var row in b.ActivityRows)
         {
-            yield return Detail(row.Status.Length == 0 ? row.Title : $"{row.Title} · {row.Status}");
-            if (!tools.Contains((work, b.Id, row.Id))) continue;
+            var key = Key(b, work, row);
+            bool more = HasMore(row), open = more && choices.GetValueOrDefault(key);
+            if (more) toggles?.Add(new(lines.Count, scope, key, open));
+            yield return Detail(more ? StepLine(row) + Chevron(open) : StepLine(row), StepStyle(row));
+            if (!open) continue;
             if (row.ToolName.Length > 0) yield return Detail(row.ToolName);
             if (row.Detail.Length > 0) yield return Detail(row.Detail);
             if (row.Output.Length > 0) yield return Detail(L.T("transcript_output") + "\r\n" + row.Output);
         }
     }
+
+    static bool HasMore(ChatActivityRow row) => row.ToolName.Length > 0 || row.Detail.Length > 0 || row.Output.Length > 0;
 
     static IEnumerable<string> TurnFooter(Muster.V1.AgentMessage message)
     {
@@ -236,13 +298,6 @@ internal sealed partial class TranscriptSteps
         return menu;
     }
 
-    static IEnumerable<(string Activity, ChatActivityRow Row)> Rows(ChatBlock block)
-    {
-        foreach (var row in block.ActivityRows) yield return (block.Id, row);
-        foreach (var child in block.Children)
-            foreach (var entry in Rows(child)) yield return entry;
-    }
-
     static string Label(string text)
     {
         int length = Math.Min(text.Length, 60);
@@ -251,67 +306,88 @@ internal sealed partial class TranscriptSteps
         return (length < text.Length ? line + "…" : line).Replace("&", "&&");
     }
 
+    static Intent LoadWork(string block) => new() { AgentLoadWork = new() { Block = block } };
+
+    // Everything on screen that opens or closes, in the state it is drawn in.
+    IEnumerable<(StepKey Key, bool Open, ChatBlock Block)> Disclosures()
+    {
+        foreach (var (block, work, expanded) in VisibleBlocks())
+        {
+            if (Discloses(block)) yield return (Key(block, work), expanded, block);
+            if (!expanded) continue;
+            foreach (var row in block.ActivityRows.Where(HasMore))
+                yield return (Key(block, work, row), choices.GetValueOrDefault(Key(block, work, row)), block);
+        }
+    }
+
+    /// <summary>Opens or closes what a heading, a preview line or a menu item named, while it still is as it was drawn.</summary>
+    public void Toggle(TranscriptToggle toggle, Action<Intent> send, Action redraw)
+    {
+        if (toggle.Scope != scope ||
+            Disclosures().FirstOrDefault(d => d.Key == toggle.Key && d.Open == toggle.Open).Block is not {} block) return;
+        choices[toggle.Key] = !toggle.Open;
+        if (!toggle.Open && block.Details == "unloaded" && requested.Add(block.Id)) send(LoadWork(block.Id));
+        redraw();
+    }
+
+    /// <summary>The open groups on screen whose steps nobody has asked for. A failed load waits for the reader's Retry.</summary>
+    public IReadOnlyList<string> StepsToLoad(IEnumerable<string> inView)
+    {
+        var waiting = chat?.Timeline.Where(b => b.Kind == "working" && b.Details == "unloaded" && !requested.Contains(b.Id)
+            && IsOpen(b, b.Id)).Select(b => b.Id).ToArray();
+        if (waiting is not { Length: > 0 }) return [];
+        var load = waiting.Intersect(inView).ToArray();
+        requested.UnionWith(load);
+        return load;
+    }
+
     public ContextMenuStrip Menu(Action<Intent> send, Action redraw)
     {
         var menu = new ContextMenuStrip { Name = "TranscriptStepsMenu", AccessibleName = L.T("chat_work_steps") };
         var openedIn = scope;
-        ChatBlock? Current(string id) => scope == openedIn ? chat?.Timeline.FirstOrDefault(b => b.Id == id && HasSteps(b)) : null;
+        EventHandler Flip(StepKey key, bool open) => (_, _) => Toggle(new(0, openedIn, key, open), send, redraw);
         string prompt = "";
         int ordinal = 0;
-        if (chat == null) return menu;
-        foreach (var (b, work, visibleBody) in VisibleBlocks())
+        ToolStripMenuItem? group = null;
+        foreach (var (b, work, expanded) in VisibleBlocks())
         {
+            var key = Key(b, work);
             if (TranscriptKinds.Folds(b.Kind))
             {
                 string action = b.Kind == "compact_context"
-                    ? visibleBody ? L.T("transcript_hide_compacted") : L.T("transcript_show_compacted")
-                    : visibleBody ? L.T("transcript_hide_reasoning") : L.T("transcript_show_reasoning");
-                menu.Items.Add($"{++ordinal}. {action}" + (prompt.Length > 0 ? $" — {prompt}" : ""), null, (_, _) =>
-                {
-                    if (scope != openedIn || !VisibleBlocks().Any(e => e.Block.Kind == b.Kind &&
-                        e.Block.Id == b.Id && e.Expanded == visibleBody)) return;
-                    groups[b.Id] = !visibleBody;
-                    redraw();
-                });
+                    ? expanded ? L.T("transcript_hide_compacted") : L.T("transcript_show_compacted")
+                    : expanded ? L.T("transcript_hide_reasoning") : L.T("transcript_show_reasoning");
+                menu.Items.Add($"{++ordinal}. {action}" + (prompt.Length > 0 ? $" — {prompt}" : ""), null, Flip(key, expanded));
                 continue;
             }
-            if (b.Id != work) continue;
-            if (b.Message is { Role: "user" } message) prompt = Label(message.Text);
-            if (!HasSteps(b)) continue;
-            string label = $"{++ordinal}. {Label(b.Title)}";
-            var group = new ToolStripMenuItem(prompt.Length > 0 ? $"{label} — {prompt}" : label);
-            menu.Items.Add(group);
-            bool expanded = IsOpen(b);
-            group.DropDownItems.Add(expanded ? L.T("transcript_hide_steps") : L.T("transcript_show_steps"), null, (_, _) =>
+            if (b.Id == work)
             {
-                if (Current(b.Id) is not {} live || IsOpen(live) != expanded) return;
-                groups[live.Id] = !expanded;
-                if (!expanded && live.Details == "unloaded")
-                    send(new() { AgentLoadWork = new() { Block = live.Id } });
-                redraw();
-            });
-            if (expanded && b.Details is "failed" or "unloaded")
-                group.DropDownItems.Add(b.Details == "failed" ? L.T("transcript_retry_steps") : L.T("transcript_load_steps"), null, (_, _) => // i18n: step-load state id
-                {
-                    if (Current(b.Id) is {} live && IsOpen(live) && live.Details is "failed" or "unloaded")
-                        send(new() { AgentLoadWork = new() { Block = live.Id } });
-                });
-            if (!expanded) continue;
-            foreach (var (activity, row) in Rows(b))
-            {
-                var key = (b.Id, activity, row.Id);
-                bool shown = tools.Contains(key);
-                var tool = new ToolStripMenuItem(Label(row.Title)) { Checked = shown };
-                tool.Click += (_, _) =>
-                {
-                    if (Current(b.Id) is not {} live || !IsOpen(live) ||
-                        !Rows(live).Any(e => e.Activity == activity && e.Row.Id == row.Id)) return;
-                    if (shown) tools.Remove(key); else tools.Add(key);
-                    redraw();
-                };
-                group.DropDownItems.Add(tool);
+                if (b.Message is { Role: "user" } message) prompt = Label(message.Text);
+                if (!HasSteps(b)) continue;
+                string label = $"{++ordinal}. {Label(b.Title)}";
+                group = new ToolStripMenuItem(prompt.Length > 0 ? $"{label} — {prompt}" : label);
+                menu.Items.Add(group);
+                group.DropDownItems.Add(expanded ? L.T("transcript_hide_steps") : L.T("transcript_show_steps"), null, Flip(key, expanded));
+                if (expanded && b.Details is "failed" or "unloaded")
+                    group.DropDownItems.Add(b.Details == "failed" ? L.T("transcript_retry_steps") : L.T("transcript_load_steps"), null, (_, _) => // i18n: step-load state id
+                    {
+                        if (openedIn == scope && Disclosures().Any(d => d.Key == key && d.Open && d.Block.Details is "failed" or "unloaded"))
+                            send(LoadWork(b.Id));
+                    });
             }
+            else if (!HasSteps(b) || group == null) continue;
+            else AddItem(b.Title, key, expanded);
+            if (!expanded) continue;
+            foreach (var row in b.ActivityRows.Where(HasMore))
+                AddItem(row.Title, Key(b, work, row), choices.GetValueOrDefault(Key(b, work, row)));
         }
         return menu;
+
+        void AddItem(string title, StepKey key, bool open)
+        {
+            var item = new ToolStripMenuItem(Label(title)) { Checked = open };
+            item.Click += Flip(key, open);
+            group!.DropDownItems.Add(item);
+        }
     }
 }
