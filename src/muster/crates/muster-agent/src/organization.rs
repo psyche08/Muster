@@ -504,10 +504,12 @@ mod tests {
     }
     #[test]
     fn stale_metadata_cannot_confirm_unpin_or_delete() {
-        let (dir, config, session, _db) = fixture();
+        let (dir, config, session, db) = fixture();
         let mut req = request(Action::DeleteSection);
         req.section_id = "section:one".into();
         let plan = prepare(&config, &session, &req).unwrap();
+        // SQLite on Windows lets nobody rename a database it has open.
+        drop(db);
         std::fs::rename(
             dir.path().join("state_5.sqlite"),
             dir.path().join("offline.sqlite"),

@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 /// use this store; multi-file databases and compressed readers retain their own
 /// authoritative read path.
 pub(crate) fn stamp(source: &Path) -> Option<String> {
-    let metadata = std::fs::metadata(source).ok()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::metadata(source).ok()?;
         Some(format!(
             "{}:{}:{}:{}:{}:{}:{}",
             metadata.dev(),
@@ -25,9 +25,47 @@ pub(crate) fn stamp(source: &Path) -> Option<String> {
             metadata.ctime_nsec()
         ))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = metadata;
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandle,
+            GetFileInformationByHandleEx,
+        };
+        // Asking for no access, as `metadata` does, is never refused because
+        // a writer has the file open.
+        let file = std::fs::OpenOptions::new()
+            .access_mode(0)
+            .open(source)
+            .ok()?;
+        let mut id = BY_HANDLE_FILE_INFORMATION::default();
+        let mut times = FILE_BASIC_INFO::default();
+        // SAFETY: the handle is live, and each buffer is a live structure of
+        // the type and size the call writes.
+        let known = unsafe {
+            GetFileInformationByHandle(file.as_raw_handle(), &mut id) != 0
+                && GetFileInformationByHandleEx(
+                    file.as_raw_handle(),
+                    FileBasicInfo,
+                    (&raw mut times).cast(),
+                    size_of::<FILE_BASIC_INFO>() as u32,
+                ) != 0
+        };
+        known.then(|| {
+            let pair = |high: u32, low: u32| (u64::from(high) << 32) | u64::from(low);
+            format!(
+                "{}:{}:{}:{}:{}",
+                id.dwVolumeSerialNumber,
+                pair(id.nFileIndexHigh, id.nFileIndexLow),
+                pair(id.nFileSizeHigh, id.nFileSizeLow),
+                times.LastWriteTime,
+                times.ChangeTime
+            )
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = source;
         None
     }
 }
@@ -326,9 +364,38 @@ mod tests {
         request.before_id = "missing".into();
         assert!(read(&dir.path().join("index"), &source, &request).is_none());
         request.before_id.clear();
+        // Windows stamps files with a clock that moves in ticks of up to 15.6 ms.
+        std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&source, "changed").unwrap(); // same length, same inode
         assert!(read(&dir.path().join("index"), &source, &request).is_none());
         assert!(write(&dir.path().join("index"), "s", &source, &saved, &messages).is_none());
+    }
+
+    #[test]
+    fn a_replacement_or_an_append_by_an_open_writer_changes_the_stamp() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("session.jsonl");
+        let mut writer = std::fs::File::create(&source).unwrap();
+        writer.write_all(b"initial").unwrap();
+        let first = stamp(&source).unwrap();
+        assert_eq!(stamp(&source).as_ref(), Some(&first));
+        writer.write_all(b" more").unwrap();
+        let appended = stamp(&source).unwrap();
+        assert_ne!(appended, first);
+        drop(writer);
+        let other = dir.path().join("other.jsonl");
+        std::fs::write(&other, "changed size").unwrap();
+        let time = std::fs::metadata(&source).unwrap().modified().unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&other)
+            .and_then(|file| file.set_modified(time))
+            .unwrap();
+        std::fs::rename(&other, &source).unwrap();
+        assert_eq!(std::fs::metadata(&source).unwrap().len(), 12);
+        assert_ne!(stamp(&source).unwrap(), appended);
+        assert!(stamp(&other).is_none());
     }
 
     #[test]

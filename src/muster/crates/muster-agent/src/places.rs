@@ -315,6 +315,7 @@ fn catalog_contains_only_visible_models_and_desktop_levels() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::fixture::absolute;
 
     #[test]
     fn a_listing_names_visible_folders_and_marks_repositories() {
@@ -399,16 +400,6 @@ mod tests {
                 .iter()
                 .any(|e| e.path.eq_ignore_ascii_case(&system))
         );
-    }
-
-    /// An absolute path where the test runs: `/srv/work` here, `C:\srv\work`
-    /// on Windows, where a path without a drive is not absolute.
-    fn absolute(path: &str) -> String {
-        if cfg!(windows) {
-            format!("C:{}", path.replace('/', r"\"))
-        } else {
-            path.to_owned()
-        }
     }
 
     #[test]

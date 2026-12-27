@@ -1853,7 +1853,7 @@ mod navigation_identity_tests {
         std::fs::write(
             user.join(format!("{DESKTOP}.json")),
             serde_json::json!({"sessionId":DESKTOP,"cliSessionId":CLI,"isArchived":false,
-                "title":"DeepSeek harness 支持","cwd":"/projects/sample"})
+                "title":"DeepSeek harness 支持","cwd":crate::local_path::fixture::absolute("/projects/sample")})
             .to_string(),
         )
         .unwrap();

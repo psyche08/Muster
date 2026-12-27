@@ -414,8 +414,8 @@ async fn lists_pages_and_pushes_appended_messages() {
     let mut codex_file = std::fs::File::create(&codex_path).unwrap();
     writeln!(
         codex_file,
-        r#"{{"type":"session_meta","payload":{{"id":"{codex_id}","cwd":"{}"}}}}"#,
-        dir.path().display()
+        r#"{{"type":"session_meta","payload":{{"id":"{codex_id}","cwd":{}}}}}"#,
+        serde_json::json!(dir.path())
     )
     .unwrap();
     writeln!(codex_file, r#"{{"type":"turn_context","payload":{{}}}}"#).unwrap();
@@ -425,7 +425,7 @@ async fn lists_pages_and_pushes_appended_messages() {
     let claude_id = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
     std::fs::write(
         project.join(format!("{claude_id}.jsonl")),
-        format!("{{\"type\":\"user\",\"cwd\":\"{}\",\"message\":{{\"role\":\"user\",\"content\":\"hi claude\"}}}}\n", dir.path().display()),
+        format!("{{\"type\":\"user\",\"cwd\":{},\"message\":{{\"role\":\"user\",\"content\":\"hi claude\"}}}}\n", serde_json::json!(dir.path())),
     )
     .unwrap();
 
@@ -553,8 +553,8 @@ async fn watcher_pushes_without_polling() {
     let mut file = std::fs::File::create(&path).unwrap();
     writeln!(
         file,
-        r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{}"}}}}"#,
-        dir.path().display()
+        r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":{}}}}}"#,
+        serde_json::json!(dir.path())
     )
     .unwrap();
     writeln!(file, r#"{{"type":"turn_context","payload":{{}}}}"#).unwrap();

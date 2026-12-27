@@ -2451,6 +2451,7 @@ dependencies = [
  "hyper-util",
  "log",
  "muster-core",
+ "muster-paths",
  "rand 0.8.8",
  "rcgen",
  "regex",

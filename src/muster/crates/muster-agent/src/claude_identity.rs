@@ -92,6 +92,17 @@ static CACHE: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, Cached>>,
 > = std::sync::LazyLock::new(Default::default);
 
+/// Whether every write from now on gives a file last written at `modified`
+/// another time. Windows stamps files with a clock that moves in ticks of up
+/// to 15.6 ms, so an entry read within a tick of its last write may be
+/// replaced by one of the same size under the same time.
+fn settled(modified: std::time::SystemTime) -> bool {
+    !cfg!(windows)
+        || modified
+            .elapsed()
+            .map_or(true, |age| age > std::time::Duration::from_millis(20))
+}
+
 /// The fields an entry is read for. Everything else in the file, which
 /// runs to hundreds of kilobytes, is skipped without being built.
 #[derive(serde::Deserialize)]
@@ -236,12 +247,15 @@ fn fill(
                     if spent() {
                         return Err(Unproven::Budget);
                     }
+                    let settled = settled(modified);
                     let entry = match std::fs::read(&path) {
                         Ok(bytes) => parse(&bytes).ok_or(Unproven::Malformed),
                         // Not cached: it may be readable a moment later.
                         Err(_) => return Ok(Err(Unproven::Unreadable)),
                     };
-                    cache.insert(path.clone(), (stamp.0, stamp.1, entry.clone()));
+                    if settled {
+                        cache.insert(path.clone(), (stamp.0, stamp.1, entry.clone()));
+                    }
                     Ok(entry)
                 })();
                 let entry = match entry {
@@ -537,7 +551,18 @@ mod tests {
             })
             .collect();
         for (desktop, cli) in &ids {
-            std::fs::write(user.join(format!("{desktop}.json")), entry(desktop, cli)).unwrap();
+            let path = user.join(format!("{desktop}.json"));
+            std::fs::write(&path, entry(desktop, cli)).unwrap();
+            // Written a moment ago, an entry would not be kept on Windows.
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| {
+                    file.set_modified(
+                        std::time::SystemTime::now() - std::time::Duration::from_secs(1),
+                    )
+                })
+                .unwrap();
         }
         // A budget that covers two files it has not parsed before.
         let look = || {

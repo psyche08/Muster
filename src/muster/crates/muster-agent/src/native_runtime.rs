@@ -591,9 +591,12 @@ pub fn multica_workspace_directory<'a>(workdir: &'a Path, run: &str) -> Option<&
         .get(..8)
         .filter(|t| t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))?;
     if !workdir.is_absolute()
-        || !workdir
-            .components()
-            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+        || !workdir.components().all(|c| {
+            matches!(
+                c,
+                Component::Prefix(_) | Component::RootDir | Component::Normal(_)
+            )
+        })
         || workdir.file_name()? != "workdir"
     {
         return None;
@@ -1045,6 +1048,7 @@ fn project_in_directory(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::fixture::{absolute, absolute_json};
 
     #[test]
     fn local_project_action_needs_one_local_row_and_proven_remote_peers() {
@@ -1190,19 +1194,15 @@ mod tests {
 
     #[test]
     fn project_admission_distinguishes_an_unlisted_root_from_an_ambiguous_label() {
-        let state = br#"{"local-projects":{"1":{"name":"Work","rootPaths":["/first"]},"2":{"name":"Work","rootPaths":["/second"]},"3":{"name":"Other","rootPaths":["/other"]}}}"#;
-        assert_eq!(
-            require_codex_project(state, Path::new("/other")).unwrap(),
-            "Other"
-        );
-        assert!(matches!(
-            require_codex_project(state, Path::new("/first")),
-            Err(Error::Conflict(_))
-        ));
-        assert!(matches!(
-            require_codex_project(state, Path::new("/absent")),
-            Err(Error::Invalid(_))
-        ));
+        let state = absolute_json(serde_json::json!({"local-projects":{
+            "1":{"name":"Work","rootPaths":["/first"]},
+            "2":{"name":"Work","rootPaths":["/second"]},
+            "3":{"name":"Other","rootPaths":["/other"]}}}));
+        let state = serde_json::to_vec(&state).unwrap();
+        let require = |cwd: &str| require_codex_project(&state, Path::new(&absolute(cwd)));
+        assert_eq!(require("/other").unwrap(), "Other");
+        assert!(matches!(require("/first"), Err(Error::Conflict(_))));
+        assert!(matches!(require("/absent"), Err(Error::Invalid(_))));
     }
     #[test]
     fn covered_project_focus_requires_the_unique_frontmost_main_window() {
@@ -1327,9 +1327,13 @@ mod tests {
     #[test]
     fn a_claude_environment_names_its_main_folder() {
         let state = |presets: &str| {
-            format!(r#"{{"byAccount":{{"a":{{"presets":[{presets}]}},"b":{{"builtIns":{{}}}}}}}}"#)
+            let state = format!(
+                r#"{{"byAccount":{{"a":{{"presets":[{presets}]}},"b":{{"builtIns":{{}}}}}}}}"#
+            );
+            absolute_json(serde_json::from_str(&state).unwrap()).to_string()
         };
-        let ws = Path::new("/srv/multica/ws-1");
+        let ws = absolute("/srv/multica/ws-1");
+        let ws = Path::new(&ws);
         let own = r#"{"name":"WS","target":{"kind":"local","cwd":"/srv/multica/ws-1"}}"#;
         assert_eq!(
             claude_environment(state(own).as_bytes(), ws).as_deref(),
@@ -1348,7 +1352,7 @@ mod tests {
         );
         // Only the main folder names the environment, never an extra one.
         assert_eq!(
-            claude_environment(state(extra).as_bytes(), Path::new("/srv/x")),
+            claude_environment(state(extra).as_bytes(), Path::new(&absolute("/srv/x"))),
             None
         );
         for presets in [
@@ -1385,24 +1389,28 @@ mod tests {
     #[test]
     fn multica_sessions_live_in_the_workspace_folder() {
         let run = "6df77065-0000-4000-8000-000000000001";
-        let workdir = Path::new("/srv/multica/ws-1/6df77065/workdir");
+        let workdir = absolute("/srv/multica/ws-1/6df77065/workdir");
+        let workdir = Path::new(&workdir);
         assert_eq!(
             multica_workspace_directory(workdir, run),
-            Some(Path::new("/srv/multica/ws-1"))
+            Some(Path::new(&absolute("/srv/multica/ws-1")))
         );
         for other in [
-            "/srv/multica/ws-1/6df77066/workdir",
-            "/srv/multica/ws-1/6df77065/work",
-            "/srv/multica/ws-1/../6df77065/workdir",
-            "srv/multica/ws-1/6df77065/workdir",
-            "/6df77065/workdir",
+            absolute("/srv/multica/ws-1/6df77066/workdir"),
+            absolute("/srv/multica/ws-1/6df77065/work"),
+            absolute("/srv/multica/ws-1/../6df77065/workdir"),
+            "srv/multica/ws-1/6df77065/workdir".into(),
+            absolute("/6df77065/workdir"),
         ] {
-            assert_eq!(multica_workspace_directory(Path::new(other), run), None);
+            assert_eq!(multica_workspace_directory(Path::new(&other), run), None);
         }
         assert_eq!(multica_workspace_directory(workdir, "short"), None);
         let dir = workdir.to_str().unwrap();
         let prompt = multica_workspace_prompt(dir, "## Task\n\nDo it.");
-        assert!(prompt.starts_with("This Multica task's working directory is /srv/"));
+        assert!(prompt.starts_with(&format!(
+            "This Multica task's working directory is {}",
+            absolute("/srv/")
+        )));
         assert_eq!(
             strip_multica_workspace_brief(dir, &prompt),
             Some("## Task\n\nDo it.")
@@ -1877,46 +1885,35 @@ mod tests {
 
     #[test]
     fn owner_scoped_project_needs_one_consistent_record_and_exact_path() {
+        let (work, elsewhere) = (absolute("/tmp/test-work"), absolute("/tmp/other"));
+        let (work, elsewhere) = (Path::new(&work), Path::new(&elsewhere));
         let mut state = serde_json::json!({
             "electron-owner-value:selected-project:fixture": {"type":"local","projectId":"p"},
-            "local-projects":{"p":{"id":"p","name":"Task","rootPaths":["/tmp/test-work"]}}
+            "local-projects":{"p":{"id":"p","name":"Task","rootPaths":[work]}}
         });
         let matches = |s: &serde_json::Value| {
             let bytes = serde_json::to_vec(s).unwrap();
-            selected_codex_directory(&bytes, Path::new("/tmp/test-work"))
-                && codex_project(&bytes, "Task", Path::new("/tmp/test-work")).is_some()
+            selected_codex_directory(&bytes, work) && codex_project(&bytes, "Task", work).is_some()
         };
         let bytes = serde_json::to_vec(&state).unwrap();
-        assert_eq!(
-            codex_sidebar_project(&bytes, Path::new("/tmp/test-work")).as_deref(),
-            Some("Task")
-        );
+        assert_eq!(codex_sidebar_project(&bytes, work).as_deref(), Some("Task"));
         let mut duplicate = state.clone();
         duplicate["local-projects"]["other"] =
-            serde_json::json!({"name":"Task","rootPaths":["/tmp/elsewhere"]});
-        assert!(
-            codex_sidebar_project(
-                &serde_json::to_vec(&duplicate).unwrap(),
-                Path::new("/tmp/test-work")
-            )
-            .is_none()
-        );
+            serde_json::json!({"name":"Task","rootPaths":[absolute("/tmp/elsewhere")]});
+        assert!(codex_sidebar_project(&serde_json::to_vec(&duplicate).unwrap(), work).is_none());
         assert!(matches(&state));
         for (state, dir, listed) in [
-            (&state, "/tmp/test-work", Some(true)),
-            (&duplicate, "/tmp/test-work", Some(true)),
-            (&state, "/tmp/other", Some(false)),
+            (&state, work, Some(true)),
+            (&duplicate, work, Some(true)),
+            (&state, elsewhere, Some(false)),
         ] {
             let bytes = serde_json::to_vec(state).unwrap();
-            assert_eq!(codex_lists_directory(&bytes, Path::new(dir)), listed);
+            assert_eq!(codex_lists_directory(&bytes, dir), listed);
         }
-        assert_eq!(
-            codex_lists_directory(b"{}", Path::new("/tmp/test-work")),
-            None
-        );
+        assert_eq!(codex_lists_directory(b"{}", work), None);
         assert!(!selected_codex_directory(
             &serde_json::to_vec(&state).unwrap(),
-            Path::new("/tmp/other")
+            elsewhere
         ));
         state["selected-project"] = serde_json::json!({"type":"local","projectId":"other"});
         assert!(!matches(&state));
@@ -1928,11 +1925,11 @@ mod tests {
 
     #[test]
     fn navigation_requires_one_exact_root_and_unique_registry_label() {
-        let cwd = Path::new("/srv/work");
+        let cwd = absolute("/srv/work");
         let first = serde_json::json!({"name":"Example","rootPaths":["/srv/work"]});
         let resolve = |projects| {
-            let state = serde_json::json!({"local-projects": projects});
-            codex_sidebar_project(&serde_json::to_vec(&state).unwrap(), cwd)
+            let state = absolute_json(serde_json::json!({"local-projects": projects}));
+            codex_sidebar_project(&serde_json::to_vec(&state).unwrap(), Path::new(&cwd))
         };
         assert_eq!(
             resolve(serde_json::json!({"a":first})).as_deref(),
@@ -1951,14 +1948,15 @@ mod tests {
 
     #[test]
     fn project_requires_selected_identity_and_exact_single_root() {
-        let cwd = Path::new("/tmp/one/workdir");
-        let base = serde_json::json!({
+        let cwd = absolute("/tmp/one/workdir");
+        let cwd = Path::new(&cwd);
+        let base = absolute_json(serde_json::json!({
             "selected-project": {"type": "local", "projectId": "one"},
             "local-projects": {
                 "one": {"id":"one", "name":"workdir", "rootPaths":["/tmp/one/workdir"]},
                 "two": {"id":"two", "name":"workdir", "rootPaths":["/tmp/two/workdir"]}
             }
-        });
+        }));
         let proof =
             |j: &serde_json::Value| codex_project(&serde_json::to_vec(j).unwrap(), "workdir", cwd);
         let first = proof(&base).unwrap();
@@ -1979,7 +1977,7 @@ mod tests {
             serde_json::json!(["/tmp/one/workdir", "/tmp/two/workdir"]),
         ] {
             let mut changed = base.clone();
-            changed["local-projects"]["one"]["rootPaths"] = roots;
+            changed["local-projects"]["one"]["rootPaths"] = absolute_json(roots);
             assert!(proof(&changed).is_none());
         }
         for (field, value) in [("name", "other"), ("id", "two")] {
@@ -1988,7 +1986,7 @@ mod tests {
             assert!(proof(&changed).is_none());
         }
         let mut changed = base.clone();
-        changed["local-projects"]["two"]["rootPaths"] = serde_json::json!(["/tmp/one/workdir"]);
+        changed["local-projects"]["two"]["rootPaths"] = serde_json::json!([cwd]);
         changed["selected-project"]["projectId"] = "two".into();
         assert_ne!(proof(&changed).unwrap(), first);
         assert!(codex_project(b"invalid", "workdir", cwd).is_none());

@@ -368,20 +368,19 @@ impl Changes {
                     c.counts_known = false;
                 }
                 remaining -= c.diff.len();
-                let path = Path::new(&c.path);
-                let rel = if path.is_absolute() {
-                    path.strip_prefix(cwd).ok()
+                let rel = if Path::new(&c.path).is_absolute() {
+                    crate::codex_history::relative_to(&c.path, cwd)
                 } else {
-                    Some(path)
+                    Some(c.path.clone())
                 };
                 if c.kind != "delete"
                     && let Some(rel) = rel
-                    && !rel.as_os_str().is_empty()
-                    && rel
+                    && !rel.is_empty()
+                    && Path::new(&rel)
                         .components()
                         .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
                 {
-                    c.open_path = rel.to_string_lossy().into_owned();
+                    c.open_path = rel;
                 }
                 c
             })
@@ -392,30 +391,66 @@ impl Changes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::fixture::absolute;
     use serde_json::json;
     #[test]
     fn codex_waits_for_success_deduplicates_and_preserves_renames() {
         let mut c = Changes::default();
-        let input = "*** Begin Patch\n*** Update File: /repo/a.rs\n*** Move to: /repo/b.rs\n@@\n-old\n+new\n*** End Patch";
+        let (repo, a, b) = (
+            absolute("/repo"),
+            absolute("/repo/a.rs"),
+            absolute("/repo/b.rs"),
+        );
+        let repo = Path::new(&repo);
+        let input = &format!(
+            "*** Begin Patch\n*** Update File: {a}\n*** Move to: {b}\n@@\n-old\n+new\n*** End Patch"
+        );
         c.codex(
             &json!({"type":"custom_tool_call","name":"apply_patch","call_id":"a","input":input}),
         );
-        assert!(c.snapshot(Path::new("/repo")).is_empty());
+        assert!(c.snapshot(repo).is_empty());
         c.codex(&json!({"type":"custom_tool_call_output","call_id":"a","output":"failed"}));
-        assert!(c.snapshot(Path::new("/repo")).is_empty());
+        assert!(c.snapshot(repo).is_empty());
         c.codex(
             &json!({"type":"custom_tool_call","name":"apply_patch","call_id":"b","input":input}),
         );
         c.codex(&json!({"type":"custom_tool_call_output","call_id":"b","output":"Success. Updated the following files:"}));
-        c.codex(&json!({"type":"patch_apply_end","call_id":"b","success":true,"changes":{"/repo/b.rs":{"type":"update","unified_diff":"-old\n+new\n"}}}));
-        let files = c.snapshot(Path::new("/repo"));
+        c.codex(&json!({"type":"patch_apply_end","call_id":"b","success":true,"changes":{&b:{"type":"update","unified_diff":"-old\n+new\n"}}}));
+        let files = c.snapshot(repo);
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].kind, "rename");
-        assert_eq!(files[0].previous_path, "/repo/a.rs");
+        assert_eq!(files[0].previous_path, a);
         assert_eq!(files[0].open_path, "b.rs");
         assert_eq!((files[0].additions, files[0].deletions), (1, 1));
         c.reset();
-        assert!(c.snapshot(Path::new("/repo")).is_empty());
+        assert!(c.snapshot(repo).is_empty());
+    }
+    /// A canonical session folder has a verbatim prefix; the paths a program
+    /// records under it may not, and may differ in case and separators.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_path_opens_however_the_session_folder_is_written() {
+        let mut c = Changes::default();
+        c.record(
+            [
+                r"C:\repo\a.rs",
+                r"c:/Repo/src/b.rs",
+                r"C:\repo-other\c.rs",
+                r"C:\repo\..\d.rs",
+                "/repo/e.rs",
+            ]
+            .map(|path| change(path, "update", "+x"))
+            .into(),
+        );
+        for folder in [r"C:\repo", r"\\?\C:\repo"] {
+            let open: Vec<_> = c
+                .snapshot(Path::new(folder))
+                .into_iter()
+                .map(|f| f.open_path)
+                .filter(|path| !path.is_empty())
+                .collect();
+            assert_eq!(open, ["a.rs", "src/b.rs"], "{folder}");
+        }
     }
     #[test]
     fn snapshot_diff_replaces_prior_edits_and_deleted_or_outside_files_cannot_open() {
@@ -429,11 +464,11 @@ mod tests {
         assert_eq!(files[0].kind, "delete");
         assert!(files[0].open_path.is_empty());
         c.record(vec![
-            change("/outside/a", "update", "+x"),
+            change(&absolute("/outside/a"), "update", "+x"),
             change("../a", "update", "+x"),
         ]);
         assert!(
-            c.snapshot(Path::new("/repo"))
+            c.snapshot(Path::new(&absolute("/repo")))
                 .iter()
                 .all(|f| f.open_path.is_empty())
         );
@@ -441,15 +476,17 @@ mod tests {
     #[test]
     fn claude_uses_successful_result_hunks_not_failed_edit_intentions() {
         let mut c = Changes::default();
-        let call = |id: &str| json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","id":id,"input":{"file_path":"/repo/文件.swift","old_string":"old","new_string":"new"}}]}});
+        let (repo, file) = (absolute("/repo"), absolute("/repo/文件.swift"));
+        let repo = Path::new(&repo);
+        let call = |id: &str| json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","id":id,"input":{"file_path":file,"old_string":"old","new_string":"new"}}]}});
         c.claude(&call("a"));
         c.claude(&json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]}}));
-        assert!(c.snapshot(Path::new("/repo")).is_empty());
+        assert!(c.snapshot(repo).is_empty());
         c.claude(&call("b"));
         let result = json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b"}]},"toolUseResult":{"structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":2,"lines":["-old","+new","+extra"]}]}});
         c.claude(&result);
         c.claude(&result);
-        let files = c.snapshot(Path::new("/repo"));
+        let files = c.snapshot(repo);
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].open_path, "文件.swift");
         assert_eq!((files[0].additions, files[0].deletions), (2, 1));

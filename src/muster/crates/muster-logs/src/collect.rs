@@ -1,7 +1,8 @@
 //! Incremental collection: what each log file gained since the last upload
 //! the collector acknowledged.
 //!
-//! A cursor names a file by stream and generation (its inode) and holds the
+//! A cursor names a file by stream and generation (its inode; on Windows its
+//! creation time, which the writer sets anew at each rotation) and holds the
 //! offset sent up to, so a rotated `app.log` (now `app.log.1`, same inode)
 //! is finished where it was left and the new `app.log` starts at 0. Only
 //! whole lines are sent; a line still being written waits for the next
@@ -365,14 +366,18 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let log = dir.path().join(format!("{stream}.log"));
             let previous = dir.path().join(format!("{stream}.log.1"));
-            append(&log, "a\n");
+            // The writer of all three logs: it also makes the new file's
+            // creation time its own on Windows.
+            let mut writer = muster_paths::RotatingFile::open(&log, 4).unwrap();
+            writer.write_all(b"a\n").unwrap();
             let sources = default_sources(dir.path());
             let mut state = State::fresh();
             let first = scan(&state, &sources, &limits());
             state.commit(&first, 1);
-            append(&log, "b\n");
-            std::fs::rename(&log, &previous).unwrap();
-            append(&log, "c\n");
+            writer.write_all(b"b\n").unwrap();
+            // Past the limit: `log` is renamed and a new one starts.
+            writer.write_all(b"c\n").unwrap();
+            assert_eq!(std::fs::read(&previous).unwrap(), b"a\nb\n");
             let after = scan(&state, &sources, &limits());
             assert_eq!(
                 sent(&after),
