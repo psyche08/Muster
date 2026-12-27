@@ -839,9 +839,9 @@ internal sealed class Desktop : Form
     {
         // The Mac's standard conversation column is 760 points with 24-point gutters.
         bool chat = current?.Screen == Page.Chat && selectedTab == SessionTab.Conversation;
-        int gutter = chat ? Math.Max(LogicalToDeviceUnits(24) - column.Left,
-            (column.ClientSize.Width - LogicalToDeviceUnits(760)) / 2) : 0;
-        var padding = new Padding(Math.Max(0, gutter), chat ? LogicalToDeviceUnits(12) : 0, Math.Max(0, gutter), 0);
+        int room = column.ClientSize.Width - LogicalToDeviceUnits(760);
+        int Gutter(int share) => chat ? Math.Max(0, Math.Max(LogicalToDeviceUnits(24) - column.Left, share)) : 0;
+        var padding = new Padding(Gutter(room / 2), chat ? LogicalToDeviceUnits(12) : 0, Gutter(room - room / 2), 0);
         if (column.Padding != padding) column.Padding = padding;
     }
 

@@ -5,9 +5,9 @@ name: muster
 on:
   push:
     branches: [main]
-    paths: ["src/muster/**", "src/native/apple/MusterApp/**", "src/native/windows/**", ".github/workflows/muster.yml"]
+    paths: ["src/muster/**", "src/native/apple/MusterApp/**", "src/native/windows/**", "src/native/tests/**", ".github/workflows/muster.yml"]
   pull_request:
-    paths: ["src/muster/**", "src/native/apple/MusterApp/**", "src/native/windows/**", ".github/workflows/muster.yml"]
+    paths: ["src/muster/**", "src/native/apple/MusterApp/**", "src/native/windows/**", "src/native/tests/**", ".github/workflows/muster.yml"]
   # Run it on demand, against any ref. The path filters above mean a commit
   # that touches nothing under them never reports a check, and a repository
   # whose Actions were switched off reports none at all; both read as "no CI"
@@ -111,6 +111,9 @@ jobs:
         run: if (!(Get-Command protoc -ErrorAction SilentlyContinue)) { choco install protoc -y }
       - run: cargo test --locked -p muster-local --lib
       - run: cargo test --locked -p muster-terminal --lib windows_tests
+      # The daemon's API keys, sealed for the signed-in user (ADR 0019).
+      - run: cargo test --locked -p muster-platform --lib
+      - run: ../native/tests/windows-shell-tests.ps1
       - run: dotnet publish ../native/windows/Muster.csproj -c Release -r win-x64
 
   apple-check:
