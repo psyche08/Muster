@@ -20,6 +20,13 @@ fn main() {
     {
         println!("cargo::rustc-cfg=tpm_only");
     }
+    // So do Windows devices, except in tests (`windows-soft-key`).
+    println!("cargo::rustc-check-cfg=cfg(windows_tpm)");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && env::var_os("CARGO_FEATURE_WINDOWS_SOFT_KEY").is_none()
+    {
+        println!("cargo::rustc-cfg=windows_tpm");
+    }
     let target_macos = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos");
     let host_macos = env::var("HOST").is_ok_and(|h| h.contains("apple-darwin"));
     if !(target_macos && host_macos) {

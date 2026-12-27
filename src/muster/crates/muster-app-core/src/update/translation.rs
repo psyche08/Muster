@@ -117,6 +117,14 @@ impl Host {
     }
 }
 
+/// Whether the person may still be waiting for a translation. macOS reports
+/// the background once no window is left; Windows does so as soon as another
+/// app is in front, while the conversation is still on screen and a prompt
+/// they sent is still theirs.
+fn attended(state: &State) -> bool {
+    state.foreground || cfg!(windows) && !state.embedded
+}
+
 fn chat_host(state: &State) -> Option<Host> {
     let chat = state.chat.as_ref()?;
     Some(Host::new(state, &chat.device, &chat.session.provider))
@@ -129,6 +137,7 @@ pub(crate) enum Job {
     },
     Settings {
         term: Option<(String, String)>,
+        edit: bool,
     },
     Prompt(String),
     First {
@@ -194,7 +203,7 @@ fn start(
 /// Recheck when opening a conversation or changing the new session target.
 /// A stale reply can update neither another host nor a later lookup.
 pub(super) fn refresh(state: &mut State, ctx: &Ctx, device: &str, provider: &str) {
-    if !cfg!(any(target_os = "macos", target_os = "ios"))
+    if !cfg!(any(target_os = "macos", target_os = "ios", windows))
         || !supported(provider)
         || device.is_empty()
     {
@@ -233,7 +242,7 @@ pub(super) fn configure(
     edit: Option<app::GatewaySettings>,
     term: Option<(String, String)>,
 ) {
-    if state.embedded || !cfg!(target_os = "macos") {
+    if state.embedded || !cfg!(any(target_os = "macos", windows)) {
         return;
     }
     let view = &mut state.translation.view;
@@ -244,8 +253,11 @@ pub(super) fn configure(
         return;
     }
     view.supported = true;
-    view.busy = true;
     view.error.clear();
+    let job = Job::Settings {
+        term,
+        edit: edit.is_some(),
+    };
     let request = match edit {
         None => LlmRequest::default(),
         Some(e) => LlmRequest {
@@ -255,9 +267,14 @@ pub(super) fn configure(
             ..Default::default()
         },
     };
+    settings(state, ctx, job, request);
+}
+
+fn settings(state: &mut State, ctx: &Ctx, job: Job, request: LlmRequest) {
+    state.translation.view.busy = true;
     let client = ctx.backend.local().clone();
     spawn(ctx, async move {
-        Msg::Gateway(Job::Settings { term }, call(&client, request).await)
+        Msg::Gateway(job, call(&client, request).await)
     });
 }
 
@@ -648,7 +665,7 @@ fn recent_prose(chat: &Chat) -> impl Iterator<Item = &v1::AgentMessage> {
 // snapshot. Never walk older pages or upload tool rows.
 pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
     if state.translation.first_token.is_some()
-        && (!state.foreground || !state.agents.native_creating)
+        && (!attended(state) || !state.agents.native_creating)
     {
         state.translation.first_guard = None;
         state.translation.first_token = None;
@@ -657,7 +674,7 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
     let current = state
         .chat
         .as_ref()
-        .filter(|_| state.foreground && state.screen == Screen::Chat);
+        .filter(|_| attended(state) && state.screen == Screen::Chat);
     let current_id = current.map(identity);
     for session in &mut state.translation.sessions {
         let Some(active) = &session.active else {
@@ -675,12 +692,12 @@ pub(crate) fn observe(state: &mut State, ctx: &Ctx) {
         }
     }
     if let Some(p) = &state.translation.pending
-        && (!state.foreground || !p.current(state))
+        && (!attended(state) || !p.current(state))
     {
         state.translation.pending = None;
     }
     if state.screen != Screen::Chat
-        || !state.foreground
+        || !attended(state)
         || chat_host(state).is_some_and(|h| h.busy(state))
     {
         return;
@@ -774,6 +791,12 @@ impl Pending {
     }
 }
 
+/// A daemon from before the gateways answers any request it does not know
+/// this way. It has none, unlike a host that could not be asked.
+fn unknown_request(e: &Error) -> bool {
+    matches!(e, Error::Invalid(text) if text.english == "empty request")
+}
+
 pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply) {
     match job {
         Job::Services { host, token } => {
@@ -785,7 +808,11 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             }
             entry.token = None;
-            let next = result.ok().and_then(|r| r.services);
+            let next = match result {
+                Ok(reply) => reply.services,
+                Err(e) if unknown_request(&e) => Some(v1::LlmServices::default()),
+                Err(_) => None,
+            };
             if entry.services != next {
                 if entry.services.is_some() {
                     state.translation.sessions.retain(|s| s.host != host);
@@ -798,7 +825,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 state.translation.revision += 1;
             }
         }
-        Job::Settings { term } => {
+        Job::Settings { term, edit } => {
             let runtime = &mut state.translation;
             runtime.view.busy = false;
             match result {
@@ -831,6 +858,16 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                     if term.is_some() {
                         state.toast(e.shown(), true);
                     }
+                    if edit {
+                        // Another window or an earlier save may have moved the
+                        // revision, and every later save would be refused too.
+                        // Read it once; the error stays until the next edit.
+                        let job = Job::Settings {
+                            term: None,
+                            edit: false,
+                        };
+                        settings(state, ctx, job, LlmRequest::default());
+                    }
                 }
             }
         }
@@ -852,7 +889,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             };
             let host = Host::new(state, &input.device_id, &input.provider);
-            if !state.foreground
+            if !attended(state)
                 || host.busy(state)
                 || state.network.as_ref().map(|n| n.network_id.clone()) != network
                 || host.services(state).is_none_or(|c| c.revision != revision)
@@ -885,7 +922,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
             }
             let p = state.translation.pending.take().unwrap();
             if !p.current(state)
-                || !state.foreground
+                || !attended(state)
                 || chat_host(state).is_some_and(|h| h.busy(state))
             {
                 return;
@@ -957,7 +994,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                 return;
             }
             state.translation.playing = None;
-            if !state.foreground
+            if !attended(state)
                 || state.screen != Screen::Chat
                 || state.chat.as_ref().is_none_or(|c| identity(c) != session)
             {
@@ -1344,6 +1381,12 @@ mod tests {
         };
         assert!(a.busy(&state) && asr(&state).is_none());
         assert!(!super::super::voice::available(&state));
+        // Only this device's own recognizer could serve such a chat, so a
+        // device without one has nothing to set up.
+        assert_eq!(
+            super::super::voice::needs_setup(&state),
+            muster_agent::voice::ON_DEVICE
+        );
         let send = app::AgentSend {
             text: "检查模块".into(),
             ..Default::default()
@@ -1355,6 +1398,18 @@ mod tests {
         finish(&mut state, &ctx, status("new"), reply());
         assert_eq!(asr(&state).as_deref(), Some("host-a"));
         assert!(super::super::voice::available(&state));
+        // The owner's own switch still counts; "off" on a device that never
+        // had a service of its own is only where it starts.
+        state.voice_input.enabled = false;
+        state.voice_input.base_url = "https://example.com/v1".into();
+        assert!(!super::super::voice::available(&state));
+        assert!(super::super::voice::needs_setup(&state));
+        state.voice_input.base_url.clear();
+        assert_eq!(
+            super::super::voice::available(&state),
+            !muster_agent::voice::ON_DEVICE
+        );
+        state.voice_input.enabled = true;
         assert!(enabled(&state, state.chat.as_ref().unwrap()));
         assert!(a.services(&state).unwrap().tts && state.translation.view.config.is_none());
         assert!(switch(&state, "other", "codex", None).is_none());
@@ -1374,6 +1429,74 @@ mod tests {
         assert!(a.services(&state).is_none());
         assert_eq!(state.translation.sessions.len(), 1);
         assert_eq!(state.translation.sessions[0].id, "two");
+    }
+
+    /// A host from before the gateways has none, so a draft goes to it as it
+    /// is. One that could not be asked still stops the draft.
+    #[tokio::test]
+    async fn a_host_without_gateways_takes_the_draft_untranslated() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        let chat = state.chat.as_mut().unwrap();
+        chat.session.provider = "codex".into();
+        let host = chat_host(&state).unwrap();
+        let send = app::AgentSend {
+            text: "检查模块".into(),
+            ..Default::default()
+        };
+        let asked = |state: &mut State, code, message: &str| {
+            state.translation.hosts.insert(
+                host.clone(),
+                Lookup {
+                    token: Some("t".into()),
+                    services: None,
+                },
+            );
+            let error = muster_rpc::Error::Remote {
+                code,
+                message: message.into(),
+                text: None,
+            };
+            let job = Job::Services {
+                host: host.clone(),
+                token: "t".into(),
+            };
+            finish(state, &ctx, job, Err(error.into()));
+            intercept(state, &ctx, &send)
+        };
+        use v1::error::Code;
+        assert!(!asked(&mut state, Code::Invalid, "empty request"));
+        assert!(asr(&state).is_none());
+        assert!(asked(&mut state, Code::Unauthorized, "not a member"));
+        assert!(asked(&mut state, Code::Invalid, "check the settings"));
+    }
+
+    /// Every edit names the revision it was made on, so a refusal re-reads
+    /// the settings once and keeps saying why the edit was refused.
+    #[tokio::test]
+    async fn a_refused_edit_reads_the_settings_again_and_keeps_its_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let job = |edit| Job::Settings { term: None, edit };
+        finish(&mut state, &ctx, job(true), Err(unexpected()));
+        let refused = state.translation.view.error.clone();
+        assert!(!refused.is_empty() && state.translation.view.busy);
+        let reply = Ok(LlmReply {
+            config: Some(Box::new(v1::LlmConfig {
+                revision: "newer".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        });
+        finish(&mut state, &ctx, job(false), reply);
+        let view = &state.translation.view;
+        assert_eq!(view.config.as_ref().unwrap().revision, "newer");
+        assert_eq!(view.error, refused);
+        assert!(!view.busy);
+        // A read that fails is not asked again.
+        finish(&mut state, &ctx, job(false), Err(unexpected()));
+        assert!(!state.translation.view.busy);
     }
 
     #[tokio::test]
@@ -1634,6 +1757,10 @@ mod tests {
         assert_eq!(active.source, "Checking the module");
         let cancel = active._guard.token().clone();
         state.foreground = false;
+        observe(&mut state, &ctx);
+        // On Windows only another app is in front: the chat is still open.
+        assert_eq!(cancel.is_cancelled(), !cfg!(windows));
+        state.screen = Screen::Settings;
         observe(&mut state, &ctx);
         assert!(cancel.is_cancelled());
         assert!(state.translation.sessions[0].active.is_none());

@@ -93,7 +93,9 @@ operation ledger.
   sets `CODEX_CLI_PATH` so the desktop's app-server listens on the private
   socket; macOS keeps it with a user LaunchAgent, Windows with a user
   environment variable. It recognizes only the observed Code runtime
-  commands and passes the rest through (was 0491, 0495).
+  commands and passes the rest through (was 0491, 0495). When the private
+  listener does not open, it runs the CLI with native stdio instead; once
+  it has read the app's input it never does.
 - A Mac launch requesting the bundled app tools or explicit Remote control
   always keeps native stdio, including the compact command. The helper execs
   the bundled CLI in place. No private listener, Remote setting changes or
@@ -367,6 +369,12 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 | [0543](archive/0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | In force: §1, §2 |
 
 ## Amendments
+
+- 2026-12-27. Start the Codex CLI directly when the Windows relay cannot
+  open its private listener, as the Mac relay already does (§3). The ChatGPT
+  app otherwise had no app-server at all. Input that the listener may have
+  read is never replayed. A failed listener on an installed PC still needs a
+  device check.
 
 - 2026-12-25. Account for the submitted text separately from a bilingual draft.
   Persist the preceding user turn to suppress stale notices across reopen.

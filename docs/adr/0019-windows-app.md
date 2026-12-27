@@ -234,6 +234,16 @@ replaces".
   `chrome://extensions/` address and shows the extension folder; Chrome owns
   navigation and approval. (was 0260, 0261)
 
+- The API keys of the LLM gateways and voice input
+  ([ADR 0010](0010-conversation-view.md) §5a, §6) are files in the daemon's
+  own directory, `secrets\<item>.dpapi`, sealed with the signed-in user's
+  DPAPI key and bound to the item's name. The folder admits that user
+  alone, and a link in its place is refused. Another account, a
+  copied disk or a backup cannot open them; another program of the same
+  user can, unlike a Mac Keychain item. Credential Manager was not used: it
+  caps an entry at 2,560 bytes, less than a full gateway record, and gives
+  the same protection.
+
 ### 9. Power and language
 
 - A Power menu offers Keep Awake (on by default) and Keep Screen On. The
@@ -347,6 +357,11 @@ replaces".
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
+
+- 2026-12-27: §8 stores API keys on Windows, which the gateways and voice
+  input need. Verified with `muster-platform` `secret::` tests: sealed
+  bytes, item binding, damage, the folder's access list and a junction in
+  its place.
 
 - 2026-12-18: §6 paints the session list and the conversation after
   layout. A refresh in the installed viewer exposed a partly cleared list,

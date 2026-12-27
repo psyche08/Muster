@@ -7,9 +7,10 @@ use muster_agent::{
 };
 use muster_proto::v1::{LlmConfig, LlmReply, LlmRequest, llm_request::Action};
 use serde_json::json;
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
-use std::collections::HashMap;
 const MAX_TEXT: usize = 96 * 1024;
 const MAX_AUDIO: usize = 6 * 1024 * 1024;
 
@@ -21,6 +22,10 @@ fn failed() -> Error {
 }
 fn credential() -> Error {
     Error::Unavailable(display!(daemon_errors::GATEWAY_KEY))
+}
+/// The record itself could not be read or written, whatever the keys in it.
+fn storage() -> Error {
+    Error::Unavailable(display!(daemon_errors::GATEWAY_STORAGE))
 }
 fn changed() -> Error {
     Error::Conflict(display!(daemon_errors::GATEWAY_CHANGED))
@@ -86,8 +91,9 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
     Ok(c)
 }
 
-/// One atomic Keychain update covers routes, normalized roots and all the
-/// credentials. Only the public configuration crosses the RPC boundary.
+/// One atomic update of the host's secret store covers routes, normalized
+/// roots and all the credentials. Only the public configuration crosses the
+/// RPC boundary.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Settings {
     #[serde(default)]
@@ -170,8 +176,10 @@ impl Settings {
     }
 }
 
+/// The user's keychain item on a Mac, whichever daemon asks; tests never
+/// touch it.
 #[cfg(all(target_os = "macos", not(test)))]
-fn secret() -> muster_platform::macos::keychain::Secret {
+fn secret(_: &Path) -> muster_platform::macos::keychain::Secret {
     muster_platform::macos::keychain::Secret::new(
         "dev.linsheng.musterd.llm",
         "api-key",
@@ -179,9 +187,22 @@ fn secret() -> muster_platform::macos::keychain::Secret {
     )
 }
 
-async fn read() -> Result<Settings, Error> {
-    tokio::task::spawn_blocking(|| {
-        let Some(value) = load()? else {
+/// A sealed file of this daemon's own directory, so a development or test
+/// daemon never reads or replaces the installed one's keys.
+#[cfg(windows)]
+fn secret(dir: &Path) -> muster_platform::windows_secret::Secret {
+    muster_platform::windows_secret::Secret::new(
+        dir,
+        "dev.linsheng.musterd.llm",
+        "api-key",
+        "Muster LLM gateway",
+    )
+}
+
+async fn read(dir: &Path) -> Result<Settings, Error> {
+    let dir = dir.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let Some(value) = load(&dir)? else {
             return Ok(Settings::default());
         };
         let mut saved: Settings = serde_json::from_str(&value).map_err(|_| invalid())?;
@@ -189,42 +210,36 @@ async fn read() -> Result<Settings, Error> {
         Ok(saved)
     })
     .await
-    .map_err(|_| credential())?
+    .map_err(|_| storage())?
 }
 
-#[cfg(all(target_os = "macos", not(test)))]
-fn load() -> Result<Option<String>, Error> {
-    secret().get(false).map_err(|_| credential())
+#[cfg(any(windows, all(target_os = "macos", not(test))))]
+fn load(dir: &Path) -> Result<Option<String>, Error> {
+    secret(dir).get(false).map_err(|_| storage())
 }
 
-#[cfg(any(test, not(target_os = "macos")))]
-fn load() -> Result<Option<String>, Error> {
+#[cfg(any(windows, all(target_os = "macos", not(test))))]
+fn write(dir: &Path, value: Option<&str>) -> Result<(), Error> {
+    match value {
+        Some(s) => secret(dir).set(s),
+        None => secret(dir).delete(),
+    }
+    .map_err(|_| storage())
+}
+
+#[cfg(not(any(windows, all(target_os = "macos", not(test)))))]
+fn load(_: &Path) -> Result<Option<String>, Error> {
     Ok(None)
 }
 
-#[cfg(not(test))]
-fn write(value: Option<&str>) -> Result<(), Error> {
-    #[cfg(target_os = "macos")]
-    return match value {
-        Some(s) => secret().set(s),
-        None => secret().delete(),
-    }
-    .map_err(|_| credential());
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = value;
-        Err(credential())
-    }
-}
-
-#[cfg(test)]
-fn write(_: Option<&str>) -> Result<(), Error> {
-    Err(credential())
+#[cfg(not(any(windows, all(target_os = "macos", not(test)))))]
+fn write(_: &Path, _: Option<&str>) -> Result<(), Error> {
+    Err(storage())
 }
 
 /// Caller holds ax_agent.settings until the session is minted.
-pub(super) async fn ax() -> Result<Option<(Config, String)>, Error> {
-    read().await?.ax()
+pub(super) async fn ax(dir: &Path) -> Result<Option<(Config, String)>, Error> {
+    read(dir).await?.ax()
 }
 
 async fn change(daemon: Arc<Daemon>, r: LlmRequest, clear: bool) -> Result<LlmConfig, Error> {
@@ -233,7 +248,7 @@ async fn change(daemon: Arc<Daemon>, r: LlmRequest, clear: bool) -> Result<LlmCo
         daemon.ax_agent.gateway.end_all();
         (LlmConfig::default(), None)
     } else {
-        let current = read().await?;
+        let current = read(&daemon.config.dir).await?;
         let next = current.updated(*r.config.ok_or_else(invalid)?, &r.keys)?;
         if current.ax()? != next.ax()? {
             daemon.ax_agent.gateway.end_all();
@@ -241,9 +256,10 @@ async fn change(daemon: Arc<Daemon>, r: LlmRequest, clear: bool) -> Result<LlmCo
         let encoded = serde_json::to_string(&next).map_err(|_| invalid())?;
         (next.config, Some(encoded))
     };
-    tokio::task::spawn_blocking(move || write(encoded.as_deref()))
+    let dir = daemon.config.dir.clone();
+    tokio::task::spawn_blocking(move || write(&dir, encoded.as_deref()))
         .await
-        .map_err(|_| credential())??;
+        .map_err(|_| storage())??;
     Ok(config)
 }
 
@@ -293,8 +309,8 @@ pub(super) async fn request(
     }
     let settings = {
         let _guard = daemon.ax_agent.settings.lock().await;
-        let mut settings = read().await?;
-        // Upgrade an existing Keychain item only on actual translation use.
+        let mut settings = read(&daemon.config.dir).await?;
+        // Upgrade an existing record only on actual translation use.
         // A failed migration leaves the service usable without persistence.
         if settings.cache_key.is_none()
             && !settings.config.revision.is_empty()
@@ -303,8 +319,9 @@ pub(super) async fn request(
         {
             settings.cache_key = Some(rand::random());
             let encoded = serde_json::to_string(&settings).map_err(|_| invalid())?;
+            let dir = daemon.config.dir.clone();
             if !matches!(
-                tokio::task::spawn_blocking(move || write(Some(&encoded))).await,
+                tokio::task::spawn_blocking(move || write(&dir, Some(&encoded))).await,
                 Ok(Ok(()))
             ) {
                 settings.cache_key = None;
@@ -532,6 +549,94 @@ mod tests {
         let mut c = s.config.clone();
         c.glossary = "missing mapping".into();
         assert!(normalize(c).is_err());
+    }
+
+    #[cfg(windows)]
+    async fn daemon(dir: &Path) -> Arc<Daemon> {
+        let mut config = crate::DaemonConfig::new(dir);
+        config.listen = false;
+        config.agent = None;
+        config.cloud = false;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        Daemon::start_with(config, Arc::new(crate::DefaultPlatform), None)
+            .await
+            .unwrap()
+    }
+
+    /// The Windows host's own store (ADR 0019): the same rules as the Mac's
+    /// keychain item, in a file only this account can open.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_windows_host_seals_its_gateways_and_recovers_from_a_damaged_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        let ask = |action, config: Option<LlmConfig>, keys: &[(&str, &str)]| {
+            let request = LlmRequest {
+                action: action as i32,
+                config: config.map(Box::new),
+                keys: keys
+                    .iter()
+                    .map(|&(id, key)| (id.into(), key.into()))
+                    .collect(),
+                ..Default::default()
+            };
+            let daemon = daemon.clone();
+            async move { request_config(super::request(&daemon, request, "owner".into()).await) }
+        };
+        fn request_config(reply: Result<LlmReply, Error>) -> Result<LlmConfig, Error> {
+            reply.map(|r| *r.config.unwrap())
+        }
+        let empty = ask(Action::Get, None, &[]).await.unwrap();
+        assert_eq!(empty, LlmConfig::default());
+
+        let mut config = fixture("https://example.invalid").config;
+        config.revision.clear();
+        let keys = [
+            ("ax", "synthetic-ax"),
+            ("translator", "synthetic-translator"),
+            ("mic", "synthetic-mic"),
+            ("speaker", "synthetic-speaker"),
+        ];
+        let saved = ask(Action::Save, Some(config.clone()), &keys)
+            .await
+            .unwrap();
+        assert!(!saved.revision.is_empty());
+        assert_eq!(ask(Action::Get, None, &[]).await.unwrap(), saved);
+
+        // Neither the store nor the sealed file shows a key.
+        let file = dir
+            .path()
+            .join("secrets")
+            .join("dev.linsheng.musterd.llm.api-key.dpapi");
+        for entry in [file.clone(), dir.path().join("musterd.sqlite3")] {
+            if let Ok(bytes) = std::fs::read(entry) {
+                let text = String::from_utf8_lossy(&bytes);
+                assert!(!text.contains("synthetic-ax") && !text.contains("example.invalid"));
+            }
+        }
+        // A blank key keeps the one on file; an older revision is refused.
+        let mut next = saved.clone();
+        next.glossary = "模块 = component".into();
+        let next = ask(Action::Save, Some(next), &[]).await.unwrap();
+        let kept = read(dir.path()).await.unwrap();
+        assert_eq!(kept.route("ax").unwrap().1, "synthetic-ax");
+        let stale = ask(Action::Save, Some(saved), &[]).await.unwrap_err();
+        assert_eq!(stale.to_string(), changed().to_string());
+
+        // Damage stops use and saves with its own message, and clearing is
+        // the way out.
+        std::fs::write(&file, b"not a sealed record").unwrap();
+        for result in [
+            ask(Action::Get, None, &[]).await,
+            ask(Action::Save, Some(next), &keys).await,
+        ] {
+            assert_eq!(result.unwrap_err().to_string(), storage().to_string());
+        }
+        let cleared = ask(Action::Clear, None, &[]).await.unwrap();
+        assert_eq!(cleared, LlmConfig::default());
+        assert!(!file.exists());
+        assert!(ask(Action::Save, Some(config), &keys).await.is_ok());
+        daemon.shutdown().await;
     }
 
     async fn read_http(socket: &mut tokio::net::TcpStream) -> String {

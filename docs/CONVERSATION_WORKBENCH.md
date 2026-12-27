@@ -163,19 +163,19 @@ independently.
 
 ### LLM API gateways
 
-In Settings → LLM API on the Mac hosting the session, add named API roots and keys
-under API gateways. In Service models choose a gateway and enter a model
+In Settings → LLM API on the Mac or Windows PC hosting the session, add
+named API roots and keys under API gateways. In Service models choose a gateway and enter a model
 ID separately for each service. Edit the translation glossary on the same
 page, then select Save.
 Several services can select the same profile. Default keeps the existing
 AX or voice settings and leaves translation off. Default TTS uses system
-voices on iOS and is off on macOS. Select Default
+voices on iOS and is off on macOS and Windows. Select Default
 before removing a profile in use. A blank key retains the saved credential
 only for the same profile and root. A final `/v1` is optional.
 
 | Service | Request | When it runs |
 | --- | --- | --- |
-| AX agent (Mac) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
+| AX agent (Mac only) | Anthropic-compatible `/v1/messages` through the AX proxy, bearer or x-api-key | A new AX agent session uses the chosen endpoint and model |
 | Translation agent | Bearer `/v1/chat/completions` | On Chinese Send and as assistant prose arrives in the foreground Codex or Claude conversation |
 | ASR | Bearer multipart `/v1/audio/transcriptions` | The composer microphone is enabled and a recording is submitted |
 | TTS | iOS system voices or bearer `/v1/audio/speech` with MP3 output | Read aloud uses the current Chinese translation when complete, otherwise the original. Gateway voice ID defaults to `alloy` |
@@ -188,7 +188,7 @@ gateway on Default to use that setting.
 
 iPhone and iPad have no LLM API editor. Voice input keeps the system
 recognizer and language choice. A previous phone gateway is ignored.
-When controlling a different Mac, the viewer uses that Mac's configured
+When controlling a different computer, the viewer uses that host's configured
 translation and speech routes for Codex and Claude. The host checks Agent
 control for the selected provider before returning service availability
 or running a request. It never shares gateway names, keys, models or the
@@ -231,7 +231,8 @@ lookups. The encrypted host cache survives restarts.
 
 SQLite keeps up to 2,048 entries and 4 MiB of translation text in memory.
 Muster atomically replaces an AES-256-GCM encrypted database image with a
-fresh nonce. The random key stays in the host gateway Keychain item.
+fresh nonce. The random key stays in the host's gateway record: its
+Keychain item on a Mac, a file sealed for the signed-in user on Windows.
 An unavailable key disables persistence. Authentication failure discards
 the cache. The provider's files remain unmodified.
 
@@ -274,9 +275,11 @@ and iOS the default provider recognizes speech on the device
 microphone and then Speech Recognition before it records. The locale is the
 configured one, else Simplified Chinese for a Chinese system and English
 otherwise. DeepSeek, OpenAI and a custom OpenAI-compatible endpoint are
-available on every platform. Their requests use HTTPS, or HTTP to loopback,
-and carry at most 6 MiB of audio. The key is write-only and stays in the
-transcribing device's keychain. Voice settings are local only, so a remote
+available on every desktop, and on Windows one of them or the host's ASR
+gateway is the only way. Their requests use HTTPS, or HTTP to loopback,
+and carry at most 6 MiB of audio. The key is write-only and stays on the
+transcribing device: in its keychain, or in a file sealed for the signed-in
+user on Windows. Voice settings are local only, so a remote
 member can neither read them nor spend the key. The transcript is appended
 to the draft of the chat that recorded it. Settings › General › Voice input
 configures it.

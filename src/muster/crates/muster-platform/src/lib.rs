@@ -29,6 +29,8 @@ pub mod signer;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+pub use windows::secret as windows_secret;
+#[cfg(windows)]
 pub use windows::terminal as windows_terminal;
 #[cfg(windows)]
 pub use windows::{code::attach_code, signed_codex_cli};

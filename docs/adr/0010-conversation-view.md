@@ -225,9 +225,15 @@ message is [ADR 0015](0015-terminals.md).
 ### 5a. Gateway routes and bilingual translation
 
 The desktop owner configures independent AX, translation, ASR and TTS
-routes on the Mac. One Keychain record holds profiles, keys, glossary and
-a random revision. Only the local editor sees nonsecret settings. Changing
-the root requires a new key. HTTPS or loopback only, no redirects.
+routes on the host computer, a Mac or a Windows PC. One record holds
+profiles, keys, glossary and a random revision: a Keychain item on a Mac, a
+sealed file on Windows ([ADR 0019](0019-windows-app.md) §8). Only the local
+editor sees nonsecret settings. Changing the root requires a new key. HTTPS
+or loopback only, no redirects; certificates are checked against the
+system's own trust. A record that cannot be read stops the services and
+every save until the owner clears it. After a refused save the editor reads
+the settings once more, so an older revision cannot block every later save.
+Only a Mac runs the AX agent, so the AX route does nothing on Windows.
 AX uses the host's separate admission and proxy rules ([ADR 0024](0024-add-ons.md)).
 
 A Codex or Claude viewer queries the selected host for three service
@@ -237,7 +243,9 @@ Remote calls require current Agent control for that provider on every
 request ([ADR 0003](0003-identity-and-access.md)). The host chooses the
 service and checks its revision before processing any payload. A remote
 caller cannot read or change the configuration. An unavailable route
-never redirects to a controller gateway. The viewer keeps drafts on
+never redirects to a controller gateway. A host whose daemon predates the
+gateways has none, so drafts go to it as they are; a host that could not be
+asked stops them. The viewer keeps drafts on
 failed translation. A separate send still requires ordinary admission.
 
 On iOS, Default for read-aloud uses system voices so reading a reply
@@ -307,7 +315,9 @@ or incomplete translations. Bypass cached results after a failed literal
 restore. Stop on explicit refusal, access, configuration or review errors.
 Keep send and creation outside the retry loop to prevent duplicate writes.
 Cancel work with its owner and skip obsolete streaming retries so a failed
-partial reply cannot block the latest text.
+partial reply cannot block the latest text. On Windows, work continues while
+another app is in front: Windows reports the background then, macOS only
+once no window is left.
 
 ### 5b. Host translation cache
 
@@ -321,7 +331,7 @@ so a sliding history does not invalidate an identical retry.
 
 Keep SQLite in memory and persist only its authenticated AES-256-GCM
 image under the daemon state directory. Use a new nonce on each save
-and a random key in the host gateway Keychain item. Rotate on settings
+and a random key in the host's gateway record. Rotate on settings
 replacement. Never persist plaintext fallback data. An unreadable cache
 is a miss. A hit returns text only and confers no delivery authority.
 
@@ -337,7 +347,10 @@ is a miss. A hit returns text only and confers no delivery authority.
 - **Cloud presets.** DeepSeek, OpenAI and a custom OpenAI-compatible
   endpoint are desktop options. iOS offers the system recognizer and
   ignores previously saved custom endpoints. A configured host ASR
-  route takes precedence for the conversation. `muster_agent::voice` owns the
+  route takes precedence for the conversation. A device without a recognizer
+  offers the microphone for such a route without any setup of its own, and
+  hides it where the host has no route, because its own settings could not
+  help there. `muster_agent::voice` owns the
   request rules: HTTPS or loopback only, at most 6 MiB of audio, a random
   multipart boundary, mapped status errors, key redaction and a transcript
   capped at 20,000 characters. musterd sends without redirects, with a 90 s
@@ -346,7 +359,8 @@ is a miss. A hit returns text only and confers no delivery authority.
   temporary file until read once. A transcript reaches only the chat and
   recording it answers and is appended to the draft. (was 0377)
 - **Keys and settings.** The key is write-only and stored on the device
-  that transcribes, in its keychain. Voice settings requests are local
+  that transcribes: in its keychain, or in a sealed file on Windows
+  ([ADR 0019](0019-windows-app.md) §8). Voice settings requests are local
   only, so a remote member can neither read them nor spend the key. Preset
   labels and hints are catalog text in English and Chinese. (was 0377,
   0454, 0503)
@@ -493,6 +507,14 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-27. Bring the gateways, translation and voice input to Windows
+  (§5a, §5b, §6). A PC could neither keep a key nor ask a host for its
+  routes. Read the settings again after a refused save, and let drafts reach
+  a host from before the gateways. Verify the key store, damaged records and
+  stale revisions with the `llm::`, `voice::` and `secret::` tests, and
+  viewer behavior with the app-core `translation::` tests. A real gateway,
+  a real recording and an installed PC remain open.
 
 - 2026-12-25. Open the outer work disclosure so unloaded history honors
   Collapse commands. Give transient translation failures a bounded retry

@@ -34,6 +34,7 @@ clipboard, file pickers, the TPM presence prompt, and the power request.
 |---|---|---|
 | Store, socket, roster, logs | musterd | `%LOCALAPPDATA%\Muster` (`musterd.sock`, `musterd.log`), or `MUSTER_DIR` |
 | Device identity | musterd | Per-user P-256 key in the Microsoft Platform Crypto Provider (TPM), with an exclusive owner lock |
+| API keys of the LLM gateways and voice input | musterd | `secrets\*.dpapi` in the state directory, sealed with the user's DPAPI key ([ADR 0019](adr/0019-windows-app.md) §8) |
 | Presence key | Shell (`Presence.cs`, `PresencePrompt.cs`) | Separate non-exportable TPM P-256 key with forced interactive protection |
 | Keep Awake | Shell (`PowerMenu.cs`) | `HKCU\Software\Muster\Desktop\KeepAwakeFlags` (1 system, 2 display) |
 | Language | Shell (`Language.cs`) | `HKCU\Software\Muster\Desktop\Language` |
@@ -120,7 +121,10 @@ selectable, wrapping text field with a vertical scroll bar
   Automation; `windows-installer-command.ps1` and
   `windows-node-upgrade.ps1` check the installer and node upgrade.
 - Rust parts: `cargo test -p muster-agent local_path`,
-  `cargo test -p musterd --test windows_managed_terminal` on Windows.
+  `cargo test -p musterd --test windows_managed_terminal` on Windows. The
+  daemon tests sign with a software key, so they run beside an installed
+  daemon and never touch its identity
+  ([ADR 0003](adr/0003-identity-and-access.md) §5).
 - Interactive checks (high DPI, high contrast, presence prompt, provider
   windows) follow [WINDOWS_AGENT_DEVELOPMENT.md](WINDOWS_AGENT_DEVELOPMENT.md).
 

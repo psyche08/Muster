@@ -1,9 +1,9 @@
 //! Device key backends: the Secure Enclave on macOS (through the SepSign
 //! Swift static library in src/native/apple/MusterMacShim, behind the `sep`
 //! feature), the TPM on Windows and Linux, a stored software key elsewhere.
-//! Linux has no fallback: without a TPM the daemon does not start (ADR
-//! 0003), except in a test build (`linux-soft-key`). Which one musterd uses is
-//! decided here, not in musterd. An identity already in the store is kept
+//! Linux and Windows have no fallback: without a TPM the daemon does not
+//! start (ADR 0003), except in a test build (`linux-soft-key`,
+//! `windows-soft-key`). Which one musterd uses is decided here, not in musterd. An identity already in the store is kept
 //! whatever the build: the roster names this device by it, and a build
 //! with the feature must not silently become a different device.
 
@@ -12,17 +12,22 @@ use std::sync::Arc;
 #[cfg(any(all(target_os = "macos", feature = "sep"), tpm_only))]
 use muster_core::HwSigner;
 use muster_core::SharedSigner;
-#[cfg(not(any(windows, tpm_only)))]
+#[cfg(not(any(windows_tpm, tpm_only)))]
 use muster_core::SoftSigner;
 use muster_store::Store;
 // A test build (`linux-soft-key`) keeps the dependency but not its use.
 #[cfg(all(target_os = "linux", not(target_env = "ohos"), not(tpm_only)))]
 use muster_linux_tpm as _;
 
+/// Whether every daemon of this Windows user signs with the one TPM key, and
+/// so has to own it alone. A test build keeps a key in each store instead.
+#[cfg(windows)]
+pub const SHARED_DEVICE_KEY: bool = cfg!(windows_tpm);
+
 /// The best signer this machine offers, created on first use and kept in
 /// the store (the SEP blob is useless off this machine; the software key
 /// is development only).
-#[cfg(windows)]
+#[cfg(windows_tpm)]
 pub fn device_signer(_: &Store) -> anyhow::Result<SharedSigner> {
     Ok(Arc::new(muster_windows_tpm::Tpm::open()?))
 }
@@ -133,7 +138,7 @@ pub fn device_signer(store: &Store) -> anyhow::Result<SharedSigner> {
     Ok(Arc::new(tpm))
 }
 
-#[cfg(not(any(windows, tpm_only)))]
+#[cfg(not(any(windows_tpm, tpm_only)))]
 pub fn device_signer(store: &Store) -> anyhow::Result<SharedSigner> {
     #[cfg(all(target_os = "macos", feature = "sep"))]
     {

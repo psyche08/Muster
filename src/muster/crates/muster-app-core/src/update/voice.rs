@@ -103,10 +103,19 @@ pub(crate) fn on_device(state: &State) -> bool {
         && format(state).is_some_and(Format::on_device)
 }
 
+/// Whether the owner has voice input on for a host that recognizes speech
+/// itself. Without an on-device recognizer it starts off, and turning it on
+/// needs a service of this device's own, which the host's route makes
+/// unnecessary: only an owner who set one up can have turned it off.
+fn on_for_host(state: &State) -> bool {
+    let status = &state.voice_input;
+    status.enabled || !rules::ON_DEVICE && status.base_url.is_empty()
+}
+
 /// Whether the open chat's composer offers the microphone.
 pub(crate) fn available(state: &State) -> bool {
     if super::translation::asr(state).is_some() {
-        return state.voice_input.enabled;
+        return on_for_host(state);
     }
     let status = &state.voice_input;
     let ready = match format(state) {
@@ -118,9 +127,14 @@ pub(crate) fn available(state: &State) -> bool {
 
 /// Whether this device could record but has no service set up yet: the
 /// composer still shows the microphone, as the way into the voice settings
-/// (ADR 0020), rather than hiding it until someone finds Settings.
+/// (ADR 0020), rather than hiding it until someone finds Settings. Not
+/// where those settings cannot help: a chat whose host has no speech route,
+/// on a device with no recognizer of its own.
 pub(crate) fn needs_setup(state: &State) -> bool {
-    state.voice_input.supported && !available(state)
+    let settings_help = rules::ON_DEVICE
+        || super::translation::asr(state).is_some()
+        || !super::translation::host_routed(state);
+    state.voice_input.supported && !available(state) && settings_help
 }
 
 /// One recording from the open chat's composer. The answer is kept only

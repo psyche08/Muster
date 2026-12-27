@@ -3,11 +3,13 @@
 //! owner's own speech-to-text service (here). The configuration is
 //! local-owner only; with nothing saved, a Mac or an iPhone uses Apple's
 //! on-device recognizer. The API key is write-only and lives in this
-//! platform's keychain: musterd's own login-keychain item on a Mac, the
-//! app's keychain on a phone whose core embeds this daemon. The rules
+//! platform's secret store: musterd's own login-keychain item on a Mac, a
+//! sealed file of this daemon on Windows (ADR 0019), the app's keychain on a
+//! phone whose core embeds this daemon. The rules
 //! (providers, formats, endpoints, bounds, what an error says) are
 //! `muster_agent::voice`. Neither the audio nor the key is stored or logged.
 
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -81,7 +83,7 @@ pub async fn request(
         Action::Save => save(daemon, r).await?,
         Action::Test => test(daemon).await,
         Action::ClearKey => {
-            blocking(key::delete).await?;
+            stored(daemon, key::delete).await?;
             let mut config = config(daemon);
             if config.format.needs_key() {
                 config.enabled = false;
@@ -128,7 +130,9 @@ async fn status(daemon: &Daemon, message: Text) -> v1::VoiceInputStatus {
         model: config.model,
         language: config.language,
         key_stored: !cfg!(target_os = "ios")
-            && blocking(|| Ok(key::exists())).await.unwrap_or(false),
+            && stored(daemon, |dir| Ok(key::exists(dir)))
+                .await
+                .unwrap_or(false),
         message,
         busy: false,
         presets: presets(),
@@ -175,12 +179,12 @@ async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> 
             daemon_errors::API_KEY_NOT_VALID
         )));
     }
-    let stored = format.needs_key() && blocking(|| Ok(key::exists())).await?;
+    let has_key = format.needs_key() && stored(daemon, |dir| Ok(key::exists(dir))).await?;
     config
-        .validate(!new_key.is_empty() || stored)
+        .validate(!new_key.is_empty() || has_key)
         .map_err(|e| Error::Invalid(e.into()))?;
     if !new_key.is_empty() {
-        blocking(move || key::set(&new_key)).await?;
+        stored(daemon, move |dir| key::set(dir, &new_key)).await?;
     }
     save_config(daemon, &config)?;
     Ok(if config.enabled {
@@ -199,7 +203,7 @@ async fn test(daemon: &Daemon) -> Text {
         return display!(settings_status::VOICE_ON_DEVICE_NO_TEST);
     }
     let result = async {
-        let key = stored_key(&config).await?;
+        let key = stored_key(daemon, &config).await?;
         let upload = rules::test_request(&config, &key, &boundary())?;
         let (status, body) = send(upload).await?;
         rules::reply(
@@ -243,7 +247,7 @@ pub async fn transcribe(
             daemon_errors::VOICE_INPUT_RECOGNIZED_IN_APP
         )));
     }
-    let key = stored_key(&config)
+    let key = stored_key(daemon, &config)
         .await
         .map_err(|e| Error::Unavailable(e.into()))?;
     recognize(&config, &key, r).await
@@ -283,9 +287,9 @@ pub(super) async fn recognize(
     Ok(v1::Transcript { text })
 }
 
-async fn stored_key(config: &Config) -> Result<String, String> {
+async fn stored_key(daemon: &Daemon, config: &Config) -> Result<String, String> {
     config.validate(true)?;
-    blocking(key::get)
+    stored(daemon, key::get)
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "enter an API key".to_owned())
@@ -297,10 +301,14 @@ fn boundary() -> String {
     format!("muster{}", hex::encode(rand::random::<[u8; 16]>()))
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+/// Runs `work` on the stored key, off the async threads: a secret store may
+/// wait for the person or the disk.
+async fn stored<T: Send + 'static>(
+    daemon: &Daemon,
+    work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
 ) -> Result<T, Error> {
-    tokio::task::spawn_blocking(work)
+    let dir = daemon.config.dir.clone();
+    tokio::task::spawn_blocking(move || work(&dir))
         .await
         .map_err(|e| Error::Unavailable(e.to_string().into()))?
         .map_err(|e| Error::Unavailable(e.into()))
@@ -355,6 +363,7 @@ async fn send(upload: rules::Upload) -> Result<(u16, String), String> {
 /// musterd's own login-keychain item for the speech-to-text key.
 #[cfg(target_os = "macos")]
 mod key {
+    use super::Path;
     use muster_platform::macos::keychain::Secret;
 
     pub const SUPPORTED: bool = true;
@@ -366,19 +375,49 @@ mod key {
             "Muster voice input API key",
         )
     }
-    pub fn exists() -> bool {
+    pub fn exists(_: &Path) -> bool {
         secret().exists()
     }
     /// Transcription runs while the owner is at the composer, so a read
     /// that needs their consent may ask.
-    pub fn get() -> Result<Option<String>, String> {
+    pub fn get(_: &Path) -> Result<Option<String>, String> {
         secret().get(true)
     }
-    pub fn set(key: &str) -> Result<(), String> {
+    pub fn set(_: &Path, key: &str) -> Result<(), String> {
         secret().set(key)
     }
-    pub fn delete() -> Result<(), String> {
+    pub fn delete(_: &Path) -> Result<(), String> {
         secret().delete()
+    }
+}
+
+/// A sealed file in this daemon's own directory (ADR 0019).
+#[cfg(windows)]
+mod key {
+    use super::Path;
+    use muster_platform::windows_secret::Secret;
+
+    pub const SUPPORTED: bool = true;
+
+    fn secret(dir: &Path) -> Secret {
+        Secret::new(
+            dir,
+            "dev.linsheng.musterd.voice",
+            "api-key",
+            "Muster voice input API key",
+        )
+    }
+    pub fn exists(dir: &Path) -> bool {
+        secret(dir).exists()
+    }
+    pub fn get(dir: &Path) -> Result<Option<String>, String> {
+        secret(dir).get(true)
+    }
+    pub fn set(dir: &Path, key: &str) -> Result<(), String> {
+        secret(dir).set(key)
+    }
+    pub fn delete(dir: &Path) -> Result<(), String> {
+        secret(dir).delete()
     }
 }
 
@@ -386,6 +425,7 @@ mod key {
 /// daemon: a generic password readable only by this app.
 #[cfg(target_os = "ios")]
 mod key {
+    use super::Path;
     use security_framework::passwords;
 
     pub const SUPPORTED: bool = true;
@@ -394,10 +434,10 @@ mod key {
     /// errSecItemNotFound.
     const NOT_FOUND: i32 = -25300;
 
-    pub fn exists() -> bool {
+    pub fn exists(_: &Path) -> bool {
         passwords::get_generic_password(SERVICE, ACCOUNT).is_ok()
     }
-    pub fn get() -> Result<Option<String>, String> {
+    pub fn get(_: &Path) -> Result<Option<String>, String> {
         match passwords::get_generic_password(SERVICE, ACCOUNT) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
@@ -406,11 +446,11 @@ mod key {
             Err(e) => Err(format!("the keychain refused the read ({})", e.code())),
         }
     }
-    pub fn set(key: &str) -> Result<(), String> {
+    pub fn set(_: &Path, key: &str) -> Result<(), String> {
         passwords::set_generic_password(SERVICE, ACCOUNT, key.as_bytes())
             .map_err(|e| format!("the keychain refused the key ({})", e.code()))
     }
-    pub fn delete() -> Result<(), String> {
+    pub fn delete(_: &Path) -> Result<(), String> {
         match passwords::delete_generic_password(SERVICE, ACCOUNT) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == NOT_FOUND => Ok(()),
@@ -419,20 +459,22 @@ mod key {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 mod key {
+    use super::Path;
+
     pub const SUPPORTED: bool = false;
 
-    pub fn exists() -> bool {
+    pub fn exists(_: &Path) -> bool {
         false
     }
-    pub fn get() -> Result<Option<String>, String> {
+    pub fn get(_: &Path) -> Result<Option<String>, String> {
         Ok(None)
     }
-    pub fn set(_key: &str) -> Result<(), String> {
+    pub fn set(_: &Path, _key: &str) -> Result<(), String> {
         Err("not supported on this platform".into())
     }
-    pub fn delete() -> Result<(), String> {
+    pub fn delete(_: &Path) -> Result<(), String> {
         Ok(())
     }
 }
@@ -440,6 +482,55 @@ mod key {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Windows host's own store (ADR 0019): the key goes in once, is
+    /// reported only as stored, and never comes back.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_windows_host_keeps_the_key_of_its_speech_service() {
+        use v1::voice_input_request::Action;
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = crate::DaemonConfig::new(dir.path());
+        config.listen = false;
+        config.agent = None;
+        config.cloud = false;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        let platform = std::sync::Arc::new(crate::DefaultPlatform);
+        let daemon = Daemon::start_with(config, platform, None).await.unwrap();
+        let ask = |r: v1::VoiceInputRequest| request(&daemon, r);
+        let first = ask(v1::VoiceInputRequest::default()).await.unwrap();
+        assert!(first.supported && !first.enabled && !first.key_stored);
+
+        let save = v1::VoiceInputRequest {
+            action: Action::Save as i32,
+            enabled: true,
+            api_format: "openai".into(),
+            base_url: "https://example.invalid/v1".into(),
+            model: "recognizer".into(),
+            ..Default::default()
+        };
+        assert!(ask(save.clone()).await.is_err(), "a service needs a key");
+        let on = ask(v1::VoiceInputRequest {
+            api_key: "synthetic-voice".into(),
+            ..save.clone()
+        })
+        .await
+        .unwrap();
+        assert!(on.enabled && on.key_stored);
+        assert!(!format!("{on:?}").contains("synthetic-voice"));
+        assert!(ask(save).await.unwrap().enabled, "a blank key is kept");
+        let key = stored(&daemon, key::get).await.unwrap();
+        assert_eq!(key.as_deref(), Some("synthetic-voice"));
+
+        let off = ask(v1::VoiceInputRequest {
+            action: Action::ClearKey as i32,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        assert!(!off.enabled && !off.key_stored);
+        daemon.shutdown().await;
+    }
 
     #[test]
     fn phone_ignores_saved_cloud_voice_configuration() {

@@ -26,6 +26,10 @@ sep = []
 # instead of the TPM (ADR 0003). Release builds never enable it; musterd's
 # `linux-test-device` turns it on together with any device kind.
 linux-soft-key = []
+# Tests only: on Windows, a software device key kept in the store, so a test
+# daemon neither opens nor waits for the signed-in user's TPM key (ADR 0003).
+# Only dev-dependencies enable it.
+windows-soft-key = []
 
 [dependencies]
 muster-proto = { path = "../muster-proto" }
@@ -65,10 +69,13 @@ workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console","Win32_System_Diagnostics_ToolHelp","Win32_Graphics_Gdi","Win32_System_DataExchange","Win32_System_Memory","Win32_System_Ole","Win32_NetworkManagement_IpHelper","Win32_Networking_WinSock","Win32_System_RemoteDesktop","Win32_Storage_Packaging_Appx","Win32_UI_Input_KeyboardAndMouse","Win32_UI_WindowsAndMessaging","Win32_System_Threading","Win32_Security_WinTrust","Win32_Security_Cryptography_Catalog","Win32_Security_Cryptography_Sip","Win32_Security_Cryptography"] }
 muster-windows-tpm = { path = "../muster-windows-tpm" }
+# The private folder of the stored API keys (ADR 0019).
+muster-local = { path = "../muster-local" }
 windows = { version = "0.62.2", features = ["Foundation","System","Win32_System_Com","Win32_System_Variant","Win32_System_Ole","Win32_System_Com_StructuredStorage","Win32_UI_Accessibility","Win32_Foundation"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 muster-paths = { path = "../muster-paths" }
 
 [target.'cfg(windows)'.dev-dependencies]
+tempfile = "3"
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops","Win32_Graphics_Gdi"] }

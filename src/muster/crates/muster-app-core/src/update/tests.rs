@@ -4341,6 +4341,20 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         .map(|m| m.device_id.as_str())
         .collect();
     assert_eq!(hosts, ["mini"], "only an online Mac hosts a desktop app");
+    // A reconnect clears the live answer; what the PC last said still counts.
+    state.manual_devices.remove("peer");
+    state.known_hosts.insert(
+        "peer".into(),
+        crate::state::KnownHost {
+            platform: "windows".into(),
+            services: Vec::new(),
+        },
+    );
+    let left: Vec<_> = native_create::hosts(&state)
+        .into_iter()
+        .map(|m| m.device_id)
+        .collect();
+    assert_eq!(left, ["mini"]);
     assert_eq!(
         view.native_create_apps,
         ["claude", "codex", "orca-ide", "deepseek"]

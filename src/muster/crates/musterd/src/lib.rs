@@ -453,12 +453,19 @@ impl Daemon {
             if !resume {
                 std::fs::create_dir_all(&config.dir)?;
             }
-            if signer.is_none() && config.signer.is_none() {
-                let root = std::path::PathBuf::from(
-                    std::env::var_os("LOCALAPPDATA")
-                        .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA missing"))?,
-                )
-                .join("Muster");
+            let root = std::path::PathBuf::from(
+                std::env::var_os("LOCALAPPDATA")
+                    .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA missing"))?,
+            )
+            .join("Muster");
+            anyhow::ensure!(
+                muster_platform::signer::SHARED_DEVICE_KEY || resume || config.dir != root,
+                "a test build must not open the installed account profile"
+            );
+            if signer.is_none()
+                && config.signer.is_none()
+                && (resume || muster_platform::signer::SHARED_DEVICE_KEY)
+            {
                 let vnet = root.join("Vnet");
                 if resume {
                     anyhow::ensure!(

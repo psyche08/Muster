@@ -37,18 +37,19 @@ pub(crate) fn with_platform_trust(
     Ok(builder)
 }
 
-/// OS trust on a Mac and on an iPhone or iPad, whose core embeds this
-/// daemon. Scoped to voice input (ADR 0010): the owner's speech-to-text
-/// service may sit behind a CA they trust on the device.
+/// OS trust on a Mac, on Windows and on an iPhone or iPad, whose core embeds
+/// this daemon. Scoped to the owner's own endpoints (ADR 0010): the LLM
+/// gateways and the speech-to-text service may sit behind a CA they trust on
+/// the device.
 pub(crate) fn with_device_trust(
     builder: reqwest::ClientBuilder,
 ) -> anyhow::Result<reqwest::ClientBuilder> {
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", windows))]
     let builder = builder.use_preconfigured_tls(os_tls()?);
     Ok(builder)
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios", windows))]
 fn os_tls() -> anyhow::Result<rustls::ClientConfig> {
     use rustls_platform_verifier::BuilderVerifierExt;
     Ok(rustls::ClientConfig::builder_with_provider(Arc::new(
