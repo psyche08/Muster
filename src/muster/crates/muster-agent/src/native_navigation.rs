@@ -188,7 +188,94 @@ impl ActionPermit {
     }
 }
 
+/// Recover the failed lookup within the original host. Once any navigation
+/// action might have run, a retry can only observe the exact destination.
+pub async fn select_with_recovery<H: Host>(
+    host: &H,
+    provider: &str,
+    session: &str,
+    dispatched: impl Fn() -> bool,
+    budget: Budget,
+) -> Result<(H::Surface, u64), Error> {
+    use crate::ax_recovery::{self, Stage};
+    let initial = host.generation();
+    let check = || {
+        host.check()?;
+        host.check_navigation()?;
+        check_generation(initial, host.generation())
+    };
+    let mut error = match select(host, budget).await {
+        Ok(found) => return Ok(found),
+        Err(error) => error,
+    };
+    loop {
+        check()?;
+        let verify = dispatched();
+        let stage = if verify {
+            Stage::Destination
+        } else {
+            Stage::Navigation
+        };
+        if ax_recovery::request(provider, session, stage, 0)
+            .await
+            .is_none()
+        {
+            return Err(error);
+        }
+        check()?;
+        let refreshed = host.refresh_renderer(Duration::from_secs(2));
+        check()?;
+        if let Err(reason) = refreshed {
+            error = reason;
+            continue;
+        }
+        if verify {
+            // The renderer may update only after the AX query returns.
+            let step = Step::new(
+                "navigation recovery",
+                budget.verify.min(Duration::from_millis(750)),
+            );
+            loop {
+                check()?;
+                let surface = host.surface();
+                check()?;
+                match surface {
+                    Ok(Some(surface)) => return Ok((surface, initial)),
+                    Err(reason) => {
+                        error = reason;
+                        break;
+                    }
+                    Ok(None) if step.expired() => break,
+                    Ok(None) => tokio::time::sleep(budget.poll.min(step.remaining())).await,
+                }
+            }
+        } else {
+            let recovery = Budget {
+                total: budget.total.min(Duration::from_secs(5)),
+                ready: if ax_recovery::expanded() && ax_recovery::sending() {
+                    Duration::from_secs(4).min(budget.total)
+                } else {
+                    budget.ready
+                },
+                ..budget
+            };
+            match select_bound(host, recovery, Some(initial)).await {
+                Ok(found) => return Ok(found),
+                Err(reason) => error = reason,
+            }
+        }
+    }
+}
+
 pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u64), Error> {
+    select_bound(host, budget, None).await
+}
+
+async fn select_bound<H: Host>(
+    host: &H,
+    budget: Budget,
+    original: Option<u64>,
+) -> Result<(H::Surface, u64), Error> {
     let chain = Step::new("session navigation", budget.total);
     let (ready, generation) = control_guard::prepare_readonly(
         "session selection",
@@ -232,6 +319,9 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
         },
     )
     .await?;
+    if let Some(initial) = original {
+        check_generation(initial, generation)?;
+    }
     let permit = ActionPermit {
         generation,
         deadline: chain.deadline(),
@@ -679,6 +769,68 @@ mod tests {
             expansions: 5,
         }
     }
+    #[tokio::test(start_paused = true)]
+    async fn ax_recovery_continues_after_a_second_lookup_failure_without_replaying_a_press() {
+        use crate::ax_recovery::{Advisor, Purpose, Request, Run, Stage, Tool};
+        struct AdvisorLog(std::sync::Mutex<Vec<Stage>>);
+        #[async_trait::async_trait]
+        impl Advisor for AdvisorLog {
+            async fn choose(&self, r: Request) -> Result<Tool, &'static str> {
+                self.0.lock().unwrap().push(r.stage);
+                Ok(if r.stage == Stage::Destination {
+                    Tool::Verify
+                } else {
+                    Tool::Refresh
+                })
+            }
+        }
+        let log = std::sync::Arc::new(AdvisorLog(Default::default()));
+        let run = Run::for_task(log.clone(), "claude", "a", Purpose::Send);
+        let host = Fixture {
+            delayed_row: Some(3),
+            ..Default::default()
+        };
+        let result = run
+            .scope(select_with_recovery(
+                &host,
+                "claude",
+                "a",
+                || host.presses.load(SeqCst) > 0,
+                budget(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(result.0, "verified-target");
+        assert_eq!(host.presses.load(SeqCst), 1);
+        assert_eq!(
+            *log.0.lock().unwrap(),
+            [Stage::Navigation, Stage::Navigation]
+        );
+
+        log.0.lock().unwrap().clear();
+        let run = Run::for_task(log.clone(), "claude", "a", Purpose::Send);
+        let host = Fixture {
+            missing: true,
+            ..Default::default()
+        };
+        assert!(
+            run.scope(select_with_recovery(
+                &host,
+                "claude",
+                "a",
+                || host.presses.load(SeqCst) > 0,
+                budget()
+            ))
+            .await
+            .is_err()
+        );
+        assert_eq!(host.presses.load(SeqCst), 1);
+        assert_eq!(
+            *log.0.lock().unwrap(),
+            [Stage::Destination, Stage::Destination]
+        );
+    }
+
     #[tokio::test]
     async fn regions_waits_for_a_late_row_without_replaying_navigation() {
         use crate::ax_recovery::{self, Advisor, Request, Run, Stage, Tool};

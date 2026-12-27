@@ -4359,8 +4359,18 @@ async fn native_operation(
     };
     #[cfg(target_os = "macos")]
     if let Some(app) = app {
-        let run =
-            crate::ax_recovery::task(Arc::downgrade(daemon), app.provider(), &destination, false);
+        use muster_agent::ax_recovery::Purpose;
+        let purpose = if what == "send" {
+            Purpose::Send
+        } else {
+            Purpose::Single
+        };
+        let run = crate::ax_recovery::task(
+            Arc::downgrade(daemon),
+            app.provider(),
+            &destination,
+            purpose,
+        );
         let result = crate::navigation_restore::run(
             daemon,
             app,
@@ -4390,7 +4400,10 @@ async fn native_operation(
             Ok(_) => false,
             Err(_) => true,
         };
-        if failed && !run.used() {
+        let unknown_send = run.submission()
+            && matches!(&result,
+            Ok(Resp::OpResult(r)) if r.status == Status::Unknown as i32);
+        if failed && (!run.used() || unknown_send) {
             // No safe, more specific tool applied. Check the original
             // operation only. Never resubmit from a terminal error.
             use muster_agent::ax_recovery::{Stage, Tool, request};

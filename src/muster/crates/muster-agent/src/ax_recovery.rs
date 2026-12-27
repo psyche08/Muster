@@ -12,9 +12,14 @@ use std::time::Duration;
 pub enum Stage {
     Frame,
     Navigation,
+    Destination,
     Creation,
     ProjectCreation,
+    Picker,
     Composer,
+    Focus,
+    Clear,
+    Echo,
     Send,
     Question,
     Approval,
@@ -33,10 +38,18 @@ impl Stage {
     pub fn tools(self) -> &'static [Tool] {
         use Tool::*;
         match self {
-            Self::Receipt => &[Verify],
-            Self::Question | Self::Creation | Self::ProjectCreation => &[Form, Refresh],
+            Self::Receipt | Self::Destination => &[Verify],
+            Self::Question | Self::Creation | Self::ProjectCreation | Self::Picker => {
+                &[Form, Refresh]
+            }
             Self::Frame | Self::Observation | Self::Navigation => &[Regions, Refresh],
-            Self::Composer | Self::Send | Self::Stop | Self::Approval => &[Refresh, Regions],
+            Self::Composer
+            | Self::Focus
+            | Self::Clear
+            | Self::Echo
+            | Self::Send
+            | Self::Stop
+            | Self::Approval => &[Refresh, Regions],
         }
     }
 }
@@ -47,11 +60,49 @@ pub struct Request {
     pub stage: Stage,
     pub nodes: usize,
     pub background: bool,
+    pub attempt: usize,
 }
 
 #[async_trait::async_trait]
 pub trait Advisor: Send + Sync {
+    /// A timed-out gateway future cannot perform its own final live check.
+    fn live(&self, _background: bool) -> bool {
+        true
+    }
     async fn choose(&self, request: Request) -> Result<Tool, &'static str>;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Background,
+    Single,
+    Send,
+    Create,
+}
+
+#[derive(Default)]
+struct Turns {
+    stages: Vec<Stage>,
+    waiting: Duration,
+    stopped: bool,
+}
+
+impl Turns {
+    fn reserve(&mut self, stage: Stage, submission: bool) -> Result<usize, &'static str> {
+        if self.stopped {
+            return Err("stopped");
+        }
+        let previous = self.stages.iter().filter(|&&s| s == stage).count();
+        // A possible delivery always has a separate, evidence-only turn.
+        if (!submission && !self.stages.is_empty())
+            || (stage == Stage::Receipt && previous != 0)
+            || (stage != Stage::Receipt && (previous >= 2 || self.stages.len() >= 8))
+        {
+            return Err("already_attempted");
+        }
+        self.stages.push(stage);
+        Ok(previous + 1)
+    }
 }
 
 /// An operation's scope follows its blocking AX workers. No retained
@@ -61,7 +112,8 @@ pub struct Run {
     provider: &'static str,
     session: String,
     background: bool,
-    used: AtomicBool,
+    purpose: Purpose,
+    turns: tokio::sync::Mutex<Turns>,
     expanded: AtomicBool,
 }
 tokio::task_local! { pub(crate) static CURRENT: Arc<Run>; }
@@ -80,12 +132,30 @@ impl Run {
         session: &str,
         background: bool,
     ) -> Arc<Self> {
+        Self::for_task(
+            advisor,
+            provider,
+            session,
+            if background {
+                Purpose::Background
+            } else {
+                Purpose::Single
+            },
+        )
+    }
+    pub fn for_task(
+        advisor: Arc<dyn Advisor>,
+        provider: &'static str,
+        session: &str,
+        purpose: Purpose,
+    ) -> Arc<Self> {
         Arc::new(Self {
             advisor,
             provider,
             session: session.to_owned(),
-            background,
-            used: false.into(),
+            background: purpose == Purpose::Background,
+            purpose,
+            turns: Default::default(),
             expanded: false.into(),
         })
     }
@@ -99,8 +169,16 @@ impl Run {
         CURRENT.scope(self, task)
     }
     pub fn used(&self) -> bool {
-        self.used.load(Ordering::Acquire)
+        self.turns.try_lock().map_or(true, |t| !t.stages.is_empty())
     }
+    pub fn submission(&self) -> bool {
+        matches!(self.purpose, Purpose::Send | Purpose::Create)
+            && matches!(self.provider, "claude" | "codex")
+    }
+}
+
+pub fn sending() -> bool {
+    current().is_some_and(|run| run.purpose == Purpose::Send && run.submission())
 }
 
 /// Creation has no session yet. Only the ledger entry that owns the
@@ -108,6 +186,21 @@ impl Run {
 pub async fn creation(provider: &str, nodes: usize) -> Option<Tool> {
     let operation = control_guard::current_operation()?;
     request(provider, &operation, Stage::Creation, nodes).await
+}
+
+/// A new conversation has no provider session yet. A later form step
+/// must prove the same live ledger binding as the original project read.
+pub async fn creation_step(provider: &str, stage: Stage, nodes: usize) -> Option<Tool> {
+    if current()?.purpose != Purpose::Create
+        || !matches!(
+            stage,
+            Stage::Picker | Stage::Focus | Stage::Echo | Stage::Send
+        )
+    {
+        return None;
+    }
+    let operation = control_guard::current_operation()?;
+    request(provider, &operation, stage, nodes).await
 }
 
 /// A registered Codex project can be re-inspected on a slow advisor.
@@ -119,7 +212,7 @@ pub async fn project_creation(provider: &str, nodes: usize) -> Option<Tool> {
 
 /// Recover a missing window before a navigation has any surface to verify.
 /// A transient empty tree can outlive the first renderer wake-up. Retry
-/// metadata only, with one advisor turn and the original input fence.
+/// metadata only, keeping the original input fence across advisor turns.
 pub async fn navigation_frame<W>(
     provider: &str,
     session: &str,
@@ -131,7 +224,8 @@ pub async fn navigation_frame<W>(
         Ok(window) => return Ok(window),
         Err(state) => state,
     };
-    for attempt in 0..=6 {
+    let last_read = if sending() { 12 } else { 6 };
+    for attempt in 0..=last_read {
         if !matches!(
             state,
             NoWindows | OnOtherSpace | WindowsUnreadable(_) | Ready
@@ -139,7 +233,7 @@ pub async fn navigation_frame<W>(
             break;
         }
         check()?;
-        if attempt == 0 {
+        if attempt == 0 || attempt == 7 {
             if request(provider, session, Stage::Frame, 0).await.is_none() {
                 break;
             }
@@ -196,7 +290,10 @@ async fn choose(
         return Err("binding");
     }
     let creating = matches!(stage, Stage::Creation | Stage::ProjectCreation);
-    let bound = || !creating || control_guard::current_operation().as_deref() == Some(session);
+    let bound = || {
+        !(creating || run.purpose == Purpose::Create)
+            || control_guard::current_operation().as_deref() == Some(session)
+    };
     if !bound() || (stage == Stage::ProjectCreation && provider != "codex") {
         return Err("creation_binding");
     }
@@ -211,39 +308,82 @@ async fn choose(
     if !admitted() {
         return Err("authorization_or_delivery");
     }
-    if run.used.swap(true, Ordering::AcqRel) {
-        return Err("already_attempted");
-    }
+    let mut turns = run.turns.try_lock().map_err(|_| "busy")?;
+    let submission = run.submission();
+    let attempt = turns.reserve(stage, submission)?;
     let request = Request {
         provider: run.provider,
         stage,
         nodes,
         background: run.background,
+        attempt,
     };
-    let budget = if creating {
+    let budget = if submission {
+        // Preserve time for resolving the controls, the actual press and
+        // confirmation. Spending longer on one turn leaves less for later ones.
+        let per_turn = match stage {
+            Stage::Receipt if control_guard::receipt_budget() <= Duration::from_millis(500) => {
+                Duration::ZERO
+            }
+            Stage::Receipt | Stage::Destination => Duration::from_millis(500),
+            Stage::Creation | Stage::ProjectCreation => Duration::from_millis(2500),
+            _ => Duration::from_secs(2),
+        };
+        let mut available = Duration::from_secs(5).saturating_sub(turns.waiting);
+        if let Some(remaining) = control_guard::console_remaining() {
+            available = available.min(remaining.saturating_sub(Duration::from_secs(2)));
+        }
+        per_turn.min(available)
+    } else if creating {
         Duration::from_secs(4)
     } else {
         Duration::from_secs(10)
     };
-    let decision = tokio::time::timeout(budget, run.advisor.choose(request)).await;
-    if !bound() || !admitted() {
-        return Err("stale_or_invalid");
-    }
-    let tool = match decision {
-        Ok(result) => result?,
-        Err(_) if stage == Stage::ProjectCreation => {
-            // Only our own deadline elapsed. An explicit Stop or an
-            // advisor error above cannot authorize another inspection.
-            log::info!(
-                "ax_recovery provider=codex stage=ProjectCreation advisor_timeout=true fallback=Form"
-            );
-            Tool::Form
-        }
-        Err(_) => return Err("timeout"),
+    let started = tokio::time::Instant::now();
+    let decision = if budget.is_zero() {
+        Err("budget")
+    } else {
+        tokio::time::timeout(budget, run.advisor.choose(request))
+            .await
+            .unwrap_or(Err("timeout"))
     };
-    if !stage.tools().contains(&tool) {
+    let elapsed = started.elapsed();
+    turns.waiting += elapsed;
+    if !bound() || !run.advisor.live(run.background) || !admitted() {
         return Err("stale_or_invalid");
     }
+    log::info!(
+        "ax_recovery provider={provider} stage={stage:?} attempt={attempt} budget_ms={} elapsed_ms={}",
+        budget.as_millis(),
+        elapsed.as_millis()
+    );
+    let tool = match decision {
+        Ok(tool) if stage.tools().contains(&tool) => tool,
+        // The local choice can only request a bounded read, never an
+        // action. A refusal or an invalid model reply cannot select it.
+        Err(reason)
+            if (submission
+                && matches!(
+                    reason,
+                    "timeout" | "budget" | "transport" | "body" | "upstream_unavailable"
+                ))
+                || (reason == "timeout" && stage == Stage::ProjectCreation) =>
+        {
+            let fallback = if stage.tools().contains(&Tool::Regions) {
+                Tool::Regions
+            } else {
+                stage.tools()[0]
+            };
+            log::info!(
+                "ax_recovery provider={provider} stage={stage:?} advisor_failure={reason} fallback={fallback:?}"
+            );
+            fallback
+        }
+        result => {
+            turns.stopped = true;
+            return Err(result.err().unwrap_or("stale_or_invalid"));
+        }
+    };
     Ok(tool)
 }
 
@@ -260,6 +400,136 @@ mod tests {
     fn run(tool: Tool) -> Arc<Run> {
         Run::new(Arc::new(Fake(tool)), "codex", "a", false)
     }
+    struct Delayed;
+    #[async_trait::async_trait]
+    impl Advisor for Delayed {
+        async fn choose(&self, _: Request) -> Result<Tool, &'static str> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn send_recovers_across_stages_and_reserves_verification_after_the_limit() {
+        use Stage::*;
+        let run = Run::for_task(Arc::new(Delayed), "codex", "a", Purpose::Send);
+        let delivery = control_guard::Delivery::default();
+        let started = tokio::time::Instant::now();
+        delivery
+            .scope(run.scope(async {
+                assert_eq!(request("codex", "b", Frame, 0).await, None);
+                assert_eq!(request("claude", "a", Frame, 0).await, None);
+                for stage in [Frame, Navigation, Composer, Focus, Clear, Echo, Echo, Send] {
+                    assert_eq!(request("codex", "a", stage, 0).await, Some(Tool::Regions));
+                }
+                assert_eq!(started.elapsed(), Duration::from_secs(5));
+                assert_eq!(request("codex", "a", Send, 0).await, None);
+                control_guard::delivery_attempt();
+                assert_eq!(request("codex", "a", Receipt, 0).await, Some(Tool::Verify));
+                assert_eq!(request("codex", "a", Receipt, 0).await, None);
+                assert_eq!(request("codex", "a", Composer, 0).await, None);
+            }))
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stale_advice_cannot_authorize_a_later_write_or_extend_a_console_grant() {
+        let run = Run::for_task(Arc::new(Delayed), "claude", "a", Purpose::Send);
+        let delivery = control_guard::Delivery::default();
+        delivery
+            .scope(run.scope(async {
+                let (decision, ()) = tokio::join!(request("claude", "a", Stage::Focus, 0), async {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    control_guard::delivery_attempt();
+                });
+                assert_eq!(decision, None);
+                assert_eq!(request("claude", "a", Stage::Send, 0).await, None);
+                delivery.set_receipt_budget(Duration::from_millis(500));
+                let started = tokio::time::Instant::now();
+                assert_eq!(
+                    request("claude", "a", Stage::Receipt, 0).await,
+                    Some(Tool::Verify)
+                );
+                assert_eq!(started.elapsed(), Duration::ZERO);
+            }))
+            .await;
+        let run = Run::for_task(Arc::new(Delayed), "claude", "a", Purpose::Send);
+        let delivery = control_guard::Delivery::default();
+        delivery.set_console_deadline(std::time::Instant::now() + Duration::from_secs(1));
+        let started = tokio::time::Instant::now();
+        assert_eq!(
+            delivery
+                .scope(run.scope(request("claude", "a", Stage::Composer, 0)))
+                .await,
+            Some(Tool::Regions)
+        );
+        assert_eq!(started.elapsed(), Duration::ZERO);
+    }
+
+    #[tokio::test]
+    async fn a_transient_gateway_error_does_not_consume_the_next_read() {
+        struct Transient;
+        #[async_trait::async_trait]
+        impl Advisor for Transient {
+            async fn choose(&self, request: Request) -> Result<Tool, &'static str> {
+                if request.stage == Stage::Echo && request.attempt == 1 {
+                    Err("transport")
+                } else {
+                    Ok(Tool::Refresh)
+                }
+            }
+        }
+        let run = Run::for_task(Arc::new(Transient), "codex", "a", Purpose::Send);
+        run.scope(async {
+            let read = |stage| request("codex", "a", stage, 1);
+            assert_eq!(read(Stage::Echo).await, Some(Tool::Regions));
+            assert_eq!(read(Stage::Echo).await, Some(Tool::Refresh));
+            assert_eq!(read(Stage::Echo).await, None);
+            assert_eq!(read(Stage::Send).await, Some(Tool::Refresh));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn creation_recovery_stays_on_the_original_ledger_across_steps() {
+        let delivery = control_guard::Delivery::default();
+        delivery.set_operation("a");
+        let run = Run::for_task(
+            Arc::new(Fake(Tool::Refresh)),
+            "claude",
+            "a",
+            Purpose::Create,
+        );
+        delivery
+            .scope(run.scope(async {
+                assert_eq!(creation("claude", 1).await, Some(Tool::Refresh));
+                assert_eq!(
+                    creation_step("claude", Stage::Picker, 1).await,
+                    Some(Tool::Refresh)
+                );
+                assert_eq!(
+                    creation_step("claude", Stage::Echo, 0).await,
+                    Some(Tool::Refresh)
+                );
+                delivery.set_operation("b");
+                assert_eq!(creation_step("claude", Stage::Send, 1).await, None);
+                assert_eq!(request("claude", "a", Stage::Send, 1).await, None);
+            }))
+            .await;
+    }
+
+    #[tokio::test]
+    async fn invalid_tool_ends_recovery_even_if_allowed_at_a_later_step() {
+        let run = Run::for_task(Arc::new(Fake(Tool::Form)), "codex", "a", Purpose::Create);
+        let delivery = control_guard::Delivery::default();
+        delivery.set_operation("a");
+        delivery
+            .scope(run.scope(async {
+                assert_eq!(creation_step("codex", Stage::Focus, 0).await, None);
+                assert_eq!(creation("codex", 1).await, None);
+            }))
+            .await;
+    }
+
     #[tokio::test]
     async fn missing_frame_uses_one_turn_and_rechecks_input() {
         use crate::ax_engine::frame::FrameState::*;

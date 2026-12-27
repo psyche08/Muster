@@ -232,8 +232,10 @@ mod macos {
         let visible = {
             let agent = agent.clone();
             let id = id.clone();
-            muster_agent::control_guard::spawn_blocking(move || agent.native_surface_ready(&id))
-                .await
+            muster_agent::control_guard::spawn_blocking_async(async move {
+                agent.native_surface_ready(&id).await
+            })
+            .await
         };
         if !matches!(visible, Ok(Ok(true))) {
             return Err("not-visible");

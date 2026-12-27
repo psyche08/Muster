@@ -278,6 +278,26 @@ pub fn echo_mismatch(value: Option<&str>, text: &str) -> &'static str {
     }
 }
 
+/// Some rich editors serialize spaces differently in AXValue. Never
+/// accept a whitespace-folded comparison as proof. Require the complete
+/// UTF-16 range to echo the original text, including all interior spacing.
+pub fn exact_echo(
+    value: Option<&str>,
+    text: &str,
+    range: impl FnOnce() -> Option<(usize, String)>,
+) -> bool {
+    let Some(value) = value else { return false };
+    value.trim_end() == text.trim_end()
+        || (value.split_whitespace().eq(text.split_whitespace())
+            && range().is_some_and(|(length, read)| {
+                length == read.encode_utf16().count() && read.trim_end() == text.trim_end()
+            }))
+}
+
+/// Start resolving a stalled renderer while the grant still has time
+/// for the next step. A miss here is not the final echo deadline.
+pub const RECOVERY_AFTER: Duration = Duration::from_millis(900);
+
 /// Whether the send-readiness Focus step may focus the composer (ADR
 /// 0006). Where focusing a control can bring the app to the front (UIA
 /// `SetFocus` on Windows), it runs only when the target is already in
@@ -296,6 +316,12 @@ pub struct DraftWait {
 }
 
 impl DraftWait {
+    /// Allow one short settling window per admitted agent read. Keep
+    /// elapsed time monotonic and never grant a second focus action.
+    pub fn recovered(&mut self, elapsed: Duration) {
+        self.ready_deadline = Some(elapsed + SUBMIT_DEADLINE);
+    }
+
     /// Focus is a separate OS action. Start send readiness after it returns,
     /// once only; repeated observations cannot prolong this step.
     pub fn focus_completed(&mut self, elapsed: Duration) {
@@ -1518,6 +1544,47 @@ mod tests {
         assert_eq!(
             wait.observe(ms(4000), true, 1, true),
             Readiness::EchoTimeout
+        );
+    }
+
+    #[test]
+    fn whitespace_differences_need_a_complete_exact_range() {
+        let prompt = "one  two\n  🦀";
+        let rendered = "one\u{a0} two\n  🦀";
+        let count = prompt.encode_utf16().count();
+        assert!(exact_echo(Some(prompt), prompt, || unreachable!()));
+        assert!(exact_echo(Some(rendered), prompt, || Some((
+            count,
+            prompt.into()
+        ))));
+        assert!(!exact_echo(Some(rendered), prompt, || Some((
+            count + 1,
+            prompt.into()
+        ))));
+        assert!(!exact_echo(Some(rendered), prompt, || Some((
+            count,
+            rendered.into()
+        ))));
+        assert!(!exact_echo(Some(rendered), prompt, || None));
+        assert!(!exact_echo(Some("different"), prompt, || unreachable!()));
+        assert!(!exact_echo(None, prompt, || unreachable!()));
+    }
+
+    #[test]
+    fn recovered_draft_gets_a_fresh_deadline_but_never_refocuses() {
+        let mut wait = DraftWait::default();
+        assert_eq!(wait.observe(ms(20), true, 0, false), Readiness::Focus);
+        wait.focus_completed(ms(30));
+        assert_eq!(
+            wait.observe(ms(2100), true, 0, false),
+            Readiness::MissingButton
+        );
+        wait.recovered(ms(4000));
+        assert_eq!(wait.observe(ms(4100), true, 0, false), Readiness::Wait);
+        assert_eq!(wait.observe(ms(4300), true, 1, true), Readiness::Ready);
+        assert_eq!(
+            wait.observe(ms(6000), true, 1, true),
+            Readiness::SubmitTimeout
         );
     }
 
