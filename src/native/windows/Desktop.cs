@@ -14,9 +14,8 @@ internal sealed class Desktop : Form
         public override string ToString() => Label;
     }
     readonly FlowLayoutPanel nav = Bar(), actions = Bar();
-    enum SettingsGroup { Members, Sharing, Network, Device, Updates }
-    readonly ListBox settingsGroups = new() { Name = "SettingsGroups", AccessibleName = L.T("settings_categories"),
-        Dock = DockStyle.Left, Width = 160, IntegralHeight = false, Visible = false };
+    readonly SettingsGroups settingsGroups = new() { Visible = false };
+    readonly WorkDisplaySettings workDisplay = new();
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
         Text = L.T("settings_require_locked_use_auth"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
@@ -60,6 +59,7 @@ internal sealed class Desktop : Form
     RunHistoryDialog? runHistory;
     ChatOptionsDialog? chatOptions;
     VoiceInputDialog? voiceSetup;
+    LlmApiDialog? llmApi;
     readonly BrowserPanel browserPanel = new() { Dock = DockStyle.Fill, Visible = false };
     readonly InvitePanel invitePanel;
     readonly TerminalGrid terminal = new() { Dock = DockStyle.Fill, Visible = false };
@@ -179,9 +179,7 @@ internal sealed class Desktop : Form
         chatWelcome.NewChat += () => Send(new() { DesktopChatOpen = new() { Chat = "" } });
         workspace.Controls.Add(detail);
         workspace.Controls.Add(settingsGroups);
-        settingsGroups.Items.AddRange([L.T("settings_group_members"), L.T("settings_group_sharing"), L.T("common_network"), L.T("settings_group_device"), L.T("settings_group_updates")]);
-        settingsGroups.SelectedIndex = (int)SettingsGroup.Members;
-        settingsGroups.SelectedIndexChanged += (_, _) => { if (current?.Screen == Page.Settings) Render(current); };
+        settingsGroups.Chosen += () => { if (current?.Screen == Page.Settings) Render(current); };
         workspace.Controls.Add(chatSidebar);
         workspace.Controls.Add(agentSidebar);
         workspace.Resize += (_, _) =>
@@ -245,6 +243,7 @@ internal sealed class Desktop : Form
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
         detail.Controls.Add(automaticUpdates);
+        detail.Controls.Add(workDisplay);
         detail.Controls.Add(header);
         Controls.Add(workspace);
         toolbar.MinimumSize = new Size(0, LogicalToDeviceUnits(52));
@@ -274,13 +273,14 @@ internal sealed class Desktop : Form
         agentSidebar.ConfirmEndProcess += key => ConfirmEndProcess(key, fromChat: false);
         queue.Intent += Send;
         lockedUse.Intent += Send;
+        workDisplay.Intent += Send;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
         terminal.Intent += core.Send;
         terminalDirectory.Intent += Send;
         terminalDirectory.Sharing += () =>
         {
-            settingsGroups.SelectedIndex = (int)SettingsGroup.Sharing;
+            settingsGroups.Choose(SettingsGroup.Sharing);
             Go(Page.Settings);
         };
         conversationTerminal.Intent += core.Send;
@@ -292,7 +292,7 @@ internal sealed class Desktop : Form
         back.Visible = false;
         void Network()
         {
-            settingsGroups.SelectedIndex = (int)SettingsGroup.Members;
+            settingsGroups.Choose(SettingsGroup.Members);
             if (current?.Screen == Page.Settings)
                 FocusNetworkList();
             else
@@ -676,6 +676,14 @@ internal sealed class Desktop : Form
         Send(new() { TranslationAction = dialog.Term(device, session, message) });
     }
 
+    void EditLlmApi()
+    {
+        using var dialog = new LlmApiDialog(current?.Gateway, current?.AxAgent?.Supported == true, Send);
+        llmApi = dialog;
+        try { dialog.ShowDialog(this); }
+        finally { llmApi = null; }
+    }
+
     void PasteImage()
     {
         Import(() =>
@@ -841,12 +849,15 @@ internal sealed class Desktop : Form
         multicaTab.Visible = v.MulticaWorkspace?.Visible == true;
         back.Visible = v.CanGoBack && !(split && page == Page.Chat);
         settingsGroups.Visible = page == Page.Settings;
-        var group = (SettingsGroup)settingsGroups.SelectedIndex;
+        settingsGroups.Display(v);
+        var group = settingsGroups.Current;
         requireLockedUseAuth.Visible = page == Page.Settings && group == SettingsGroup.Device;
         requireLockedUseAuth.Checked = v.RequireLockedUseAuth;
         var update = v.DesktopUpdate;
         automaticUpdates.Visible = page == Page.Settings && group == SettingsGroup.Updates && update is { Supported: true };
         automaticUpdates.Checked = update?.Automatic == true;
+        workDisplay.Visible = page == Page.Settings && group == SettingsGroup.Appearance && v.WorkDisplay != null;
+        if (v.WorkDisplay != null) workDisplay.Display(v.WorkDisplay);
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);
@@ -864,10 +875,11 @@ internal sealed class Desktop : Form
             ? string.Join("  ·  ", new[] { AgentSidebar.ActivityLabel(sessionInfo.State),
                 v.Chat.ProviderLabel, sessionInfo.DeviceName }.Where(s => s.Length > 0)) : "";
         sessionContext.Visible = sessionContext.Text.Length > 0;
-        output.WordWrap = page == Page.Chat;
+        output.WordWrap = page is Page.Chat or Page.Settings;
         runHistory?.Display(page == Page.Chat ? v.Chat : null);
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
         voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true);
+        llmApi?.Display(v.Gateway);
         title.Text = page switch
         {
             Page.Home or Page.Onboarding => v.Network?.Name is { Length: > 0 } n ? n : L.T("network_default_name"),
@@ -1048,6 +1060,12 @@ internal sealed class Desktop : Form
                 Field(L.T("settings_desktop_version"), Reported(desktopVersion));
                 Field(L.T("settings_node_version"), Reported(v.Self?.Version));
                 Field(L.T("settings_node_commit"), Reported(v.Self?.Commit));
+            }
+            if (page == Page.Settings && group == SettingsGroup.Appearance) lines.Add(L.T("work_display_note"));
+            if (page == Page.Settings && group == SettingsGroup.LlmApi && v.Gateway is {} gateway)
+            {
+                lines.AddRange(LlmApiDialog.Describe(gateway, v.AxAgent?.Supported == true));
+                AddAction(L.T("llm_edit"), EditLlmApi);
             }
             if (page == Page.Settings && group == SettingsGroup.Updates)
             {

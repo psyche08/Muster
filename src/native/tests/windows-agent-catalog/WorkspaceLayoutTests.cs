@@ -264,7 +264,7 @@ internal static class WorkspaceLayoutTests
         if (switcher.Visible || !back.Visible || sidebar.Visible || search.Visible)
             throw new Exception("Settings must have Back without the workspace switcher or directory");
         var categories = (ListBox)workspace.Controls.Find("SettingsGroups", true).Single();
-        categories.SelectedItem = L.T("settings_group_device");
+        categories.SelectedItem = categories.Items.Cast<object>().Single(item => item.ToString() == L.T("settings_group_device"));
         if (!confirmation.Visible || confirmation.Checked) throw new Exception("Expected confirmation disabled by default");
         vm.RequireLockedUseAuth = true;
         form.Render(vm);

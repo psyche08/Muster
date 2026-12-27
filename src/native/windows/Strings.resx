@@ -845,6 +845,99 @@
   <data name="language_system" xml:space="preserve">
     <value>System</value>
   </data>
+  <data name="llm_ax_header" xml:space="preserve">
+    <value>Use x-api-key for AX</value>
+  </data>
+  <data name="llm_ax_note" xml:space="preserve">
+    <value>AX sends app content.</value>
+  </data>
+  <data name="llm_changed_elsewhere" xml:space="preserve">
+    <value>These settings were changed elsewhere. Reload shows the current ones and discards your changes here.</value>
+  </data>
+  <data name="llm_clear_all" xml:space="preserve">
+    <value>Clear all</value>
+  </data>
+  <data name="llm_clear_confirm" xml:space="preserve">
+    <value>Remove all gateways, keys and glossary terms?</value>
+  </data>
+  <data name="llm_default" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="llm_edit" xml:space="preserve">
+    <value>Edit LLM API settings</value>
+  </data>
+  <data name="llm_gateway_add" xml:space="preserve">
+    <value>Add gateway</value>
+  </data>
+  <data name="llm_gateway_name" xml:space="preserve">
+    <value>Gateway name</value>
+  </data>
+  <data name="llm_gateway_remove" xml:space="preserve">
+    <value>Remove gateway</value>
+  </data>
+  <data name="llm_gateway_removed" xml:space="preserve">
+    <value>{0} (removed)</value>
+  </data>
+  <data name="llm_gateway_unnamed" xml:space="preserve">
+    <value>Unnamed gateway</value>
+  </data>
+  <data name="llm_gateways" xml:space="preserve">
+    <value>API gateways</value>
+  </data>
+  <data name="llm_glossary" xml:space="preserve">
+    <value>Translation glossary</value>
+  </data>
+  <data name="llm_glossary_count" xml:space="preserve">
+    <value>Glossary terms: {0}</value>
+  </data>
+  <data name="llm_glossary_hint" xml:space="preserve">
+    <value>One term per line: Chinese = English</value>
+  </data>
+  <data name="llm_key_keep" xml:space="preserve">
+    <value>Leave blank to keep the current key</value>
+  </data>
+  <data name="llm_key_retype" xml:space="preserve">
+    <value>Muster keeps no copy of a typed API key. Type it again before you save.</value>
+  </data>
+  <data name="llm_loading" xml:space="preserve">
+    <value>Loading settings…</value>
+  </data>
+  <data name="llm_not_read" xml:space="preserve">
+    <value>The settings have not been read yet.</value>
+  </data>
+  <data name="llm_reload" xml:space="preserve">
+    <value>Reload</value>
+  </data>
+  <data name="llm_saved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="llm_service_asr" xml:space="preserve">
+    <value>Speech recognition (ASR)</value>
+  </data>
+  <data name="llm_service_ax" xml:space="preserve">
+    <value>AX agent</value>
+  </data>
+  <data name="llm_service_gateway" xml:space="preserve">
+    <value>{0}: gateway</value>
+  </data>
+  <data name="llm_service_model" xml:space="preserve">
+    <value>{0}: model</value>
+  </data>
+  <data name="llm_service_translation" xml:space="preserve">
+    <value>Translation agent</value>
+  </data>
+  <data name="llm_service_tts" xml:space="preserve">
+    <value>Read aloud (TTS)</value>
+  </data>
+  <data name="llm_services" xml:space="preserve">
+    <value>Service models</value>
+  </data>
+  <data name="llm_services_note" xml:space="preserve">
+    <value>Select a gateway and model for each service. Choose Default before removing a gateway in use. Translation sends Chinese drafts for translation into English and recent Codex and Claude replies for translation into Chinese, with recent translation pairs and glossary terms. ASR sends recordings and TTS sends the chosen text.</value>
+  </data>
+  <data name="llm_voice_id" xml:space="preserve">
+    <value>Voice ID</value>
+  </data>
   <data name="locked_use" xml:space="preserve">
     <value>Locked Use</value>
   </data>
@@ -1352,6 +1445,9 @@
   <data name="settings_desktop_version" xml:space="preserve">
     <value>Desktop version</value>
   </data>
+  <data name="settings_group_appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
   <data name="settings_group_device" xml:space="preserve">
     <value>This device</value>
   </data>
@@ -1848,6 +1944,42 @@
   </data>
   <data name="welcome_your_chats" xml:space="preserve">
     <value>Your chats</value>
+  </data>
+  <data name="work_display_changes_checks" xml:space="preserve">
+    <value>Changes and checks</value>
+  </data>
+  <data name="work_display_collapse" xml:space="preserve">
+    <value>Collapse commands</value>
+  </data>
+  <data name="work_display_final" xml:space="preserve">
+    <value>Final output only</value>
+  </data>
+  <data name="work_display_issue_history" xml:space="preserve">
+    <value>Issue history</value>
+  </data>
+  <data name="work_display_issues" xml:space="preserve">
+    <value>Issues only</value>
+  </data>
+  <data name="work_display_latest_step" xml:space="preserve">
+    <value>Latest step only</value>
+  </data>
+  <data name="work_display_note" xml:space="preserve">
+    <value>Working applies while a turn is running, Worked once it has finished. Both only change what conversations show on this PC; nothing is removed from a session.</value>
+  </data>
+  <data name="work_display_one_line" xml:space="preserve">
+    <value>One-line summary</value>
+  </data>
+  <data name="work_display_show_all" xml:space="preserve">
+    <value>Show all steps</value>
+  </data>
+  <data name="work_display_step_list" xml:space="preserve">
+    <value>Step list</value>
+  </data>
+  <data name="work_display_worked" xml:space="preserve">
+    <value>Worked</value>
+  </data>
+  <data name="work_display_working" xml:space="preserve">
+    <value>Working</value>
   </data>
   <data name="worktree_changed_files" xml:space="preserve">
     <value>{0} changed files</value>

@@ -845,6 +845,99 @@
   <data name="language_system" xml:space="preserve">
     <value>跟随系统</value>
   </data>
+  <data name="llm_ax_header" xml:space="preserve">
+    <value>AX 使用 x-api-key 请求头</value>
+  </data>
+  <data name="llm_ax_note" xml:space="preserve">
+    <value>AX 会发送应用内容。</value>
+  </data>
+  <data name="llm_changed_elsewhere" xml:space="preserve">
+    <value>这些设置已在别处更改。重新载入会显示当前设置，并放弃你在这里的修改。</value>
+  </data>
+  <data name="llm_clear_all" xml:space="preserve">
+    <value>全部清除</value>
+  </data>
+  <data name="llm_clear_confirm" xml:space="preserve">
+    <value>移除所有网关、密钥及术语？</value>
+  </data>
+  <data name="llm_default" xml:space="preserve">
+    <value>默认</value>
+  </data>
+  <data name="llm_edit" xml:space="preserve">
+    <value>编辑 LLM API 设置</value>
+  </data>
+  <data name="llm_gateway_add" xml:space="preserve">
+    <value>添加网关</value>
+  </data>
+  <data name="llm_gateway_name" xml:space="preserve">
+    <value>网关名称</value>
+  </data>
+  <data name="llm_gateway_remove" xml:space="preserve">
+    <value>移除网关</value>
+  </data>
+  <data name="llm_gateway_removed" xml:space="preserve">
+    <value>{0}（已移除）</value>
+  </data>
+  <data name="llm_gateway_unnamed" xml:space="preserve">
+    <value>未命名网关</value>
+  </data>
+  <data name="llm_gateways" xml:space="preserve">
+    <value>API 网关</value>
+  </data>
+  <data name="llm_glossary" xml:space="preserve">
+    <value>翻译术语表</value>
+  </data>
+  <data name="llm_glossary_count" xml:space="preserve">
+    <value>术语数量：{0}</value>
+  </data>
+  <data name="llm_glossary_hint" xml:space="preserve">
+    <value>每行填写一条：中文 = 英文</value>
+  </data>
+  <data name="llm_key_keep" xml:space="preserve">
+    <value>留空保留原密钥</value>
+  </data>
+  <data name="llm_key_retype" xml:space="preserve">
+    <value>Muster 不会保留已输入的 API 密钥。保存前请重新输入。</value>
+  </data>
+  <data name="llm_loading" xml:space="preserve">
+    <value>正在读取设置…</value>
+  </data>
+  <data name="llm_not_read" xml:space="preserve">
+    <value>尚未读取设置。</value>
+  </data>
+  <data name="llm_reload" xml:space="preserve">
+    <value>重新载入</value>
+  </data>
+  <data name="llm_saved" xml:space="preserve">
+    <value>已保存</value>
+  </data>
+  <data name="llm_service_asr" xml:space="preserve">
+    <value>语音识别（ASR）</value>
+  </data>
+  <data name="llm_service_ax" xml:space="preserve">
+    <value>AX agent（辅助功能）</value>
+  </data>
+  <data name="llm_service_gateway" xml:space="preserve">
+    <value>{0}：网关</value>
+  </data>
+  <data name="llm_service_model" xml:space="preserve">
+    <value>{0}：模型</value>
+  </data>
+  <data name="llm_service_translation" xml:space="preserve">
+    <value>翻译 Agent</value>
+  </data>
+  <data name="llm_service_tts" xml:space="preserve">
+    <value>语音合成（TTS）</value>
+  </data>
+  <data name="llm_services" xml:space="preserve">
+    <value>服务与模型</value>
+  </data>
+  <data name="llm_services_note" xml:space="preserve">
+    <value>为每项服务选择网关和模型。移除网关前，请先将使用它的服务切回默认设置。翻译网关会收到中文草稿、Codex 和 Claude 的近期回复、近期翻译记录和术语表。中文草稿译为英文，回复译为中文。ASR 会发送录音，TTS 会发送选定文本。</value>
+  </data>
+  <data name="llm_voice_id" xml:space="preserve">
+    <value>音色 ID</value>
+  </data>
   <data name="locked_use" xml:space="preserve">
     <value>锁屏操作</value>
   </data>
@@ -1352,6 +1445,9 @@
   <data name="settings_desktop_version" xml:space="preserve">
     <value>桌面版本</value>
   </data>
+  <data name="settings_group_appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
   <data name="settings_group_device" xml:space="preserve">
     <value>这台设备</value>
   </data>
@@ -1848,6 +1944,42 @@
   </data>
   <data name="welcome_your_chats" xml:space="preserve">
     <value>你的对话</value>
+  </data>
+  <data name="work_display_changes_checks" xml:space="preserve">
+    <value>变更与验证</value>
+  </data>
+  <data name="work_display_collapse" xml:space="preserve">
+    <value>折叠命令</value>
+  </data>
+  <data name="work_display_final" xml:space="preserve">
+    <value>只保留最终输出</value>
+  </data>
+  <data name="work_display_issue_history" xml:space="preserve">
+    <value>异常回顾</value>
+  </data>
+  <data name="work_display_issues" xml:space="preserve">
+    <value>只看异常</value>
+  </data>
+  <data name="work_display_latest_step" xml:space="preserve">
+    <value>只看最新一步</value>
+  </data>
+  <data name="work_display_note" xml:space="preserve">
+    <value>“进行中”用于正在运行的回合，“已完成”用于结束后的回合。两者只改变这台电脑上会话的显示方式，不会删除会话中的任何内容。</value>
+  </data>
+  <data name="work_display_one_line" xml:space="preserve">
+    <value>一行摘要</value>
+  </data>
+  <data name="work_display_show_all" xml:space="preserve">
+    <value>全部展示</value>
+  </data>
+  <data name="work_display_step_list" xml:space="preserve">
+    <value>步骤清单</value>
+  </data>
+  <data name="work_display_worked" xml:space="preserve">
+    <value>已完成（Worked）</value>
+  </data>
+  <data name="work_display_working" xml:space="preserve">
+    <value>进行中（Working）</value>
   </data>
   <data name="worktree_changed_files" xml:space="preserve">
     <value>{0} 个已更改的文件</value>

@@ -60,6 +60,8 @@ internal static class Program
         DevicePickerTests.Run();
         NewSessionDialogTests.Run(captures);
         VoiceInputDialogTests.Run();
+        WorkDisplaySettingsTests.Run();
+        LlmApiDialogTests.Run(captures);
         GlossaryDialogTests.Run();
         const string host = "fixture-m";
         var row = new AgentCatalogRow {
