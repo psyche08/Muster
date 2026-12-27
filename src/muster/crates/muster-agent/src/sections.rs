@@ -527,7 +527,9 @@ fn stamp(root: &Path) -> Option<Stamp> {
         if !e.file_type().ok()?.is_file() {
             return None;
         }
-        let m = e.metadata().ok()?;
+        // Not the directory entry's: on Windows that keeps the size a file
+        // had when it was last closed, and Chromium keeps its log open.
+        let m = std::fs::symlink_metadata(e.path()).ok()?;
         total += m.len();
         if total > 64 << 20 || out.len() >= 512 {
             return None;
