@@ -399,7 +399,7 @@ pub(crate) async fn call_cancellable(
         ))
     })? {
         Action::Grant(g) => {
-            let directory = std::fs::canonicalize(&g.directory)
+            let directory = muster_agent::local_path::canonicalize(&g.directory)
                 .ok()
                 .filter(|p| p.is_dir())
                 .and_then(|p| p.to_str().map(str::to_owned))
@@ -939,6 +939,14 @@ async fn reconcile(daemon: &Arc<Daemon>, o: v1::AgentSchedulerOperate) -> Result
     status(daemon, &o.task_id, Some(&o.op_id))
 }
 
+/// The folder of a test reservation. It need not exist.
+#[cfg(test)]
+pub(crate) const TEST_DIRECTORY: &str = if cfg!(windows) {
+    r"C:\work"
+} else {
+    "/private/tmp"
+};
+
 /// Grants `task_id` (if needed) and reserves one creation in it, as `operate`
 /// would before a scheduled lease. The job is a probe held while `hold` is set.
 #[cfg(test)]
@@ -952,7 +960,7 @@ pub(crate) fn test_reservation(
         task_id: task_id.into(),
         contract_sha256: "ab".repeat(32),
         provider: "claude".into(),
-        directory: "/private/tmp".into(),
+        directory: TEST_DIRECTORY.into(),
         model: "Model A".into(),
         effort: "High".into(),
     };
@@ -962,7 +970,7 @@ pub(crate) fn test_reservation(
         role: "producer".into(),
         kind: "create".into(),
         provider: "claude".into(),
-        directory: "/private/tmp".into(),
+        directory: TEST_DIRECTORY.into(),
         text: "first package".into(),
         ..Default::default()
     };
@@ -1084,7 +1092,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let work = dir.path().join("work");
         std::fs::create_dir(&work).unwrap();
-        let work = std::fs::canonicalize(work)
+        let work = muster_agent::local_path::canonicalize(work)
             .unwrap()
             .to_str()
             .unwrap()

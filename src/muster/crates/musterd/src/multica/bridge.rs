@@ -730,7 +730,9 @@ fn spawn_bridge(
                     let token=token.clone();let socket=socket.clone();let root=root.clone();let allowed=allowed.clone();
                     let http=http.clone(); let server_url=server_url.clone(); let config=config.clone(); let roots=roots.clone();
                     clients.spawn(async move {
-                        let _permit=permit;let (read,mut write)=stream.into_split();let mut reader=BufReader::new(read);
+                        let _permit=permit;
+                        #[cfg_attr(not(unix), allow(unused_mut))]
+                        let (read,mut write)=stream.into_split();let mut reader=BufReader::new(read);
                         let Ok(Some(launch))=tokio::time::timeout(Duration::from_secs(5),handshake(&mut reader,&token,&allowed)).await else{return};
                         let Ok(key)=session_key(&launch.provider,&launch.cwd,launch.env.get("MULTICA_TASK_ID").map(String::as_str)) else {
                             log::warn!("Multica runtime connection has no task identity; not launching");

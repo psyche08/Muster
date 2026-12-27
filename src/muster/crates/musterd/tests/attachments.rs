@@ -108,7 +108,9 @@ async fn attachment_rpc_preserves_bytes_and_duplicate_does_not_upload_or_send_ag
     assert_eq!(directories.len(), 1);
     let path = directories[0].join("0-sample.bin");
     assert_eq!(std::fs::read(&path).unwrap(), request.attachments[0].data);
-    assert!(capture.0.lock().unwrap()[0].contains(path.to_str().unwrap()));
+    // The prompt names the file as a JSON string.
+    let named = serde_json::json!(path).to_string();
+    assert!(capture.0.lock().unwrap()[0].contains(&named));
     request.attachments[0].data[0] ^= 1;
     let Resp::OpResult(result) = client.call(Req::AgentSend(request.clone())).await.unwrap() else {
         panic!()
@@ -280,6 +282,35 @@ async fn coding_options_rpc_uses_the_attached_session_controller() {
     agent.attach_native(capture.clone());
     let client =
         muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
+    if cfg!(windows) {
+        // A Windows host offers no such choices for a desktop session (ADR
+        // 0005), whatever controls it.
+        let session = "01a0e659-2de9-7f63-b80b-3b53fc7754e0";
+        for request in [
+            Req::AgentChatOptions(v1::AgentChatOptionsRequest {
+                session: session.into(),
+                ..Default::default()
+            }),
+            Req::AgentChatSetOptions(v1::AgentChatSetOptionsRequest {
+                session: session.into(),
+                effort: "High".into(),
+                ..Default::default()
+            }),
+        ] {
+            let refused = client.call(request).await;
+            assert!(
+                matches!(
+                    &refused,
+                    Err(muster_rpc::Error::Remote { code: v1::error::Code::Unavailable, message, .. })
+                        if message.contains("model or effort choices")
+                ),
+                "{refused:?}"
+            );
+        }
+        assert!(agent.retains_native_controller(session));
+        daemon.shutdown().await;
+        return;
+    }
     let Resp::AgentChatOptions(options) = client
         .call(Req::AgentChatOptions(v1::AgentChatOptionsRequest {
             session: "01a0e659-2de9-7f63-b80b-3b53fc7754e0".into(),
