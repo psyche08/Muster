@@ -628,6 +628,12 @@
   <data name="desktop_update_status_waiting" xml:space="preserve">
     <value>正在等待保护事务结束，后台服务保持运行…</value>
   </data>
+  <data name="desktop_update_test" xml:space="preserve">
+    <value>在这台电脑上也安装测试版本</value>
+  </data>
+  <data name="desktop_update_test_note" xml:space="preserve">
+    <value>测试版本可能不够稳定，并用单独的测试密钥签名。打开时需要管理员批准一次。关闭后，这台电脑保留当前版本，直到有更新的正式版本。</value>
+  </data>
   <data name="desktop_update_unavailable" xml:space="preserve">
     <value>此窗口不支持更新。</value>
   </data>

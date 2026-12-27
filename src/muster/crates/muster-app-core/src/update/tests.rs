@@ -3951,6 +3951,109 @@ async fn automatic_updates_follow_the_shell_choice_and_ignore_stale_ticks() {
     assert!(state.desktop_update.can_check);
 }
 
+/// Only on an MSI-managed Windows installation does the choice exist; a change
+/// runs alone, and a declined approval loses nothing (ADR 0021).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[tokio::test]
+async fn test_versions_change_only_where_offered_and_one_step_at_a_time() {
+    use app::desktop_update_action::Action;
+    let (_dir, ctx, mut state) = phone().await;
+    state.desktop_update.supported = true;
+    let act = |state: &mut State, action: Action| {
+        let action = app::DesktopUpdateAction {
+            action: action as i32,
+        };
+        network::desktop_update_intent(state, &ctx, action);
+    };
+    let idle = |state: &State| state.desktop_update.can_check;
+    // Not offered here: neither action does anything.
+    assert_eq!(state.desktop_update.test_updates, None);
+    act(&mut state, Action::TestOn);
+    act(&mut state, Action::TestOff);
+    assert!(idle(&state));
+
+    state.desktop_update.test_updates = Some(false);
+    act(&mut state, Action::TestOff);
+    assert!(idle(&state));
+    state.desktop_update.status = "ready".into();
+    act(&mut state, Action::TestOn);
+    // Windows is asking. Shown as off, and no update step starts meanwhile.
+    assert_eq!(state.desktop_update.test_updates, Some(false));
+    assert!(!idle(&state));
+    act(&mut state, Action::Check);
+    assert_eq!(state.desktop_update.status, "ready");
+    // Declined: everything is as before.
+    network::msg_test_updates(&mut state, &ctx, Ok(false));
+    assert_eq!(state.desktop_update.test_updates, Some(false));
+    assert!(idle(&state) && !state.desktop_update.can_install);
+    assert_eq!(state.desktop_update.status, "ready");
+    assert!(state.desktop_update.error.is_empty());
+    // An earlier problem keeps its reason through a declined approval.
+    state.desktop_update.error = "earlier".into();
+    act(&mut state, Action::TestOn);
+    network::msg_test_updates(&mut state, &ctx, Ok(false));
+    assert_eq!(state.desktop_update.error, "earlier");
+    // Failed: the reason is shown and logged.
+    act(&mut state, Action::TestOn);
+    let logged = network_warnings(|| {
+        network::msg_test_updates(&mut state, &ctx, Err("denied".into()));
+    });
+    assert_eq!(logged, ["test updates could not be changed: denied"]);
+    assert!(state.desktop_update.error.contains("denied"));
+    assert!(idle(&state));
+    // Changed: check at once with the new choice.
+    state.desktop_update.version = "1.2.3".into();
+    act(&mut state, Action::TestOn);
+    network::msg_test_updates(&mut state, &ctx, Ok(true));
+    assert!(state.desktop_update.version.is_empty());
+    assert_eq!(state.desktop_update.test_updates, Some(true));
+    assert_eq!(state.desktop_update.status, "checking");
+    assert!(state.desktop_update.error.is_empty());
+    // Not while that check runs.
+    act(&mut state, Action::TestOff);
+    assert_eq!(state.desktop_update.status, "checking");
+}
+
+/// An administrator, or another window, can take the permission away while a
+/// test version waits to be installed (ADR 0021).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[tokio::test]
+async fn a_permission_changed_elsewhere_drops_what_was_found_under_it() {
+    let (_dir, _ctx, mut state) = phone().await;
+    let ready = |state: &mut State| {
+        state.desktop_update.test_updates = Some(true);
+        state.desktop_update.status = "ready".into();
+        state.desktop_update.version = "1.2.3".into();
+        state.desktop_update.can_check = true;
+        state.desktop_update.can_install = true;
+    };
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(3000);
+    // The same, or unreadable: nothing changes.
+    for now in [Some(true), None] {
+        ready(&mut state);
+        network::observe_test_updates(&mut state, now);
+        assert!(state.desktop_update.can_install);
+        assert_eq!(state.desktop_update.test_updates, Some(true));
+    }
+    // While a step runs, it is left for the next look.
+    state.desktop_update.can_check = false;
+    network::observe_test_updates(&mut state, Some(false));
+    assert_eq!(state.desktop_update.test_updates, Some(true));
+    ready(&mut state);
+    state.auto_update.next_check = Some(later);
+    network::observe_test_updates(&mut state, Some(false));
+    assert_eq!(state.desktop_update.test_updates, Some(false));
+    assert!(!state.desktop_update.can_install && state.desktop_update.can_check);
+    assert_eq!(state.desktop_update.status, "idle");
+    assert!(state.desktop_update.version.is_empty());
+    // The schedule checks again at the next tick.
+    assert!(state.auto_update.next_check.unwrap() < later);
+    // Where the choice does not exist, a value in the registry means nothing.
+    state.desktop_update.test_updates = None;
+    network::observe_test_updates(&mut state, Some(true));
+    assert_eq!(state.desktop_update.test_updates, None);
+}
+
 /// The warnings `network` logs on this thread while `f` runs. The test
 /// binary has no other logger, so this one is installed once for all tests
 /// and keeps only what the calling thread asked for.

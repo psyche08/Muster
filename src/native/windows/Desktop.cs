@@ -21,7 +21,10 @@ internal sealed class Desktop : Form
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     // Bound to DesktopUpdateView.automatic; the choice is stored here and sent to Rust (ADR 0021).
     readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = L.T("desktop_update_automatic"), AutoCheck = false,
-        Dock = DockStyle.Top, AutoSize = true, Visible = false };
+        Dock = DockStyle.Top, AutoSize = true, Margin = Padding.Empty };
+    readonly NotedSwitch testUpdates = new("TestUpdates", L.T("desktop_update_test"), L.T("desktop_update_test_note"));
+    // Rows keep their order; docked siblings change places when first shown.
+    readonly ChoicesPanel updateChoices;
     readonly FlowLayoutPanel utilities = Bar();
     readonly Button back, agentsTab, terminalsTab, remoteTab, multicaTab;
     readonly FlowLayoutPanel switcher = new() { Name = "WorkspaceSwitcher", AutoSize = true,
@@ -257,7 +260,7 @@ internal sealed class Desktop : Form
         column.Controls.Add(status);
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
-        detail.Controls.Add(automaticUpdates);
+        detail.Controls.Add(updateChoices = new(automaticUpdates, testUpdates));
         detail.Controls.Add(workDisplay);
         detail.Controls.Add(header);
         Controls.Add(workspace);
@@ -291,6 +294,8 @@ internal sealed class Desktop : Form
         workDisplay.Intent += Send;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
+        testUpdates.Toggled += on => core.Send(DesktopUpdates.Action(on
+            ? DesktopUpdateAction.Types.Action.TestOn : DesktopUpdateAction.Types.Action.TestOff));
         terminal.Intent += core.Send;
         history.Toggle += toggle => transcript.Toggle(toggle, core.Send, () => { if (current != null) Render(current); }, clicked: true);
         terminalDirectory.Intent += Send;
@@ -925,8 +930,9 @@ internal sealed class Desktop : Form
         requireLockedUseAuth.Visible = page == Page.Settings && group == SettingsGroup.Device;
         requireLockedUseAuth.Checked = v.RequireLockedUseAuth;
         var update = v.DesktopUpdate;
-        automaticUpdates.Visible = page == Page.Settings && group == SettingsGroup.Updates && update is { Supported: true };
+        updateChoices.Visible = page == Page.Settings && group == SettingsGroup.Updates && update is { Supported: true };
         automaticUpdates.Checked = update?.Automatic == true;
+        testUpdates.Display(update is { HasTestUpdates: true } ? update.TestUpdates : null, ready: update?.CanCheck == true);
         workDisplay.Visible = page == Page.Settings && group == SettingsGroup.Appearance && v.WorkDisplay != null;
         if (v.WorkDisplay != null) workDisplay.Display(v.WorkDisplay);
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;

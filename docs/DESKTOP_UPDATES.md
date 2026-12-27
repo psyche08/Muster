@@ -49,6 +49,14 @@ but stopped iTerm2 remains a distinct observation.
   `apply`. It keeps the package and signed metadata in the protected
   `UpdateCache` directory beside the installed app. Only the enrolled
   account and administrators can request service operations.
+- **Also install test versions on this PC** in Settings › Updates adds
+  `msi.win-x64.test.json` to the feeds the app and the service accept. It is
+  signed with the test key (`desktop_update/test-public.pem`), never with
+  the release key. Turning it on asks for an administrator's approval once
+  and creates `HKLM\SOFTWARE\Muster\TestUpdates`; turning it off does not.
+  Off is the default. Only an MSI installation whose build has a test key
+  offers it. The newest version of both feeds is installed. See
+  [Test versions for Windows](#test-versions-for-windows).
 - After the desktop exits, its user-session waiter starts `MusterUpdate`.
   A protected worker waits for the service to stop, verifies the staged
   release again, runs `msiexec /i ... /qn /norestart` and records the
@@ -379,6 +387,39 @@ Verify the uploaded SHA-256 before replacing `msi.win-x64.json.sig` and
 then `msi.win-x64.json` there. Retrieve both files from the fixed HTTPS
 source and compare them with the signed copies. A missing feed is a
 publication failure. This option never changes the service trust checks.
+
+### Test versions for Windows
+
+The key is made once, on the PC that builds test versions, by the owner in
+their own PowerShell 7 window. Windows asks for a new PIN. The private key
+stays in that PC's TPM; the script writes the public half to
+`test-public.pem`, which is committed. The script stops if the TPM would
+sign without the PIN, or if it already holds a key of that name that the
+source tree does not name. The channel works on a PC from the first build
+with that file.
+
+```powershell
+src/muster/deploy/desktop/test-feed.ps1 -CreateKey
+```
+
+For each test version, build Release with `build-msi.ps1` and a
+`-MediaDirectory` that has both source ZIPs, as for a managed-client update.
+A build with reused local runtimes (`local-build.txt`) is refused. Then sign;
+Windows asks for the PIN:
+
+```powershell
+src/muster/deploy/desktop/test-feed.ps1 -Directory $dir -Version $version
+```
+
+Publish the MSI and its sources, then `msi.win-x64.test.json.sig`, then
+`msi.win-x64.test.json` under `desktop/`. The release feed stays as it is.
+Never replace an MSI that is already there.
+
+Signing adds the version to `src/muster/deploy/desktop/test-versions.txt`.
+Commit that line to a branch that reaches `main`. A PC on a test version
+takes only a higher one, so `msi-feed.py` refuses a later test version or
+release that is not above it, and `desktop-version.py --stamp-next` asks for
+a new baseline in `build_number`.
 
 The product label uses year.month.day. It stays at 26.12.26 until the
 next explicit release milestone

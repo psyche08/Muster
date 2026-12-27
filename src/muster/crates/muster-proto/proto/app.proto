@@ -170,7 +170,9 @@ message SessionLoadMarker { string trace_id = 1; bool history_ready = 2; }
 message DesktopUpdateAction {
   // AUTO_ON/AUTO_OFF carry the shell's stored preference for unattended
   // updates; Shared Rust owns when to check, download and install.
-  enum Action { CHECK = 0; DOWNLOAD = 1; INSTALL = 2; AUTO_ON = 3; AUTO_OFF = 4; }
+  // TEST_ON/TEST_OFF change test_updates; Windows asks for an administrator's
+  // approval when it must.
+  enum Action { CHECK = 0; DOWNLOAD = 1; INSTALL = 2; AUTO_ON = 3; AUTO_OFF = 4; TEST_ON = 5; TEST_OFF = 6; }
   Action action = 1;
 }
 message DesktopUpdateView {
@@ -182,6 +184,9 @@ message DesktopUpdateView {
   bool can_download = 6;
   bool can_install = 7;
   bool automatic = 8;
+  // Whether this PC also takes test versions (ADR 0021). Absent where the
+  // choice does not exist: anywhere but a Windows Installer installation.
+  optional bool test_updates = 9;
 }
 // A phone's reminder that a newer build is published (ADR 0021).
 // Shared Rust checks at launch and decides when it shows: at most once per

@@ -19992,6 +19992,18 @@ export namespace muster {
 
             /** LlmRequest provider */
             provider?: (string|null);
+
+            /** LlmRequest translationSession */
+            translationSession?: (string|null);
+
+            /** LlmRequest sourceDigest */
+            sourceDigest?: (Uint8Array|null);
+
+            /** LlmRequest refreshTranslation */
+            refreshTranslation?: (boolean|null);
+
+            /** LlmRequest translationScope */
+            translationScope?: (string|null);
         }
 
         /** Represents a LlmRequest. */
@@ -20026,6 +20038,18 @@ export namespace muster {
 
             /** LlmRequest provider. */
             public provider: string;
+
+            /** LlmRequest translationSession. */
+            public translationSession: string;
+
+            /** LlmRequest sourceDigest. */
+            public sourceDigest: Uint8Array;
+
+            /** LlmRequest refreshTranslation. */
+            public refreshTranslation: boolean;
+
+            /** LlmRequest translationScope. */
+            public translationScope: string;
 
             /**
              * Creates a new LlmRequest instance using the specified properties.
@@ -21127,7 +21151,9 @@ export namespace muster {
                 DOWNLOAD = 1,
                 INSTALL = 2,
                 AUTO_ON = 3,
-                AUTO_OFF = 4
+                AUTO_OFF = 4,
+                TEST_ON = 5,
+                TEST_OFF = 6
             }
         }
 
@@ -21157,6 +21183,9 @@ export namespace muster {
 
             /** DesktopUpdateView automatic */
             automatic?: (boolean|null);
+
+            /** DesktopUpdateView testUpdates */
+            testUpdates?: (boolean|null);
         }
 
         /** Represents a DesktopUpdateView. */
@@ -21191,6 +21220,9 @@ export namespace muster {
 
             /** DesktopUpdateView automatic. */
             public automatic: boolean;
+
+            /** DesktopUpdateView testUpdates. */
+            public testUpdates?: (boolean|null);
 
             /**
              * Creates a new DesktopUpdateView instance using the specified properties.
@@ -33162,6 +33194,9 @@ export namespace muster {
 
             /** PendingAgentSend dismissedToken */
             dismissedToken?: (string|null);
+
+            /** PendingAgentSend turnAnchor */
+            turnAnchor?: (string|null);
         }
 
         /** Represents a PendingAgentSend. */
@@ -33184,6 +33219,9 @@ export namespace muster {
 
             /** PendingAgentSend dismissedToken. */
             public dismissedToken: string;
+
+            /** PendingAgentSend turnAnchor. */
+            public turnAnchor?: (string|null);
 
             /**
              * Creates a new PendingAgentSend instance using the specified properties.

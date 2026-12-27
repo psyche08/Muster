@@ -82,7 +82,7 @@ Three edges cross the simple layer order on purpose:
   capabilities and write results, and verify writes with the service's
   tolerances. The service never depends back on the adapter.
 
-Windows desktop RPC, browser and Web local endpoints use muster-local for owner-checked named pipes. Unix uses its existing local sockets. The muster-windows-tpm crate implements device signing for the Windows daemon and standalone vnet. The muster-linux-tpm crate implements the Linux daemon's: TPM 2.0 commands over `/dev/tpmrm0`, with no software fallback (ADR 0003).
+Windows desktop RPC, browser and Web local endpoints use muster-local for owner-checked named pipes. Its `admin_switch` holds the choices for a PC that only an administrator can turn on (ADR 0021). Unix uses its existing local sockets. The muster-windows-tpm crate implements device signing for the Windows daemon and standalone vnet. The muster-linux-tpm crate implements the Linux daemon's: TPM 2.0 commands over `/dev/tpmrm0`, with no software fallback (ADR 0003).
 
 Adding a dependency means editing the map in the script and this table in
 the same change, so the direction stays a decision rather than an accident.

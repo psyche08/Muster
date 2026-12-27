@@ -23,6 +23,9 @@ const BASE: &str = "https://linsheng.dev:8443/muster/desktop/";
 const PACKAGE_ID: &str = "Muster";
 const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
 const PUBLIC_KEY: &str = include_str!("release-public.pem");
+/// Signs test versions for Windows PCs whose administrator allows them (ADR
+/// 0021). An empty file means that this build has no test channel.
+const TEST_PUBLIC_KEY: &str = include_str!("test-public.pem");
 
 pub fn startup() {
     // Installation hooks run before creating windows/runtime on Windows.
@@ -132,6 +135,13 @@ impl Candidate {
     }
 }
 impl Prepared {
+    /// What was downloaded, which can be older than what the check found.
+    pub fn version(&self) -> String {
+        match self {
+            Self::Velopack { update, .. } => update.TargetFullRelease.Version.clone(),
+            Self::Msi(prepared) => prepared.version(),
+        }
+    }
     /// Starts the relauncher (Velopack's, or the Windows Installer waiter).
     /// The shell then shuts down cleanly.
     pub fn apply(&self, _foreground: bool) -> Result<(), String> {
@@ -177,6 +187,30 @@ pub fn check(attended: bool) -> Result<Option<Candidate>, String> {
         UpdateCheck::NoUpdateAvailable => Ok(None),
         UpdateCheck::RemoteIsEmpty => Err(t!(desktop_update::NO_RELEASE)),
     }
+}
+/// Whether this PC takes test versions; absent where Settings does not offer
+/// the choice, which is everywhere but on a Windows Installer installation.
+pub fn test_updates() -> Option<bool> {
+    #[cfg(windows)]
+    return msi::test_updates::state();
+    #[cfg(not(windows))]
+    None
+}
+/// The same choice read again on a PC that offers it; absent when it cannot be
+/// read.
+pub fn test_updates_allowed() -> Option<bool> {
+    #[cfg(windows)]
+    return msi::test_updates::allowed();
+    #[cfg(not(windows))]
+    None
+}
+/// Changes that choice and returns the state afterwards. Blocks while Windows
+/// asks for an administrator's approval; declining it changes nothing.
+pub fn set_test_updates(on: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    return msi::test_updates::request(on).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    Err(format!("no test versions here: {on}"))
 }
 fn verify_cached(asset: &VelopackAsset) -> Result<velopack::locator::VelopackLocator, String> {
     let locator =

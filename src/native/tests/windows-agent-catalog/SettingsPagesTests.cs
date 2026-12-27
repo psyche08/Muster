@@ -44,6 +44,73 @@ internal static class SettingsPagesTests
         Check(!appearance.Visible, "no choice without a projection");
         vm.WorkDisplay = new();
 
+        // Test versions: offered only where Rust has the choice, never changed
+        // by the window itself (ADR 0021).
+        Choose("Updates");
+        var test = (CheckBox)form.Controls.Find("TestUpdates", true).Single();
+        var automatic = form.Controls.Find("AutomaticUpdates", true).Single();
+        int Top(Control control) => control.PointToScreen(Point.Empty).Y;
+        vm.DesktopUpdate = new() { Supported = true, Status = "idle", CanCheck = true, Automatic = true };
+        Show(vm);
+        Check(automatic.Visible && !test.Visible, "no choice of test versions without one in Rust");
+        vm.DesktopUpdate.TestUpdates = false;
+        Show(vm);
+        var note = test.Parent!.Controls.Find("TestUpdatesNote", true).Single();
+        Check(test.Visible && test.Enabled && !test.Checked && note.Visible, "test versions are offered, off, with their explanation");
+        Check(Top(automatic) < Top(test) && Top(test) < Top(note) && Top(note) + note.Height <= Top(reader),
+              "automatic updates come first, and the explanation is shown whole");
+        capture("settings-updates.png");
+        // The page follows the window in one step, as when it is maximized, and
+        // the text and buttons keep their room however long the note becomes.
+        var (bounds, font) = (form.Size, note.Font);
+        using var large = new Font(font.FontFamily, font.Size * 2);
+        Fits("at first", cut: false);
+        void Fits(string when, bool cut)
+        {
+            Application.DoEvents();
+            var setting = test.Parent!;
+            var rows = setting.Parent!;
+            var choices = (ScrollableControl)rows.Parent!;
+            Check(choices.VerticalScroll.Visible == cut && !choices.HorizontalScroll.Visible && rows.Width == choices.ClientSize.Width &&
+                  (cut ? rows.Height > choices.ClientSize.Height : rows.Height == choices.Height), $"the choices scroll only when they are cut {when}");
+            Check(setting.Height == note.Bottom, $"no gap under the explanation {when}: {setting.Height}, {note.Bottom}");
+            var update = Actions(L.T("desktop_update_check")).Single();
+            var page = pages.FindForm()!.RectangleToScreen(pages.FindForm()!.ClientRectangle);
+            Check(reader.Height > 0 && update.Height > 0 && page.Contains(update.RectangleToScreen(update.ClientRectangle)),
+                  $"the status and the buttons stay on the page {when}");
+        }
+        form.Size = form.MinimumSize;
+        note.Font = large;
+        Fits("in the smallest window", cut: true);
+        capture("settings-updates-small.png");
+        form.Size = new(2200, 1200);
+        Fits("in a large window", cut: false);
+        note.Font = font;
+        Fits("with less text", cut: false);
+        form.Size = bounds;
+        Fits("as before", cut: false);
+        vm.DesktopUpdate.TestUpdates = true;
+        vm.DesktopUpdate.CanCheck = false;
+        Show(vm);
+        Check(test.Checked && !test.Enabled, "on, and still while an update step runs");
+        Choose("Appearance");
+        Check(!test.Visible, "only on the Updates page");
+        vm.DesktopUpdate = null;
+        // The box asks and waits: Windows may still refuse the approval.
+        using var asking = new NotedSwitch("Asking", "Text", "Explanation");
+        bool? asked = null;
+        asking.Toggled += on => asked = on;
+        asking.Display(false, ready: true);
+        var box = (CheckBox)asking.Controls.Find("Asking", true).Single();
+        typeof(CheckBox).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(box, [EventArgs.Empty]);
+        Check(asked == true && !box.Checked, "a click asks for the change and shows the old state");
+        asked = null;
+        asking.Display(true, ready: false);
+        typeof(CheckBox).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(box, [EventArgs.Empty]);
+        Check(asked == null && box.Checked, "nothing is asked while a change could not start");
+
         // An entry that comes and goes must not change what the others mean.
         Choose("Updates");
         vm.Gateway = LlmApiDialogTests.Configured();

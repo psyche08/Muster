@@ -38,6 +38,11 @@ foreach ($action in 'SetNetworkAcl','SetUpdateAcl','SetCacheAcl') {
     Assert-MsiValue CustomAction Type Action $action 3106
     Assert-MsiValue CustomAction Source Action $action System64Folder
 }
+# Removing Muster turns test versions off; an upgrade keeps the choice (ADR
+# 0021). 3682: at the commit, as SYSTEM, a failure is ignored.
+Assert-MsiValue CustomAction Type Action ForgetTestUpdates 3682
+Assert-MsiValue CustomAction Target Action ForgetTestUpdates '"[System64Folder]reg.exe" delete "HKLM\SOFTWARE\Muster\TestUpdates" /f /reg:64'
+Assert-MsiValue InstallExecuteSequence Condition Action ForgetTestUpdates 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
 $previous = 0
 foreach ($action in 'FindRelatedProducts','AppSearch','LaunchConditions','InstallInitialize','RemoveExistingProducts','StopServices','InstallServices','SetStreamSid','SetNetworkAcl','SetUpdateAcl','SetCacheAcl','StartServices','InstallFinalize') {
     $sequence = [int](Read-MsiValue InstallExecuteSequence Sequence Action $action)

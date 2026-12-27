@@ -51425,6 +51425,10 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.ITranslationPair>|null} [context] LlmRequest context
              * @property {muster.v1.ITranscribeRequest|null} [recording] LlmRequest recording
              * @property {string|null} [provider] LlmRequest provider
+             * @property {string|null} [translationSession] LlmRequest translationSession
+             * @property {Uint8Array|null} [sourceDigest] LlmRequest sourceDigest
+             * @property {boolean|null} [refreshTranslation] LlmRequest refreshTranslation
+             * @property {string|null} [translationScope] LlmRequest translationScope
              */
 
             /**
@@ -51509,6 +51513,38 @@ export const muster = $root.muster = (() => {
             LlmRequest.prototype.provider = "";
 
             /**
+             * LlmRequest translationSession.
+             * @member {string} translationSession
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.translationSession = "";
+
+            /**
+             * LlmRequest sourceDigest.
+             * @member {Uint8Array} sourceDigest
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.sourceDigest = $util.newBuffer([]);
+
+            /**
+             * LlmRequest refreshTranslation.
+             * @member {boolean} refreshTranslation
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.refreshTranslation = false;
+
+            /**
+             * LlmRequest translationScope.
+             * @member {string} translationScope
+             * @memberof muster.v1.LlmRequest
+             * @instance
+             */
+            LlmRequest.prototype.translationScope = "";
+
+            /**
              * Creates a new LlmRequest instance using the specified properties.
              * @function create
              * @memberof muster.v1.LlmRequest
@@ -51554,6 +51590,14 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.TranscribeRequest.encode(message.recording, writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
                 if (message.provider != null && Object.hasOwnProperty.call(message, "provider"))
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message.provider);
+                if (message.translationSession != null && Object.hasOwnProperty.call(message, "translationSession"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.translationSession);
+                if (message.sourceDigest != null && Object.hasOwnProperty.call(message, "sourceDigest"))
+                    writer.uint32(/* id 10, wireType 2 =*/82).bytes(message.sourceDigest);
+                if (message.refreshTranslation != null && Object.hasOwnProperty.call(message, "refreshTranslation"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).bool(message.refreshTranslation);
+                if (message.translationScope != null && Object.hasOwnProperty.call(message, "translationScope"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.translationScope);
                 return writer;
             };
 
@@ -51650,6 +51694,22 @@ export const muster = $root.muster = (() => {
                         }
                     case 8: {
                             message.provider = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.translationSession = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.sourceDigest = reader.bytes();
+                            break;
+                        }
+                    case 11: {
+                            message.refreshTranslation = reader.bool();
+                            break;
+                        }
+                    case 12: {
+                            message.translationScope = reader.string();
                             break;
                         }
                     default:
@@ -54361,6 +54421,8 @@ export const muster = $root.muster = (() => {
              * @property {number} INSTALL=2 INSTALL value
              * @property {number} AUTO_ON=3 AUTO_ON value
              * @property {number} AUTO_OFF=4 AUTO_OFF value
+             * @property {number} TEST_ON=5 TEST_ON value
+             * @property {number} TEST_OFF=6 TEST_OFF value
              */
             DesktopUpdateAction.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -54369,6 +54431,8 @@ export const muster = $root.muster = (() => {
                 values[valuesById[2] = "INSTALL"] = 2;
                 values[valuesById[3] = "AUTO_ON"] = 3;
                 values[valuesById[4] = "AUTO_OFF"] = 4;
+                values[valuesById[5] = "TEST_ON"] = 5;
+                values[valuesById[6] = "TEST_OFF"] = 6;
                 return values;
             })();
 
@@ -54389,6 +54453,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [canDownload] DesktopUpdateView canDownload
              * @property {boolean|null} [canInstall] DesktopUpdateView canInstall
              * @property {boolean|null} [automatic] DesktopUpdateView automatic
+             * @property {boolean|null} [testUpdates] DesktopUpdateView testUpdates
              */
 
             /**
@@ -54471,6 +54536,23 @@ export const muster = $root.muster = (() => {
             DesktopUpdateView.prototype.automatic = false;
 
             /**
+             * DesktopUpdateView testUpdates.
+             * @member {boolean|null|undefined} testUpdates
+             * @memberof muster.app.DesktopUpdateView
+             * @instance
+             */
+            DesktopUpdateView.prototype.testUpdates = null;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(DesktopUpdateView.prototype, "_testUpdates", {
+                get: $util.oneOfGetter($oneOfFields = ["testUpdates"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
              * Creates a new DesktopUpdateView instance using the specified properties.
              * @function create
              * @memberof muster.app.DesktopUpdateView
@@ -54514,6 +54596,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 7, wireType 0 =*/56).bool(message.canInstall);
                 if (message.automatic != null && Object.hasOwnProperty.call(message, "automatic"))
                     writer.uint32(/* id 8, wireType 0 =*/64).bool(message.automatic);
+                if (message.testUpdates != null && Object.hasOwnProperty.call(message, "testUpdates"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).bool(message.testUpdates);
                 return writer;
             };
 
@@ -54581,6 +54665,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 8: {
                             message.automatic = reader.bool();
+                            break;
+                        }
+                    case 9: {
+                            message.testUpdates = reader.bool();
                             break;
                         }
                     default:
@@ -85316,6 +85404,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IChatDraft|null} [draft] PendingAgentSend draft
              * @property {string|null} [draftId] PendingAgentSend draftId
              * @property {string|null} [dismissedToken] PendingAgentSend dismissedToken
+             * @property {string|null} [turnAnchor] PendingAgentSend turnAnchor
              */
 
             /**
@@ -85366,6 +85455,23 @@ export const muster = $root.muster = (() => {
             PendingAgentSend.prototype.dismissedToken = "";
 
             /**
+             * PendingAgentSend turnAnchor.
+             * @member {string|null|undefined} turnAnchor
+             * @memberof muster.app.PendingAgentSend
+             * @instance
+             */
+            PendingAgentSend.prototype.turnAnchor = null;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(PendingAgentSend.prototype, "_turnAnchor", {
+                get: $util.oneOfGetter($oneOfFields = ["turnAnchor"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
              * Creates a new PendingAgentSend instance using the specified properties.
              * @function create
              * @memberof muster.app.PendingAgentSend
@@ -85401,6 +85507,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.draftId);
                 if (message.dismissedToken != null && Object.hasOwnProperty.call(message, "dismissedToken"))
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.dismissedToken);
+                if (message.turnAnchor != null && Object.hasOwnProperty.call(message, "turnAnchor"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.turnAnchor);
                 return writer;
             };
 
@@ -85452,6 +85560,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 4: {
                             message.dismissedToken = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.turnAnchor = reader.string();
                             break;
                         }
                     default:

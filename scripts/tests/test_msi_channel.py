@@ -14,7 +14,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-RUST = (ROOT / 'src/muster/crates/muster-app-core/src/desktop_update/msi.rs').read_text(encoding='utf-8')
+UPDATER = ROOT / 'src/muster/crates/muster-app-core/src/desktop_update'
+RUST = (UPDATER / 'msi.rs').read_text(encoding='utf-8')
 INSTALL_SCRIPT = ROOT / 'src/native/windows/installer/Install-MsiChannel.ps1'
 
 
@@ -131,6 +132,22 @@ class MsiAuthoringTests(unittest.TestCase):
         self.assertEqual(component.get('Guid'), rust_constant('APP_COMPONENT'))
         self.assertEqual(build.STATE_KEY, rust_constant('STATE_KEY'))
         self.assertEqual(rust_constant('FEED'), feed.FEED)
+        self.assertEqual(rust_constant('TEST_FEED'), feed.TEST_FEED)
+
+    def test_only_removing_muster_turns_test_versions_off(self):
+        switch = (UPDATER / 'msi/test_updates.rs').read_text(encoding='utf-8')
+        self.assertEqual(re.search(r'AdminSwitch::new\(r"([^"]+)"\)', switch)[1], build.TEST_SWITCH)
+        root = self.product()[0]
+        action = self.find(root, 'CustomAction', Id='ForgetTestUpdates')[0]
+        self.assertEqual(action.get('ExeCommand'), '"[System64Folder]reg.exe" delete '
+                         '"HKLM\\SOFTWARE\\Muster\\TestUpdates" /f /reg:64')
+        # Usually there is nothing to delete.
+        self.assertEqual(action.get('Return'), 'ignore')
+        self.assertEqual((action.get('Execute'), action.get('Impersonate')), ('commit', 'no'))
+        step = self.find(root, 'Custom', Action='ForgetTestUpdates')[0]
+        self.assertEqual(step.text, 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE')
+        # No package turns it on.
+        self.assertFalse([v for v in root.iter('RegistryValue') if build.TEST_SWITCH in v.get('Key')])
 
     def test_component_identities_are_stable_across_releases(self):
         first = {c.get('Id'): c.get('Guid') for c in self.find(self.product('1.6.0')[0], 'Component')}
@@ -297,6 +314,60 @@ class MsiFeedTests(unittest.TestCase):
         (self.dir / 'local-build.txt').touch()
         with self.assertRaisesRegex(ValueError, 'local runtime'):
             feed.write(self.dir, '1.6.5', managed_only=True)
+
+    def test_the_test_feed_has_its_own_name_and_never_meets_the_release_key(self):
+        scripts = ROOT / 'src/muster/deploy/desktop'
+        path = self.msi('1.6.5', signed=False)
+        tests = self.dir / 'test-versions.txt'
+        tests.write_text('# none\n', encoding='utf-8')
+        command = [sys.executable, '-X', 'utf8', str(scripts / 'msi-feed.py'), str(self.dir), '--version', '1.6.5',
+                   '--test-versions', str(tests)]
+        self.assertNotEqual(subprocess.run([*command, '--test', '--managed-only'], capture_output=True).returncode, 0)
+        subprocess.run([*command, '--test'], check=True, capture_output=True)
+        self.assertFalse((self.dir / feed.FEED).exists())
+        written = json.loads((self.dir / feed.TEST_FEED).read_bytes())
+        self.assertEqual(written, feed.entry(self.dir, '1.6.5', managed_only=True))
+        # The release key signs no test feed: refused before the key is read.
+        for option in ([], ['--managed-only']):
+            result = subprocess.run([sys.executable, str(scripts / 'sign-feed.py'), str(self.dir / feed.TEST_FEED),
+                                     '--key', str(self.dir / 'absent.pem'), *option], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertRegex(result.stderr, 'expected a platform|only to the MSI feed')
+        # And the test key's script signs nothing else.
+        script = (scripts / 'test-feed.ps1').read_text(encoding='utf-8')
+        self.assertIn(f"$feedName = '{feed.TEST_FEED}'", script)
+        self.assertNotIn(feed.FEED, script)
+        (self.dir / 'local-build.txt').touch()
+        with self.assertRaisesRegex(ValueError, 'local runtime'):
+            feed.write(self.dir, '1.6.5', test=True)
+        self.assertTrue(path.exists())
+
+    def test_every_later_version_is_numbered_above_the_last_test_version(self):
+        for version in ('1.6.4', '1.6.5', '1.6.6'):
+            self.msi(version)
+        digest = feed.entry(self.dir, '1.6.5')['sha256']
+        record = self.dir / 'test-versions.txt'
+        record.write_text(f'# signed\n1.6.3 {"0" * 64}\n1.6.5 {digest}\n', encoding='utf-8')
+        tests = feed.signed_tests(record)
+        self.assertEqual(list(tests), ['1.6.3', '1.6.5'])
+        for version in ('1.6.4', '1.6.5'):
+            with self.assertRaisesRegex(ValueError, 'above test version 1.6.5'):
+                feed.write(self.dir, version, tests=tests)
+        with self.assertRaisesRegex(ValueError, 'above test version'):
+            feed.write(self.dir, '1.6.4', test=True, tests=tests)
+        # The same MSI may be signed again, another one under its name never.
+        feed.write(self.dir, '1.6.5', test=True, tests=tests)
+        with self.assertRaisesRegex(ValueError, 'above test version'):
+            feed.write(self.dir, '1.6.5', test=True, tests={'1.6.5': '0' * 64})
+        for test in (False, True):
+            feed.write(self.dir, '1.6.6', test=test, tests=tests)
+        self.assertEqual(desktop.last_test_build(record.read_text(encoding='utf-8')), 5)
+        self.assertEqual(desktop.last_test_build('# none\n'), 0)
+        # The committed record is readable by both.
+        committed = ROOT / desktop.TEST_VERSIONS
+        self.assertEqual(committed, feed.TEST_VERSIONS)
+        spent = [feed.version(v)[2] for v in feed.signed_tests(committed)]
+        self.assertEqual(desktop.last_test_build(committed.read_text(encoding='utf-8')), max(spent, default=0))
 
     def test_signing_binds_the_feed_name_like_the_velopack_feeds(self):
         self.msi('1.6.5')

@@ -40,6 +40,7 @@ clipboard, file pickers, the TPM presence prompt, and the power request.
 | Keep Awake | Shell (`PowerMenu.cs`) | `HKCU\Software\Muster\Desktop\KeepAwakeFlags` (1 system, 2 display) |
 | Language | Shell (`Language.cs`) | `HKCU\Software\Muster\Desktop\Language` |
 | Automatic updates | Shell (`DesktopUpdates.cs`) | Same key; see [DESKTOP_UPDATES.md](DESKTOP_UPDATES.md) |
+| Test versions | An administrator, through `muster-update.exe` | `HKLM\SOFTWARE\Muster\TestUpdates`; present means allowed ([DESKTOP_UPDATES.md](DESKTOP_UPDATES.md#test-versions-for-windows)) |
 | Window ownership | Shell (`DesktopInstance.cs`) | Named mutex scoped to the user and session; a window property marks the owner |
 | Drafts, catalog, transcripts | Shared Rust | The core's state; the shell keeps only per-conversation view choices (expanded steps, disclosure) |
 

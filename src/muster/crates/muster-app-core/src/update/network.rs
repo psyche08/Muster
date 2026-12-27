@@ -179,7 +179,11 @@ pub(super) fn desktop_update_intent(
     if !state.desktop_update.supported {
         return;
     }
-    match Action::try_from(action.action) {
+    let action = Action::try_from(action.action);
+    if matches!(action, Ok(Action::Download | Action::Install)) {
+        refresh_test_updates(state);
+    }
+    match action {
         Ok(Action::Check) if state.desktop_update.can_check => begin_update_check(state, ctx, true),
         Ok(Action::Download) if state.desktop_update.can_download => {
             let Some(candidate) = state.update_candidate.take() else {
@@ -217,7 +221,86 @@ pub(super) fn desktop_update_intent(
             state.auto_update.generation += 1;
             state.auto_update.next_check = None;
         }
+        Ok(Action::TestOn) => change_test_updates(state, ctx, true),
+        Ok(Action::TestOff) => change_test_updates(state, ctx, false),
         _ => {}
+    }
+}
+
+/// Changes whether this PC takes test versions (ADR 0021). No check, download
+/// or install runs meanwhile: each of them reads the choice.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn change_test_updates(state: &mut State, ctx: &Ctx, on: bool) {
+    let update = &mut state.desktop_update;
+    if !update.can_check || update.test_updates != Some(!on) {
+        return;
+    }
+    update.can_check = false;
+    update.can_download = false;
+    update.can_install = false;
+    spawn(ctx, async move {
+        // Blocks while Windows shows its own approval.
+        let change =
+            tokio::task::spawn_blocking(move || crate::desktop_update::set_test_updates(on));
+        Msg::TestUpdates(change.await.unwrap_or_else(|e| Err(e.to_string())))
+    });
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(super) fn refresh_test_updates(state: &mut State) {
+    if state.desktop_update.test_updates.is_some() {
+        observe_test_updates(state, crate::desktop_update::test_updates_allowed());
+    }
+}
+
+/// The permission can also change outside this window. What was found or
+/// downloaded under the old one no longer counts: the service might refuse it
+/// after Muster has closed for the installation.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(super) fn observe_test_updates(state: &mut State, now: Option<bool>) {
+    let update = &mut state.desktop_update;
+    let (Some(before), Some(now)) = (update.test_updates, now) else {
+        return;
+    };
+    // A step under way reads the permission itself; look again after it.
+    if before == now || !update.can_check {
+        return;
+    }
+    log::info!("test updates were changed outside this window");
+    update.test_updates = Some(now);
+    update.status = "idle".into();
+    update.version.clear();
+    update.error.clear();
+    update.can_download = false;
+    update.can_install = false;
+    state.update_candidate = None;
+    state.update_prepared = None;
+    if let Some(next) = &mut state.auto_update.next_check {
+        *next = std::time::Instant::now();
+    }
+}
+
+/// A new choice changes which version is the newest, so it checks at once. A
+/// person who declines the approval keeps the old one, and what was found or
+/// downloaded with it.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(super) fn msg_test_updates(state: &mut State, ctx: &Ctx, result: Result<bool, String>) {
+    let before = state.desktop_update.test_updates;
+    if let Ok(on) = result {
+        state.desktop_update.test_updates = Some(on);
+        if before != Some(on) {
+            log::info!("test updates turned {}", if on { "on" } else { "off" });
+            begin_update_check(state, ctx, true);
+            return;
+        }
+    }
+    let update = &mut state.desktop_update;
+    update.can_check = true;
+    update.can_download = state.update_candidate.is_some();
+    update.can_install = state.update_prepared.is_some();
+    if let Err(error) = result {
+        log::warn!("test updates could not be changed: {error}");
+        update.error = t!(desktop_update::TEST_UPDATES_NOT_CHANGED, error = error);
     }
 }
 
@@ -226,6 +309,7 @@ pub(super) fn desktop_update_intent(
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn begin_update_check(state: &mut State, ctx: &Ctx, attended: bool) {
     state.desktop_update.error.clear();
+    state.desktop_update.version.clear();
     state.desktop_update.status = "checking".into();
     state.desktop_update.can_check = false;
     state.desktop_update.can_install = false;
@@ -270,6 +354,7 @@ fn advance_auto_update(state: &mut State, ctx: &Ctx) {
     if !state.desktop_update.supported || !state.desktop_update.automatic {
         return;
     }
+    refresh_test_updates(state);
     let now = std::time::Instant::now();
     let seen = auto::Observed {
         can_check: state.desktop_update.can_check,
@@ -949,6 +1034,7 @@ pub(super) fn msg_update_downloaded(
     state.desktop_update.can_check = true;
     match result {
         Ok(prepared) => {
+            state.desktop_update.version = prepared.version();
             state.update_prepared = Some(Arc::new(prepared));
             state.desktop_update.status = "ready".into();
             state.desktop_update.can_install = true;

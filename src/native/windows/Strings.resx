@@ -628,6 +628,12 @@
   <data name="desktop_update_status_waiting" xml:space="preserve">
     <value>Waiting for protection work to finish; the background service keeps running…</value>
   </data>
+  <data name="desktop_update_test" xml:space="preserve">
+    <value>Also install test versions on this PC</value>
+  </data>
+  <data name="desktop_update_test_note" xml:space="preserve">
+    <value>Test versions can be less stable and are signed with a separate test key. Turning this on needs an administrator’s approval once. After you turn it off, this PC keeps its version until a newer release is published.</value>
+  </data>
   <data name="desktop_update_unavailable" xml:space="preserve">
     <value>Updates are not available for this window.</value>
   </data>

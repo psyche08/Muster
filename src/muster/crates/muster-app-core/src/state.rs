@@ -641,6 +641,10 @@ impl State {
                 supported: !embedded && cfg!(any(target_os = "macos", target_os = "windows")),
                 status: "idle".into(),
                 can_check: true,
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                test_updates: (!embedded)
+                    .then(crate::desktop_update::test_updates)
+                    .flatten(),
                 ..Default::default()
             },
             #[cfg(any(target_os = "macos", target_os = "windows"))]
