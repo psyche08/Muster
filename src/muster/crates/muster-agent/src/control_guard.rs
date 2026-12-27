@@ -41,6 +41,7 @@ struct DeliveryState {
     operation: Option<String>,
     confirmation: Option<Confirmation>,
     receipt_budget: Option<std::time::Duration>,
+    console_deadline: Option<std::time::Instant>,
     /// The last Accessibility failure turned into an error, with that
     /// error's message (archived ADR 0414 D5).
     recovery: Option<(crate::ax_engine::failure::Recovery, String)>,
@@ -64,6 +65,10 @@ impl Delivery {
     pub fn confirmation(&self) -> Option<Confirmation> {
         self.0.lock().unwrap().confirmation.clone()
     }
+    /// Scheduling hint only. The live console check still owns admission.
+    pub fn set_console_deadline(&self, deadline: std::time::Instant) {
+        self.0.lock().unwrap().console_deadline = Some(deadline);
+    }
     /// Bound only the immediate evidence wait inside a console lease. This
     /// does not change submission authority, delivery evidence or lease duration.
     pub fn set_receipt_budget(&self, budget: std::time::Duration) {
@@ -84,6 +89,11 @@ impl Delivery {
         state.confirmation = None;
     }
 }
+pub fn console_remaining() -> Option<std::time::Duration> {
+    let deadline = current_delivery()?.0.lock().unwrap().console_deadline?;
+    Some(deadline.saturating_duration_since(std::time::Instant::now()))
+}
+
 pub fn receipt_budget() -> std::time::Duration {
     current_delivery()
         .and_then(|delivery| delivery.0.lock().unwrap().receipt_budget)
@@ -296,7 +306,13 @@ pub async fn prepare_stable<T>(
 ) -> Result<(T, u64), crate::Error> {
     prepare_readonly(
         "write preparation",
-        std::time::Duration::from_secs(1),
+        if crate::ax_recovery::sending() && crate::ax_recovery::expanded() {
+            // A Regions capture can itself take four seconds. Do not
+            // discard every successful expanded read at the normal 1 s.
+            std::time::Duration::from_secs(4)
+        } else {
+            std::time::Duration::from_secs(1)
+        },
         generation,
         || std::future::ready(prepare().map(Some)),
     )

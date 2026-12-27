@@ -210,23 +210,27 @@ impl Guard {
             .map_err(|_| unavailable("Native control refused the action"))
     }
 }
-async fn wait(
-    guard: &Guard,
+/// Refresh only the pinned form. A failed setter may already have
+/// worked, so observe the result without issuing the setter again.
+async fn recover_form(
+    provider: &str,
+    stage: muster_agent::ax_recovery::Stage,
+    form: &impl Fn() -> Result<(), Error>,
     root: &Element,
-    test: impl Fn(&Element) -> bool,
-) -> Result<Element, Error> {
-    let deadline = Instant::now() + Duration::from_secs(8);
-    loop {
-        guard.check()?;
-        if let Some(n) = unique(root, &test)? {
-            return Ok(n);
-        }
-        if Instant::now() >= deadline {
-            return Err(unavailable("Native control did not appear; no submission"));
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+    page: &Element,
+) -> Result<bool, Error> {
+    form()?;
+    if muster_agent::ax_recovery::creation_step(provider, stage, 0)
+        .await
+        .is_none()
+    {
+        return Ok(false);
     }
+    form()?;
+    root.query_renderer(page);
+    Ok(true)
 }
+
 fn bundle_path(profile: &App) -> Result<PathBuf, Error> {
     let name = profile
         .executable
@@ -571,11 +575,41 @@ async fn choose(
     }
     guard.press(picker)?;
     let deadline = Instant::now() + Duration::from_secs(2);
-    let items = loop {
+    let mut refreshed = false;
+    let (count, matches) = loop {
         guard.check()?;
         let items = menu_items(window)?;
+        let matching: Vec<_> = items.iter().filter(|i| wanted(&item_labels(i))).collect();
+        if let [item] = matching.as_slice() {
+            return guard.press(item);
+        }
+        if !matching.is_empty() {
+            break (items.len(), matching.len());
+        }
+        // The first nonempty menu can be incomplete. Re-read the same
+        // open picker, never toggle it twice to try the selection again.
+        if !refreshed && (!items.is_empty() || Instant::now() >= deadline) {
+            refreshed = true;
+            if muster_agent::ax_recovery::creation_step(
+                guard.profile.provider(),
+                muster_agent::ax_recovery::Stage::Picker,
+                items.len(),
+            )
+            .await
+            .is_some()
+            {
+                guard.check()?;
+                if !windows(&Element::application(guard.pid)).contains(window)
+                    || !window.contains(picker)
+                {
+                    return Err(conflict("Native picker changed during recovery"));
+                }
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                continue;
+            }
+        }
         if !items.is_empty() {
-            break items;
+            break (items.len(), 0);
         }
         if Instant::now() >= deadline {
             return Err(unavailable(
@@ -584,16 +618,8 @@ async fn choose(
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let matching: Vec<_> = items.iter().filter(|i| wanted(&item_labels(i))).collect();
-    if let [item] = matching.as_slice() {
-        return guard.press(item);
-    }
     // The menu's size, never its names, for the next report (ADR 0007).
-    log::info!(
-        "Native picker: {} items, {} matching",
-        items.len(),
-        matching.len()
-    );
+    log::info!("Native picker: {} items, {} matching", count, matches);
     // Toggle only the picker this step opened; never a global Escape.
     guard.press(picker)?;
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -601,7 +627,7 @@ async fn choose(
         tokio::time::sleep(Duration::from_millis(100)).await;
         guard.check()?;
     }
-    Err(if matching.is_empty() {
+    Err(if matches == 0 {
         missing
     } else {
         conflict("The picker lists the requested choice more than once")
@@ -1919,9 +1945,13 @@ pub async fn submit(
     }
     // As on the existing-session path, focus the rich editor before
     // writing. A focus change can replace the form or reveal a draft.
-    composer
-        .set_bool("AXFocused", true)
-        .map_err(|_| unavailable("Draft focus refused"))?;
+    use muster_agent::ax_recovery::Stage;
+    if composer.set_bool("AXFocused", true).is_err()
+        && (!recover_form(provider, Stage::Focus, &form, &root, &page).await?
+            || composer.bool("AXFocused") != Some(true))
+    {
+        return Err(unavailable("Draft focus refused"));
+    }
     form()?;
     if guard.foreground.is_some() {
         require_focus(&root, &window)?;
@@ -1932,28 +1962,55 @@ pub async fn submit(
     {
         return Err(conflict("Native composer is not empty"));
     }
-    super::native_app::draft(profile, &composer, prompt)
-        .map_err(|_| unavailable("Draft write refused"))?;
-    let echoed = || {
-        composer
-            .string("AXValue")
-            .is_some_and(|v| v.trim_end() == prompt.trim_end())
-    };
-    let deadline = Instant::now() + muster_agent::native_send::ECHO_DEADLINE;
-    loop {
+    if super::native_app::draft(profile, &composer, prompt).is_err()
+        && !recover_form(provider, Stage::Echo, &form, &root, &page).await?
+    {
+        return Err(unavailable("Draft write refused"));
+    }
+    let echoed =
+        || super::native_app::exact_echo(&composer, composer.string("AXValue").as_deref(), prompt);
+    let mut started = Instant::now();
+    let mut phase = Stage::Echo;
+    let mut sought_help = false;
+    let send = loop {
         form()?;
         if echoed() {
-            break;
+            if phase == Stage::Echo {
+                phase = Stage::Send;
+                started = Instant::now();
+                sought_help = false;
+            }
+            if let Some(send) = unique(&page, |n| {
+                profile.controls().send.matches(n) && n.bool("AXEnabled") == Some(true)
+            })? {
+                break send;
+            }
+        } else if phase == Stage::Send {
+            return Err(conflict("Draft changed before submit"));
         }
-        if Instant::now() >= deadline {
-            return Err(conflict("Draft did not echo; not submitted"));
+        if !sought_help && started.elapsed() >= muster_agent::native_send::RECOVERY_AFTER {
+            sought_help = true;
+            if recover_form(provider, phase, &form, &root, &page).await? {
+                continue;
+            }
+        }
+        let budget = if phase == Stage::Echo {
+            muster_agent::native_send::ECHO_DEADLINE
+        } else {
+            Duration::from_secs(8)
+        };
+        if started.elapsed() >= budget {
+            if recover_form(provider, phase, &form, &root, &page).await? {
+                continue;
+            }
+            return Err(if phase == Stage::Echo {
+                conflict("Draft did not echo; not submitted")
+            } else {
+                unavailable("Native control did not appear; no submission")
+            });
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let send = wait(&guard, &page, |n| {
-        profile.controls().send.matches(n) && n.bool("AXEnabled") == Some(true)
-    })
-    .await?;
+    };
     native_options::still_shown(&options, &shown).await?;
     form()?;
     if !echoed() {
@@ -1961,6 +2018,18 @@ pub async fn submit(
     }
     if guard.foreground.is_some() {
         require_focus(&root, &window)?;
+    }
+    // Option verification can take long enough for the button to
+    // change semantics. Require the same unique, enabled action.
+    if unique(&page, |n| {
+        profile.controls().send.matches(n)
+            && !profile.controls().stop.matches(n)
+            && n.bool("AXEnabled") == Some(true)
+    })?
+    .as_ref()
+        != Some(&send)
+    {
+        return Err(conflict("Native send control changed before submit"));
     }
     stage("submit");
     control_guard::delivery_attempt();

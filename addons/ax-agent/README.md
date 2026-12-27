@@ -374,8 +374,9 @@ AX agent configured.
 
 ## Native recovery
 
-The macOS daemon uses the same AX agent gateway for a constrained recovery
-turn on native provider failures. It offers only tools specific to the
-failed stage. The standalone CLI's deny list still covers provider apps.
+The macOS daemon uses the same AX agent gateway for constrained recovery
+on native provider failures. A send or creation can request recovery at
+successive steps within [bounded waits](../../docs/adr/0030-native-ax-recovery.md).
+Only the tools for the failed stage are offered. The standalone CLI's deny list still covers provider apps.
 No installation of the Python CLI or change to its app list is needed for
 the built-in tools. See [ADR 0006](../../docs/adr/0006-accessibility-control.md).

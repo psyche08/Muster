@@ -83,7 +83,7 @@ pub trait Controller: Send + Sync {
     }
     /// Fresh read-only proof that this exact session is uniquely visible.
     /// This skips navigation only; it never authorizes or skips a write check.
-    fn native_surface_ready(&self) -> Result<bool, Error> {
+    async fn native_surface_ready(&self) -> Result<bool, Error> {
         Ok(false)
     }
     /// Refresh provider interactions inside the existing authorized inspection.

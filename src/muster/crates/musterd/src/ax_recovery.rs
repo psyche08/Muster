@@ -1,7 +1,7 @@
-//! One model turn through the same short-lived gateway as the AX add-on.
+//! Scoped model turns through the same short-lived gateway as the AX add-on.
 //! No AX command, bearer credential, user text or app id in the prompt.
 use super::{Daemon, ax_agent};
-use muster_agent::ax_recovery::{Advisor, Request, Run, Tool};
+use muster_agent::ax_recovery::{Advisor, Purpose, Request, Run, Tool};
 use muster_proto::v1::AxAgentSession;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, Weak};
@@ -43,17 +43,18 @@ pub(super) fn task(
     daemon: Weak<Daemon>,
     provider: &'static str,
     session: &str,
-    background: bool,
+    purpose: Purpose,
 ) -> Arc<Run> {
+    let background = purpose == Purpose::Background;
     let covered = (!background && matches!(crate::locked_use::navigation_is_covered(), Ok(true)))
         .then(muster_agent::control_guard::current_check)
         .flatten()
         .map(|check| Arc::downgrade(&check));
-    Run::new(
+    Run::for_task(
         Arc::new(Native { daemon, covered }),
         provider,
         session,
-        background,
+        purpose,
     )
 }
 
@@ -71,11 +72,19 @@ pub(super) async fn guarded<T, E>(
     if current().is_some() || !matches!(provider, "codex" | "claude" | "orca-ide") {
         return work.await;
     }
-    let run = task(Arc::downgrade(daemon), provider, binding, false);
+    let purpose = if operation == "create" {
+        Purpose::Create
+    } else {
+        Purpose::Single
+    };
+    let run = task(Arc::downgrade(daemon), provider, binding, purpose);
     let result = run.clone().scope(work).await;
     let mut verified = false;
     if result.is_err()
-        && !run.used()
+        && (!run.used()
+            || (run.submission()
+                && muster_agent::control_guard::current_delivery()
+                    .is_some_and(|d| !d.not_started())))
         && run
             .clone()
             .scope(request(provider, binding, Stage::Receipt, 0))
@@ -105,19 +114,22 @@ impl Drop for Session<'_> {
 
 #[async_trait::async_trait]
 impl Advisor for Native {
+    fn live(&self, background: bool) -> bool {
+        let Some(daemon) = self.daemon.upgrade() else {
+            return false;
+        };
+        if daemon.platform().locked() || daemon.platform().accessibility() != Some(true) {
+            return false;
+        }
+        if !background && let Some(grant) = &self.covered {
+            return same_worker(grant, background);
+        }
+        !daemon.covered() && daemon.locked_use.writes.clone().try_read_owned().is_ok()
+    }
+
     async fn choose(&self, request: Request) -> Result<Tool, &'static str> {
         let daemon = self.daemon.upgrade().ok_or("stopped")?;
-        let live = || {
-            if daemon.platform().locked() || daemon.platform().accessibility() != Some(true) {
-                return false;
-            }
-            if !request.background
-                && let Some(grant) = &self.covered
-            {
-                return same_worker(grant, request.background);
-            }
-            !daemon.covered() && daemon.locked_use.writes.clone().try_read_owned().is_ok()
-        };
+        let live = || self.live(request.background);
         if !live() {
             return Err("console_or_permission");
         }
@@ -148,11 +160,12 @@ impl Advisor for Native {
 
 fn prompt(request: Request) -> String {
     format!(
-        "You are the AX recovery agent. Choose one allowed tool for a failed native UI step. Refresh queries the current renderer and resolves controls again. Regions re-reads the complete frame and controls with separate budgets for a large or stalled tree. Form re-reads a structured panel and checks exact grouped labels. Verify checks provider delivery evidence without replay. The normal renderer refresh has already failed. For Creation and ProjectCreation prefer Form to re-read the empty new session and project selector. For question panels prefer Form, for scan limits prefer Regions. Receipt means submission may have succeeded and delivery is unknown. For Receipt choose Verify to read existing evidence only. Zero nodes means count unavailable. Reply with just its exact name, or Stop. Provider={} stage={:?} nodes={} background={} tools={:?}",
+        "You are the AX recovery agent. Choose one allowed tool for a failed native UI step. Refresh queries the current renderer and resolves controls again. Regions re-reads the complete frame and controls with separate budgets for a large or stalled tree. Form re-reads a structured panel and checks exact grouped labels. Verify checks provider delivery evidence without replay. The normal renderer refresh has already failed. For Creation and ProjectCreation prefer Form to re-read the empty new session and project selector. For question panels prefer Form, for scan limits prefer Regions. Receipt means submission may have succeeded and delivery is unknown. For Receipt choose Verify to read existing evidence only. Destination checks a dispatched navigation without repeating it. On a second attempt prefer Regions or Form if offered. Zero nodes means count unavailable. Reply with just its exact name, or Stop. Provider={} stage={:?} nodes={} background={} attempt={} tools={:?}",
         request.provider,
         request.stage,
         request.nodes,
         request.background,
+        request.attempt,
         request.stage.tools()
     )
 }
@@ -160,7 +173,11 @@ fn prompt(request: Request) -> String {
 async fn body(mut response: reqwest::Response) -> Result<Value, &'static str> {
     if !response.status().is_success() {
         log::warn!("ax_recovery gateway_status={}", response.status().as_u16());
-        return Err("http");
+        return Err(if response.status().is_server_error() {
+            "upstream_unavailable"
+        } else {
+            "http"
+        });
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "body")? {
@@ -269,12 +286,41 @@ mod tests {
                 stage,
                 nodes,
                 background: stage == Stage::Frame,
+                attempt: 1,
             };
             let result =
                 tokio::time::timeout(Duration::from_secs(10), decide(&session, request)).await;
             println!("stage={stage:?} tool={result:?}");
             results.push((result, expected));
         }
+        // Exercise consecutive steps through one real gateway session
+        // with the send budgets, without touching a provider window.
+        struct Gateway(AxAgentSession);
+        #[async_trait::async_trait]
+        impl Advisor for Gateway {
+            async fn choose(&self, request: Request) -> Result<Tool, &'static str> {
+                let result = decide(&self.0, request).await;
+                println!(
+                    "gateway stage={:?} attempt={} tool={result:?}",
+                    request.stage, request.attempt
+                );
+                result
+            }
+        }
+        let run = Run::for_task(
+            Arc::new(Gateway(session.clone())),
+            "codex",
+            "fixture",
+            Purpose::Send,
+        );
+        let mut steps = Vec::new();
+        run.scope(async {
+            for stage in [Stage::Composer, Stage::Echo, Stage::Echo, Stage::Send] {
+                let result = muster_agent::ax_recovery::request("codex", "fixture", stage, 1).await;
+                steps.push((stage, result));
+            }
+        })
+        .await;
         let mut child = Command::new(CLI)
             .args(["ax", "end-session"])
             .stdin(Stdio::piped())
@@ -288,6 +334,12 @@ mod tests {
             .write_all(session.token.as_bytes())
             .unwrap();
         assert!(child.wait().unwrap().success());
+        for (stage, result) in steps {
+            assert!(
+                result.is_some_and(|tool| stage.tools().contains(&tool)),
+                "{stage:?}"
+            );
+        }
         for (result, expected) in results {
             assert_eq!(result.unwrap().unwrap(), expected);
         }
@@ -328,6 +380,7 @@ mod tests {
             stage: Stage::Question,
             nodes: 385,
             background: false,
+            attempt: 1,
         };
         let answer = |text: &str| parse(&json!({"content":[{"type":"text","text":text}]}), r);
         assert_eq!(answer("Form"), Ok(Tool::Form));
