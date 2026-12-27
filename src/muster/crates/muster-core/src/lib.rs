@@ -6,6 +6,7 @@
 pub mod apps;
 pub mod canonical;
 pub mod dispatch_grant;
+mod grant_path;
 pub mod identity;
 pub mod invite;
 pub mod locked_use;

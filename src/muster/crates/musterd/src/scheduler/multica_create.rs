@@ -336,7 +336,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let workdir = dir.path().join("ws-1/6df77065/workdir");
         std::fs::create_dir_all(&workdir).unwrap();
-        let workdir = std::fs::canonicalize(workdir)
+        let workdir = muster_agent::local_path::canonicalize(workdir)
             .unwrap()
             .to_str()
             .unwrap()
@@ -473,7 +473,15 @@ mod tests {
     #[test]
     fn both_providers_create_in_the_workspace_folder_under_the_runs_grant() {
         let run = "6df77065-0000-4000-8000-000000000001";
-        let workdir = "/srv/multica/ws-1/6df77065/workdir";
+        let abs = |path: &str| {
+            if cfg!(windows) {
+                format!("C:{}", path.replace('/', r"\"))
+            } else {
+                path.to_owned()
+            }
+        };
+        let workspace = abs("/srv/multica/ws-1");
+        let workdir = &abs("/srv/multica/ws-1/6df77065/workdir");
         for provider in ["codex", "claude"] {
             let o = v1::AgentSchedulerOperate {
                 task_id: format!("multica:{run}"),
@@ -498,14 +506,14 @@ mod tests {
             let Inner::Create(r) = parsed.inner else {
                 panic!("a first turn creates a session");
             };
-            assert_eq!(r.directory, "/srv/multica/ws-1");
+            assert_eq!(r.directory, workspace);
             assert_eq!(
                 r.prompt,
                 muster_agent::native_runtime::multica_workspace_prompt(workdir, "first")
             );
             // The grant still binds the run's own directory.
             let moved = v1::AgentSchedulerOperate {
-                directory: "/srv/multica/ws-1".into(),
+                directory: workspace.clone(),
                 ..o.clone()
             };
             assert!(check_contract(&moved, &scope).is_err());
@@ -522,7 +530,11 @@ mod tests {
         };
         assert!(!valid(&other));
         assert!(matches!(
-            native_destination(&other.task_id, "/srv/multica/ws-1/other/workdir", "first"),
+            native_destination(
+                &other.task_id,
+                &abs("/srv/multica/ws-1/other/workdir"),
+                "first"
+            ),
             Err(Error::Invalid(_))
         ));
     }

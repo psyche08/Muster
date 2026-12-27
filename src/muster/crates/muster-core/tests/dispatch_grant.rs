@@ -6,11 +6,20 @@ use muster_core::scheduler_grant::{Admission, Kind, OpState, Outcome};
 const NOW: u64 = 1_000_000;
 const DAY: u64 = 24 * 60 * 60 * 1000;
 
+/// An absolute path as this system spells it: `/work/a`, `C:\work\a`.
+fn abs(path: &str) -> String {
+    if cfg!(windows) && path.starts_with('/') {
+        format!("C:{}", path.replace('/', "\\"))
+    } else {
+        path.into()
+    }
+}
+
 fn scope() -> Scope {
     Scope::new(
         "review-service".into(),
         vec!["codex".into(), "claude".into()],
-        vec!["/work/b".into(), "/work/a".into(), "/work/a".into()],
+        ["/work/b", "/work/a", "/work/a"].map(abs).into(),
     )
     .unwrap()
 }
@@ -19,12 +28,12 @@ fn grant() -> Grant {
     Grant::new(scope(), NOW, DAY).unwrap()
 }
 
-fn create<'a>(op_id: &'a str, directory: &'a str) -> Request<'a> {
+fn create<'a>(op_id: &'a str, directory: &str) -> Request<'a> {
     Request {
         op_id,
         kind: Kind::Create,
         provider: "claude",
-        directory,
+        directory: abs(directory).leak(),
         session: "",
         body: [1; 32],
     }
@@ -60,7 +69,7 @@ fn bound() -> Grant {
 fn a_scope_names_its_caller_providers_and_roots_exactly() {
     let s = scope();
     assert_eq!(s.providers, ["claude", "codex"]);
-    assert_eq!(s.roots, ["/work/a", "/work/b"]);
+    assert_eq!(s.roots, ["/work/a", "/work/b"].map(abs));
     let bad = [
         ("", vec!["claude"], vec!["/work"]),
         ("has space", vec!["claude"], vec!["/work"]),
@@ -77,11 +86,11 @@ fn a_scope_names_its_caller_providers_and_roots_exactly() {
         let result = Scope::new(
             name.into(),
             providers.into_iter().map(String::from).collect(),
-            roots.into_iter().map(String::from).collect(),
+            roots.into_iter().map(abs).collect(),
         );
         assert!(matches!(result, Err(Refusal::Invalid(_))), "{name:?}");
     }
-    let many = (0..17).map(|i| format!("/work/{i}")).collect();
+    let many = (0..17).map(|i| abs(&format!("/work/{i}"))).collect();
     assert!(Scope::new("svc".into(), vec!["claude".into()], many).is_err());
 }
 
@@ -89,7 +98,7 @@ fn a_scope_names_its_caller_providers_and_roots_exactly() {
 fn a_creation_must_lie_in_or_below_a_granted_root() {
     let s = scope();
     for inside in ["/work/a", "/work/a/repo", "/work/b/x/y"] {
-        assert!(s.covers(inside), "{inside}");
+        assert!(s.covers(&abs(inside)), "{inside}");
     }
     for outside in [
         "/work",
@@ -99,7 +108,7 @@ fn a_creation_must_lie_in_or_below_a_granted_root() {
         "relative",
         "/other",
     ] {
-        assert!(!s.covers(outside), "{outside}");
+        assert!(!s.covers(&abs(outside)), "{outside}");
     }
     let mut g = grant();
     assert_eq!(
@@ -338,7 +347,7 @@ fn granting_again_renews_the_scope_and_keeps_sessions_and_records() {
     let narrower = Scope::new(
         "review-service".into(),
         vec!["claude".into()],
-        vec!["/work/b".into()],
+        vec![abs("/work/b")],
     )
     .unwrap();
     let g = registry.grant(narrower.clone(), NOW + 2, DAY).unwrap();
@@ -371,12 +380,12 @@ fn a_mac_holds_a_few_named_grants() {
         let s = Scope::new(
             format!("svc-{i}"),
             vec!["claude".into()],
-            vec!["/work".into()],
+            vec![abs("/work")],
         )
         .unwrap();
         registry.grant(s, NOW, DAY).unwrap();
     }
-    let extra = Scope::new("svc-x".into(), vec!["claude".into()], vec!["/work".into()]).unwrap();
+    let extra = Scope::new("svc-x".into(), vec!["claude".into()], vec![abs("/work")]).unwrap();
     assert!(matches!(
         registry.grant(extra, NOW, DAY),
         Err(Refusal::Quota(_))
