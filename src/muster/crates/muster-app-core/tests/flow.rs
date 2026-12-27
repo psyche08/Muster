@@ -397,9 +397,10 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(
         project.join(format!("{claude_id}.jsonl")),
+        // The directory goes through JSON: a Windows path has backslashes.
         format!(
-            "{{\"type\":\"user\",\"cwd\":\"{}\",\"message\":{{\"role\":\"user\",\"content\":\"hi claude\"}}}}\n",
-            repo.display()
+            "{{\"type\":\"user\",\"cwd\":{},\"message\":{{\"role\":\"user\",\"content\":\"hi claude\"}}}}\n",
+            serde_json::json!(repo)
         ),
     )
     .unwrap();
@@ -408,6 +409,8 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
     let daemon = Daemon::start_with(config, Arc::new(musterd::DefaultPlatform), None)
         .await
         .unwrap();
+    // A new Windows node offers no agent until its owner turns it on.
+    daemon.policy().write().unwrap().offer_agent = true;
 
     // The desktop app core over the socket.
     let shell_a = TestShell::new("desk");
