@@ -41,7 +41,7 @@ render the blocks and own only disclosure choices and the viewport.
 
 ### Which steps appear
 
-On Apple platforms, **Settings → Appearance** has two turn controls.
+On Apple platforms and Windows, **Settings → Appearance** has two turn controls.
 **Working** applies while the turn runs and **Worked** after it finishes.
 Both default to **By message type**. This opens the turn and applies the
 following local preferences, regardless of the conversation theme.
@@ -253,10 +253,11 @@ independently.
 
 ### LLM API gateways
 
-In Settings → Agent on the Mac hosting the session, or in Settings → LLM API
-on a Windows PC hosting it, add named API roots and keys under API gateways.
-On Windows, Service models holds the gateway and model ID of each service,
-Save applies the page, and Default keeps the standalone voice settings.
+In Settings → Agent on the computer hosting the session, add named API roots
+and keys under API gateways. On Windows they are in their own window, opened
+from that page: Service models holds the gateway and model ID of each
+service, Save applies the window, and Default keeps the standalone voice
+settings.
 On a Mac, expand a profile to edit it. Choose routes and models
 independently for AX, translation, voice input (ASR) and read aloud (TTS).
 The translation section also holds the glossary. Save gateway settings applies the form.

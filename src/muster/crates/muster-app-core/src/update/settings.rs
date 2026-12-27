@@ -19,10 +19,14 @@ use muster_proto::app::SettingsSection;
 pub(super) fn open(state: &mut State, ctx: &Ctx, open: app::OpenSettings) {
     let section = match open.section() {
         // Keep the gateway section's wire value for Agent. Both old links
-        // open the same page, even if only one service has answered.
+        // open the same page, which also holds the translation languages
+        // where the app offers them.
         SettingsSection::LlmApi | SettingsSection::AxAgent => {
             if cfg!(any(target_os = "ios", target_os = "macos"))
-                || !state.embedded && (state.translation.view.supported || state.ax_agent.supported)
+                || !state.embedded
+                    && (cfg!(windows)
+                        || state.translation.view.supported
+                        || state.ax_agent.supported)
             {
                 SettingsSection::LlmApi
             } else {

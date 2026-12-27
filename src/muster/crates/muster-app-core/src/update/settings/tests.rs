@@ -81,7 +81,8 @@ async fn both_agent_links_open_one_desktop_page_with_either_service() {
     for (gateways, ax) in [(false, false), (true, false), (false, true), (true, true)] {
         state.translation.view.supported = gateways;
         state.ax_agent.supported = ax;
-        let expected = if cfg!(any(target_os = "ios", target_os = "macos")) || gateways || ax {
+        let always = cfg!(any(target_os = "ios", target_os = "macos", windows));
+        let expected = if always || gateways || ax {
             SettingsSection::LlmApi
         } else {
             SettingsSection::Unspecified

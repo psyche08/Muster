@@ -260,9 +260,11 @@ replaces".
   `InviteView` text. `ScanQr` on Windows is a paste dialog; Rust validates
   and joins. (was 0253)
 - Settings lists its pages by identity, and follows a section that Rust
-  asks for once per request. It covers the Working and Worked styles, the
-  LLM API gateways, voice input and problem reports
-  ([ADR 0022](0022-diagnostics.md)). An edited gateway draft never moves to
+  asks for once per request. It covers how each message type and merged
+  group shows, the group headings with their preview, the translation
+  languages, the LLM API gateways, voice input and problem reports
+  ([ADR 0022](0022-diagnostics.md)). The Agent page is always listed: its
+  languages belong to this viewer and need no gateway here. An edited gateway draft never moves to
   a revision it did not start from, and a typed key is sent with one save
   and then forgotten.
 - The browser panel renders `BrowserView`, checks status, and offers the
