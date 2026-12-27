@@ -273,7 +273,7 @@ fn registered(registry: &Path, id: &str) -> Result<Option<claude_runtime::Regist
             Err(not_verified())
         };
     };
-    claude_runtime::parse(bytes, *pid)
+    claude_runtime::parse(bytes, *pid, &claude_runtime::PidDomain::Mac)
         .filter(|r| r.session == id)
         .map(Some)
         .ok_or_else(not_verified)
@@ -678,9 +678,12 @@ mod tests {
             (
                 "an observed turn",
                 Box::new(|service: &AgentService, _: &Path| {
-                    let mut busy =
-                        claude_runtime::parse(registration(PID).to_string().as_bytes(), PID)
-                            .unwrap();
+                    let mut busy = claude_runtime::parse(
+                        registration(PID).to_string().as_bytes(),
+                        PID,
+                        &claude_runtime::PidDomain::Mac,
+                    )
+                    .unwrap();
                     busy.activity = SessionState::Running;
                     service.observe_runtime(vec![], vec![(busy, ProcessState::Running)]);
                 }),
@@ -739,8 +742,12 @@ mod tests {
         assert!(is(&error, "end_process_not_offered"), "{error}");
 
         // A busy worker, as the runtime observed it, makes the row busy.
-        let mut busy =
-            claude_runtime::parse(registration(PID).to_string().as_bytes(), PID).unwrap();
+        let mut busy = claude_runtime::parse(
+            registration(PID).to_string().as_bytes(),
+            PID,
+            &claude_runtime::PidDomain::Mac,
+        )
+        .unwrap();
         busy.activity = SessionState::Running;
         f.service
             .observe_runtime(vec![], vec![(busy, ProcessState::Running)]);

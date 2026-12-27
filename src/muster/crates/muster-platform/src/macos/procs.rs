@@ -343,7 +343,11 @@ pub fn claude_runtime_sessions() -> Vec<(
         let Ok(bytes) = std::fs::read(path) else {
             continue;
         };
-        let Some(mut registration) = muster_agent::claude_runtime::parse(&bytes, pid) else {
+        let Some(mut registration) = muster_agent::claude_runtime::parse(
+            &bytes,
+            pid,
+            &muster_agent::claude_runtime::PidDomain::Mac,
+        ) else {
             continue;
         };
         let state = match super::codesign::observe_process_start(pid) {

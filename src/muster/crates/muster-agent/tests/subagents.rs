@@ -498,6 +498,7 @@ async fn claude_inline_child_uses_its_own_turn_and_the_verified_parent_worker() 
                 muster_agent::claude_runtime::Registration {
                     session: id.into(),
                     process: ProcessIdentity { pid: 42, start },
+                    filetime: None,
                     activity: SessionState::Idle,
                     status_unix: parse_ts("2026-09-29T01:30:00Z"),
                     interactive: false,
@@ -644,6 +645,7 @@ async fn claude_desktop_subsessions_resolve_scoped_ids_and_clear_descendant_acti
                                 pid: 42 + i as u32,
                                 start: parse_ts("2026-09-29T00:00:00Z") * 1_000_000,
                             },
+                            filetime: None,
                             activity: if id == FORK || (id == GRANDCHILD && active) {
                                 SessionState::Running
                             } else {
@@ -804,6 +806,7 @@ async fn claude_subagents_without_a_live_worker_are_done_once_their_transcript_s
                     pid: 42,
                     start: parse_ts("2026-09-29T00:00:00Z") * 1_000_000,
                 },
+                filetime: None,
                 activity: SessionState::Unknown,
                 status_unix: 0,
                 interactive: false,

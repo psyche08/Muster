@@ -377,6 +377,7 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
             pid: 42,
             start: muster_agent::model::parse_ts("2026-09-29T00:00:00Z") * 1_000_000,
         },
+        filetime: None,
         activity: SessionState::Running,
         status_unix: muster_agent::model::parse_ts("2026-09-29T01:00:00Z"),
         interactive: false,
@@ -417,15 +418,69 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
         "idle",
         "without worker activity, the transcript remains the fallback"
     );
+    // A worker that died without removing its registration, listed before or
+    // after the one that serves the session now, does not end it.
+    for order in [[0, 1], [1, 0]] {
+        let workers = order.map(|i| {
+            let mut worker = registration();
+            worker.process.pid += i;
+            let state = [ProcessState::Running, ProcessState::Ended][i as usize];
+            (worker, state)
+        });
+        service.observe_runtime(vec![], workers.into());
+        let shown = service.session(SESSION).unwrap();
+        assert_eq!(
+            (shown.process_state.as_str(), shown.state.as_str()),
+            ("running", "running"),
+            "{order:?}"
+        );
+    }
     service.observe_runtime(vec![], vec![(registration(), ProcessState::Ended)]);
     assert_eq!(service.session(SESSION).unwrap().state, "ended");
+}
+
+/// A Windows host knows a loaded Codex thread by its writer lock: the
+/// thread's own rollout is found for it, and an unlisted thread has none.
+#[tokio::test]
+async fn a_held_writer_lock_names_the_threads_own_rollout() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = dir.path().join("sessions");
+    std::fs::create_dir_all(&day).unwrap();
+    let path = day.join(format!("rollout-{SESSION}.jsonl"));
+    std::fs::write(&path, format!("{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{SESSION}\"}}}}\n{{\"type\":\"event_msg\",\"timestamp\":\"2026-09-29T01:00:00Z\",\"payload\":{{\"type\":\"task_started\"}}}}\n")).unwrap();
+    let service = AgentService::start(AgentConfig {
+        codex_home: Some(dir.path().into()),
+        claude_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: None,
+        ..Default::default()
+    });
+    service.rescan().await;
+    assert_eq!(
+        service.codex_writer_locks().unwrap(),
+        dir.path().join("thread-writer-locks")
+    );
+    assert!(service.claude_registry().is_none());
+    let worker = ProcessIdentity {
+        pid: 42,
+        start: muster_agent::model::parse_ts("2026-09-29T00:00:00Z") * 1_000_000,
+    };
+    let unlisted = "01a0e659-2de9-7f63-b80b-3b53fc7754e1";
+    let files = service.codex_rollouts(vec![(worker, SESSION.into()), (worker, unlisted.into())]);
+    assert_eq!(files, [(worker, path)]);
+    service.observe_runtime(files, vec![]);
+    let shown = service.session(SESSION).unwrap();
+    assert_eq!(
+        (shown.process_state.as_str(), shown.state.as_str()),
+        ("running", "running")
+    );
 }
 
 /// Codex keeps `controller_knows_process`: the desktop worker's open
 /// rollout decides while the worker holds the thread, the window's approval
 /// prompt still outranks it, and once the worker lets the thread go (or is
-/// not found) the attached controller's own evidence is shown again. That
-/// fallback is all a Windows host has: it observes no Codex worker.
+/// not found) the attached controller's own evidence is shown again.
 #[tokio::test]
 async fn codex_worker_evidence_comes_first_and_the_controller_remains_the_fallback() {
     let dir = tempfile::tempdir().unwrap();

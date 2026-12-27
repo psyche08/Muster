@@ -5,6 +5,7 @@ pub(crate) mod chat;
 mod claude_code;
 pub(crate) mod code;
 mod link_clipboard;
+pub mod procs;
 mod provider;
 mod visit;
 pub use provider::signed_codex_cli;

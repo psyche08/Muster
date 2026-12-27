@@ -268,6 +268,15 @@ pub(crate) fn observe(
         else {
             continue;
         };
+        // A worker that died without removing its registration says nothing
+        // against the one that serves the session now.
+        if process_state != crate::controller::ProcessState::Running
+            && observed
+                .get(&registration.session)
+                .is_some_and(|o| o.process_state == crate::controller::ProcessState::Running)
+        {
+            continue;
+        }
         let (transcript, timestamp) = reader.read(
             &registration.session,
             &d.path,

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 use std::time::Duration;
 
 use muster_agent::AgentService;
@@ -13,7 +13,7 @@ use muster_platform::Platform;
 #[cfg(target_os = "macos")]
 use muster_platform::macos::native_app::Resolver;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 const SCAN: Duration = Duration::from_secs(3);
 
 /// Sessions shown in a desktop app (Claude Code in Claude, Codex in ChatGPT)
@@ -126,6 +126,35 @@ pub(crate) async fn native_apps(
                     }
                 }
             }
+        }
+    }
+}
+
+/// What the desktop apps' own workers say about their sessions, on Windows
+/// (ADR 0007 §8): the Claude Code workers' registrations and the writer
+/// locks of the ChatGPT app's Codex worker. Read-only, and unlike the Mac's
+/// scan it attaches no controller: a send attaches its own (ADR 0005).
+#[cfg(windows)]
+pub(crate) async fn app_workers(agent: Arc<AgentService>) {
+    use muster_platform::windows_procs::{claude_runtime_sessions, codex_threads};
+    let mut scan = tokio::time::interval(SCAN);
+    scan.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        scan.tick().await;
+        let agent = agent.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let held = agent.codex_writer_locks().map(|dir| codex_threads(&dir));
+            let files = agent.codex_rollouts(held.unwrap_or_default());
+            let claude = agent
+                .claude_registry()
+                .map(|dir| claude_runtime_sessions(&dir));
+            agent.observe_runtime(files, claude.unwrap_or_default());
+        })
+        .await;
+        // A read that panicked is tried again at the next tick; it is not
+        // lost without a trace.
+        if let Err(error) = read {
+            log::error!("reading the desktop apps' workers failed: {error}");
         }
     }
 }
@@ -1309,6 +1338,62 @@ async fn installed_orca_rpc_read_only() {
         let (messages, _) = agent.messages(&row.id, 10, None).await.unwrap();
         println!("Read {} messages", messages.len());
     }
+}
+
+/// The daemon's own Windows scan (ADR 0007 §8) reaches the session list. The
+/// registration names this test's process with another launch time: its
+/// worker is over, which only a read of the registry can say.
+#[cfg(all(test, windows))]
+#[tokio::test]
+async fn the_windows_scan_reports_what_a_worker_registered() {
+    const SESSION: &str = "77d21975-c3ee-410a-b515-a4929b11cc2b";
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("claude");
+    for folder in ["projects/example", "sessions"] {
+        std::fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    std::fs::write(
+        home.join(format!("projects/example/{SESSION}.jsonl")),
+        serde_json::json!({
+            "type": "user", "uuid": "u-1", "sessionId": SESSION, "cwd": "C:\\example",
+            "entrypoint": "claude-desktop", "timestamp": "2026-09-29T01:30:00Z",
+            "message": {"role": "user", "content": "Example task"},
+        })
+        .to_string()
+            + "\n",
+    )
+    .unwrap();
+    let pid = std::process::id();
+    let host = std::env::var("COMPUTERNAME").unwrap().to_lowercase();
+    std::fs::write(
+        home.join(format!("sessions/{pid}.json")),
+        serde_json::json!({
+            "pid": pid, "sessionId": SESSION, "entrypoint": "claude-desktop",
+            "pidDomain": format!("win32:{host}"), "procStart": "134351188831234567",
+            "kind": "interactive", "status": "busy", "statusUpdatedAt": 1_790_650_649_543_u64,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = AgentService::start(muster_agent::AgentConfig {
+        codex_home: None,
+        claude_home: Some(home),
+        claude_desktop: None,
+        deepseek_home: None,
+        ..Default::default()
+    });
+    agent.rescan().await;
+    let process = || agent.session(SESSION).unwrap().process_state;
+    assert_eq!(process(), "unknown");
+    let scan = tokio::spawn(app_workers(agent.clone()));
+    let reported = tokio::time::timeout(Duration::from_secs(20), async {
+        while process() != "ended" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    scan.abort();
+    reported.expect("the scan reports the worker");
 }
 
 #[cfg(all(test, target_os = "macos"))]

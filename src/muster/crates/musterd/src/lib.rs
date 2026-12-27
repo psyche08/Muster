@@ -820,6 +820,13 @@ impl Daemon {
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));
             daemon.tasks.lock().unwrap().push(compact);
         }
+        #[cfg(windows)]
+        if let Some(agent) = &daemon.agent
+            && daemon.platform.accessibility().is_some()
+        {
+            let workers = tokio::spawn(agent_bridge::app_workers(agent.clone()));
+            daemon.tasks.lock().unwrap().push(workers);
+        }
         // Codex desktop approvals over the app-server IPC (ADR 0005). Only a
         // Mac answers approvals: a Windows host takes prompts and
         // question-card answers only, and a watcher there would show

@@ -177,7 +177,7 @@ pub(super) fn window(pid: u32) -> Option<isize> {
 
 // Verify the executable signature and obtain the organization from the very
 // certificate WinVerifyTrust chose for that signature.
-fn signed_by(path: &[u16], expected: &str) -> bool {
+pub(super) fn signed_by(path: &[u16], expected: &str) -> bool {
     unsafe {
         let mut file = WINTRUST_FILE_INFO {
             cbStruct: size_of::<WINTRUST_FILE_INFO>() as _,
@@ -240,7 +240,7 @@ pub fn signed_codex_cli() -> Option<std::path::PathBuf> {
     signed_by(&wide, "OpenAI OpCo, LLC").then_some(path)
 }
 
-fn is_provider(h: HANDLE, app: ChatApp) -> bool {
+pub(super) fn is_provider(h: HANDLE, app: ChatApp) -> bool {
     let mut path = vec![0u16; 32768];
     let mut len = path.len() as u32;
     if unsafe { QueryFullProcessImageNameW(h, 0, path.as_mut_ptr(), &mut len) } == 0 {

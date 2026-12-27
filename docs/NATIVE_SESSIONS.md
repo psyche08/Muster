@@ -349,6 +349,31 @@ update Muster there.
 
 ## Worker processes
 
+The daemon reads the evidence below every three seconds on macOS and
+Windows (`musterd/src/agent_bridge.rs`: `native_apps`, `app_workers`) and
+hands it to `AgentService::observe_runtime`. It never drives an app with it.
+
+### Claude Code workers
+
+Claude Code runs one worker for each open desktop session. The worker
+registers itself in `~/.claude/sessions/<pid>.json`, which
+`muster-agent/src/claude_runtime.rs` parses:
+
+| Field | macOS | Windows |
+|---|---|---|
+| `pidDomain` | `darwin` | `win32:<host name>`, in lower case |
+| `procStart` | `ps lstart` in UTC | the process's creation FILETIME, in decimal |
+| `messagingSocketPath` | `/tmp/cc-socks/<pid>.sock` | a named pipe |
+| `status` | `busy`, `waiting`, `idle` | the same |
+
+The registration counts for the process with that pid, that launch and
+Claude Code's signature: `claude_runtime_sessions` in
+`muster-platform/src/macos/procs.rs` and
+`muster-platform/src/windows/procs.rs`. An exited worker shows the session
+idle. A registration of another host, or one that cannot be read or
+verified, leaves the activity unconfirmed. Windows checks each worker
+executable's signature once while the file stays the same.
+
 ### Codex desktop workers
 
 `muster-platform/src/macos/procs.rs` (`desktop_codex_workers`) lists the
@@ -359,6 +384,14 @@ helpers or Muster's relay `Contents/Helpers/muster-codex-desktop`. While a
 worker holds a thread's rollout, the rollout decides the thread's state;
 the window's approval prompt still outranks it. Otherwise the window's
 evidence is shown.
+
+On Windows, `codex_threads` in `muster-platform/src/windows/procs.rs` finds
+a loaded thread by its writer lock
+(`<CODEX_HOME>/thread-writer-locks/<thread id>.lock`). The process holding
+the lock must be a `codex.exe` in the official app package's folder, started
+by that app's `ChatGPT.exe` directly or through `muster-codex-desktop.exe`
+beside the daemon. `AgentService::codex_rollouts` finds the thread's
+rollout, which then decides its state as on a Mac.
 
 ### End process for a Claude desktop worker
 

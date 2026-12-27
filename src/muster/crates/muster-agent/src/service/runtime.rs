@@ -8,8 +8,52 @@ impl AgentService {
         self.observe_runtime(files, Vec::new());
     }
 
+    /// The folder Claude Code's workers register themselves in.
+    pub fn claude_registry(&self) -> Option<PathBuf> {
+        Some(self.config.claude_home.as_ref()?.join("sessions"))
+    }
+
+    /// The folder where Codex keeps one writer lock, `<thread id>.lock`, for
+    /// each thread a process has loaded.
+    pub fn codex_writer_locks(&self) -> Option<PathBuf> {
+        Some(self.config.codex_home.as_ref()?.join("thread-writer-locks"))
+    }
+
+    /// The rollouts of the threads whose writer locks the app's verified
+    /// workers hold, as [`Self::observe_runtime`] takes them. A Windows host
+    /// knows a loaded thread by its lock: it has no cheap way to list the
+    /// files a process keeps open. A thread the catalog does not list, or
+    /// whose rollout cannot be found, is left out.
+    pub fn codex_rollouts(
+        &self,
+        held: Vec<(controller::ProcessIdentity, String)>,
+    ) -> Vec<(controller::ProcessIdentity, PathBuf)> {
+        let threads: Vec<_> = {
+            let inner = self.inner.lock().unwrap();
+            held.into_iter()
+                .filter_map(|(worker, id)| {
+                    let thread = inner.catalog.get(&id)?;
+                    (thread.provider == codex::PROVIDER).then(|| (worker, thread.clone()))
+                })
+                .collect()
+        };
+        threads
+            .into_iter()
+            .filter_map(|(worker, thread)| {
+                let rollout = if codex_history::is(&thread) {
+                    codex_history::receipt_rollout(&thread)?
+                } else {
+                    thread.path
+                };
+                Some((worker, rollout))
+            })
+            .collect()
+    }
+
     /// `files`: the transcripts the apps' verified processes hold open;
-    /// `claude`: the sessions Claude Code's runtime registry reports.
+    /// `claude`: the sessions Claude Code's runtime registry reports. Every
+    /// launch time is in microseconds since 1970: records written before it
+    /// are an earlier launch's.
     pub fn observe_runtime(
         &self,
         files: Vec<(controller::ProcessIdentity, PathBuf)>,

@@ -280,25 +280,57 @@ replaces".
 
 ### 8. Desktop worker processes
 
+- The daemon reads what the apps' own workers say about their sessions
+  every three seconds, on macOS and Windows. This evidence is read-only. It
+  attaches no controller and allows no input.
+- Claude Code's workers register themselves in
+  `~/.claude/sessions/<pid>.json`: the session, a status (`busy`, `waiting`
+  or `idle`) and the worker's launch (`procStart`). A registration counts
+  only for the process that has its pid and its registered launch and runs
+  Claude Code's signed executable. When that process exited, or another
+  launch has the pid, the worker ended. A registration that cannot be read
+  or verified says nothing, and the activity stays unconfirmed. A
+  registration left behind by a dead worker never outweighs the one that
+  serves the session now.
+- `pidDomain` names the place where a registered pid means something, and a
+  host takes only its own. On a Mac it is `darwin`, and `procStart` is
+  `ps lstart` in UTC, compared to the second. On Windows it is
+  `win32:<host name>`, and `procStart` is the process's creation time as a
+  decimal FILETIME, compared exactly. A number outside the years 1970 to
+  2100, such as .NET ticks, is refused.
+- A Windows signature check reads the worker's whole executable, over
+  300 MB. Each file is checked once for as long as its size and write time
+  stay the same. A refusal stands for ten minutes.
 - On macOS, `procs::desktop_codex_workers` finds the ChatGPT app's Codex
   workers from kernel process rows (`proc_pidinfo`, `proc_pidpath`). The
   walk from a `codex` executable inside the app bundle passes at most three
   launchers and must reach the same bundle's main executable through the
   app's own helpers or Muster's relay `Contents/Helpers/muster-codex-desktop`.
   Signatures are checked only on a line that reaches the app. (was 0536)
-- While a verified worker holds a thread's rollout, the rollout decides the
-  thread's state; the window's approval prompt still outranks it. When no
-  worker holds it, the window's evidence is shown again
-  (`controller_knows_process() = true`). A refused Codex IPC peer is logged
-  once per process. (was 0536)
+- On Windows, a loaded Codex thread is found by its writer lock,
+  `<CODEX_HOME>/thread-writer-locks/<thread id>.lock`. A pass only tries to
+  read each lock, which Windows refuses while it is held. For a lock not
+  seen before, Windows names the processes that have the file open. The
+  answer stands while that same file stays locked and the worker runs. The
+  holder counts only when it is a `codex.exe` in the official app package's
+  own folder and that app's `ChatGPT.exe` started it, directly or through
+  Muster's relay installed beside the daemon. A parent that is younger than
+  its child is another process with a reused pid.
+- While a verified worker holds a thread's rollout (on Windows, its writer
+  lock), the rollout decides the thread's state; the window's approval
+  prompt still outranks it. When no worker holds it, the window's evidence
+  is shown again (`controller_knows_process() = true`). A refused Codex IPC
+  peer is logged once per process. (was 0536)
 - End process for a Claude desktop worker (macOS; `claude.toml`
   `end_process = true`): `end_desktop_process` signals only a worker whose
   registry file `~/.claude/sessions/<pid>.json` names the session, that has
   been idle at least 600 s, and whose only children are file monitors. Two
   reads must agree. It sends one SIGTERM and waits 5 s; a worker still alive
-  is an unknown outcome (`END_PROCESS_NO_EXIT`) and gets nothing more. It
-  runs under the provider queue and the desktop lock. The operation, ledger
-  and client confirmations are shared with CLI End process
+  is an unknown outcome (`END_PROCESS_NO_EXIT`) and gets nothing more. A
+  Windows host never offers it: its workers register a named pipe, not the
+  socket End asks for, and nothing there reads their children. It runs under
+  the provider queue and the desktop lock. The operation, ledger and client
+  confirmations are shared with CLI End process
   ([ADR 0008](0008-native-cli-sessions.md)). (was 0540)
 
 ### 9. Idle compaction
@@ -357,6 +389,11 @@ replaces".
   the parent's history and composer. (was 0215)
 - Reading worker processes with `/bin/ps`. Rejected for kernel rows: no
   subprocess and no 2 s timeout. (was 0536)
+- Asking Windows who has each rollout open. Rejected: one answer takes about
+  a tenth of a second, and a PC has many rollouts. The writer locks exist
+  only for loaded threads and are cheap to probe.
+- Listing the open files of a Windows Codex worker. Rejected: it means
+  duplicating the app's handles, and asking for a pipe's name can block.
 
 ## Consequences
 
@@ -371,6 +408,11 @@ replaces".
   recalibration ([ADR 0006](0006-accessibility-control.md)). (was 0040, 0506)
 - Side chats need the provider's native CLI on the host and cost a fork per
   question. Very long Claude transcripts can still time out. (was 0215, 0536)
+- The worker registry, the writer locks and the Windows call that names a
+  file's holders are observed or low-level interfaces. A change in any of
+  them leaves the activity unconfirmed.
+- A Windows host's first pass after a Claude Code update also checks the new
+  executable's signature, which reads all of it.
 - End process on a Claude desktop worker stops only an idle worker with no
   background work; anything else is refused. (was 0540)
 - Idle compaction may unlock a locked Mac under Locked Use when the owner
@@ -404,6 +446,21 @@ replaces".
 - `muster-platform/src/macos/procs.rs`:
   `finds_the_apps_workers_under_its_helper`,
   `a_codex_the_app_did_not_start_is_not_its_worker`.
+- Worker registrations: `muster-agent/src/claude_runtime.rs` tests for both
+  forms, `a_windows_worker_runs_only_as_the_exact_verified_launch` and
+  `a_windows_worker_is_never_offered_to_end_process`;
+  `muster-agent/tests/process_state.rs`
+  `claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks` and
+  `a_held_writer_lock_names_the_threads_own_rollout`.
+- `muster-platform/src/windows/procs.rs`:
+  `a_registration_counts_only_for_its_exact_launch_of_claude_code`,
+  `a_process_that_exited_does_not_run_while_a_handle_to_it_is_open`,
+  `an_executable_needs_claude_codes_signature`,
+  `a_codex_worker_is_one_the_app_started_from_its_own_folder`,
+  `a_writer_lock_is_read_without_taking_it`; on a device, the ignored
+  read-only `lists_the_states_of_this_pcs_sessions`.
+  `musterd/src/agent_bridge.rs`:
+  `the_windows_scan_reports_what_a_worker_registered`.
 - `muster-agent/src/idle_compact.rs`: `due_only_inside_the_warm_cache_window`,
   `one_press_per_idle_period`; `musterd/src/composer_suggestion.rs`:
   `the_gate_reads_only_an_idle_visible_session_on_an_unattended_mac`.
@@ -418,7 +475,9 @@ replaces".
   - a working Claude subagent that is then interrupted;
   - the HarmonyOS side chat entries, which were not compiled with the
     required SDK;
-  - End process on an installed Claude desktop worker.
+  - End process on an installed Claude desktop worker;
+  - on Windows, a Claude Code session waiting for an approval, a host name
+    longer than 15 characters, and a Codex worker behind Muster's relay.
 
 ## Records it replaces
 
@@ -450,6 +509,19 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-27. A Windows host reports what the desktop apps' own workers say
+  (§8). Only a Mac read them, so a client showed every Claude Code session
+  of a PC as unconfirmed, also while a turn ran. The Windows forms of
+  `pidDomain` and `procStart` were read from live workers: the start times
+  equalled the processes' own to the last digit. `parse` takes the host it
+  reads for, so a Mac still takes only a Mac's registrations. On both, a
+  leftover registration no longer hides a live worker. Verified with the
+  tests above, macOS and Linux type checks, and the ignored device test on
+  a Windows 11 PC with Claude Code 2.1.358 and the Codex package
+  26.1218.6710.0. There, six of seven Claude Code sessions showed running
+  or idle, and the seventh had no worker. Of 38 Codex threads, the three
+  the app had loaded showed idle. The changed daemon was not installed.
 
 - 2026-12-25. Use the running PID for existing session URLs to avoid launching
   another instance. Focus and recheck an empty new-session editor before

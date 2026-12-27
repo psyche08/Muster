@@ -29,6 +29,8 @@ pub mod signer;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+pub use windows::procs as windows_procs;
+#[cfg(windows)]
 pub use windows::secret as windows_secret;
 #[cfg(windows)]
 pub use windows::terminal as windows_terminal;
