@@ -64,6 +64,10 @@ impl Element {
             node: None,
         }
     }
+    /// Whether its window is reduced to its taskbar button.
+    pub(super) fn minimized(&self) -> bool {
+        provider::minimized(self.hwnd)
+    }
     pub(crate) fn enable_manual_accessibility(&self) {} // UIA activates the Chromium provider on first request.
     pub(super) fn control(&self) -> WinResult<IUIAutomationElement> {
         client()?;
@@ -197,6 +201,22 @@ pub(crate) fn target_input_generation(_: u32) -> u64 {
     static FAILED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 32);
     FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
+/// How long nobody has typed or moved the mouse on this desktop; zero when
+/// that cannot be read.
+pub(super) fn input_idle() -> Duration {
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: an out-pointer whose size is stated, and a plain call.
+    unsafe {
+        if GetLastInputInfo(&mut info) == 0 {
+            return Duration::ZERO;
+        }
+        let now = windows_sys::Win32::System::SystemInformation::GetTickCount();
+        Duration::from_millis(now.wrapping_sub(info.dwTime).into())
+    }
+}
 /// Whether focusing a control can bring the app to the front: UIA
 /// `SetFocus` activates the target's window (ADR 0006).
 pub(crate) const FOCUS_TAKES_FOREGROUND: bool = true;
@@ -235,6 +255,7 @@ fn role(control: UIA_CONTROLTYPE_ID, aria: &str, properties: &str) -> (&'static 
         "navigation" => return ("AXGroup", "AXLandmarkNavigation"),
         "main" => return ("AXGroup", "AXLandmarkMain"),
         "complementary" => return ("AXGroup", "AXLandmarkComplementary"),
+        "region" => return ("AXGroup", "AXLandmarkRegion"),
         "dialog" | "alertdialog" => return ("AXGroup", "AXApplicationDialog"),
         "article" => return ("AXGroup", "AXDocumentArticle"),
         "heading" => return ("AXHeading", ""),
@@ -308,6 +329,14 @@ impl std::fmt::Display for Read {
             write!(f, " {code:#010x}")?;
         }
         Ok(())
+    }
+}
+
+impl Read {
+    /// Whether the read stopped because a node went away while the app drew
+    /// its window anew: another read may get past that.
+    pub(super) fn redrawn(&self) -> bool {
+        self.hresult == Some(UIA_E_ELEMENTNOTAVAILABLE)
     }
 }
 
@@ -464,6 +493,25 @@ pub(crate) fn measured(root: &Element) -> (AxTree, Vec<Element>, Read) {
 pub(crate) fn snapshot(root: &Element, _: bool) -> (AxTree, Vec<Element>) {
     let (tree, elements, _) = measured(root);
     (tree, elements)
+}
+
+#[cfg(test)]
+mod roles {
+    use super::*;
+
+    /// The shared rules leave a side chat's composer out by its region.
+    #[test]
+    fn a_landmark_keeps_its_kind() {
+        for (aria, subrole) in [
+            ("main", "AXLandmarkMain"),
+            ("region", "AXLandmarkRegion"),
+            ("complementary", "AXLandmarkComplementary"),
+            ("dialog", "AXApplicationDialog"),
+        ] {
+            assert_eq!(role(UIA_GroupControlTypeId, aria, ""), ("AXGroup", subrole));
+        }
+        assert_eq!(role(UIA_GroupControlTypeId, "group", ""), ("AXGroup", ""));
+    }
 }
 
 #[cfg(test)]

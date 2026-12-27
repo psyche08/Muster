@@ -393,25 +393,10 @@ en = "{app} cloud sessions are off on this device"
 zh-Hans = "此设备已关闭 {app} 云端会话"
 note = "Sent as unavailable."
 
-[codex_contains_existing_draft_preserved]
-en = "Codex contains an existing draft; it was preserved"
-zh-Hans = "Codex 中已有草稿；已保留"
-note = "Sent as conflict."
-
-[codex_controls_ambiguous]
-en = "Codex desktop controls are ambiguous ({name}: {detail})"
-zh-Hans = "Codex 桌面控件不明确（{name}：{detail}）"
-note = "Sent as conflict."
-
 [codex_could_not_answer_temporary_fork]
 en = "Codex could not answer in a temporary fork; check the CLI version and sign-in"
 zh-Hans = "Codex 无法在临时 fork 中回答；请检查 CLI 版本和登录状态"
 note = "Sent as unavailable."
-
-[codex_did_not_open_selected_thread]
-en = "Codex did not open the selected thread; nothing submitted"
-zh-Hans = "Codex 没有打开所选 thread；未提交任何内容"
-note = "Sent as conflict."
 
 [codex_did_not_publish_desktop_thread]
 en = "Codex did not publish a desktop thread route"
@@ -427,11 +412,6 @@ note = "Sent as unavailable."
 en = "Codex global state format is unavailable"
 zh-Hans = "Codex 全局状态格式不可用"
 note = "Sent as unavailable."
-
-[codex_has_not_recorded_submitted_user]
-en = "Codex has not recorded the submitted user message in this thread"
-zh-Hans = "Codex 尚未在此 thread 中记录已提交的用户消息"
-note = "Sent as unknown outcome."
 
 [codex_metadata_unavailable]
 en = "Codex metadata unavailable"
@@ -554,15 +534,70 @@ en = "Delivered attachment is not a regular file"
 zh-Hans = "送达的附件不是普通文件"
 note = "Sent as invalid."
 
+[desktop_app_changed_or_input]
+en = "{app} changed or local input interrupted the operation"
+zh-Hans = "{app} 发生了变化，或本地输入中断了操作"
+note = "Sent as conflict."
+
+[desktop_app_composer_changed]
+en = "The {app} composer changed before submission; nothing submitted"
+zh-Hans = "{app} 输入框在提交前发生了变化；未提交任何内容"
+note = "Sent as conflict."
+
+[desktop_app_contains_draft_preserved]
+en = "{app} contains an existing draft; it was preserved"
+zh-Hans = "{app} 中已有草稿；已保留"
+note = "Sent as conflict."
+
+[desktop_app_controls_ambiguous]
+en = "{app} desktop controls are ambiguous ({name}: {detail})"
+zh-Hans = "{app} 桌面控件不明确（{name}：{detail}）"
+note = "Sent as conflict."
+
+[desktop_app_controls_missing]
+en = "{app} desktop does not expose the required controls ({name}: {detail})"
+zh-Hans = "{app} 桌面应用没有提供所需的控件（{name}：{detail}）"
+note = "Sent as unavailable."
+
+[desktop_app_dialog_open]
+en = "Close the open {app} dialog and retry ({detail})"
+zh-Hans = "请关闭 {app} 中打开的对话框后重试（{detail}）"
+note = "Sent as unavailable."
+
 [desktop_app_did_not_expose_session]
 en = "The desktop app did not expose this session in its sidebar; nothing was submitted"
 zh-Hans = "桌面应用没有在侧边栏中显示此会话；未提交任何内容"
+note = "Sent as unavailable."
+
+[desktop_app_did_not_open_conversation]
+en = "{app} did not open the selected conversation; nothing submitted"
+zh-Hans = "{app} 没有打开所选对话；未提交任何内容"
+note = "Sent as conflict."
+
+[desktop_app_has_not_recorded_prompt]
+en = "{app} has not recorded the submitted user message in this conversation"
+zh-Hans = "{app} 尚未在此对话中记录已提交的用户消息"
+note = "Sent as unknown outcome."
+
+[desktop_app_lists_no_conversation]
+en = "The {app} desktop app lists no open conversation for this session; nothing was sent"
+zh-Hans = "{app} 桌面应用没有列出此会话对应的对话；未发送任何内容"
 note = "Sent as unavailable."
 
 [desktop_app_not_installed]
 en = "The {app} desktop application is not installed"
 zh-Hans = "未安装 {app} 桌面应用"
 note = "Sent as invalid."
+
+[desktop_app_not_one_window]
+en = "Open the official {app} desktop app in one window ({detail})"
+zh-Hans = "请在一个窗口中打开官方 {app} 桌面应用（{detail}）"
+note = "Sent as unavailable."
+
+[desktop_app_question_waits]
+en = "{app} is waiting for the answer to a question; answer it in the {app} app on this PC, then send again. Nothing was sent"
+zh-Hans = "{app} 正在等待一个问题的回答；请在这台电脑的 {app} 应用中回答后再发送。未发送任何内容"
+note = "Sent as conflict."
 
 [desktop_chat_conversations_have_no_working]
 en = "desktop chat conversations have no working directory"

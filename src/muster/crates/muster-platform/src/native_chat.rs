@@ -442,7 +442,7 @@ async fn show(
             }
         }
         #[cfg(windows)]
-        crate::windows::code::launch_route(route, || guard.check())?;
+        crate::windows::code::launch_chatgpt(route, || guard.check())?;
         return wait_for(guard, root, false, NEW_CHAT_WAIT, "ChatGPT Dot", |tree| {
             displayed(app, agent, tree).filter(|id| id == session)
         })

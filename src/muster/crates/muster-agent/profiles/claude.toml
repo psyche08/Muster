@@ -121,9 +121,11 @@ transcript_regions = ["Chat messages"]
 # the control scan does not walk into them either (ADR 0006).
 skip_panels = true
 
+# A Mac names the composer in its description; Windows UI Automation gives
+# every control's name as its title (ADR 0005).
 [controls.composer]
 roles = ["AXTextArea"]
-attrs = ["description"]
+attrs = ["description", "title"]
 labels = ["Prompt"]
 
 [controls.send]

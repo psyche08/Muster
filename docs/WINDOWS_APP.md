@@ -174,8 +174,9 @@ Appearance, LLM API and Updates.
 
 The Chats page drives signed Claude and ChatGPT apps through UI
 Automation in an unlocked interactive session. The adapter is Rust in
-`muster-platform/src/windows/` (`chat.rs`, `provider.rs`, and `code.rs`
-for the ChatGPT app). It checks the
+`muster-platform/src/windows/` (`chat.rs`, `provider.rs`, `code.rs` for
+Codex threads in the ChatGPT app and `claude_code.rs` for Claude Code
+sessions in the Claude app). It checks the
 provider's identity, resolves the conversation, fences input, and verifies
 the thread link before drafting and again before submitting. How sends
 work is in [DESKTOP_WRITERS.md](DESKTOP_WRITERS.md).

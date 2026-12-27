@@ -3,6 +3,11 @@
 # language. An entry is the message only: the kind ("invalid", "not
 # found") travels as the error's code.
 
+[desktop_preparation_worker_stopped]
+en = "{app} preparation worker stopped"
+zh-Hans = "{app} 准备进程已停止"
+note = "Sent as unavailable."
+
 [not_sent]
 en = "{message}; this request reached no provider submission and was not sent"
 zh-Hans = "{message}；此请求未到达任何提交，未发送"
@@ -111,11 +116,6 @@ note = "Sent as not found."
 [cli_version_unreadable]
 en = "CLI version is unreadable"
 zh-Hans = "无法读取 CLI 版本"
-note = "Sent as unavailable."
-
-[codex_preparation_worker_stopped]
-en = "Codex preparation worker stopped"
-zh-Hans = "Codex 准备进程已停止"
 note = "Sent as unavailable."
 
 [comment_belongs_another_issue]

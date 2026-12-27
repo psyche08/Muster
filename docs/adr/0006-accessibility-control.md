@@ -13,10 +13,10 @@
 ## Context
 
 Muster drives the Codex desktop app (ChatGPT.app) and Claude's desktop app
-through the macOS Accessibility (AX) API, and the Windows Codex app through
-UI Automation. Neither app offers a supported way to answer a question card,
-answer a permission card or press a control in an existing session, so
-Muster reads the app's accessibility tree and acts on it.
+through the macOS Accessibility (AX) API, and the Windows Codex and Claude
+apps through UI Automation. Neither app offers a supported way to answer a
+question card, answer a permission card or press a control in an existing
+session, so Muster reads the app's accessibility tree and acts on it.
 
 The forces are the same everywhere in this domain. The apps are Chromium
 renderers whose trees change between builds and between two reads. A press
@@ -368,10 +368,10 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 
 ### 10. Windows UI Automation
 
-- The Windows Codex adapter uses `IUIAutomation2` with 2 s timeouts, probes
-  a hung window with a 500 ms `WM_NULL` round trip, focuses only when
-  `native_send::may_focus` allows, expands a disclosure through
-  `desktop_chat::toggle_disclosure`, and refuses an elevated target ("the
+- The Windows Codex and Claude adapters use `IUIAutomation2` with 2 s
+  timeouts, probe a hung window with a 500 ms `WM_NULL` round trip, focus
+  only when `native_send::may_focus` allows, expand a disclosure through
+  `desktop_chat::toggle_disclosure`, and refuse an elevated target ("the
   app runs as administrator") (was 0414).
 
 ## Alternatives

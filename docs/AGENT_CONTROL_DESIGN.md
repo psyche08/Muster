@@ -57,7 +57,7 @@ adapter instance). An old binding never writes to a new process.
 | `muster-agent/src/native_approval.rs`, `claude_cards/`, `claude_identity.rs`, `claude_peer.rs` | Permission cards, Claude Desktop cards, Claude registry identity, the peer's `awaits_person` check |
 | `muster-agent/profiles/*.toml` | Per-app labels, regions and switches (`claude.toml`, `codex.toml`, `vocabulary.toml`) |
 | `muster-platform/src/macos/` | `ax.rs`, `native_app.rs`, `native_questions.rs`, `native_permission.rs`, `navigation_restore.rs`, `input.rs`, `app_keys.rs`, `lock.rs` (debug actions) |
-| `muster-platform/src/windows/` | UI Automation for the Windows Codex app |
+| `muster-platform/src/windows/` | UI Automation for the Windows Codex and Claude apps |
 | `musterd/src/desktop_tasks.rs`, `agent_bridge.rs`, `navigation_restore.rs`, `key_route.rs` | The desktop turn, provider queues and app locks, deferred returns, the stored key route |
 
 Shared Rust decides; the platform captures, reports facts and performs the
@@ -299,10 +299,10 @@ reports the route (stored as `agent.key_route`; `auto` means Accessibility
 in this build). Without Post Event access only the Accessibility route is
 possible.
 
-**Windows.** The Windows Codex adapter uses `IUIAutomation2` with 2 s
-timeouts, detects a hung window with a 500 ms `WM_NULL` round trip, focuses
-only when `may_focus` allows, toggles disclosures through
-`desktop_chat::toggle_disclosure`, and refuses an elevated target ("the app
+**Windows.** The Windows adapters use `IUIAutomation2` with 2 s
+timeouts, detect a hung window with a 500 ms `WM_NULL` round trip, focus
+only when `may_focus` allows, toggle disclosures through
+`desktop_chat::toggle_disclosure`, and refuse an elevated target ("the app
 runs as administrator").
 
 ## Question cards
