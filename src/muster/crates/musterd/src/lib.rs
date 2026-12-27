@@ -1820,6 +1820,19 @@ mod relay_text_tests {
         (dir, daemon)
     }
 
+    /// A new PC shares neither until its owner turns them on.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_new_windows_host_offers_no_agents_or_terminals() {
+        let (_dir, daemon) = windows_retry_fixture(false).await;
+        {
+            let policy = daemon.policy().read().unwrap();
+            assert!(!policy.offer_agent && !policy.offer_terminal);
+            assert!(policy.open_ports.is_empty() && !policy.allow_locked_control);
+        }
+        daemon.shutdown().await;
+    }
+
     #[cfg(windows)]
     #[tokio::test]
     async fn windows_vnet_retry_disabled_for_an_isolated_node() {

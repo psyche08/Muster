@@ -241,16 +241,18 @@ async fn iterm_handshake_failure_is_rejected_before_window_creation() {
         op_id: "fixture-setup".into(),
         ..Default::default()
     });
+    // Elsewhere than on Unix the adapter refuses before it opens the socket.
+    let reason = if cfg!(unix) {
+        "iTerm2 socket"
+    } else {
+        "iTerm2 requires macOS"
+    };
     for _ in 0..2 {
         let Resp::OpResult(result) = client.call(create.clone()).await.unwrap() else {
             panic!()
         };
         assert_eq!(result.status, v1::op_result::Status::Rejected as i32);
-        assert!(
-            result.message.contains("iTerm2 socket"),
-            "{}",
-            result.message
-        );
+        assert!(result.message.contains(reason), "{}", result.message);
     }
     daemon.shutdown().await;
 }

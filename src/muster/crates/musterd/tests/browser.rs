@@ -36,6 +36,8 @@ async fn fixture() -> (
     let daemon = Daemon::start_with(config, console.clone(), None)
         .await
         .unwrap();
+    // A new Windows host offers its agents only once its owner says so.
+    daemon.policy().write().unwrap().offer_agent = true;
     let peer = SoftSigner::generate();
     let presence = SoftSigner::generate();
     {
