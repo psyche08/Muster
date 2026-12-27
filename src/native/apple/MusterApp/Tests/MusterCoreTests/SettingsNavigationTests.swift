@@ -131,6 +131,21 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertLessThan(visible.firstIndex(of: .displays)!, visible.firstIndex(of: .fileProtection) ?? visible.count)
     }
 
+    func testViewerTranslationPreferencesHaveAnAgentPageWithoutHostServices() {
+        var vm = ViewModel()
+        vm.embedded = true
+        vm.translationPreferences = .init()
+        XCTAssertEqual(SettingsCategory.visible(vm).filter { $0 == .agent }.count, 1)
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.appearance))
+        XCTAssertFalse(AxAgentSettings.shows(vm))
+        vm.translationPreferences.replyToEnglish = true
+        vm.translationPreferences.draftToChinese = true
+        vm.translationPreferences.excludedLanguage = .japanese
+        XCTAssertEqual(vm.translationPreferences.excludedLanguage, .japanese)
+        XCTAssertTrue(vm.translationPreferences.replyToEnglish)
+        XCTAssertTrue(vm.translationPreferences.draftToChinese)
+    }
+
     func testAgentVisibilityWithAXOnlyAndBothServices() {
         var vm = ViewModel()
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))

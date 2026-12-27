@@ -300,7 +300,20 @@ The API key is write-only. Roots must use HTTPS or loopback HTTP. A gateway sees
 selected services. Manage AX app permissions in AX agent. The standalone
 voice and AX tests exercise those standalone settings.
 
-In **Settings → Appearance → Translation**, choose the remote gateway or
+In **Settings → Agent → Translation**, choose these viewer preferences.
+
+- **Never translate** applies to replies and reasoning only. The default
+  skips text already in the target language. You can also exclude Chinese,
+  English, Japanese or Korean. The viewer estimates language from script.
+  It treats plain ASCII prose as English and may misidentify short phrases
+  or other languages written with the same letters.
+- **Reply and reasoning target** defaults to Simplified Chinese.
+- **Draft target** defaults to English and applies to first prompts and
+  follow-ups. Both targets offer Simplified Chinese and English. Changing
+  a target never sends a message. If draft translation is in progress,
+  changing its target leaves the original draft ready to edit.
+
+For **Translation engine**, choose the remote gateway or
 Apple on-device translation. The default gateway uses the host's encrypted
 cache. Apple translation works on iOS 18 and macOS 15 or later. The system
 can ask to download English and Simplified Chinese. This mode sends no
@@ -308,7 +321,7 @@ translation requests to a gateway and saves no translations to disk.
 It skips gateway glossary and model review. A failed translation leaves
 the original draft in the composer.
 
-Choose **Chinese–English comparison** to keep both versions or
+Choose **Original and translation** to keep both versions or
 **Translation only** to show translated replies and the actual submitted
 user message. Missing translations leave the original visible. Switching
 display modes reuses the current translation. Switching engines clears
@@ -326,12 +339,11 @@ visible. Requests already received by the gateway cannot be withdrawn.
 The gateway translator keeps up to six small source/translation pairs per
 conversation, across up to 32 recent conversations in memory. A settings
 change or restart clears this context. The device glossary uses one
-`Chinese = English` entry per line. Select a Chinese term in a draft to
-set its preferred English or select a term in a reply to set its Chinese.
-Only drafts containing Chinese prose are translated into English before
-sending. Other input goes directly to the provider. The original draft
+`Chinese = English` entry per line. Select a term in a draft or reply to set its
+preferred translation. By default, only Chinese draft prose is translated
+into English. With a Chinese target, Chinese prose stays unchanged. The original draft
 waits for the normal delivery receipt. The local viewer shows each
-original Chinese paragraph above the corresponding sent English when it
+original paragraph above the corresponding submitted text when it
 can match the user turn. These pairs are in memory only.
 
 The host caches successful translation results separately under
@@ -378,16 +390,16 @@ session. Disabling translation, changing the route, losing access or
 quitting ends the follow. A suspended phone catches up on return.
 
 The viewer checks each prose line and table cell before requesting a
-translation. A Chinese sentence with an English product name, acronym
+translation. With the default settings, a Chinese sentence with an English product name, acronym
 or version stays in Chinese. In a mixed line such as “已完成。One step
 left.” only “One step left.” goes to the translator. The same rule applies
 to reasoning and manual retries. English sentences in a Chinese draft
 stay in English. Both engines use this selection before making a request.
 
 Each original paragraph appears above its translation. In comparison
-mode an unchanged Chinese line in a mixed paragraph appears only in the
+mode an unchanged line in a mixed paragraph appears only in the
 original. Translation only retains that line in the complete paragraph.
-For Markdown pipe tables, the original stays intact. A Chinese comparison
+For Markdown pipe tables, the original stays intact. A translated comparison
 grid below it preserves column order, numbers, commands and inline code.
 A pending, incomplete or unchanged comparison leaves only the original.
 Chinese-only paragraphs and unchanged text appear once. Rendered mode

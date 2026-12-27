@@ -14,14 +14,16 @@ use muster_proto::app::SettingsSection;
 
 /// Shows a Settings page: sets the one-shot `settings_section` and, unless
 /// Settings is already the screen, goes there. A page this core does not
-/// show (such as Agent on a phone) falls back to no choice,
+/// show falls back to no choice,
 /// which shows General on macOS and the list on iOS.
 pub(super) fn open(state: &mut State, ctx: &Ctx, open: app::OpenSettings) {
     let section = match open.section() {
         // Keep the gateway section's wire value for Agent. Both old links
         // open the same page, even if only one service has answered.
         SettingsSection::LlmApi | SettingsSection::AxAgent => {
-            if !state.embedded && (state.translation.view.supported || state.ax_agent.supported) {
+            if cfg!(any(target_os = "ios", target_os = "macos"))
+                || !state.embedded && (state.translation.view.supported || state.ax_agent.supported)
+            {
                 SettingsSection::LlmApi
             } else {
                 SettingsSection::Unspecified

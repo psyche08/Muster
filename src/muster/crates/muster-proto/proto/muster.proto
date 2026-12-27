@@ -2788,6 +2788,9 @@ message LlmRequest {
     // Display only. TRANSLATE remains English for older viewers.
     TRANSLATE_TO_CHINESE = 7;
     SERVICES = 8; // host capabilities only, never a configuration read
+    // Explicit direction and review requirements. Older hosts must refuse.
+    TRANSLATE_TO_ENGLISH = 9;
+    TRANSLATE_DRAFT_TO_CHINESE = 10;
   }
   Action action = 1;
   LlmConfig config = 2;

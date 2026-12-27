@@ -209,7 +209,7 @@ struct NewSessionSheet: View {
                         ))
                     } footer: {
                         if form.autoTranslation.available {
-                            Text("Send Chinese drafts in English. Show each reply paragraph with Chinese underneath. Code and commands stay unchanged.")
+                            Text("Choose draft and reply languages in Agent settings. Code and commands stay unchanged.")
                         }
                     }
                 }

@@ -90,7 +90,7 @@ enum SettingsCategory: CaseIterable, Hashable {
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
-            case .agent: !vm.embedded && (vm.gateway.supported || AxAgentSettings.shows(vm))
+            case .agent: vm.hasTranslationPreferences || (!vm.embedded && (vm.gateway.supported || AxAgentSettings.shows(vm)))
             case .sharing: vm.localDeviceHasServices
             case .sharedMacs: vm.desk.supported
             case .appearance: vm.hasWorkDisplay

@@ -127,9 +127,10 @@ it on quit. The daemon knows nothing about it.
 `MusterUI/Settings/SettingsCategory.swift` lists the categories. They include General, Appearance, Agent,
 members, access to this device, this device, shared Macs,
 displays, integrations and file protection. Each maps to a Rust settings
-section. On Mac only, [Agent](CONVERSATION_WORKBENCH.md#llm-api-gateways)
-groups expandable profiles, independent service routes, voice input (ASR)
-and the translation glossary on one page. General contains the relay address.
+section. On Mac and iOS, [Agent](CONVERSATION_WORKBENCH.md#llm-api-gateways)
+contains translation engine, language and display preferences. On Mac it
+also groups expandable profiles, independent service routes, voice input
+(ASR) and the translation glossary on one page. General contains the relay address.
 Appearance holds conversation preferences, including the
 [Merge messages](CONVERSATION_WORKBENCH.md#which-steps-appear) choices
 for six types of work steps. In [Group headings](CONVERSATION_WORKBENCH.md#editing-group-headings),

@@ -633,7 +633,12 @@ struct SettingsView: View {
             switch group {
             case .general: generalSettings
             case .agent:
-                GatewaySettings(core: core, view: vm.gateway, voice: vm.voiceInput, ax: vm.axAgent)
+                if vm.hasTranslationPreferences {
+                    translationSettings
+                }
+                if !vm.embedded {
+                    GatewaySettings(core: core, view: vm.gateway, voice: vm.voiceInput, ax: vm.axAgent)
+                }
             case .members: membersSettings
             case .sharing: sharingSettings
             case .device: deviceSettings
@@ -1070,12 +1075,53 @@ struct SettingsView: View {
         }
     }
 
-    private func translationPreference(_ key: WritableKeyPath<Muster_App_TranslationPreferences, Bool>) -> Binding<Bool> {
+    private func translationPreference<Value>(_ key: WritableKeyPath<Muster_App_TranslationPreferences, Value>) -> Binding<Value> {
         Binding(get: { vm.translationPreferences[keyPath: key] }, set: { value in
             var preferences = vm.translationPreferences
             preferences[keyPath: key] = value
             core.send(.translationPreferences(preferences))
         })
+    }
+
+    private typealias Excluded = Muster_App_TranslationPreferences.ExcludedLanguage
+
+    private var translationSettings: some View {
+        Section {
+            Picker("Translation engine", selection: translationPreference(\.onDevice)) {
+                Text("Remote gateway").tag(false)
+                if #available(iOS 18, macOS 15, *) {
+                    Text("Apple on-device").tag(true)
+                }
+            }
+            Picker("Never translate", selection: translationPreference(\.excludedLanguage)) {
+                Text("Same as target").tag(Excluded.sameAsTarget)
+                Text("Chinese").tag(Excluded.chinese)
+                Text("English").tag(Excluded.english)
+                Text("Japanese").tag(Excluded.japanese)
+                Text("Korean").tag(Excluded.korean)
+            }
+            Picker("Reply and reasoning target", selection: translationPreference(\.replyToEnglish)) {
+                Text("Simplified Chinese").tag(false)
+                Text("English").tag(true)
+            }
+            Picker("Draft target", selection: translationPreference(\.draftToChinese)) {
+                Text("English").tag(false)
+                Text("Simplified Chinese").tag(true)
+            }
+            Picker("Show translations", selection: translationPreference(\.translationOnly)) {
+                Text("Original and translation").tag(false)
+                Text("Translation only").tag(true)
+            }
+        } header: {
+            Text("Translation")
+        } footer: {
+            Text("The exclusion applies only to replies and reasoning. Text already in the target language stays unchanged.")
+            if vm.translationPreferences.onDevice {
+                Text("Apple translates on this device. You may need to download English and Chinese. Translations are not saved.")
+            } else {
+                Text("Uses the host’s translation gateway and encrypted translation cache. Turn on Auto-translate in the conversation.")
+            }
+        }
     }
 
     @ViewBuilder
@@ -1091,28 +1137,6 @@ struct SettingsView: View {
             Text("Appearance")
         } footer: {
             Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
-        }
-        if vm.hasTranslationPreferences {
-            Section {
-                Picker("Translation engine", selection: translationPreference(\.onDevice)) {
-                    Text("Remote gateway").tag(false)
-                    if #available(iOS 18, macOS 15, *) {
-                        Text("Apple on-device").tag(true)
-                    }
-                }
-                Picker("Show translations", selection: translationPreference(\.translationOnly)) {
-                    Text("Chinese–English comparison").tag(false)
-                    Text("Translation only").tag(true)
-                }
-            } header: {
-                Text("Translation")
-            } footer: {
-                if vm.translationPreferences.onDevice {
-                    Text("Apple translates on this device. You may need to download English and Chinese. Translations are not saved.")
-                } else {
-                    Text("Uses the host’s translation gateway and encrypted translation cache. Turn on Auto-translate in the conversation.")
-                }
-            }
         }
         if vm.workDisplay.hasRows {
             Section {

@@ -81,7 +81,7 @@ async fn both_agent_links_open_one_desktop_page_with_either_service() {
     for (gateways, ax) in [(false, false), (true, false), (false, true), (true, true)] {
         state.translation.view.supported = gateways;
         state.ax_agent.supported = ax;
-        let expected = if gateways || ax {
+        let expected = if cfg!(any(target_os = "ios", target_os = "macos")) || gateways || ax {
             SettingsSection::LlmApi
         } else {
             SettingsSection::Unspecified
@@ -96,10 +96,15 @@ async fn both_agent_links_open_one_desktop_page_with_either_service() {
     phone.screen = Screen::Settings;
     phone.translation.view.supported = true;
     phone.ax_agent.supported = true;
+    let viewer = if cfg!(any(target_os = "ios", target_os = "macos")) {
+        SettingsSection::LlmApi
+    } else {
+        SettingsSection::Unspecified
+    };
     open_section(&mut phone, &ctx, SettingsSection::AxAgent);
-    assert_eq!(target(&phone), (SettingsSection::Unspecified, 1));
+    assert_eq!(target(&phone), (viewer, 1));
     open_section(&mut phone, &ctx, SettingsSection::LlmApi);
-    assert_eq!(target(&phone), (SettingsSection::Unspecified, 2));
+    assert_eq!(target(&phone), (viewer, 2));
 }
 
 /// Each OpenSettings is one request: the id grows even for the same page,

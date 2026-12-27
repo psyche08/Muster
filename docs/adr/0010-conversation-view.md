@@ -256,8 +256,13 @@ message is [ADR 0015](0015-terminals.md).
 
 ### 5a. Gateway routes and bilingual translation
 
-The viewer stores the translation engine and display mode separately from
-the per-session switch. Preserve the existing host gateway and bilingual
+The viewer stores its translation engine, display mode, reply exclusion,
+reply target and draft target separately from the per-session switch.
+Apple viewers expose these preferences in Agent. Zero values retain the
+original directions. Changing reply preferences invalidates the previous
+output and its queue without cancelling a pending draft. A new draft
+target cancels pending draft translations and preserves input for review.
+Direction changes clear terminology history. Preserve the existing host gateway and bilingual
 comparison by default. Apple viewers may explicitly select the system
 translator on iOS 18 or macOS 15 and later. A local selection works without
 a configured gateway and never falls back to one. Switching engines cancels
@@ -305,15 +310,16 @@ and never falls back to a second provider on error.
 Shared Rust gives each open Codex, Claude or DSH conversation an independent
 in-memory translation history scoped to its history key, device, provider
 and session. Translation is opt-in because user and assistant prose, recent
-translation pairs and terminology go to the selected service. On Send,
-translate a draft containing Han characters into English before admitting
-the ordinary send. Preserve the original draft and receipt semantics and
-never fall back to sending the source on translation failure. Discard
-stale draft results after navigation, draft or configuration changes. Send
-non-Chinese drafts unchanged. The reply direction has a separate
-`TRANSLATE_TO_CHINESE` operation so the English request of an older
-viewer cannot be mistaken for a Chinese translation. Detect the source
-language and translate assistant prose into Simplified Chinese. Shared
+translation pairs and terminology go to the selected service. Drafts default
+to Chinese prose translated into English. Alternatively translate drafts
+to Simplified Chinese. Preserve the original draft and receipt semantics
+and never send the source on translation failure. Discard stale draft
+results after navigation, draft or route changes. Both first prompts and
+follow-ups use the same draft rule. Replies and reasoning default to
+Simplified Chinese and may target English. Their optional excluded
+language applies to automatic, manual and history processing only for
+incoming content. Separate operations `TRANSLATE_TO_CHINESE` and
+`TRANSLATE_TO_ENGLISH` keep reply translations display-only. Shared
 Rust selects prose before either engine is called. Check mixed lines
 and table cells at sentence boundaries outside inline code. Treat Han
 prose with embedded Latin names as Chinese, while kana and Hangul
@@ -330,9 +336,9 @@ host capability lookup failures and expose reconnect on failure.
 Keep turn actions on final answers.
 
 Pair each paragraph with its translation underneath. Keep the original
-local Chinese draft above the actual English user message when it can
+local draft above the actual submitted user message when it can
 be matched to that turn. Keep the provider's original reply above the
-Chinese translation. Translation only replaces completed reply paragraphs
+selected translation. Translation only replaces completed reply paragraphs
 and tables when the result is available. Preserve the submitted user
 message and fall back to source wherever a result is missing. Render
 translations as display-only Markdown with URL opening disabled. Never
@@ -366,8 +372,10 @@ only to the confirmed session ID ([ADR 0007](0007-native-desktop-sessions.md)).
 Both gateway directions use ordered source segments. The model receives
 source, terminology and history as JSON data. The daemon rejects malformed,
 truncated or tool responses, missing segments and dropped numeric tokens.
-The composer uses a distinct `TRANSLATE_DRAFT` operation so an older daemon
-cannot silently return unchecked prose. Before release, a separate request
+The composer uses `TRANSLATE_DRAFT` for English and
+`TRANSLATE_DRAFT_TO_CHINESE` for Chinese. Separate operation IDs keep
+unreviewed results out of the draft cache and make older hosts reject
+unsupported directions. Before release, a separate request
 to the same model compares source, candidate and glossary without history.
 Only a positive verdict with no issue permits delivery. A failed fidelity
 check permits one new translation attempt. An exhausted review leaves
@@ -592,6 +600,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-27. Separate the incoming exclusion and target from the draft
+  target to support reading and writing in different languages. Verify
+  mixed prose, masked history, late results, cache isolation and separate
+  draft review in both directions.
 
 - 2026-12-26. Allowed a provisional recent outline after subscription, before accounting completes. The authoritative response still supplies the history proof. Checked cancellation, late delivery and final replacement in the shared reducer.
 
