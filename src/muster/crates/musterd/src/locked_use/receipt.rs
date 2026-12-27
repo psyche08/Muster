@@ -43,8 +43,9 @@ impl Awaited {
 
     /// How long, and how often, the receipt is looked for. A new session
     /// gets the scheduler's read-only window (ADR 0004).
-    fn wait(&self) -> (Duration, Duration) {
+    fn wait(&self, claude: bool) -> (Duration, Duration) {
         match self {
+            Awaited::Send(_) if claude => (Duration::from_secs(30), Duration::from_millis(500)),
             Awaited::Send(_) => (Duration::from_secs(18), Duration::from_millis(100)),
             Awaited::Create { .. } => (crate::scheduler::AFTER_RECEIPT, Duration::from_millis(500)),
         }
@@ -113,9 +114,9 @@ impl ReceiptWait {
         {
             return result;
         }
-        let started = Instant::now();
+        let started = tokio::time::Instant::now();
         let (op_id, kind) = (self.awaited.op_id(), self.awaited.kind());
-        let (budget, interval) = self.awaited.wait();
+        let request = self.awaited.request();
         log::info!("Agent receipt op={op_id:?}: native work ended; waiting read-only");
         loop {
             if cancel.is_cancelled() {
@@ -125,8 +126,7 @@ impl ReceiptWait {
                 return result;
             };
             // Reading an outcome must not survive membership/provider revocation.
-            let permission =
-                crate::handler::locked_operation_permission(&daemon, &self.awaited.request())?;
+            let permission = crate::handler::locked_operation_permission(&daemon, &request)?;
             if muster_core::authorize(
                 daemon.roster().read().unwrap().state(),
                 &self.peer,
@@ -140,8 +140,26 @@ impl ReceiptWait {
                     Awaited::Create { .. } => "Creation receipt access revoked".into(),
                 }));
             }
+            let claude = matches!(&permission, muster_core::Permission::Agent { provider: Some(p), .. } if p == "claude");
+            let (budget, interval) = self.awaited.wait(claude);
             let ledger = daemon.store().ledger();
             let mut confirmed = ledger.confirmed_result(op_id, kind, &self.hash)?;
+            // The UI observer can be asleep or detached. Poll the existing
+            // native guard independently, without acquiring a new desktop turn.
+            // Only the hash-bound ledger row can complete this request.
+            #[cfg(any(windows, target_os = "macos"))]
+            if confirmed.is_none()
+                && claude
+                && let Awaited::Send(send) = &self.awaited
+                && let Some(agent) = daemon.agent()
+                && matches!(
+                    agent.desktop_receipt(&send.session, op_id).await,
+                    Ok(Some(true))
+                )
+            {
+                // Recheck cancellation, permission and the durable row after I/O.
+                continue;
+            }
             if confirmed.is_none()
                 && let Awaited::Create {
                     lookup, baseline, ..
@@ -181,6 +199,10 @@ impl ReceiptWait {
                 }));
             }
             if started.elapsed() >= budget {
+                log::info!(
+                    "Agent receipt op={op_id:?}: still pending after {} ms; status only",
+                    started.elapsed().as_millis()
+                );
                 return result;
             }
             tokio::select! {
@@ -195,6 +217,101 @@ impl ReceiptWait {
 mod tests {
     use super::*;
     use muster_agent::desktop_chat::{ChatApp, ChatKey};
+
+    #[tokio::test]
+    async fn claude_receipt_after_twenty_one_seconds_or_after_the_read_only_deadline() {
+        let (_dir, daemon, owner, _os, c, _key, peer, job) = super::super::tests::start().await;
+        owner.cancel(peer, c.nonce(), None).await.unwrap();
+        job.await.unwrap();
+        daemon
+            .set_scopes(
+                &peer.to_hex(),
+                &[
+                    "agents".into(),
+                    "agents:claude".into(),
+                    "locked.control".into(),
+                ],
+                "",
+            )
+            .unwrap();
+        let session = daemon
+            .agent()
+            .unwrap()
+            .chat_observed(
+                ChatApp::Claude,
+                None,
+                ChatKey::Id("delayed-receipt".into()),
+                "Delayed receipt",
+                Vec::new(),
+            )
+            .unwrap();
+        tokio::time::pause();
+        for (op, delayed) in [("slow", false), ("later", true)] {
+            let request = v1::AgentSendRequest {
+                session: session.clone(),
+                text: "example".into(),
+                op_id: op.into(),
+                ..Default::default()
+            };
+            let body = request.encode_to_vec();
+            let hash = muster_store::Ledger::body_hash(&body);
+            daemon
+                .store()
+                .ledger()
+                .begin(op, "agent.send", &body)
+                .unwrap();
+            let wait = ReceiptWait {
+                daemon: Arc::downgrade(&daemon),
+                peer,
+                awaited: Awaited::Send(request),
+                hash,
+            };
+            assert_eq!(wait.awaited.wait(false).0, Duration::from_secs(18));
+            let receipt = wait.settle(
+                Ok(unknown_result("pending".into())),
+                CancellationToken::new(),
+            );
+            tokio::pin!(receipt);
+            tokio::select! {
+                biased;
+                result = &mut receipt => panic!("settled early: {result:?}"),
+                _ = tokio::time::sleep(Duration::from_secs(21)) => {}
+            }
+            assert!(owner.writes.clone().try_write_owned().is_ok());
+            if delayed {
+                let Resp::OpResult(out) =
+                    tokio::time::timeout(Duration::from_secs(10), &mut receipt)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                else {
+                    panic!()
+                };
+                assert_eq!(out.status, v1::op_result::Status::Unknown as i32);
+            }
+            daemon
+                .store()
+                .ledger()
+                .confirm(op, "agent.send", &hash, session.as_bytes())
+                .unwrap();
+            if !delayed {
+                let Resp::OpResult(out) = receipt.await.unwrap() else {
+                    panic!()
+                };
+                assert_eq!(out.status, v1::op_result::Status::Applied as i32);
+            }
+            assert!(matches!(
+                daemon
+                    .store()
+                    .ledger()
+                    .begin(op, "agent.send", &body)
+                    .unwrap(),
+                muster_store::Begin::Duplicate(_)
+            ));
+        }
+        tokio::time::resume();
+        daemon.shutdown().await;
+    }
 
     #[tokio::test]
     async fn receipt_wait_is_read_only_after_cleanup_and_bound_to_original_request() {

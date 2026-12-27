@@ -195,7 +195,12 @@ impl WriteGuard {
     /// contains no evidence of delivery.
     pub fn confirmed_operation(&self, token: &str) -> bool {
         let mut state = self.state.lock().unwrap();
-        reconcile(&mut state);
+        if let Some(pending) = &state.pending {
+            if pending.origin.token() != token {
+                return false;
+            }
+            reconcile(&mut state);
+        }
         state.confirmed.as_deref() == Some(token)
     }
 
@@ -320,6 +325,17 @@ mod tests {
         let receipt = Receipt::new(file.path(), crate::codex::PROVIDER, text).unwrap();
         guard.arm(origin(), Some(receipt), None).unwrap();
         guard
+    }
+
+    #[test]
+    fn stale_status_query_does_not_consume_a_newer_receipt() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let guard = armed(&file, "late receipt");
+        writeln!(file, "{}", record("late receipt")).unwrap();
+        assert!(!guard.confirmed_operation("different-op"));
+        assert!(guard.is_unconfirmed());
+        assert!(guard.confirmed_operation(&origin().token()));
+        assert!(!guard.is_unconfirmed());
     }
 
     #[tokio::test]
