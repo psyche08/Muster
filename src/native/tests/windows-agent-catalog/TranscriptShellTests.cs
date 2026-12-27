@@ -1,0 +1,154 @@
+using System.Diagnostics;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using Google.Protobuf;
+using Muster.App;
+using Muster.Windows;
+using Page = Muster.App.Screen;
+
+// The transcript inside the real window: a live turn, a translated conversation, its actions and an opened picture.
+internal static class TranscriptShellTests
+{
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    static extern nint Message(nint window, uint message, nint first, nint second);
+
+    static void Check(bool valid, string reason)
+    {
+        if (!valid) throw new Exception(reason);
+    }
+
+    static ByteString Picture(ImageFormat format)
+    {
+        using var image = new Bitmap(480, 270);
+        using (var g = Graphics.FromImage(image))
+        {
+            g.Clear(Color.SteelBlue);
+            g.FillEllipse(Brushes.Gold, 160, 60, 160, 150);
+        }
+        using var buffer = new MemoryStream();
+        image.Save(buffer, format);
+        return ByteString.CopyFrom(buffer.ToArray());
+    }
+
+    static MessagePart Text(string text, string chinese = "") => new() { Kind = "markdown", Text = text, Chinese = chinese };
+
+    public static void Run(Desktop form, ViewModel initial, HistoryTranscript transcript, Action<string> capture)
+    {
+        var context = SynchronizationContext.Current;
+        // Application.DoEvents would remove the context a decoder comes back through.
+        WindowsFormsSynchronizationContext.AutoInstall = false;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        var size = form.ClientSize;
+        form.ClientSize = form.LogicalToDeviceUnits(new Size(1160, 950));
+        try { Conversation(form, initial, transcript, capture); }
+        finally
+        {
+            form.ClientSize = size;
+            SynchronizationContext.SetSynchronizationContext(context);
+            WindowsFormsSynchronizationContext.AutoInstall = true;
+        }
+    }
+
+    static void Conversation(Desktop form, ViewModel initial, HistoryTranscript transcript, Action<string> capture)
+    {
+        void Wait(Func<bool> done, string reason)
+        {
+            for (var watch = Stopwatch.StartNew(); !done(); Thread.Sleep(5))
+            {
+                Application.DoEvents();
+                Check(watch.ElapsedMilliseconds < 8000, reason);
+            }
+        }
+        int At(string text) => transcript.Text.IndexOf(text, StringComparison.Ordinal);
+        static IEnumerable<Button> Buttons(Control root) => root.Controls.OfType<Button>().Concat(root.Controls.Cast<Control>().SelectMany(Buttons));
+        bool Offers(string text) => Buttons(form).Any(b => b.Text == text && b.Visible);
+
+        var vm = initial.Clone();
+        vm.Chat.Session.Id = "fixture-translated";
+        vm.Chat.Timeline.Clear();
+        vm.Chat.Timeline.AddRange([
+            new ChatBlock { Id = "prompt", Kind = "message", Message = new() { Id = "m1", Role = "user", Text = "Fix the page.\n\nKeep the links.",
+                PreviewJpegs = { Picture(ImageFormat.Jpeg) } }, Parts = { Text("Fix the page.\n\n", "修正页面。"), Text("Keep the links.", "保留链接。") } },
+            new ChatBlock { Id = "worked", Kind = "working", Title = "Worked · 2 steps", Completed = true,
+                StepPreview = { new ChatActivityRow { Id = "p", Title = "Run checks", Status = "failed" } },
+                Children = { new ChatBlock { Id = "tools", Kind = "activity", Title = "2 commands", DefaultExpanded = true, ActivityRows = {
+                    new ChatActivityRow { Id = "a", Title = "Edit page.txt", Status = "completed", Detail = "page.txt" },
+                    new ChatActivityRow { Id = "b", Title = "Run checks", Status = "failed" } } } } },
+            new ChatBlock { Id = "reply", Kind = "message", CanAdjust = true, Message = new() { Id = "m2", Role = "assistant", Text = "Done" },
+                Parts = { Text("The page keeps its [links](docs/links.md).", "页面保留了链接。") } },
+            new ChatBlock { Id = "live", Kind = "working", Title = "Working", Progress = new() {
+                    StartedUnix = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 700, TokensLabel = "1.2k tokens" },
+                StepPreview = { new ChatActivityRow { Id = "l", Title = "Read page.txt", Status = "running" } },
+                Children = { new ChatBlock { Id = "now", Kind = "activity", Title = "1 command", ActivityRows = {
+                    new ChatActivityRow { Id = "c", Title = "Read page.txt", Status = "running" } } } } } ]);
+        vm.Chat.MessageCount = 4;
+        form.Render(vm);
+        Application.DoEvents();
+        Check(transcript.Text.EndsWith("Read page.txt · Working") && !JumpToLatest.CanScrollDown(transcript),
+            "the live step under its heading: " + transcript.Text);
+        Wait(() =>
+        {
+            using var frame = new Bitmap(transcript.Width, transcript.Height);
+            transcript.DrawToBitmap(frame, transcript.ClientRectangle);
+            var at = transcript.GetPositionFromCharIndex(0);
+            var pixel = frame.GetPixel(at.X + 20, Math.Max(0, at.Y) + 20);
+            return at.Y >= 0 && pixel.B > 150 && pixel.R < 100;
+        }, "the thumbnail");
+        WorkspaceLayoutTests.CheckBubble(transcript, At("修正页面。"));
+        capture("transcript-live.png");
+        Check(Offers("Open image") && Offers("Reply actions") && Offers("Work steps"), "transcript actions");
+
+        // The clock moves each second and rewrites neither the document nor what is selected.
+        transcript.Select(At("Fix the page"), 7);
+        var updates = new WorkspaceLayoutTests.DocumentUpdates();
+        updates.AssignHandle(transcript.Handle);
+        string before = transcript.Text;
+        Wait(() => { form.Render(vm); return transcript.Text != before; }, "a running clock");
+        updates.ReleaseHandle();
+        Check(updates.Replacements == 0 && transcript.SelectedText == "Fix the" && transcript.Text.EndsWith("Read page.txt · Working"),
+            $"the clock of a turn with a step under it rewrote the document {updates.Replacements} times");
+
+        transcript.Select(0, 0);
+        var heading = transcript.GetPositionFromCharIndex(At("Worked · 2 steps"));
+        nint point = heading.X + 6 | heading.Y + 8 << 16;
+        Message(transcript.Handle, 0x0201, 1, point);
+        Message(transcript.Handle, 0x0202, 0, point);
+        Check(At("2 commands  ▾") > 0 && At("Edit page.txt · Completed  ▸") > 0 &&
+            transcript.GetPositionFromCharIndex(At("Worked · 2 steps")).Y == heading.Y, "a click on a heading in the window: " + transcript.Text);
+
+        // An opened picture takes the place of the conversation, and its bitmap goes when the reader returns.
+        form.ClientSize = form.LogicalToDeviceUnits(new Size(1160, 650));
+        Application.DoEvents();
+        transcript.Select(At("Fix the page"), 7);
+        Message(transcript.Handle, 0x0115, 6, 0); // WM_VSCROLL, SB_TOP
+        Application.DoEvents();
+        int place = transcript.GetPositionFromCharIndex(transcript.SelectionStart).Y;
+        Check(JumpToLatest.CanScrollDown(transcript), "a place above the tail");
+        var image = vm.Clone();
+        image.Screen = Page.File;
+        image.File = new() { TranscriptImage = true, Loading = true };
+        form.Render(image);
+        image = image.Clone();
+        image.File = new() { TranscriptImage = true, Content = Picture(ImageFormat.Png) };
+        form.Render(image);
+        var view = (ImageView)form.Controls.Find("PreviewImage", true).Single();
+        Wait(() => view.Visible, "the original of a picture");
+        Check(form.Controls.Find("ImageSize", true).Single().Text == "480 × 270 pixels" && !transcript.Visible, "original and its size");
+        capture("transcript-image.png");
+        form.Render(vm);
+        Application.DoEvents();
+        Check(transcript.Visible && !view.Visible && form.Controls.Find("ImageSize", true).Single().Parent!.Visible == false && At("2 commands  ▾") > 0 &&
+            transcript.SelectedText == "Fix the" && transcript.GetPositionFromCharIndex(transcript.SelectionStart).Y == place,
+            $"back from the picture: {transcript.SelectedText}, {transcript.GetPositionFromCharIndex(transcript.SelectionStart).Y}/{place}");
+        // Any other page lets go of the conversation, and opening it again starts at its end.
+        var list = initial.Clone();
+        list.Screen = Page.Agents;
+        form.Render(list);
+        Application.DoEvents();
+        Check(transcript.TextLength == 0 && !transcript.Visible, "a conversation kept behind the directory");
+        form.Render(vm);
+        Application.DoEvents();
+        Check(At("2 commands") < 0 && !JumpToLatest.CanScrollDown(transcript), "a conversation opened again");
+        Console.WriteLine("Passed the live step, a translated conversation, clicks and an opened picture in the window.");
+    }
+}

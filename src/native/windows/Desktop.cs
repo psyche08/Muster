@@ -929,7 +929,9 @@ internal sealed class Desktop : Form
         }
         (string Device, string Session)? chatKey = page == Page.Chat && v.Chat?.Session is {} openChatSession
             ? (v.Chat.DeviceId, openChatSession.Id) : null;
-        transcript.Display(page == Page.Chat ? v.Chat : null);
+        // A file, picture or commit opened from the conversation returns to the same place in it.
+        bool aside = page is Page.File or Page.Files or Page.Git;
+        if (!aside) transcript.Display(page == Page.Chat ? v.Chat : null);
         if (tabScope != chatKey)
         {
             tabScope = chatKey;
@@ -1539,7 +1541,7 @@ internal sealed class Desktop : Form
         bool showingTerminal = page == Page.Terminal && v.Terminal != null;
         conversationTerminal.Visible = inWorkspaceTerminal;
         conversationTerminal.Display(inWorkspaceTerminal ? v.Chat : null, inWorkspaceTerminal ? v.Terminal : null);
-        readingScope = selectedTab == SessionTab.Conversation ? chatKey : null;
+        if (!aside) readingScope = selectedTab == SessionTab.Conversation ? chatKey : null;
         bool latestPage = v.Chat?.HasNewer == false;
         // Keep a single selectable document across notices, prompts and streamed replies.
         bool showHistory = conversation != null;
@@ -1560,7 +1562,7 @@ internal sealed class Desktop : Form
             FocusNetworkList();
         }
         terminal.Display(showingTerminal ? v.Terminal : null);
-        history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles, toggles);
+        if (!aside) history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles, toggles);
         var text = showHistory ? "" : string.Join("\r\n", lines.Where(x => !string.IsNullOrEmpty(x)));
         if (output.Text != text)
         {
