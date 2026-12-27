@@ -98,6 +98,7 @@ pub(super) fn installer(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, Err
 /// `inherited` entry that is absolute and outside every root the container
 /// can write. An empty or relative entry is searched from the task's working
 /// directory, which the container writes, so it is dropped as well.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(super) fn forwarded_path(bin: &Path, inherited: Option<&OsStr>, roots: &[PathBuf]) -> OsString {
     let inherited = inherited
         .map(std::env::split_paths)
@@ -265,20 +266,27 @@ mod tests {
         std::fs::create_dir_all(workspaces.join("task/bin")).unwrap();
         let roots = [data.clone(), workspaces.clone()];
         let bin = dir.path().join("state/multica-bin");
+        let system = |path: &str| {
+            PathBuf::from(if cfg!(windows) {
+                format!("C:{}", path.replace('/', "\\"))
+            } else {
+                path.into()
+            })
+        };
         let inherited = std::env::join_paths([
             data.join("bin"),
-            PathBuf::from("/usr/bin"),
+            system("/usr/bin"),
             PathBuf::from(""),
             PathBuf::from("."),
             PathBuf::from("relative/bin"),
             workspaces.join("task/bin"),
-            PathBuf::from("/bin"),
+            system("/bin"),
         ])
         .unwrap();
         let path = forwarded_path(&bin, Some(&inherited), &roots);
         assert_eq!(
             std::env::split_paths(&path).collect::<Vec<_>>(),
-            [bin.clone(), "/usr/bin".into(), "/bin".into()]
+            [bin.clone(), system("/usr/bin"), system("/bin")]
         );
         assert_eq!(forwarded_path(&bin, None, &roots), bin.as_os_str());
     }

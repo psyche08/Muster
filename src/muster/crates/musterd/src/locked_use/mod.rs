@@ -13,6 +13,7 @@ use muster_platform::locked_use::{ConsoleGuard, LockedUseOs, UnlockCheck};
 use muster_proto::v1::{self, request::Req, response::Resp};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{OwnedRwLockWriteGuard, RwLock, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -109,10 +110,13 @@ enum Command {
         nonce: [u8; 32],
         reason: Option<muster_core::locked_use::CancelReason>,
     },
+    // The unlock plugin sends these two through `listen`, which is Unix only.
+    #[cfg_attr(not(unix), allow(dead_code))]
     Consume {
         uid: u32,
         reply: oneshot::Sender<Option<[u8; 32]>>,
     },
+    #[cfg_attr(not(unix), allow(dead_code))]
     Terminal {
         nonce: [u8; 32],
         allowed: bool,
