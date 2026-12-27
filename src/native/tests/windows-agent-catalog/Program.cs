@@ -63,6 +63,7 @@ internal static class Program
         WorkDisplaySettingsTests.Run();
         LlmApiDialogTests.Run(captures);
         ReportDialogTests.Run(captures);
+        SharingDialogTests.Run(captures);
         GlossaryDialogTests.Run();
         const string host = "fixture-m";
         var row = new AgentCatalogRow {

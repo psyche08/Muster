@@ -1580,6 +1580,15 @@
     <value>Agent access: {0}</value>
     <comment>{0} is On or Off</comment>
   </data>
+  <data name="sharing_agent_control" xml:space="preserve">
+    <value>Desktop Agent control</value>
+  </data>
+  <data name="sharing_agent_control_hint" xml:space="preserve">
+    <value>While agent sessions are shared, authorized devices can control the checked apps. To assign individual agents, including CLI sessions, use the Agents access rules.</value>
+  </data>
+  <data name="sharing_all_agents" xml:space="preserve">
+    <value>All agents</value>
+  </data>
   <data name="sharing_all_paired_desktops" xml:space="preserve">
     <value>All paired desktops</value>
   </data>
@@ -1597,10 +1606,10 @@
     <comment>{0} lists application identifiers</comment>
   </data>
   <data name="sharing_app_identifiers" xml:space="preserve">
-    <value>Allowed application identifiers</value>
+    <value>Other application identifiers</value>
   </data>
   <data name="sharing_app_identifiers_hint" xml:space="preserve">
-    <value>Allowed application identifiers, one per line</value>
+    <value>Other application identifiers, one per line</value>
   </data>
   <data name="sharing_assigned_devices" xml:space="preserve">
     <value>Assigned devices</value>
@@ -1633,6 +1642,9 @@
   <data name="sharing_locked_control" xml:space="preserve">
     <value>Locked control: {0}</value>
     <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_member_permissions" xml:space="preserve">
+    <value>Member permissions</value>
   </data>
   <data name="sharing_network_offer" xml:space="preserve">
     <value>Network offer: {0}</value>

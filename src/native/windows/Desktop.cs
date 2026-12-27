@@ -1190,6 +1190,8 @@ internal sealed class Desktop : Form
             }
             if (page == Page.Settings && group == SettingsGroup.Sharing && v.Policy is {} policy)
             {
+                // The agents and desktop apps Rust offers, by scope and by bundle identifier.
+                AgentControlChoice[] agentChoices = [.. v.ApplicationAccess?.Agents ?? []];
                 if (v.Network is {} network && network.AccessMode.Length > 0)
                 {
                     void EditService(string name, string wholeScope, string placeholder,
@@ -1197,14 +1199,16 @@ internal sealed class Desktop : Form
                                      Action<Muster.V1.ServiceGrants, Muster.V1.GrantSet?> write)
                     {
                         var original = read(policy.ServiceGrants ?? new());
-                        string summary = L.T("sharing_existing_policy");
+                        bool agents = wholeScope == "agents";
+                        string summary = agents ? L.T("sharing_member_permissions") : L.T("sharing_existing_policy");
                         if (original?.AllDevices == true) summary = L.T("sharing_all_paired_devices");
                         else if (original != null)
                         {
                             var assignments = original.Rules
                                 .Where(rule => placeholder.Length > 0 || rule.Scope == wholeScope)
                                 .Select(rule => (
-                                    Selector: rule.Scope == wholeScope ? L.T("sharing_selector_all") : rule.Scope,
+                                    Selector: rule.Scope == wholeScope ? L.T("sharing_selector_all")
+                                        : agentChoices.FirstOrDefault(choice => agents && choice.Scope == rule.Scope)?.Label ?? rule.Scope,
                                     Devices: network.Members.Where(member => rule.DeviceIds.Contains(member.DeviceId))
                                         .Select(member => member.Name).ToArray()))
                                 .Where(rule => rule.Devices.Length > 0)
@@ -1217,7 +1221,8 @@ internal sealed class Desktop : Form
                         AddAction(rulesTitle, () =>
                         {
                             using var dialog = new ServiceGrantsDialog(rulesTitle, wholeScope, placeholder,
-                                network.Members.Where(member => !member.IsSelf && (wholeScope != "desktop.mouse" || member.Kind is "desktop" or "phone")), original);
+                                network.Members.Where(member => !member.IsSelf && (wholeScope != "desktop.mouse" || member.Kind is "desktop" or "phone")), original,
+                                agents ? agentChoices : null);
                             if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                                 current.Policy is not {} latest) return;
                             if (!Equals(original, read(latest.ServiceGrants ?? new())))
@@ -1275,11 +1280,12 @@ internal sealed class Desktop : Form
                 }
                 lines.Add(L.F("sharing_scheduler_tasks", OnOff(policy.OfferTasks)));
                 lines.Add(L.F("sharing_locked_control", OnOff(policy.AllowLockedControl)));
-                lines.Add(L.F("sharing_allowed_apps", policy.AxAllowlist.Count > 0 ? string.Join(", ", policy.AxAllowlist) : L.T("common_none")));
+                lines.Add(L.F("sharing_allowed_apps", policy.AxAllowlist.Count > 0 ? string.Join(", ", policy.AxAllowlist.Select(id =>
+                    agentChoices.FirstOrDefault(choice => choice.BundleId == id)?.Label ?? id)) : L.T("common_none")));
                 lines.Add(L.F("sharing_web_origin", policy.WebWindow?.Origin ?? L.T("common_off")));
                 AddAction(L.T("sharing_edit_permissions"), () =>
                 {
-                    using var dialog = new SharingDialog(policy, v.Network?.AccessMode == "basic");
+                    using var dialog = new SharingDialog(policy, v.Network?.AccessMode == "basic", agentChoices);
                     if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                         current.Policy is not {} latest) return;
                     if (!policy.Equals(latest) || current.Network?.AccessMode != v.Network?.AccessMode)

@@ -1580,6 +1580,15 @@
     <value>Agent 访问：{0}</value>
     <comment>{0} is On or Off</comment>
   </data>
+  <data name="sharing_agent_control" xml:space="preserve">
+    <value>桌面 Agent 控制权限</value>
+  </data>
+  <data name="sharing_agent_control_hint" xml:space="preserve">
+    <value>共享 agent 会话时，已授权的设备可控制选中的应用。要按设备分配各个 Agent（含 CLI 会话）的权限，请使用 Agent 访问规则。</value>
+  </data>
+  <data name="sharing_all_agents" xml:space="preserve">
+    <value>全部 Agent</value>
+  </data>
   <data name="sharing_all_paired_desktops" xml:space="preserve">
     <value>所有已配对的桌面</value>
   </data>
@@ -1597,10 +1606,10 @@
     <comment>{0} lists application identifiers</comment>
   </data>
   <data name="sharing_app_identifiers" xml:space="preserve">
-    <value>允许的应用标识</value>
+    <value>其他应用标识符</value>
   </data>
   <data name="sharing_app_identifiers_hint" xml:space="preserve">
-    <value>允许的应用标识，每行一个</value>
+    <value>其他应用标识符，每行一个</value>
   </data>
   <data name="sharing_assigned_devices" xml:space="preserve">
     <value>已分配的设备</value>
@@ -1633,6 +1642,9 @@
   <data name="sharing_locked_control" xml:space="preserve">
     <value>锁屏控制：{0}</value>
     <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_member_permissions" xml:space="preserve">
+    <value>成员权限</value>
   </data>
   <data name="sharing_network_offer" xml:space="preserve">
     <value>提供网络服务：{0}</value>
