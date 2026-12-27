@@ -58,7 +58,7 @@ impl Session {
     // Streaming may turn a foreign-looking prefix into a Chinese sentence.
     // Drop older work before it can retry, annotate or enter the history.
     fn skip_output(&mut self, message: &str, source: &str) -> bool {
-        if needs_chinese(source) {
+        if prose::needed(source, Rule::reply(self.preferences)) {
             return false;
         }
         self.dequeue(message);
@@ -313,7 +313,7 @@ pub(super) fn observe(state: &mut State, ctx: &Ctx) {
                         .rows
                         .iter()
                         .any(|r| r.id == id && r.pair.source == m.text)
-                        && needs_chinese(&m.text)
+                        && prose::needed(&m.text, Rule::reply(session.preferences))
                     {
                         session.dequeue(&id);
                         return Some((id, m.text.clone()));

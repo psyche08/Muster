@@ -187,14 +187,16 @@ replaces".
 ### 7. Settings
 
 - Each native settings surface is grouped into categories: General,
-  Appearance, Agent on supported desktops, members, access to this device,
+  Appearance, Agent on Apple viewers and supported desktops, members, access to this device,
   this device, shared Macs, displays, integrations and file protection. Signed member permissions sit
   under the named device; the receiving policy sits under this device. The
   editors use the existing Shared Rust intents and daemon authorization,
   keep unedited policy fields, and offer explicit removal of retained
   port grants. (was 0315)
 - Agent follows Appearance. Shared Rust routes both previous LLM API and
-  AX Agent destinations to one section on supported desktops. Keep profiles,
+  AX Agent destinations to one section. Apple viewers show translation
+  preferences there even without host services. Embedded viewers do not
+  expose desktop configuration. On desktop keep profiles,
   service routes and the glossary together so Save gateway settings applies
   the configuration ([ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation)).
 - General holds the relay address. Route old Network links to General.
@@ -315,6 +317,10 @@ replaces".
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-27. Group translation controls in Agent so engine, language
+  and display choices are available together, including on an embedded
+  viewer. Verify navigation with and without host services.
 
 - 2026-12-25. Add editable group headings and per-group initial display
   to Appearance. Verify renamed picker entries and preview round trips.

@@ -10,7 +10,8 @@ fn failure() -> Error {
 
 // Leave literal placeholders, line boundaries and surrounding Markdown
 // punctuation in Rust. Do not count on a system translator copying tokens.
-fn spans(text: &str, draft: bool) -> Vec<Range<usize>> {
+fn spans(text: &str, rule: impl Into<prose::Rule>) -> Vec<Range<usize>> {
+    let rule = rule.into();
     let mut ranges = Vec::new();
     for line in text.lines() {
         let mut rest = line;
@@ -19,7 +20,7 @@ fn spans(text: &str, draft: bool) -> Vec<Range<usize>> {
                 .split_once(prose::MARKER)
                 .map_or((rest, None), |(a, b)| (a, Some(b)));
             let prose = piece.trim_matches(|c: char| !c.is_alphanumeric());
-            if prose::needs_translation(prose, draft) {
+            if rule.accepts(prose) {
                 let start = prose.as_ptr() as usize - text.as_ptr() as usize;
                 ranges.push(start..start + prose.len());
             }
@@ -56,8 +57,14 @@ fn restore(text: &str, spans: &[Range<usize>], answers: &[String]) -> ResultRepl
 }
 
 pub(super) async fn translate(tx: mpsc::UnboundedSender<Loop>, request: LlmRequest) -> ResultReply {
-    let to_english = request.action() == Action::TranslateDraft;
-    let ranges = spans(&request.text, to_english);
+    let prefs = app::TranslationPreferences {
+        reply_to_english: request.action() == Action::TranslateToEnglish,
+        draft_to_chinese: request.action() == Action::TranslateDraftToChinese,
+        ..Default::default()
+    };
+    let rule = prose::Rule::for_action(request.action(), prefs).ok_or_else(failure)?;
+    let to_english = rule.english;
+    let ranges = spans(&request.text, rule);
     if ranges.is_empty() {
         return Err(failure());
     }
@@ -80,7 +87,7 @@ pub(super) async fn translate(tx: mpsc::UnboundedSender<Loop>, request: LlmReque
         return Err(failure());
     }
     let reply = restore(&request.text, &ranges, &translated.segments)?;
-    if to_english && (reply.text.trim() == request.text.trim() || han(&reply.text)) {
+    if rule.draft && (reply.text.trim() == request.text.trim() || to_english == han(&reply.text)) {
         return Err(failure());
     }
     Ok(reply)
@@ -126,6 +133,51 @@ mod tests {
             } else {
                 assert!(result.is_err());
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn system_translation_distinguishes_purpose_from_target() {
+        let prefs = app::TranslationPreferences {
+            draft_to_chinese: true,
+            reply_to_english: true,
+            ..Default::default()
+        };
+        for (action, source, expected, to_english) in [
+            (Action::TranslateDraftToChinese, "Check", "检查", false),
+            (Action::TranslateToEnglish, "检查", "Check", true),
+        ] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let request = LlmRequest {
+                action: action as i32,
+                text: source.into(),
+                ..Default::default()
+            };
+            let control = retry::Control {
+                preferences: prefs,
+                ..Default::default()
+            };
+            let work = retry::run(control, request, |r| translate(tx.clone(), r));
+            let shell = async {
+                let Some(Loop::Msg(msg)) = rx.recv().await else {
+                    panic!("missing effect")
+                };
+                let Msg::DeviceTranslation(mut data, reply) = *msg else {
+                    panic!("unexpected gateway call")
+                };
+                assert_eq!(data.to_english, to_english);
+                assert_eq!(data.segments, [source]);
+                data.segments = vec![expected.into()];
+                reply
+                    .send(app::EffectResult {
+                        ok: true,
+                        data: data.encode_to_vec(),
+                        ..Default::default()
+                    })
+                    .unwrap();
+            };
+            let (result, ()) = tokio::join!(work, shell);
+            assert_eq!(result.unwrap().text, expected);
         }
     }
 

@@ -17,7 +17,10 @@ type Key = [u8; 32];
 pub(super) fn eligible(r: &LlmRequest) -> bool {
     matches!(
         r.action(),
-        Action::TranslateDraft | Action::TranslateToChinese
+        Action::TranslateDraft
+            | Action::TranslateToChinese
+            | Action::TranslateDraftToChinese
+            | Action::TranslateToEnglish
     ) && !r.text.trim().is_empty()
         && r.text.len() <= MAX_TEXT
         && r.source_digest.len() == 32
@@ -25,7 +28,10 @@ pub(super) fn eligible(r: &LlmRequest) -> bool {
         && r.translation_scope.len() <= 128
         && r.translation_session.len() <= 512
         && (!r.translation_session.is_empty()
-            || (r.action() == Action::TranslateDraft && !r.translation_scope.is_empty()))
+            || (matches!(
+                r.action(),
+                Action::TranslateDraft | Action::TranslateDraftToChinese
+            ) && !r.translation_scope.is_empty()))
 }
 
 // History is a sliding window, including the pair just translated. It must
@@ -210,6 +216,20 @@ mod tests {
         };
         assert!(eligible(&r));
         let key = |r: &LlmRequest| identity(r, "owner", Path::new("a.jsonl"));
+        let mut keys = std::collections::HashSet::new();
+        for action in [
+            Action::TranslateDraft,
+            Action::TranslateDraftToChinese,
+            Action::TranslateToChinese,
+            Action::TranslateToEnglish,
+        ] {
+            let request = LlmRequest {
+                action: action as i32,
+                ..r.clone()
+            };
+            assert!(eligible(&request));
+            assert!(keys.insert(key(&request)));
+        }
         assert_ne!(key(&r), identity(&r, "peer", Path::new("a.jsonl")));
         assert_ne!(key(&r), identity(&r, "owner", Path::new("b.jsonl")));
         for next in [

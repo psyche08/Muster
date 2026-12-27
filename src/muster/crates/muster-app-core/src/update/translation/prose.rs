@@ -145,23 +145,131 @@ struct Line<'a> {
 
 pub(super) const MARKER: &str = "MUSTER_LITERAL_";
 
-// A product name, version or acronym in a Chinese sentence doesn't change
-// its language. Kana and Hangul distinguish Japanese and Korean using Han.
-// Ignore literal markers even when they're the only letters in a fragment.
-pub(super) fn needs_translation(text: &str, draft: bool) -> bool {
-    let mut chinese = false;
-    let mut other = false;
-    for c in text.split(MARKER).flat_map(str::chars) {
-        if is_han(c) {
-            chinese = true;
-        } else if matches!(c, '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fa}' | '\u{ac00}'..='\u{d7a3}')
-        {
-            return !draft;
-        } else if c.is_alphabetic() {
-            other = true;
+use super::{Action, app::TranslationPreferences};
+use muster_proto::app::translation_preferences::ExcludedLanguage as Language;
+
+// Keep the purpose separate from the target. Only drafts require review.
+// Exclusions apply to incoming prose and never change the draft policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Rule {
+    pub draft: bool,
+    pub english: bool,
+    exclude: Language,
+}
+
+impl Rule {
+    pub fn reply(prefs: TranslationPreferences) -> Self {
+        Self {
+            draft: false,
+            english: prefs.reply_to_english,
+            exclude: prefs.excluded_language(),
         }
     }
-    if draft { chinese } else { other && !chinese }
+
+    pub fn draft(prefs: TranslationPreferences) -> Self {
+        Self {
+            draft: true,
+            english: !prefs.draft_to_chinese,
+            exclude: Language::SameAsTarget,
+        }
+    }
+
+    pub fn action(self) -> Action {
+        match (self.draft, self.english) {
+            (true, true) => Action::TranslateDraft,
+            (true, false) => Action::TranslateDraftToChinese,
+            (false, true) => Action::TranslateToEnglish,
+            (false, false) => Action::TranslateToChinese,
+        }
+    }
+
+    pub fn for_action(action: Action, prefs: TranslationPreferences) -> Option<Self> {
+        let rule = match action {
+            Action::TranslateDraft | Action::TranslateDraftToChinese => Self::draft(prefs),
+            Action::TranslateToChinese | Action::TranslateToEnglish => Self::reply(prefs),
+            _ => return None,
+        };
+        (rule.action() == action).then_some(rule)
+    }
+
+    fn target(self) -> Language {
+        if self.english {
+            Language::English
+        } else {
+            Language::Chinese
+        }
+    }
+
+    pub(super) fn accepts(self, text: &str) -> bool {
+        match language(text) {
+            Detected::None => false,
+            Detected::Known(lang) if self.draft && self.english => lang == Language::Chinese,
+            Detected::Known(lang) => lang != self.target() && lang != self.exclude,
+            Detected::Other => !self.draft || !self.english,
+        }
+    }
+}
+
+#[derive(PartialEq)]
+enum Detected {
+    None,
+    Known(Language),
+    Other,
+}
+
+// Han with product names is still Chinese. Kana and Hangul take precedence.
+// Plain ASCII prose is presumed English. Other scripts remain translatable.
+fn language(text: &str) -> Detected {
+    let mut detected = Detected::None;
+    for c in text.split(MARKER).flat_map(str::chars) {
+        if matches!(c, '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fa}') {
+            return Detected::Known(Language::Japanese);
+        } else if matches!(c, '\u{ac00}'..='\u{d7a3}') {
+            return Detected::Known(Language::Korean);
+        } else if is_han(c) {
+            detected = Detected::Known(Language::Chinese);
+        } else if c.is_alphabetic() && detected != Detected::Known(Language::Chinese) {
+            if !c.is_ascii() {
+                detected = Detected::Other;
+            } else if detected == Detected::None {
+                detected = Detected::Known(Language::English);
+            }
+        }
+    }
+    detected
+}
+
+// Restoring mixed text can join a translation and an excluded sentence
+// in the same language. Omit that example instead of guessing the boundary.
+pub(super) fn history_source(text: &str, direction: Rule) -> Option<String> {
+    let mut parts = Vec::new();
+    for line in lines(text, direction.draft) {
+        if line.needed(direction) {
+            parts.push(line.masked);
+        } else if language(&line.masked) != Detected::None {
+            return None;
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+pub(super) fn reference(text: &str, direction: Rule) -> String {
+    lines(text, direction.draft)
+        .filter(|l| language(&l.masked) == Detected::Known(direction.target()))
+        .map(|l| l.masked)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+impl From<bool> for Rule {
+    fn from(draft: bool) -> Self {
+        if draft {
+            Self::draft(Default::default())
+        } else {
+            Self::reply(Default::default())
+        }
+    }
 }
 
 fn code_len(rest: &str) -> usize {
@@ -208,7 +316,12 @@ impl<'a> Line<'a> {
     // outside code, so skipped text retains its spacing and line endings.
     fn append(lines: &mut Vec<Self>, mut raw: &'a str, skip: bool) {
         let original_len = raw.len();
-        if !skip && han(raw) && raw.chars().any(|c| c.is_alphabetic() && !is_han(c)) {
+        if !skip
+            && raw.chars().any(|c| {
+                is_han(c) || matches!(c, '\u{3041}'..='\u{30fa}' | '\u{ac00}'..='\u{d7a3}')
+            })
+            && raw.chars().any(|c| c.is_alphabetic() && !is_han(c))
+        {
             let mut rest = raw;
             while let Some(i) = rest.find(['`', '。', '！', '？', '；', '.', '!', '?', ';']) {
                 rest = &rest[i..];
@@ -238,8 +351,8 @@ impl<'a> Line<'a> {
         ));
     }
 
-    fn needed(&self, draft: bool) -> bool {
-        needs_translation(&self.masked, draft)
+    fn needed(&self, rule: Rule) -> bool {
+        rule.accepts(&self.masked)
     }
 
     fn restore(&self, text: &str, output: &mut String) -> Option<()> {
@@ -284,31 +397,34 @@ fn lines(source: &str, draft: bool) -> impl Iterator<Item = Line<'_>> {
     })
 }
 
-pub(super) fn needed(text: &str, draft: bool) -> bool {
-    (!draft || han(text)) && lines(text, draft).any(|l| l.needed(draft))
+pub(super) fn needed(text: &str, rule: impl Into<Rule>) -> bool {
+    let rule = rule.into();
+    (!rule.draft || !rule.english || han(text)) && lines(text, rule.draft).any(|l| l.needed(rule))
 }
 
-pub(super) fn masked(text: &str, draft: bool) -> String {
-    lines(text, draft)
-        .filter(|l| l.needed(draft))
+pub(super) fn masked(text: &str, rule: impl Into<Rule>) -> String {
+    let rule = rule.into();
+    lines(text, rule.draft)
+        .filter(|l| l.needed(rule))
         .map(|l| l.masked)
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-pub(super) fn restore(source: &str, translated: &str, draft: bool) -> Option<String> {
+pub(super) fn restore(source: &str, translated: &str, rule: impl Into<Rule>) -> Option<String> {
+    let rule = rule.into();
     let mut result = String::new();
     let mut answers = translated.lines();
-    for line in lines(source, draft) {
+    for line in lines(source, rule.draft) {
         // English sentences need a space where a Chinese full stop used to
         // separate adjacent sentences without one.
-        if draft
+        if rule.english
             && result.ends_with(['.', '!', '?', ';'])
             && line.raw.starts_with(char::is_alphanumeric)
         {
             result.push(' ');
         }
-        if line.needed(draft) {
+        if line.needed(rule) {
             line.restore(answers.next()?, &mut result)?;
         } else {
             result.push_str(line.raw);

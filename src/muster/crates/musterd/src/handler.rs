@@ -5268,6 +5268,8 @@ mod setup_permission_tests {
             Action::Services,
             Action::TranslateDraft,
             Action::TranslateToChinese,
+            Action::TranslateToEnglish,
+            Action::TranslateDraftToChinese,
             Action::Speak,
             Action::Transcribe,
         ] {

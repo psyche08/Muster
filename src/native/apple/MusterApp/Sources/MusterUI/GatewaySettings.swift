@@ -325,8 +325,8 @@ struct TranslatedMessage: View {
                     } label: {
                         TurnActionIcon(symbol: "character.bubble")
                     }
-                    .accessibilityLabel("Translate to Chinese")
-                    .help("Translate to Chinese")
+                    .accessibilityLabel("Translate")
+                    .help("Translate")
                 }
                 if block.canSpeak {
                     Button {
@@ -354,7 +354,7 @@ struct TranslatedMessage: View {
             }
             .buttonStyle(.plain)
             .sheet(isPresented: $adjusting) {
-                GlossarySheet(text: block.message.text, reply: true) { source, chinese in
+                GlossarySheet(text: block.message.text) { source, chinese in
                     dispatch(.with {
                         $0.action = .addTerm; $0.messageID = block.message.id
                         $0.source = source; $0.chinese = chinese
@@ -367,7 +367,6 @@ struct TranslatedMessage: View {
 
 struct GlossarySheet: View {
     let text: String
-    var reply = false
     let apply: (String, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var source = ""
@@ -380,11 +379,7 @@ struct GlossarySheet: View {
                 .frame(minHeight: 120)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.3)))
             TextField("Source phrase", text: $source)
-            if reply {
-                TextField("Preferred Chinese", text: $target)
-            } else {
-                TextField("Preferred English", text: $target)
-            }
+            TextField("Preferred translation", text: $target)
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()

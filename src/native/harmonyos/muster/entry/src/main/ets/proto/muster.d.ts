@@ -2154,6 +2154,12 @@ export namespace muster {
             /** Event agentEvent */
             agentEvent?: (muster.v1.IAgentEvent|null);
 
+            /** Event agentHistoryPreview */
+            agentHistoryPreview?: (muster.v1.IAgentMessagePage|null);
+
+            /** Event catalogConfirmed */
+            catalogConfirmed?: (Uint8Array|null);
+
             /** Event desktopSession */
             desktopSession?: (muster.v1.IDesktopSessionProgress|null);
 
@@ -2209,6 +2215,12 @@ export namespace muster {
             /** Event agentEvent. */
             public agentEvent?: (muster.v1.IAgentEvent|null);
 
+            /** Event agentHistoryPreview. */
+            public agentHistoryPreview?: (muster.v1.IAgentMessagePage|null);
+
+            /** Event catalogConfirmed. */
+            public catalogConfirmed?: (Uint8Array|null);
+
             /** Event desktopSession. */
             public desktopSession?: (muster.v1.IDesktopSessionProgress|null);
 
@@ -2234,7 +2246,7 @@ export namespace muster {
             public monitors?: (muster.v1.IMonitorsStatus|null);
 
             /** Event ev. */
-            public ev?: ("deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|"desk"|"monitors");
+            public ev?: ("deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"agentHistoryPreview"|"catalogConfirmed"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|"desk"|"monitors");
 
             /**
              * Creates a new Event instance using the specified properties.
@@ -11340,6 +11352,9 @@ export namespace muster {
         /** Properties of an AgentWatchRequest. */
         interface IAgentWatchRequest {
 
+            /** AgentWatchRequest catalogDigest */
+            catalogDigest?: (Uint8Array|null);
+
             /** AgentWatchRequest providerPages */
             providerPages?: (boolean|null);
 
@@ -11370,6 +11385,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.v1.IAgentWatchRequest);
+
+            /** AgentWatchRequest catalogDigest. */
+            public catalogDigest: Uint8Array;
 
             /** AgentWatchRequest providerPages. */
             public providerPages: boolean;
@@ -12134,6 +12152,9 @@ export namespace muster {
         /** Properties of an AgentMessagesRequest. */
         interface IAgentMessagesRequest {
 
+            /** AgentMessagesRequest allowPreview */
+            allowPreview?: (boolean|null);
+
             /** AgentMessagesRequest image */
             image?: (muster.v1.ITranscriptImage|null);
 
@@ -12176,6 +12197,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.v1.IAgentMessagesRequest);
+
+            /** AgentMessagesRequest allowPreview. */
+            public allowPreview: boolean;
 
             /** AgentMessagesRequest image. */
             public image?: (muster.v1.ITranscriptImage|null);
@@ -17716,6 +17740,9 @@ export namespace muster {
 
             /** AxAgentRequest allowlistEnabled */
             allowlistEnabled?: (boolean|null);
+
+            /** AxAgentRequest recoveryImages */
+            recoveryImages?: (boolean|null);
         }
 
         /** Represents an AxAgentRequest. */
@@ -17756,6 +17783,9 @@ export namespace muster {
 
             /** AxAgentRequest allowlistEnabled. */
             public allowlistEnabled?: (boolean|null);
+
+            /** AxAgentRequest recoveryImages. */
+            public recoveryImages?: (boolean|null);
 
             /**
              * Creates a new AxAgentRequest instance using the specified properties.
@@ -17803,7 +17833,8 @@ export namespace muster {
                 REMOVE = 6,
                 END_SESSION = 7,
                 USE_GATEWAY = 8,
-                SET_ALLOWLIST = 9
+                SET_ALLOWLIST = 9,
+                SET_RECOVERY_IMAGES = 10
             }
         }
 
@@ -17982,6 +18013,9 @@ export namespace muster {
 
             /** AxAgentStatus allowlistEnabled */
             allowlistEnabled?: (boolean|null);
+
+            /** AxAgentStatus recoveryImages */
+            recoveryImages?: (boolean|null);
         }
 
         /** Represents an AxAgentStatus. */
@@ -18031,6 +18065,9 @@ export namespace muster {
 
             /** AxAgentStatus allowlistEnabled. */
             public allowlistEnabled?: (boolean|null);
+
+            /** AxAgentStatus recoveryImages. */
+            public recoveryImages?: (boolean|null);
 
             /**
              * Creates a new AxAgentStatus instance using the specified properties.
@@ -19992,6 +20029,18 @@ export namespace muster {
 
             /** LlmRequest provider */
             provider?: (string|null);
+
+            /** LlmRequest translationSession */
+            translationSession?: (string|null);
+
+            /** LlmRequest sourceDigest */
+            sourceDigest?: (Uint8Array|null);
+
+            /** LlmRequest refreshTranslation */
+            refreshTranslation?: (boolean|null);
+
+            /** LlmRequest translationScope */
+            translationScope?: (string|null);
         }
 
         /** Represents a LlmRequest. */
@@ -20026,6 +20075,18 @@ export namespace muster {
 
             /** LlmRequest provider. */
             public provider: string;
+
+            /** LlmRequest translationSession. */
+            public translationSession: string;
+
+            /** LlmRequest sourceDigest. */
+            public sourceDigest: Uint8Array;
+
+            /** LlmRequest refreshTranslation. */
+            public refreshTranslation: boolean;
+
+            /** LlmRequest translationScope. */
+            public translationScope: string;
 
             /**
              * Creates a new LlmRequest instance using the specified properties.
@@ -20072,7 +20133,9 @@ export namespace muster {
                 TRANSCRIBE = 5,
                 TRANSLATE_DRAFT = 6,
                 TRANSLATE_TO_CHINESE = 7,
-                SERVICES = 8
+                SERVICES = 8,
+                TRANSLATE_TO_ENGLISH = 9,
+                TRANSLATE_DRAFT_TO_CHINESE = 10
             }
         }
 
@@ -20357,6 +20420,9 @@ export namespace muster {
 
             /** Intent translationAction */
             translationAction?: (muster.app.ITranslationAction|null);
+
+            /** Intent translationPreferences */
+            translationPreferences?: (muster.app.ITranslationPreferences|null);
 
             /** Intent setWorkDisplay */
             setWorkDisplay?: (muster.app.ISetWorkDisplay|null);
@@ -20665,6 +20731,9 @@ export namespace muster {
             /** Intent translationAction. */
             public translationAction?: (muster.app.ITranslationAction|null);
 
+            /** Intent translationPreferences. */
+            public translationPreferences?: (muster.app.ITranslationPreferences|null);
+
             /** Intent setWorkDisplay. */
             public setWorkDisplay?: (muster.app.ISetWorkDisplay|null);
 
@@ -20828,7 +20897,7 @@ export namespace muster {
             public openSettings?: (muster.app.IOpenSettings|null);
 
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"setWorkDisplay"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"translationPreferences"|"setWorkDisplay"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -23325,6 +23394,12 @@ export namespace muster {
 
             /** AutoTranslation busy */
             busy?: (boolean|null);
+
+            /** AutoTranslation onDevice */
+            onDevice?: (boolean|null);
+
+            /** AutoTranslation error */
+            error?: (string|null);
         }
 
         /** Represents an AutoTranslation. */
@@ -23344,6 +23419,12 @@ export namespace muster {
 
             /** AutoTranslation busy. */
             public busy: boolean;
+
+            /** AutoTranslation onDevice. */
+            public onDevice: boolean;
+
+            /** AutoTranslation error. */
+            public error: string;
 
             /**
              * Creates a new AutoTranslation instance using the specified properties.
@@ -23376,6 +23457,94 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a TranslationPreferences. */
+        interface ITranslationPreferences {
+
+            /** TranslationPreferences onDevice */
+            onDevice?: (boolean|null);
+
+            /** TranslationPreferences translationOnly */
+            translationOnly?: (boolean|null);
+
+            /** TranslationPreferences excludedLanguage */
+            excludedLanguage?: (muster.app.TranslationPreferences.ExcludedLanguage|null);
+
+            /** TranslationPreferences replyToEnglish */
+            replyToEnglish?: (boolean|null);
+
+            /** TranslationPreferences draftToChinese */
+            draftToChinese?: (boolean|null);
+        }
+
+        /** Represents a TranslationPreferences. */
+        class TranslationPreferences implements ITranslationPreferences {
+
+            /**
+             * Constructs a new TranslationPreferences.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.ITranslationPreferences);
+
+            /** TranslationPreferences onDevice. */
+            public onDevice: boolean;
+
+            /** TranslationPreferences translationOnly. */
+            public translationOnly: boolean;
+
+            /** TranslationPreferences excludedLanguage. */
+            public excludedLanguage: muster.app.TranslationPreferences.ExcludedLanguage;
+
+            /** TranslationPreferences replyToEnglish. */
+            public replyToEnglish: boolean;
+
+            /** TranslationPreferences draftToChinese. */
+            public draftToChinese: boolean;
+
+            /**
+             * Creates a new TranslationPreferences instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns TranslationPreferences instance
+             */
+            public static create(properties?: muster.app.ITranslationPreferences): muster.app.TranslationPreferences;
+
+            /**
+             * Encodes the specified TranslationPreferences message. Does not implicitly {@link muster.app.TranslationPreferences.verify|verify} messages.
+             * @param message TranslationPreferences message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.ITranslationPreferences, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a TranslationPreferences message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns TranslationPreferences
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.TranslationPreferences;
+
+            /**
+             * Gets the default type url for TranslationPreferences
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace TranslationPreferences {
+
+            /** ExcludedLanguage enum. */
+            enum ExcludedLanguage {
+                SAME_AS_TARGET = 0,
+                CHINESE = 1,
+                ENGLISH = 2,
+                JAPANESE = 3,
+                KOREAN = 4
+            }
         }
 
         /** Properties of a NewSessionView. */
@@ -27327,6 +27496,12 @@ export namespace muster {
 
             /** Effect speakOnDevice */
             speakOnDevice?: (muster.app.IDeviceSpeech|null);
+
+            /** Effect translateOnDevice */
+            translateOnDevice?: (muster.app.IDeviceTranslation|null);
+
+            /** Effect cancelTranslation */
+            cancelTranslation?: (number|Long|null);
         }
 
         /** Represents an Effect. */
@@ -27389,8 +27564,14 @@ export namespace muster {
             /** Effect speakOnDevice. */
             public speakOnDevice?: (muster.app.IDeviceSpeech|null);
 
+            /** Effect translateOnDevice. */
+            public translateOnDevice?: (muster.app.IDeviceTranslation|null);
+
+            /** Effect cancelTranslation. */
+            public cancelTranslation?: (number|Long|null);
+
             /** Effect ef. */
-            public ef?: ("scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"playSpeech"|"transcribeSpeech"|"speakOnDevice");
+            public ef?: ("scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"copyText"|"fileGuard"|"playSpeech"|"transcribeSpeech"|"speakOnDevice"|"translateOnDevice"|"cancelTranslation");
 
             /**
              * Creates a new Effect instance using the specified properties.
@@ -27419,6 +27600,64 @@ export namespace muster {
 
             /**
              * Gets the default type url for Effect
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DeviceTranslation. */
+        interface IDeviceTranslation {
+
+            /** DeviceTranslation toEnglish */
+            toEnglish?: (boolean|null);
+
+            /** DeviceTranslation segments */
+            segments?: (string[]|null);
+        }
+
+        /** Represents a DeviceTranslation. */
+        class DeviceTranslation implements IDeviceTranslation {
+
+            /**
+             * Constructs a new DeviceTranslation.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IDeviceTranslation);
+
+            /** DeviceTranslation toEnglish. */
+            public toEnglish: boolean;
+
+            /** DeviceTranslation segments. */
+            public segments: string[];
+
+            /**
+             * Creates a new DeviceTranslation instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeviceTranslation instance
+             */
+            public static create(properties?: muster.app.IDeviceTranslation): muster.app.DeviceTranslation;
+
+            /**
+             * Encodes the specified DeviceTranslation message. Does not implicitly {@link muster.app.DeviceTranslation.verify|verify} messages.
+             * @param message DeviceTranslation message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IDeviceTranslation, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeviceTranslation message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeviceTranslation
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.DeviceTranslation;
+
+            /**
+             * Gets the default type url for DeviceTranslation
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -29414,8 +29653,14 @@ export namespace muster {
             /** ViewModel gateway */
             gateway?: (muster.app.IGatewayView|null);
 
+            /** ViewModel translationPreferences */
+            translationPreferences?: (muster.app.ITranslationPreferences|null);
+
             /** ViewModel workDisplay */
             workDisplay?: (muster.app.IWorkDisplay|null);
+
+            /** ViewModel groupPreview */
+            groupPreview?: (muster.app.IGroupPreview|null);
 
             /** ViewModel voiceInput */
             voiceInput?: (muster.v1.IVoiceInputStatus|null);
@@ -29586,8 +29831,14 @@ export namespace muster {
             /** ViewModel gateway. */
             public gateway?: (muster.app.IGatewayView|null);
 
+            /** ViewModel translationPreferences. */
+            public translationPreferences?: (muster.app.ITranslationPreferences|null);
+
             /** ViewModel workDisplay. */
             public workDisplay?: (muster.app.IWorkDisplay|null);
+
+            /** ViewModel groupPreview. */
+            public groupPreview?: (muster.app.IGroupPreview|null);
 
             /** ViewModel voiceInput. */
             public voiceInput?: (muster.v1.IVoiceInputStatus|null);
@@ -31098,6 +31349,9 @@ export namespace muster {
 
             /** ComposerVoiceView onDevice */
             onDevice?: (boolean|null);
+
+            /** ComposerVoiceView gatewayAsr */
+            gatewayAsr?: (boolean|null);
         }
 
         /** Represents a ComposerVoiceView. */
@@ -31129,6 +31383,9 @@ export namespace muster {
 
             /** ComposerVoiceView onDevice. */
             public onDevice: boolean;
+
+            /** ComposerVoiceView gatewayAsr. */
+            public gatewayAsr: boolean;
 
             /**
              * Creates a new ComposerVoiceView instance using the specified properties.
@@ -31356,6 +31613,18 @@ export namespace muster {
 
             /** ChatBlock translationError */
             translationError?: (string|null);
+
+            /** ChatBlock translationPending */
+            translationPending?: (boolean|null);
+
+            /** ChatBlock presentation */
+            presentation?: (muster.app.WorkDisplay.Presentation|null);
+
+            /** ChatBlock stepGroup */
+            stepGroup?: (muster.app.ChatBlock.IStepGroup|null);
+
+            /** ChatBlock canEditTerms */
+            canEditTerms?: (boolean|null);
         }
 
         /** Represents a ChatBlock. */
@@ -31430,6 +31699,18 @@ export namespace muster {
             /** ChatBlock translationError. */
             public translationError: string;
 
+            /** ChatBlock translationPending. */
+            public translationPending: boolean;
+
+            /** ChatBlock presentation. */
+            public presentation: muster.app.WorkDisplay.Presentation;
+
+            /** ChatBlock stepGroup. */
+            public stepGroup?: (muster.app.ChatBlock.IStepGroup|null);
+
+            /** ChatBlock canEditTerms. */
+            public canEditTerms: boolean;
+
             /**
              * Creates a new ChatBlock instance using the specified properties.
              * @param [properties] Properties to set
@@ -31461,6 +31742,73 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace ChatBlock {
+
+            /** Properties of a StepGroup. */
+            interface IStepGroup {
+
+                /** StepGroup id */
+                id?: (string|null);
+
+                /** StepGroup title */
+                title?: (string|null);
+
+                /** StepGroup expanded */
+                expanded?: (boolean|null);
+            }
+
+            /** Represents a StepGroup. */
+            class StepGroup implements IStepGroup {
+
+                /**
+                 * Constructs a new StepGroup.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.app.ChatBlock.IStepGroup);
+
+                /** StepGroup id. */
+                public id: string;
+
+                /** StepGroup title. */
+                public title: string;
+
+                /** StepGroup expanded. */
+                public expanded: boolean;
+
+                /**
+                 * Creates a new StepGroup instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns StepGroup instance
+                 */
+                public static create(properties?: muster.app.ChatBlock.IStepGroup): muster.app.ChatBlock.StepGroup;
+
+                /**
+                 * Encodes the specified StepGroup message. Does not implicitly {@link muster.app.ChatBlock.StepGroup.verify|verify} messages.
+                 * @param message StepGroup message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.app.ChatBlock.IStepGroup, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes a StepGroup message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns StepGroup
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ChatBlock.StepGroup;
+
+                /**
+                 * Gets the default type url for StepGroup
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
+            }
         }
 
         /** Properties of a ChatTurnProgress. */
@@ -32867,6 +33215,15 @@ export namespace muster {
 
             /** MessagePart chinese */
             chinese?: (string|null);
+
+            /** MessagePart comparison */
+            comparison?: (muster.app.MessagePart.IComparisonRow[]|null);
+
+            /** MessagePart rawTranslation */
+            rawTranslation?: (string|null);
+
+            /** MessagePart translationOnly */
+            translationOnly?: (boolean|null);
         }
 
         /** Represents a MessagePart. */
@@ -32892,6 +33249,15 @@ export namespace muster {
 
             /** MessagePart chinese. */
             public chinese: string;
+
+            /** MessagePart comparison. */
+            public comparison: muster.app.MessagePart.IComparisonRow[];
+
+            /** MessagePart rawTranslation. */
+            public rawTranslation: string;
+
+            /** MessagePart translationOnly. */
+            public translationOnly: boolean;
 
             /**
              * Creates a new MessagePart instance using the specified properties.
@@ -32924,6 +33290,61 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace MessagePart {
+
+            /** Properties of a ComparisonRow. */
+            interface IComparisonRow {
+
+                /** ComparisonRow cells */
+                cells?: (string[]|null);
+            }
+
+            /** Represents a ComparisonRow. */
+            class ComparisonRow implements IComparisonRow {
+
+                /**
+                 * Constructs a new ComparisonRow.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.app.MessagePart.IComparisonRow);
+
+                /** ComparisonRow cells. */
+                public cells: string[];
+
+                /**
+                 * Creates a new ComparisonRow instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns ComparisonRow instance
+                 */
+                public static create(properties?: muster.app.MessagePart.IComparisonRow): muster.app.MessagePart.ComparisonRow;
+
+                /**
+                 * Encodes the specified ComparisonRow message. Does not implicitly {@link muster.app.MessagePart.ComparisonRow.verify|verify} messages.
+                 * @param message ComparisonRow message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.app.MessagePart.IComparisonRow, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes a ComparisonRow message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns ComparisonRow
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.MessagePart.ComparisonRow;
+
+                /**
+                 * Gets the default type url for ComparisonRow
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
+            }
         }
 
         /** Properties of a CodeAction. */
@@ -33162,6 +33583,9 @@ export namespace muster {
 
             /** PendingAgentSend dismissedToken */
             dismissedToken?: (string|null);
+
+            /** PendingAgentSend turnAnchor */
+            turnAnchor?: (string|null);
         }
 
         /** Represents a PendingAgentSend. */
@@ -33184,6 +33608,9 @@ export namespace muster {
 
             /** PendingAgentSend dismissedToken. */
             public dismissedToken: string;
+
+            /** PendingAgentSend turnAnchor. */
+            public turnAnchor?: (string|null);
 
             /**
              * Creates a new PendingAgentSend instance using the specified properties.
@@ -36150,7 +36577,9 @@ export namespace muster {
             SETTINGS_SECTION_DISPLAYS = 7,
             SETTINGS_SECTION_INTEGRATIONS = 8,
             SETTINGS_SECTION_FILE_PROTECTION = 9,
-            SETTINGS_SECTION_LLM_API = 10
+            SETTINGS_SECTION_LLM_API = 10,
+            SETTINGS_SECTION_APPEARANCE = 11,
+            SETTINGS_SECTION_AX_AGENT = 12
         }
 
         /** Properties of a SettingsTarget. */
@@ -36819,6 +37248,12 @@ export namespace muster {
 
             /** WorkDisplay worked */
             worked?: (muster.app.WorkDisplay.Style|null);
+
+            /** WorkDisplay rows */
+            rows?: (muster.app.WorkDisplay.IRows|null);
+
+            /** WorkDisplay groups */
+            groups?: (muster.app.WorkDisplay.IGroup[]|null);
         }
 
         /** Represents a WorkDisplay. */
@@ -36835,6 +37270,12 @@ export namespace muster {
 
             /** WorkDisplay worked. */
             public worked: muster.app.WorkDisplay.Style;
+
+            /** WorkDisplay rows. */
+            public rows?: (muster.app.WorkDisplay.IRows|null);
+
+            /** WorkDisplay groups. */
+            public groups: muster.app.WorkDisplay.IGroup[];
 
             /**
              * Creates a new WorkDisplay instance using the specified properties.
@@ -36882,6 +37323,354 @@ export namespace muster {
                 STEP_LIST = 6,
                 CHANGES_AND_CHECKS = 7
             }
+
+            /** Presentation enum. */
+            enum Presentation {
+                UNSPECIFIED = 0,
+                DIRECT = 1,
+                EXPANDED = 2,
+                COLLAPSED = 3
+            }
+
+            /** Merge enum. */
+            enum Merge {
+                SEPARATE = 0,
+                SAME_TYPE = 1,
+                GROUP_A = 2,
+                GROUP_B = 3,
+                GROUP_C = 4,
+                GROUP_D = 5,
+                GROUP_E = 6,
+                GROUP_F = 7
+            }
+
+            /** Properties of a Merging. */
+            interface IMerging {
+
+                /** Merging reasoning */
+                reasoning?: (muster.app.WorkDisplay.Merge|null);
+
+                /** Merging updates */
+                updates?: (muster.app.WorkDisplay.Merge|null);
+
+                /** Merging commands */
+                commands?: (muster.app.WorkDisplay.Merge|null);
+
+                /** Merging searches */
+                searches?: (muster.app.WorkDisplay.Merge|null);
+
+                /** Merging reads */
+                reads?: (muster.app.WorkDisplay.Merge|null);
+
+                /** Merging tools */
+                tools?: (muster.app.WorkDisplay.Merge|null);
+
+                /** Merging expanded */
+                expanded?: (boolean|null);
+            }
+
+            /** Represents a Merging. */
+            class Merging implements IMerging {
+
+                /**
+                 * Constructs a new Merging.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.app.WorkDisplay.IMerging);
+
+                /** Merging reasoning. */
+                public reasoning: muster.app.WorkDisplay.Merge;
+
+                /** Merging updates. */
+                public updates: muster.app.WorkDisplay.Merge;
+
+                /** Merging commands. */
+                public commands: muster.app.WorkDisplay.Merge;
+
+                /** Merging searches. */
+                public searches: muster.app.WorkDisplay.Merge;
+
+                /** Merging reads. */
+                public reads: muster.app.WorkDisplay.Merge;
+
+                /** Merging tools. */
+                public tools: muster.app.WorkDisplay.Merge;
+
+                /** Merging expanded. */
+                public expanded: boolean;
+
+                /**
+                 * Creates a new Merging instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns Merging instance
+                 */
+                public static create(properties?: muster.app.WorkDisplay.IMerging): muster.app.WorkDisplay.Merging;
+
+                /**
+                 * Encodes the specified Merging message. Does not implicitly {@link muster.app.WorkDisplay.Merging.verify|verify} messages.
+                 * @param message Merging message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.app.WorkDisplay.IMerging, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes a Merging message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns Merging
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.WorkDisplay.Merging;
+
+                /**
+                 * Gets the default type url for Merging
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
+            }
+
+            /** Properties of a Rows. */
+            interface IRows {
+
+                /** Rows prompts */
+                prompts?: (muster.app.WorkDisplay.Presentation|null);
+
+                /** Rows replies */
+                replies?: (muster.app.WorkDisplay.Presentation|null);
+
+                /** Rows reasoning */
+                reasoning?: (muster.app.WorkDisplay.Presentation|null);
+
+                /** Rows commands */
+                commands?: (muster.app.WorkDisplay.Presentation|null);
+
+                /** Rows searches */
+                searches?: (muster.app.WorkDisplay.Presentation|null);
+
+                /** Rows reads */
+                reads?: (muster.app.WorkDisplay.Presentation|null);
+
+                /** Rows tools */
+                tools?: (muster.app.WorkDisplay.Presentation|null);
+
+                /** Rows merging */
+                merging?: (muster.app.WorkDisplay.IMerging|null);
+            }
+
+            /** Represents a Rows. */
+            class Rows implements IRows {
+
+                /**
+                 * Constructs a new Rows.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.app.WorkDisplay.IRows);
+
+                /** Rows prompts. */
+                public prompts: muster.app.WorkDisplay.Presentation;
+
+                /** Rows replies. */
+                public replies: muster.app.WorkDisplay.Presentation;
+
+                /** Rows reasoning. */
+                public reasoning: muster.app.WorkDisplay.Presentation;
+
+                /** Rows commands. */
+                public commands: muster.app.WorkDisplay.Presentation;
+
+                /** Rows searches. */
+                public searches: muster.app.WorkDisplay.Presentation;
+
+                /** Rows reads. */
+                public reads: muster.app.WorkDisplay.Presentation;
+
+                /** Rows tools. */
+                public tools: muster.app.WorkDisplay.Presentation;
+
+                /** Rows merging. */
+                public merging?: (muster.app.WorkDisplay.IMerging|null);
+
+                /**
+                 * Creates a new Rows instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns Rows instance
+                 */
+                public static create(properties?: muster.app.WorkDisplay.IRows): muster.app.WorkDisplay.Rows;
+
+                /**
+                 * Encodes the specified Rows message. Does not implicitly {@link muster.app.WorkDisplay.Rows.verify|verify} messages.
+                 * @param message Rows message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.app.WorkDisplay.IRows, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes a Rows message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns Rows
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.WorkDisplay.Rows;
+
+                /**
+                 * Gets the default type url for Rows
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
+            }
+
+            /** Properties of a Group. */
+            interface IGroup {
+
+                /** Group id */
+                id?: (muster.app.WorkDisplay.Merge|null);
+
+                /** Group name */
+                name?: (string|null);
+
+                /** Group heading */
+                heading?: (string|null);
+
+                /** Group presentation */
+                presentation?: (muster.app.WorkDisplay.Presentation|null);
+
+                /** Group inactive */
+                inactive?: (boolean|null);
+
+                /** Group defaultName */
+                defaultName?: (string|null);
+            }
+
+            /** Represents a Group. */
+            class Group implements IGroup {
+
+                /**
+                 * Constructs a new Group.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.app.WorkDisplay.IGroup);
+
+                /** Group id. */
+                public id: muster.app.WorkDisplay.Merge;
+
+                /** Group name. */
+                public name: string;
+
+                /** Group heading. */
+                public heading: string;
+
+                /** Group presentation. */
+                public presentation: muster.app.WorkDisplay.Presentation;
+
+                /** Group inactive. */
+                public inactive: boolean;
+
+                /** Group defaultName. */
+                public defaultName: string;
+
+                /**
+                 * Creates a new Group instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns Group instance
+                 */
+                public static create(properties?: muster.app.WorkDisplay.IGroup): muster.app.WorkDisplay.Group;
+
+                /**
+                 * Encodes the specified Group message. Does not implicitly {@link muster.app.WorkDisplay.Group.verify|verify} messages.
+                 * @param message Group message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.app.WorkDisplay.IGroup, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes a Group message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns Group
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.WorkDisplay.Group;
+
+                /**
+                 * Gets the default type url for Group
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
+            }
+        }
+
+        /** Properties of a GroupPreview. */
+        interface IGroupPreview {
+
+            /** GroupPreview draft */
+            draft?: (muster.app.WorkDisplay.IGroup|null);
+
+            /** GroupPreview example */
+            example?: (string|null);
+
+            /** GroupPreview error */
+            error?: (string|null);
+        }
+
+        /** Represents a GroupPreview. */
+        class GroupPreview implements IGroupPreview {
+
+            /**
+             * Constructs a new GroupPreview.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IGroupPreview);
+
+            /** GroupPreview draft. */
+            public draft?: (muster.app.WorkDisplay.IGroup|null);
+
+            /** GroupPreview example. */
+            public example: string;
+
+            /** GroupPreview error. */
+            public error: string;
+
+            /**
+             * Creates a new GroupPreview instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns GroupPreview instance
+             */
+            public static create(properties?: muster.app.IGroupPreview): muster.app.GroupPreview;
+
+            /**
+             * Encodes the specified GroupPreview message. Does not implicitly {@link muster.app.GroupPreview.verify|verify} messages.
+             * @param message GroupPreview message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IGroupPreview, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a GroupPreview message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns GroupPreview
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.GroupPreview;
+
+            /**
+             * Gets the default type url for GroupPreview
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
         /** Properties of a SetWorkDisplay. */
@@ -36892,6 +37681,15 @@ export namespace muster {
 
             /** SetWorkDisplay style */
             style?: (muster.app.WorkDisplay.Style|null);
+
+            /** SetWorkDisplay rows */
+            rows?: (muster.app.WorkDisplay.IRows|null);
+
+            /** SetWorkDisplay group */
+            group?: (muster.app.WorkDisplay.IGroup|null);
+
+            /** SetWorkDisplay preview */
+            preview?: (boolean|null);
         }
 
         /** Represents a SetWorkDisplay. */
@@ -36908,6 +37706,15 @@ export namespace muster {
 
             /** SetWorkDisplay style. */
             public style: muster.app.WorkDisplay.Style;
+
+            /** SetWorkDisplay rows. */
+            public rows?: (muster.app.WorkDisplay.IRows|null);
+
+            /** SetWorkDisplay group. */
+            public group?: (muster.app.WorkDisplay.IGroup|null);
+
+            /** SetWorkDisplay preview. */
+            public preview: boolean;
 
             /**
              * Creates a new SetWorkDisplay instance using the specified properties.
@@ -36953,6 +37760,9 @@ export namespace muster {
 
             /** GatewaySettings clear */
             clear?: (boolean|null);
+
+            /** GatewaySettings voice */
+            voice?: (muster.v1.IVoiceInputRequest|null);
         }
 
         /** Represents a GatewaySettings. */
@@ -36972,6 +37782,9 @@ export namespace muster {
 
             /** GatewaySettings clear. */
             public clear: boolean;
+
+            /** GatewaySettings voice. */
+            public voice?: (muster.v1.IVoiceInputRequest|null);
 
             /**
              * Creates a new GatewaySettings instance using the specified properties.
@@ -37177,7 +37990,9 @@ export namespace muster {
                 ADD_TERM = 0,
                 SPEAK = 1,
                 RETRY = 2,
-                SET_ENABLED = 3
+                SET_ENABLED = 3,
+                VISIBLE = 4,
+                RECONNECT = 5
             }
         }
     }

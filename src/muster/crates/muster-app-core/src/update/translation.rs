@@ -4,6 +4,7 @@
 mod device;
 pub(super) mod output;
 mod prose;
+use prose::Rule;
 pub(super) const PREFERENCES: &str = "translation-preferences";
 mod retry;
 use super::*;
@@ -30,6 +31,7 @@ pub(crate) struct Runtime {
 
 #[derive(Default)]
 struct Session {
+    preferences: app::TranslationPreferences,
     host: Host,
     id: String,
     history: VecDeque<TranslationPair>,
@@ -149,8 +151,25 @@ pub(super) fn preferences(state: &mut State, ctx: &Ctx, prefs: app::TranslationP
         state.toast(t!(voice::TRANSLATION_NOT_SAVED), true);
     }
     let runtime = &mut state.translation;
-    if runtime.preferences.on_device != prefs.on_device {
+    let engine_changed = runtime.preferences.on_device != prefs.on_device;
+    let drafts_changed = Rule::draft(runtime.preferences) != Rule::draft(prefs);
+    let replies_changed = Rule::reply(runtime.preferences) != Rule::reply(prefs);
+    if engine_changed {
         runtime.sessions.clear();
+    }
+    for session in &mut runtime.sessions {
+        session.preferences = prefs;
+        if drafts_changed || replies_changed {
+            session.history.clear();
+            session.term_revision.clear();
+        }
+        if replies_changed {
+            session.active = None;
+            session.rows.clear();
+            session.live = Default::default();
+        }
+    }
+    if engine_changed || drafts_changed {
         runtime.pending = None;
         runtime.first_guard = None;
         if runtime.first_token.take().is_some() {
@@ -222,6 +241,10 @@ fn start(
     mut request: LlmRequest,
     control: Option<retry::Control>,
 ) {
+    let control = control.map(|mut control| {
+        control.preferences = state.translation.preferences;
+        control
+    });
     if state.translation.preferences.on_device
         && let Some(control) = control
     {
@@ -497,7 +520,7 @@ pub(super) fn created(
 pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeCreate) -> bool {
     state.translation.first_pair = None;
     if !supported(&input.provider)
-        || !prose::needed(&input.prompt, true)
+        || !prose::needed(&input.prompt, Rule::draft(state.translation.preferences))
         || !requested(&input.provider, input.auto_translation)
     {
         return false;
@@ -541,7 +564,7 @@ pub(super) fn intercept_first(state: &mut State, ctx: &Ctx, input: &app::NativeC
             network,
         },
         LlmRequest {
-            action: Action::TranslateDraft as i32,
+            action: Rule::draft(state.translation.preferences).action() as i32,
             revision,
             text: input.prompt.clone(),
             translation_scope: crate::cache::Cache::key(&["new", &input.directory]),
@@ -565,6 +588,7 @@ fn han(text: &str) -> bool {
     text.chars().any(is_han)
 }
 
+#[cfg(test)]
 fn needs_chinese(text: &str) -> bool {
     prose::needed(text, false)
 }
@@ -623,6 +647,7 @@ impl Runtime {
             .position(|s| s.id == id && s.host == *host)
             .and_then(|i| self.sessions.remove(i))
             .unwrap_or_else(|| Session {
+                preferences: self.preferences,
                 host: host.clone(),
                 id: id.into(),
                 ..Default::default()
@@ -707,7 +732,7 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
     }
     if !eligible(chat)
         || !requested(&chat.session.provider, chat.auto_translation)
-        || !prose::needed(&send.text, true)
+        || !prose::needed(&send.text, Rule::draft(state.translation.preferences))
     {
         return false;
     }
@@ -735,11 +760,12 @@ pub(super) fn intercept(state: &mut State, ctx: &Ctx, send: &app::AgentSend) -> 
     }
     let revision = host.translation_revision(state).unwrap();
     let token = state.op_id();
-    let request = state.translation.session(&session, &host).request(
-        Action::TranslateDraft,
-        revision,
-        send.text.clone(),
-    );
+    let action = Rule::draft(state.translation.preferences).action();
+    let request =
+        state
+            .translation
+            .session(&session, &host)
+            .request(action, revision, send.text.clone());
     let control = retry::Control::default();
     state.translation.pending = Some(Pending {
         _guard: control.guard(),
@@ -804,7 +830,8 @@ fn dispatch_output(
     source: String,
     refresh: bool,
 ) {
-    if !needs_chinese(&source) {
+    let rule = Rule::reply(state.translation.preferences);
+    if !prose::needed(&source, rule) {
         return;
     }
     let token = state.op_id();
@@ -852,7 +879,7 @@ fn dispatch_output(
         stale: control.stale.clone(),
         _guard: control.guard(),
     });
-    let mut request = session.request(Action::TranslateToChinese, revision, source);
+    let mut request = session.request(rule.action(), revision, source);
     request.translation_session = target;
     request.refresh_translation = refresh;
     if refresh {
@@ -1183,7 +1210,7 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
                 .iter()
                 .find(|r| r.id == m.id && m.text.starts_with(&r.pair.source));
             let complete = row.is_some_and(|r| r.pair.source == m.text);
-            if !complete && !needs_chinese(&m.text) {
+            if !complete && !prose::needed(&m.text, Rule::reply(s.preferences)) {
                 continue;
             }
             // Keep original paragraph boundaries stable across arrival,
@@ -1205,17 +1232,17 @@ pub(crate) fn annotate(state: &State, chat: &Chat, blocks: &mut [app::ChatBlock]
         &drafts,
         state.translation.preferences.translation_only,
     );
-    turn_actions(
-        blocks,
-        translate,
-        speak,
-        !state.translation.preferences.on_device,
-    );
+    turn_actions(blocks, translate, speak, state.translation.preferences);
 }
 
 // Only the final top-level answer owns a turn's controls. In particular,
 // expanded work, intermediate CLI prose and an unfinished tail never do.
-fn turn_actions(blocks: &mut [app::ChatBlock], translate: bool, speak: bool, terms: bool) {
+fn turn_actions(
+    blocks: &mut [app::ChatBlock],
+    translate: bool,
+    speak: bool,
+    prefs: app::TranslationPreferences,
+) {
     let mut assigned = false;
     for block in blocks.iter_mut().rev() {
         let Some(message) = block.message.as_ref() else {
@@ -1235,8 +1262,8 @@ fn turn_actions(blocks: &mut [app::ChatBlock], translate: bool, speak: bool, ter
             continue;
         }
         block.can_speak = speak;
-        block.can_adjust = translate && needs_chinese(&message.text);
-        block.can_edit_terms = block.can_adjust && terms;
+        block.can_adjust = translate && prose::needed(&message.text, Rule::reply(prefs));
+        block.can_edit_terms = block.can_adjust && !prefs.on_device;
         assigned = true;
     }
 }
@@ -1336,10 +1363,16 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
         Ok(Intent::AddTerm) if !state.translation.preferences.on_device && enabled(state, chat) => {
             let reply = !a.message_id.is_empty();
             let target = if reply { &a.chinese } else { &a.english };
+            let prefs = state.translation.preferences;
+            let to_chinese = if reply {
+                !prefs.reply_to_english
+            } else {
+                prefs.draft_to_chinese
+            };
             // A remote correction is an example in this conversation only.
             // It must never save the viewer's settings or mutate the host.
             if !host.local(state) {
-                if upsert("", &a.source, target, reply).is_none() {
+                if upsert("", &a.source, target, to_chinese).is_none() {
                     state.toast(t!(voice::TERM_INVALID), true);
                     return;
                 }
@@ -1362,7 +1395,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TranslationAction) {
             let Some(mut c) = state.translation.view.config.as_deref().cloned() else {
                 return;
             };
-            let Some(glossary) = upsert(&c.glossary, &a.source, target, reply) else {
+            let Some(glossary) = upsert(&c.glossary, &a.source, target, to_chinese) else {
                 state.toast(t!(voice::TERM_INVALID), true);
                 return;
             };
@@ -1700,6 +1733,60 @@ mod tests {
         );
     }
 
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[tokio::test]
+    async fn reply_controls_do_not_retarget_drafts_and_changed_draft_target_rejects_late_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        configure_test(&mut state);
+        let token = send(&mut state, &ctx);
+        let mut prefs = app::TranslationPreferences {
+            reply_to_english: true,
+            excluded_language: app::translation_preferences::ExcludedLanguage::English as i32,
+            ..Default::default()
+        };
+        preferences(&mut state, &ctx, prefs);
+        assert_eq!(state.translation.pending.as_ref().unwrap().token, token);
+        prefs.draft_to_chinese = true;
+        preferences(&mut state, &ctx, prefs);
+        assert_eq!(
+            ctx.cache.get::<app::TranslationPreferences>(PREFERENCES),
+            Some(prefs)
+        );
+        finish(&mut state, &ctx, Job::Prompt(token), answer());
+        assert!(state.translation.pending.is_none());
+        assert!(state.pending_drafts.is_empty());
+        let c = state.chat.as_mut().unwrap();
+        assert_eq!(c.draft.text, "检查模块");
+        assert!(!c.sending);
+        c.draft.text = "Check the module".into();
+        agents::intent_agent_send(
+            &mut state,
+            &ctx,
+            app::AgentSend {
+                text: "Check the module".into(),
+                draft_id: "checked".into(),
+                ..Default::default()
+            },
+        );
+        let token = state.translation.pending.as_ref().unwrap().token.clone();
+        finish(
+            &mut state,
+            &ctx,
+            Job::Prompt(token),
+            Ok(LlmReply {
+                text: "检查模块".into(),
+                ..Default::default()
+            }),
+        );
+        let c = state.chat.as_ref().unwrap();
+        assert!(c.sending);
+        let key = agents::cache_key(&state, "pending-send-v1", &c.device, &c.session.id);
+        let saved = ctx.cache.get::<app::PendingAgentSend>(&key).unwrap();
+        assert_eq!(saved.draft.unwrap().text, "Check the module");
+        assert_eq!(saved.request.unwrap().text, "检查模块");
+    }
+
     #[tokio::test]
     async fn translation_precedes_delivery_and_keeps_the_original_draft_for_its_receipt() {
         let dir = tempfile::tempdir().unwrap();
@@ -1854,7 +1941,7 @@ mod tests {
                 ..block("assistant", "text", "final_answer")
             },
         ];
-        turn_actions(&mut rows, true, true, true);
+        turn_actions(&mut rows, true, true, Default::default());
         assert_eq!(
             rows.iter()
                 .enumerate()
@@ -2515,6 +2602,7 @@ mod tests {
             app::TranslationPreferences {
                 on_device: true,
                 translation_only: true,
+                ..Default::default()
             },
         );
         assert_eq!(state.translation.preferences, previous);
@@ -2547,6 +2635,7 @@ mod tests {
         let mut prefs = app::TranslationPreferences {
             on_device: true,
             translation_only: false,
+            ..Default::default()
         };
         preferences(&mut state, &ctx, prefs);
         assert_eq!(
