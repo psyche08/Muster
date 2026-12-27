@@ -789,6 +789,19 @@
   <data name="glossary_source" xml:space="preserve">
     <value>Source phrase</value>
   </data>
+  <data name="image_size" xml:space="preserve">
+    <value>{0} × {1} pixels</value>
+    <comment>{0} is the width and {1} the height of a picture</comment>
+  </data>
+  <data name="image_zoom_fit" xml:space="preserve">
+    <value>Fit to window</value>
+  </data>
+  <data name="image_zoom_in" xml:space="preserve">
+    <value>Zoom in</value>
+  </data>
+  <data name="image_zoom_out" xml:space="preserve">
+    <value>Zoom out</value>
+  </data>
   <data name="invite_copy" xml:space="preserve">
     <value>Copy invite</value>
   </data>
@@ -1152,11 +1165,17 @@
   <data name="preview_contents" xml:space="preserve">
     <value>Preview contents</value>
   </data>
+  <data name="preview_copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
   <data name="preview_current_file" xml:space="preserve">
     <value>Current file contents</value>
   </data>
   <data name="preview_empty_file" xml:space="preserve">
     <value>Empty file.</value>
+  </data>
+  <data name="preview_find" xml:space="preserve">
+    <value>Find in preview</value>
   </data>
   <data name="preview_loading_commit" xml:space="preserve">
     <value>Loading commit…</value>
@@ -1164,17 +1183,26 @@
   <data name="preview_loading_file" xml:space="preserve">
     <value>Loading file…</value>
   </data>
+  <data name="preview_next_match" xml:space="preserve">
+    <value>Next match</value>
+  </data>
   <data name="preview_no_changes" xml:space="preserve">
     <value>No recorded changes.</value>
   </data>
   <data name="preview_no_diff" xml:space="preserve">
     <value>No diff to display.</value>
   </data>
+  <data name="preview_previous_match" xml:space="preserve">
+    <value>Previous match</value>
+  </data>
   <data name="preview_recorded_changes" xml:space="preserve">
     <value>Recorded turn changes</value>
   </data>
   <data name="preview_truncated" xml:space="preserve">
     <value>Preview truncated</value>
+  </data>
+  <data name="preview_wrap" xml:space="preserve">
+    <value>Wrap lines</value>
   </data>
   <data name="questions_answer_each" xml:space="preserve">
     <value>Choose an option or enter an answer for each question.</value>

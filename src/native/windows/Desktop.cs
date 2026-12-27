@@ -174,6 +174,7 @@ internal sealed class Desktop : Form
             }
             else Send(new() { OpenFileLink = new() { Url = destination } });
         };
+        preview.Copy += CopySource;
         body.Controls.Add(chatWelcome);
         body.Controls.Add(list);
         chatWelcome.NewChat += () => Send(new() { DesktopChatOpen = new() { Chat = "" } });
@@ -496,6 +497,7 @@ internal sealed class Desktop : Form
                 GoBack();
                 return true;
             }
+            if (keyData == (Keys.Control | Keys.F) && preview.Find()) return true;
         }
         return base.ProcessCmdKey(ref message, keyData);
     }
@@ -650,18 +652,15 @@ internal sealed class Desktop : Form
             Import(() => { foreach (string path in picker.FileNames) input.AddFile(path); });
     }
 
-    async Task ShowPreview(Muster.V1.AgentAttachment attachment)
+    void ShowPreview(Muster.V1.AgentAttachment attachment)
     {
-        try
-        {
-            using var image = await AttachmentPreview.Decode(attachment.Data, 1600);
-            if (IsDisposed || !input.Attachments.Any(item => ReferenceEquals(item, attachment))) return;
-            using var dialog = new Form { Text = attachment.Name, ClientSize = new Size(660, 450),
-                StartPosition = FormStartPosition.CenterParent, MinimizeBox = false };
-            dialog.Controls.Add(new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = image });
-            dialog.ShowDialog(this);
-        }
-        catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this, ex.Message, L.T("chat_image_preview")); }
+        using var dialog = new Form { Text = attachment.Name, ClientSize = LogicalToDeviceUnits(new Size(800, 600)),
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false, KeyPreview = true };
+        dialog.KeyDown += (_, e) => { if (e.KeyData == Keys.Escape) dialog.Close(); };
+        var image = new ImageView { Dock = DockStyle.Fill };
+        dialog.Controls.Add(image);
+        _ = image.Display(attachment.Data);
+        dialog.ShowDialog(this);
     }
 
     // Adds a glossary term picked from a reply (its message id) or from the
@@ -1324,7 +1323,7 @@ internal sealed class Desktop : Form
                 {
                     lines.Add(L.F("chat_attachment_size", attachment.Name, attachment.Data.Length));
                     if (attachment.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                        AddAction(L.F("chat_preview_attachment", attachment.Name), async () => await ShowPreview(attachment));
+                        AddAction(L.F("chat_preview_attachment", attachment.Name), () => ShowPreview(attachment));
                     if (!busy)
                         AddAction(L.F("chat_remove_attachment", attachment.Name), () =>
                         {
@@ -1422,7 +1421,7 @@ internal sealed class Desktop : Form
         case Page.File:
             if (v.File is {} file)
             {
-                title.Text = file.Path;
+                title.Text = file.TranscriptImage ? L.T("chat_image_preview") : file.Path;
                 preview.ShowFile(file);
                 if (file.IsDiff && file.CurrentPath.Length > 0)
                     Act(L.T("files_current_file"), () => new() { OpenFile = new() { Path = file.CurrentPath } });
@@ -1512,6 +1511,7 @@ internal sealed class Desktop : Form
         chatSidebar.Display(showChatSidebar ? v.DesktopChats : null, chatKey?.Device ?? "", chatKey?.Session ?? "");
         bool showingSource = page == Page.File && v.File != null || page == Page.Git && v.Git is { DiffCommit.Length: > 0 };
         preview.Visible = showingSource;
+        if (!showingSource) preview.Release();
         bool showingTerminal = page == Page.Terminal && v.Terminal != null;
         conversationTerminal.Visible = inWorkspaceTerminal;
         conversationTerminal.Display(inWorkspaceTerminal ? v.Chat : null, inWorkspaceTerminal ? v.Terminal : null);

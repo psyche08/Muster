@@ -8,12 +8,19 @@ namespace Muster.Windows;
 
 internal static class AttachmentPreview
 {
-    public static async Task<Bitmap> Decode(ByteString bytes, uint longestSide, Guid? codec = null)
+    // Full size up to 24 megapixels and 16384 pixels a side, otherwise reduced: the Mac's bounds.
+    public static Task<Bitmap> DecodeFull(ByteString bytes) => Decode(bytes, (width, height) =>
+        Math.Max(width, height) <= 16384 && (ulong)width * height <= 24_000_000 ? uint.MaxValue : 4096, null);
+
+    public static Task<Bitmap> Decode(ByteString bytes, uint longestSide, Guid? codec = null) =>
+        Decode(bytes, (_, _) => longestSide, codec);
+
+    static async Task<Bitmap> Decode(ByteString bytes, Func<uint, uint, uint> longestSide, Guid? codec)
     {
         using var source = new MemoryStream(bytes.ToByteArray(), writable: false);
         using var stream = source.AsRandomAccessStream();
         var decoder = codec is {} id ? await BitmapDecoder.CreateAsync(id, stream) : await BitmapDecoder.CreateAsync(stream);
-        double scale = Math.Min(1, (double)longestSide / Math.Max(decoder.PixelWidth, decoder.PixelHeight));
+        double scale = Math.Min(1, (double)longestSide(decoder.PixelWidth, decoder.PixelHeight) / Math.Max(decoder.PixelWidth, decoder.PixelHeight));
         var transform = new BitmapTransform {
             ScaledWidth = Math.Max(1, (uint)(decoder.PixelWidth * scale)),
             ScaledHeight = Math.Max(1, (uint)(decoder.PixelHeight * scale))
