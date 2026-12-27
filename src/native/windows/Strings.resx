@@ -969,6 +969,136 @@
   <data name="locked_use_cancel" xml:space="preserve">
     <value>Cancel Locked Use operation</value>
   </data>
+  <data name="merge_expanded" xml:space="preserve">
+    <value>Open merged groups by default</value>
+  </data>
+  <data name="merge_group_add" xml:space="preserve">
+    <value>Add group</value>
+  </data>
+  <data name="merge_group_checking" xml:space="preserve">
+    <value>Checking the heading</value>
+  </data>
+  <data name="merge_group_completed_note" xml:space="preserve">
+    <value>Use {completed} for finished turns. Double braces print literal braces.</value>
+  </data>
+  <data name="merge_group_conditions" xml:space="preserve">
+    <value>Conditional headings</value>
+  </data>
+  <data name="merge_group_conditions_note" xml:space="preserve">
+    <value>Use a count or compare it with a number. A nonzero value is true. The else branch is optional.</value>
+  </data>
+  <data name="merge_group_default" xml:space="preserve">
+    <value>Use group default</value>
+  </data>
+  <data name="merge_group_delete" xml:space="preserve">
+    <value>Delete group</value>
+  </data>
+  <data name="merge_group_delete_confirm" xml:space="preserve">
+    <value>Delete this group and keep its messages separate?</value>
+  </data>
+  <data name="merge_group_edit" xml:space="preserve">
+    <value>Edit group</value>
+  </data>
+  <data name="merge_group_edit_button" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="merge_group_edit_named" xml:space="preserve">
+    <value>Edit {0}</value>
+    <comment>{0} is a group name</comment>
+  </data>
+  <data name="merge_group_format" xml:space="preserve">
+    <value>Heading format</value>
+  </data>
+  <data name="merge_group_format_note" xml:space="preserve">
+    <value>Enter fixed text or combine variables. Type variables count steps. Use {types} for their names and {count} for the total.</value>
+  </data>
+  <data name="merge_group_headings" xml:space="preserve">
+    <value>Group headings</value>
+  </data>
+  <data name="merge_group_headings_note" xml:space="preserve">
+    <value>Choose a group to edit its name, heading and initial display.</value>
+  </data>
+  <data name="merge_group_if_else" xml:space="preserve">
+    <value>If / else</value>
+  </data>
+  <data name="merge_group_initial" xml:space="preserve">
+    <value>Initial display</value>
+  </data>
+  <data name="merge_group_insert" xml:space="preserve">
+    <value>Insert variable</value>
+  </data>
+  <data name="merge_group_name" xml:space="preserve">
+    <value>Group name</value>
+  </data>
+  <data name="merge_group_name_count" xml:space="preserve">
+    <value>Name and count</value>
+  </data>
+  <data name="merge_group_name_only" xml:space="preserve">
+    <value>Name only</value>
+  </data>
+  <data name="merge_group_presets" xml:space="preserve">
+    <value>Presets</value>
+  </data>
+  <data name="merge_group_preview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="merge_group_preview_note" xml:space="preserve">
+    <value>Sample completed group with one reasoning step, two commands and one search.</value>
+  </data>
+  <data name="merge_group_types" xml:space="preserve">
+    <value>Message types</value>
+  </data>
+  <data name="merge_messages" xml:space="preserve">
+    <value>Merge messages</value>
+  </data>
+  <data name="merge_note" xml:space="preserve">
+    <value>Assign types to the same group to share a heading. Only consecutive steps in one turn merge. Prompts, final answers and approvals stay separate.</value>
+  </data>
+  <data name="merge_same_type" xml:space="preserve">
+    <value>Same type</value>
+  </data>
+  <data name="merge_separate" xml:space="preserve">
+    <value>Keep separate</value>
+  </data>
+  <data name="merge_updates" xml:space="preserve">
+    <value>Assistant updates</value>
+  </data>
+  <data name="message_display" xml:space="preserve">
+    <value>Message display</value>
+  </data>
+  <data name="message_display_collapsed" xml:space="preserve">
+    <value>Collapsed</value>
+  </data>
+  <data name="message_display_commands" xml:space="preserve">
+    <value>Commands</value>
+  </data>
+  <data name="message_display_direct" xml:space="preserve">
+    <value>Direct</value>
+  </data>
+  <data name="message_display_expanded" xml:space="preserve">
+    <value>Expanded</value>
+  </data>
+  <data name="message_display_note" xml:space="preserve">
+    <value>Direct shows the content without a heading. Expanded and Collapsed add a heading you can click. Choose By message type to open turns with these defaults.</value>
+  </data>
+  <data name="message_display_prompts" xml:space="preserve">
+    <value>User messages</value>
+  </data>
+  <data name="message_display_reads" xml:space="preserve">
+    <value>File reads</value>
+  </data>
+  <data name="message_display_reasoning" xml:space="preserve">
+    <value>Reasoning</value>
+  </data>
+  <data name="message_display_replies" xml:space="preserve">
+    <value>Assistant messages</value>
+  </data>
+  <data name="message_display_searches" xml:space="preserve">
+    <value>Searches</value>
+  </data>
+  <data name="message_display_tools" xml:space="preserve">
+    <value>Other tool calls</value>
+  </data>
   <data name="network_approve_device" xml:space="preserve">
     <value>Approve device</value>
   </data>
@@ -2112,7 +2242,7 @@
     <value>Changes and checks</value>
   </data>
   <data name="work_display_collapse" xml:space="preserve">
-    <value>Collapse commands</value>
+    <value>By message type</value>
   </data>
   <data name="work_display_final" xml:space="preserve">
     <value>Final output only</value>

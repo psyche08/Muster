@@ -969,6 +969,136 @@
   <data name="locked_use_cancel" xml:space="preserve">
     <value>取消锁屏操作</value>
   </data>
+  <data name="merge_expanded" xml:space="preserve">
+    <value>默认展开合并组</value>
+  </data>
+  <data name="merge_group_add" xml:space="preserve">
+    <value>添加分组</value>
+  </data>
+  <data name="merge_group_checking" xml:space="preserve">
+    <value>正在检查标题</value>
+  </data>
+  <data name="merge_group_completed_note" xml:space="preserve">
+    <value>用 {completed} 判断本轮是否已完成。连续输入两个同侧花括号可显示一个花括号。</value>
+  </data>
+  <data name="merge_group_conditions" xml:space="preserve">
+    <value>条件表达式</value>
+  </data>
+  <data name="merge_group_conditions_note" xml:space="preserve">
+    <value>可直接使用计数或与数字比较。非零值为真，else 分支可省略。</value>
+  </data>
+  <data name="merge_group_default" xml:space="preserve">
+    <value>使用分组默认设置</value>
+  </data>
+  <data name="merge_group_delete" xml:space="preserve">
+    <value>删除分组</value>
+  </data>
+  <data name="merge_group_delete_confirm" xml:space="preserve">
+    <value>删除此分组并单独显示其中的消息？</value>
+  </data>
+  <data name="merge_group_edit" xml:space="preserve">
+    <value>编辑分组</value>
+  </data>
+  <data name="merge_group_edit_button" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="merge_group_edit_named" xml:space="preserve">
+    <value>编辑 {0}</value>
+    <comment>{0} is a group name</comment>
+  </data>
+  <data name="merge_group_format" xml:space="preserve">
+    <value>标题格式</value>
+  </data>
+  <data name="merge_group_format_note" xml:space="preserve">
+    <value>可输入固定文字或组合变量。各类型变量表示该类型的步骤数。用 {types} 显示类型名称，{count} 显示总数。</value>
+  </data>
+  <data name="merge_group_headings" xml:space="preserve">
+    <value>分组标题</value>
+  </data>
+  <data name="merge_group_headings_note" xml:space="preserve">
+    <value>选择一个分组，编辑其名称、标题和初始显示方式。</value>
+  </data>
+  <data name="merge_group_if_else" xml:space="preserve">
+    <value>条件判断</value>
+  </data>
+  <data name="merge_group_initial" xml:space="preserve">
+    <value>初始显示方式</value>
+  </data>
+  <data name="merge_group_insert" xml:space="preserve">
+    <value>插入变量</value>
+  </data>
+  <data name="merge_group_name" xml:space="preserve">
+    <value>分组名称</value>
+  </data>
+  <data name="merge_group_name_count" xml:space="preserve">
+    <value>名称和数量</value>
+  </data>
+  <data name="merge_group_name_only" xml:space="preserve">
+    <value>仅名称</value>
+  </data>
+  <data name="merge_group_presets" xml:space="preserve">
+    <value>预设</value>
+  </data>
+  <data name="merge_group_preview" xml:space="preserve">
+    <value>预览</value>
+  </data>
+  <data name="merge_group_preview_note" xml:space="preserve">
+    <value>示例为已完成的分组，包含 1 次推理、2 条命令和 1 次搜索。</value>
+  </data>
+  <data name="merge_group_types" xml:space="preserve">
+    <value>消息类型</value>
+  </data>
+  <data name="merge_messages" xml:space="preserve">
+    <value>合并消息</value>
+  </data>
+  <data name="merge_note" xml:space="preserve">
+    <value>分配到同一组的消息类型会合并到一个标题下。仅合并同一轮中连续的步骤。用户消息、最终回复和审批请求始终单独显示。</value>
+  </data>
+  <data name="merge_same_type" xml:space="preserve">
+    <value>合并同类</value>
+  </data>
+  <data name="merge_separate" xml:space="preserve">
+    <value>单独显示</value>
+  </data>
+  <data name="merge_updates" xml:space="preserve">
+    <value>助手进度消息</value>
+  </data>
+  <data name="message_display" xml:space="preserve">
+    <value>消息显示方式</value>
+  </data>
+  <data name="message_display_collapsed" xml:space="preserve">
+    <value>已收起</value>
+  </data>
+  <data name="message_display_commands" xml:space="preserve">
+    <value>命令</value>
+  </data>
+  <data name="message_display_direct" xml:space="preserve">
+    <value>直接显示</value>
+  </data>
+  <data name="message_display_expanded" xml:space="preserve">
+    <value>已展开</value>
+  </data>
+  <data name="message_display_note" xml:space="preserve">
+    <value>“直接显示”不带标题。“已展开”和“已收起”提供可点击的标题。选择“按消息类型”，即可按这些设置打开每轮对话。</value>
+  </data>
+  <data name="message_display_prompts" xml:space="preserve">
+    <value>用户消息</value>
+  </data>
+  <data name="message_display_reads" xml:space="preserve">
+    <value>读取文件</value>
+  </data>
+  <data name="message_display_reasoning" xml:space="preserve">
+    <value>推理</value>
+  </data>
+  <data name="message_display_replies" xml:space="preserve">
+    <value>助手消息</value>
+  </data>
+  <data name="message_display_searches" xml:space="preserve">
+    <value>搜索</value>
+  </data>
+  <data name="message_display_tools" xml:space="preserve">
+    <value>其他工具调用</value>
+  </data>
   <data name="network_approve_device" xml:space="preserve">
     <value>批准设备</value>
   </data>
@@ -2112,7 +2242,7 @@
     <value>变更与验证</value>
   </data>
   <data name="work_display_collapse" xml:space="preserve">
-    <value>折叠命令</value>
+    <value>按消息类型</value>
   </data>
   <data name="work_display_final" xml:space="preserve">
     <value>只保留最终输出</value>

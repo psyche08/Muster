@@ -16,6 +16,7 @@ internal sealed class Desktop : Form
     readonly FlowLayoutPanel nav = Bar(), actions = Bar();
     readonly SettingsGroups settingsGroups = new() { Visible = false };
     readonly WorkDisplaySettings workDisplay = new();
+    readonly ChoicesPanel appearanceChoices;
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
         Text = L.T("settings_require_locked_use_auth"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
@@ -63,6 +64,7 @@ internal sealed class Desktop : Form
     ChatOptionsDialog? chatOptions;
     VoiceInputDialog? voiceSetup;
     LlmApiDialog? llmApi;
+    MergeGroupDialog? mergeGroup;
     ReportDialog? report;
     readonly BrowserPanel browserPanel = new() { Dock = DockStyle.Fill, Visible = false };
     readonly InvitePanel invitePanel;
@@ -169,6 +171,7 @@ internal sealed class Desktop : Form
         body.Controls.Add(terminal);
         body.Controls.Add(terminalDirectory);
         body.Controls.Add(preview);
+        body.Controls.Add(appearanceChoices = new(workDisplay) { Dock = DockStyle.Fill, AutoSize = false });
         body.Controls.Add(output);
         body.Controls.Add(history);
         history.ActivateLink += destination =>
@@ -261,7 +264,6 @@ internal sealed class Desktop : Form
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
         detail.Controls.Add(updateChoices = new(automaticUpdates, testUpdates));
-        detail.Controls.Add(workDisplay);
         detail.Controls.Add(header);
         Controls.Add(workspace);
         toolbar.MinimumSize = new Size(0, LogicalToDeviceUnits(52));
@@ -292,6 +294,7 @@ internal sealed class Desktop : Form
         queue.Intent += Send;
         lockedUse.Intent += Send;
         workDisplay.Intent += Send;
+        workDisplay.EditGroup += EditMergeGroup;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
         testUpdates.Toggled += on => core.Send(DesktopUpdates.Action(on
@@ -718,6 +721,14 @@ internal sealed class Desktop : Form
         finally { llmApi = null; }
     }
 
+    void EditMergeGroup(WorkDisplay.Types.Group group)
+    {
+        using var dialog = new MergeGroupDialog(group, current?.GroupPreview, Send);
+        mergeGroup = dialog;
+        try { dialog.ShowDialog(this); }
+        finally { mergeGroup = null; }
+    }
+
     // The composer's microphone opens the same dialog until voice input is ready.
     void EditVoiceInput()
     {
@@ -933,8 +944,9 @@ internal sealed class Desktop : Form
         updateChoices.Visible = page == Page.Settings && group == SettingsGroup.Updates && update is { Supported: true };
         automaticUpdates.Checked = update?.Automatic == true;
         testUpdates.Display(update is { HasTestUpdates: true } ? update.TestUpdates : null, ready: update?.CanCheck == true);
-        workDisplay.Visible = page == Page.Settings && group == SettingsGroup.Appearance && v.WorkDisplay != null;
-        if (v.WorkDisplay != null) workDisplay.Display(v.WorkDisplay);
+        var appearance = page == Page.Settings && group == SettingsGroup.Appearance ? v.WorkDisplay : null;
+        if (appearance != null) workDisplay.Display(appearance);
+        appearanceChoices.Visible = appearance != null;
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);
@@ -957,6 +969,7 @@ internal sealed class Desktop : Form
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
         voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true);
         llmApi?.Display(v.Gateway);
+        mergeGroup?.Display(v.GroupPreview);
         report?.Display(v.Report);
         title.Text = page switch
         {
@@ -1151,8 +1164,7 @@ internal sealed class Desktop : Form
                 if (v.VoiceInput?.Supported == true) AddAction(L.T("voice_title"), EditVoiceInput);
                 AddAction(L.T("report_open"), ReportProblem);
             }
-            if (page == Page.Settings && group == SettingsGroup.Appearance) lines.Add(L.T("work_display_note"));
-            if (page == Page.Settings && group == SettingsGroup.LlmApi && v.Gateway is {} gateway)
+            if (page == Page.Settings && group == SettingsGroup.LlmApi && v.Gateway is { Supported: true } gateway)
             {
                 lines.AddRange(LlmApiDialog.Describe(gateway, v.AxAgent?.Supported == true));
                 AddAction(L.T("llm_edit"), EditLlmApi);
@@ -1660,7 +1672,7 @@ internal sealed class Desktop : Form
         browserPanel.Display(page == Page.Browser ? v.Browser : null);
         invitePanel.Display(page == Page.Invite && v.CanInvite ? v.Invite : null, page == Page.Invite && v.CanInvite);
         terminalDirectory.Display(page == Page.Terminals ? v.Terminals : null, v.DevicePicker, v.Busy);
-        output.Visible = page is not (Page.Invite or Page.Browser or Page.Remote or Page.Terminals) && !inRelated && !inTrace && !showHistory && page is not (Page.DesktopChats or Page.Agents) && !showingSource && !showingTerminal && !inWorkspaceTerminal;
+        output.Visible = page is not (Page.Invite or Page.Browser or Page.Remote or Page.Terminals) && !inRelated && !inTrace && !showHistory && page is not (Page.DesktopChats or Page.Agents) && !showingSource && !showingTerminal && !inWorkspaceTerminal && appearance == null;
         terminal.Visible = showingTerminal;
         list.Visible = rows.Count > 0;
         if (focusNetworkList && page == Page.Settings)
