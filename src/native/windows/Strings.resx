@@ -1359,6 +1359,72 @@
     <value>{0} is using this desktop. Disconnect it and connect this device?</value>
     <comment>{0} names the device in control</comment>
   </data>
+  <data name="report_description" xml:space="preserve">
+    <value>What went wrong</value>
+  </data>
+  <data name="report_description_hint" xml:space="preserve">
+    <value>Steps, what you expected, what happened</value>
+  </data>
+  <data name="report_excerpt" xml:space="preserve">
+    <value>Start of the selected file</value>
+  </data>
+  <data name="report_filed" xml:space="preserve">
+    <value>Report filed</value>
+  </data>
+  <data name="report_filed_note" xml:space="preserve">
+    <value>The issue is in your private reports repository.</value>
+  </data>
+  <data name="report_files" xml:space="preserve">
+    <value>Files to publish</value>
+  </data>
+  <data name="report_issue_title" xml:space="preserve">
+    <value>Issue title</value>
+  </data>
+  <data name="report_logs" xml:space="preserve">
+    <value>Include this device's logs</value>
+  </data>
+  <data name="report_logs_note" xml:space="preserve">
+    <value>The device reads the last 1 MB of each Muster log and the chosen sessions, and redacts them before anything is shown here.</value>
+  </data>
+  <data name="report_no_devices" xml:space="preserve">
+    <value>No device here takes problem reports yet.</value>
+  </data>
+  <data name="report_no_sessions" xml:space="preserve">
+    <value>No sessions of this device are loaded. Open the device on the Agents page to list them.</value>
+  </data>
+  <data name="report_open" xml:space="preserve">
+    <value>Report a problem…</value>
+  </data>
+  <data name="report_prepare" xml:space="preserve">
+    <value>Prepare</value>
+  </data>
+  <data name="report_publish" xml:space="preserve">
+    <value>Publish</value>
+  </data>
+  <data name="report_review_note" xml:space="preserve">
+    <value>Publishing files an issue in your private reports repository with these files. Redaction removes keys, tokens, email addresses, your home folder and device names, but not everything you wrote: read the files first.</value>
+  </data>
+  <data name="report_sessions" xml:space="preserve">
+    <value>Sessions with the problem</value>
+  </data>
+  <data name="report_sessions_note" xml:space="preserve">
+    <value>Up to 8. Each is included as text: messages, tool calls and results, shortened.</value>
+  </data>
+  <data name="report_settings_note" xml:space="preserve">
+    <value>Report a problem publishes a device's logs and the sessions you choose, redacted on that device, as an issue in your private reports repository. You review every file first.</value>
+  </data>
+  <data name="report_start_over" xml:space="preserve">
+    <value>Start over</value>
+  </data>
+  <data name="report_title" xml:space="preserve">
+    <value>Report a problem</value>
+  </data>
+  <data name="report_untitled" xml:space="preserve">
+    <value>Untitled session</value>
+  </data>
+  <data name="report_working" xml:space="preserve">
+    <value>Preparing or publishing the report…</value>
+  </data>
   <data name="run_command" xml:space="preserve">
     <value>Command</value>
   </data>
@@ -1894,6 +1960,9 @@
   </data>
   <data name="voice_api_url" xml:space="preserve">
     <value>API URL</value>
+  </data>
+  <data name="voice_asr_override" xml:space="preserve">
+    <value>An ASR gateway chosen in Settings → LLM API replaces this service for recordings. Test connection checks this service only.</value>
   </data>
   <data name="voice_delete_key" xml:space="preserve">
     <value>Delete API key</value>

@@ -60,6 +60,7 @@ internal sealed class Desktop : Form
     ChatOptionsDialog? chatOptions;
     VoiceInputDialog? voiceSetup;
     LlmApiDialog? llmApi;
+    ReportDialog? report;
     readonly BrowserPanel browserPanel = new() { Dock = DockStyle.Fill, Visible = false };
     readonly InvitePanel invitePanel;
     readonly TerminalGrid terminal = new() { Dock = DockStyle.Fill, Visible = false };
@@ -684,6 +685,29 @@ internal sealed class Desktop : Form
         finally { llmApi = null; }
     }
 
+    // The composer's microphone opens the same dialog until voice input is ready.
+    void EditVoiceInput()
+    {
+        using var dialog = new VoiceInputDialog(current?.VoiceInput, Send, closesWhenReady: false);
+        voiceSetup = dialog;
+        try { dialog.ShowDialog(this); }
+        finally { voiceSetup = null; }
+    }
+
+    // Rust holds the open report (ADR 0022); closing the dialog drops it.
+    void ReportProblem()
+    {
+        using var dialog = new ReportDialog(null, Send);
+        report = dialog;
+        Send(new() { Report = new() { Kind = ReportAction.Types.Kind.Open } });
+        try { dialog.ShowDialog(this); }
+        finally
+        {
+            report = null;
+            Send(new() { Report = new() { Kind = ReportAction.Types.Kind.Close } });
+        }
+    }
+
     void PasteImage()
     {
         Import(() =>
@@ -880,6 +904,7 @@ internal sealed class Desktop : Form
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
         voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true);
         llmApi?.Display(v.Gateway);
+        report?.Display(v.Report);
         title.Text = page switch
         {
             Page.Home or Page.Onboarding => v.Network?.Name is { Length: > 0 } n ? n : L.T("network_default_name"),
@@ -1060,6 +1085,9 @@ internal sealed class Desktop : Form
                 Field(L.T("settings_desktop_version"), Reported(desktopVersion));
                 Field(L.T("settings_node_version"), Reported(v.Self?.Version));
                 Field(L.T("settings_node_commit"), Reported(v.Self?.Commit));
+                lines.Add("\r\n" + L.T("report_settings_note"));
+                if (v.VoiceInput?.Supported == true) AddAction(L.T("voice_title"), EditVoiceInput);
+                AddAction(L.T("report_open"), ReportProblem);
             }
             if (page == Page.Settings && group == SettingsGroup.Appearance) lines.Add(L.T("work_display_note"));
             if (page == Page.Settings && group == SettingsGroup.LlmApi && v.Gateway is {} gateway)

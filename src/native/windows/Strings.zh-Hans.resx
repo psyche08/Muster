@@ -1359,6 +1359,72 @@
     <value>{0} 正在使用这个桌面。要断开它并连接这台设备吗？</value>
     <comment>{0} names the device in control</comment>
   </data>
+  <data name="report_description" xml:space="preserve">
+    <value>出了什么问题</value>
+  </data>
+  <data name="report_description_hint" xml:space="preserve">
+    <value>操作步骤、预期结果、实际结果</value>
+  </data>
+  <data name="report_excerpt" xml:space="preserve">
+    <value>所选文件的开头</value>
+  </data>
+  <data name="report_filed" xml:space="preserve">
+    <value>报告已提交</value>
+  </data>
+  <data name="report_filed_note" xml:space="preserve">
+    <value>该 issue 位于你的私有报告仓库中。</value>
+  </data>
+  <data name="report_files" xml:space="preserve">
+    <value>要发布的文件</value>
+  </data>
+  <data name="report_issue_title" xml:space="preserve">
+    <value>问题标题</value>
+  </data>
+  <data name="report_logs" xml:space="preserve">
+    <value>附带本设备的日志</value>
+  </data>
+  <data name="report_logs_note" xml:space="preserve">
+    <value>设备会读取每个 Muster 日志的最后 1 MB 以及所选会话，并在这里显示任何内容之前先完成脱敏。</value>
+  </data>
+  <data name="report_no_devices" xml:space="preserve">
+    <value>这里还没有设备能接收问题报告。</value>
+  </data>
+  <data name="report_no_sessions" xml:space="preserve">
+    <value>尚未加载这台设备的会话。请在 Agent 页面打开该设备以列出会话。</value>
+  </data>
+  <data name="report_open" xml:space="preserve">
+    <value>报告问题…</value>
+  </data>
+  <data name="report_prepare" xml:space="preserve">
+    <value>准备</value>
+  </data>
+  <data name="report_publish" xml:space="preserve">
+    <value>发布</value>
+  </data>
+  <data name="report_review_note" xml:space="preserve">
+    <value>发布会用这些文件在你的私有报告仓库中创建 issue。脱敏会移除密钥、token、电子邮件地址、你的个人文件夹和设备名称，但不会移除你写的所有内容：请先阅读这些文件。</value>
+  </data>
+  <data name="report_sessions" xml:space="preserve">
+    <value>出现问题的会话</value>
+  </data>
+  <data name="report_sessions_note" xml:space="preserve">
+    <value>最多 8 个。每个都会以文本形式附上：消息、工具调用和结果，均经过缩短。</value>
+  </data>
+  <data name="report_settings_note" xml:space="preserve">
+    <value>“报告问题”会将一台设备的日志和你选择的会话在该设备上脱敏后，作为 issue 发布到你的私有报告仓库。你会先审阅每个文件。</value>
+  </data>
+  <data name="report_start_over" xml:space="preserve">
+    <value>重新开始</value>
+  </data>
+  <data name="report_title" xml:space="preserve">
+    <value>报告问题</value>
+  </data>
+  <data name="report_untitled" xml:space="preserve">
+    <value>未命名会话</value>
+  </data>
+  <data name="report_working" xml:space="preserve">
+    <value>正在准备或发布报告…</value>
+  </data>
   <data name="run_command" xml:space="preserve">
     <value>命令</value>
   </data>
@@ -1894,6 +1960,9 @@
   </data>
   <data name="voice_api_url" xml:space="preserve">
     <value>API 地址</value>
+  </data>
+  <data name="voice_asr_override" xml:space="preserve">
+    <value>在“设置 → LLM API”中选择 ASR 网关后，录音将交由该网关识别。连接测试只检查这里的服务。</value>
   </data>
   <data name="voice_delete_key" xml:space="preserve">
     <value>删除 API 密钥</value>
