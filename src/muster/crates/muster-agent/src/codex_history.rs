@@ -1105,13 +1105,94 @@ const HISTORY_BYTES: u64 = 64 << 20;
 const OVERLAP: usize = 64;
 const RECHECK: Duration = Duration::from_secs(10);
 
+/// Verify the old rows without rebuilding a second transcript. Frame every
+/// variable-length field, include the projection order, and keep no raw JSON.
+/// Rows whose previews depend on files must also be projected on every audit.
+struct PrefixProof {
+    digest: ring::digest::Digest,
+    previews: Vec<usize>,
+}
+
+fn hash_field(hash: &mut Context, bytes: &[u8]) {
+    hash.update(&(bytes.len() as u64).to_le_bytes());
+    hash.update(bytes);
+}
+
+fn hash_row(hash: &mut Context, row: &rusqlite::Row<'_>) -> Option<()> {
+    for i in [0, 1, 2, 5] {
+        let rusqlite::types::ValueRef::Text(value) = row.get_ref(i).ok()? else {
+            return None;
+        };
+        hash_field(hash, value);
+    }
+    for i in [3, 6] {
+        hash.update(&row.get::<_, i64>(i).ok()?.to_le_bytes());
+    }
+    Some(())
+}
+
+fn hash_previews(hash: &mut Context, shown: &[Message]) {
+    hash.update(&(shown.len() as u64).to_le_bytes());
+    for message in shown {
+        hash_field(hash, message.text.as_bytes());
+        hash.update(&(message.preview_jpegs.len() as u64).to_le_bytes());
+        for image in &message.preview_jpegs {
+            hash.update(&image.sha256);
+            hash_field(hash, &image.jpeg);
+        }
+    }
+}
+
 /// A complete snapshot can lend its older projected messages to subsequent
 /// reads. Never split an ordinal or reuse a partial / deduplicated window.
 struct Prefix {
+    proof: Option<PrefixProof>,
     ordinal: i64,
     rows: usize,
     bytes: u64,
     messages: usize,
+}
+
+impl Prefix {
+    fn verified(&self, db: &Connection, d: &Discovered) -> Option<()> {
+        let proof = self.proof.as_ref()?;
+        let mut query = db.prepare(&item_query(" AND rollout_ordinal < ?3")).ok()?;
+        let mut rows = query
+            .query((&d.id, (self.rows + 1) as i64, self.ordinal))
+            .ok()?;
+        let mut hash = Context::new(&SHA256);
+        let mut previews = proof.previews.iter().copied().peekable();
+        let mut remaining = self.bytes;
+        for i in 0..self.rows {
+            let row = rows.next().ok()??;
+            let size = u64::try_from(row.get::<_, i64>(4).ok()?).ok()?;
+            remaining = remaining.checked_sub(size)?;
+            hash_row(&mut hash, row)?;
+            if previews.next_if_eq(&i).is_some() {
+                // A changed row may now have a different per-item limit.
+                let limit = if row.get::<_, String>(5).ok()? == "userMessage" {
+                    16 << 20
+                } else {
+                    1 << 20
+                };
+                if size > limit {
+                    return None;
+                }
+                let id = format!(
+                    "{}:{}",
+                    row.get::<_, String>(0).ok()?,
+                    row.get::<_, String>(1).ok()?
+                );
+                let json = serde_json::from_str(&row.get::<_, String>(2).ok()?).ok()?;
+                let shown = project_all(&id, &json, row.get(3).ok()?, Some(&d.meta.cwd))?;
+                hash_previews(&mut hash, &shown);
+            }
+        }
+        (remaining == 0
+            && rows.next().ok()?.is_none()
+            && hash.finish().as_ref() == proof.digest.as_ref())
+        .then_some(())
+    }
 }
 
 struct Window {
@@ -1155,23 +1236,32 @@ impl History {
         self.last_full.is_none_or(|at| at.elapsed() >= RECHECK)
     }
 
-    fn tail(&self, db: &Connection, cursor: Option<Cursor>) -> Option<(Vec<Message>, usize)> {
+    fn tail(
+        &self,
+        db: &Connection,
+        cursor: Option<Cursor>,
+        audit: bool,
+    ) -> Option<(Vec<Message>, usize)> {
         let prefix = self.prefix.as_ref()?;
         let (old, new) = (self.cursor?, cursor?);
-        if self.due() || old == new || new.0 < old.0 || new.1 < old.1 {
+        if new.0 < old.0 || new.1 < old.1 {
             return None;
         }
-        // The count checks the old side of the split without fetching any
-        // item JSON. Deletions, rollback and a moving window need a rebuild.
-        let count: i64 = db
-            .query_row(
-                "SELECT count(*) FROM thread_items WHERE thread_id=?1 AND rollout_ordinal < ?2",
-                (&self.d.id, prefix.ordinal),
-                |row| row.get(0),
-            )
-            .ok()?;
-        if count != prefix.rows as i64 {
-            return None;
+        if audit {
+            prefix.verified(db, &self.d)?;
+        } else {
+            // The count checks the old side of the split without fetching any
+            // item JSON. Deletions, rollback and a moving window need a rebuild.
+            let count: i64 = db
+                .query_row(
+                    "SELECT count(*) FROM thread_items WHERE thread_id=?1 AND rollout_ordinal < ?2",
+                    (&self.d.id, prefix.ordinal),
+                    |row| row.get(0),
+                )
+                .ok()?;
+            if count != prefix.rows as i64 {
+                return None;
+            }
         }
         let tail = read_window(
             db,
@@ -1254,20 +1344,22 @@ impl Viewer for History {
         let tx = db.transaction().map_err(std::io::Error::other)?;
         let cursor = projection_cursor(&tx, &self.d.id);
         let started = Instant::now();
-        let (mut messages, partial, reused) = if let Some((tail, reused)) = self.tail(&tx, cursor) {
-            (tail, false, reused)
-        } else {
-            let full = read_window(&tx, &self.d, HISTORY_ROWS, HISTORY_BYTES, None)
-                .map_err(std::io::Error::other)?;
-            self.prefix = full.prefix;
-            (full.messages, full.partial, 0)
-        };
+        let audit = self.due() || cursor == self.cursor;
+        let (mut messages, partial, reused) =
+            if let Some((tail, reused)) = self.tail(&tx, cursor, audit) {
+                (tail, false, reused)
+            } else {
+                let full = read_window(&tx, &self.d, HISTORY_ROWS, HISTORY_BYTES, None)
+                    .map_err(std::io::Error::other)?;
+                self.prefix = full.prefix;
+                (full.messages, full.partial, 0)
+            };
         drop(tx);
         let items = started.elapsed();
         let cold = self.last_full.is_none();
         let had_usage = !self.usage.summaries.is_empty();
         self.usage.refresh(&self.d, self.cache.as_deref());
-        self.incremental = reused != 0;
+        self.incremental = reused != 0 && !audit;
         let mut skip = reused;
         if reused != 0 && (had_usage || !self.usage.summaries.is_empty()) {
             // A summary may move across the split or arrive without items.
@@ -1359,6 +1451,17 @@ pub(crate) fn preview(
     Some(page)
 }
 
+fn item_query(range: &str) -> String {
+    format!(
+        "SELECT turn_id, item_id, item, created_at_ms, length(item), item_type, rollout_ordinal FROM (\
+             SELECT turn_id, item_id, created_at_ms, item_type, rollout_ordinal, \
+             CASE WHEN item_type='imageGeneration' AND json_valid(item_json) \
+             THEN json_remove(item_json, '$.result') ELSE item_json END AS item \
+             FROM thread_items WHERE thread_id=?1{range}) \
+             ORDER BY rollout_ordinal DESC, item_id LIMIT ?2",
+    )
+}
+
 fn read_window(
     db: &Connection,
     d: &Discovered,
@@ -1375,16 +1478,7 @@ fn read_window(
     } else {
         ""
     };
-    let mut q = db
-        .prepare(&format!(
-            "SELECT turn_id, item_id, item, created_at_ms, length(item), item_type, rollout_ordinal FROM (\
-             SELECT turn_id, item_id, created_at_ms, item_type, rollout_ordinal, \
-             CASE WHEN item_type='imageGeneration' AND json_valid(item_json) \
-             THEN json_remove(item_json, '$.result') ELSE item_json END AS item \
-             FROM thread_items WHERE thread_id=?1{range}) \
-             ORDER BY rollout_ordinal DESC, item_id LIMIT ?2",
-        ))
-        .map_err(|e| e.to_string())?;
+    let mut q = db.prepare(&item_query(range)).map_err(|e| e.to_string())?;
     let n = (limit + 1) as i64;
     let mut rows = match from {
         Some(first) => q.query((&d.id, n, first)),
@@ -1399,6 +1493,7 @@ fn read_window(
     let mut unique = true;
     let mut split = None;
     let mut oldest_tail = None;
+    let mut proof = (limit == HISTORY_ROWS).then(|| (Context::new(&SHA256), Vec::new()));
     while let Some(r) = rows.next().map_err(|e| e.to_string())? {
         if count == OVERLAP && limit == HISTORY_ROWS {
             split = oldest_tail
@@ -1431,13 +1526,32 @@ fn read_window(
         );
         let raw: String = r.get(2).map_err(|e| e.to_string())?;
         let projecting = Instant::now();
-        match serde_json::from_str(&raw)
-            .ok()
-            .and_then(|v| project_all(&id, &v, r.get(3).ok()?, Some(&d.meta.cwd)))
+        let value = serde_json::from_str::<Value>(&raw).ok();
+        match value
+            .as_ref()
+            .and_then(|v| project_all(&id, v, r.get(3).ok()?, Some(&d.meta.cwd)))
         {
             // Rows come newest first and are reversed at the end: an item's
             // own messages go in backwards to keep their order.
             Some(shown) => {
+                if count > OVERLAP
+                    && let Some((hash, previews)) = &mut proof
+                {
+                    if hash_row(hash, r).is_none() {
+                        proof = None;
+                    } else if value.as_ref().is_some_and(|v| match v["type"].as_str() {
+                        Some("imageView" | "imageGeneration") => true,
+                        Some("userMessage") => v["content"].as_array().is_some_and(|parts| {
+                            parts.iter().any(|part| {
+                                matches!(part["type"].as_str(), Some("image" | "localImage"))
+                            })
+                        }),
+                        _ => false,
+                    }) {
+                        previews.push(count - OVERLAP - 1);
+                        hash_previews(hash, &shown);
+                    }
+                }
                 for m in shown.into_iter().rev() {
                     if ids.insert(m.id.clone()) {
                         messages.push(m);
@@ -1463,6 +1577,10 @@ fn read_window(
     let prefix = split
         .filter(|&(_, _, tail)| !partial && unique && messages.len() > tail)
         .map(|(ordinal, tail_bytes, tail_messages)| Prefix {
+            proof: proof.map(|(hash, previews)| PrefixProof {
+                digest: hash.finish(),
+                previews,
+            }),
             ordinal,
             rows: count - OVERLAP,
             bytes: bytes - tail_bytes,
@@ -2000,6 +2118,98 @@ mod item_gap_tests {
                 .text,
             "reopen"
         );
+    }
+
+    #[test]
+    fn audit_proves_the_entire_prefix_including_same_size_edits_and_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut viewer) = long_thread(dir.path());
+        let reusable = |v: &History| v.tail(&db, v.cursor, true).is_some();
+        assert!(reusable(&viewer));
+        viewer.last_full = Some(Instant::now() - RECHECK);
+        check_projection(&mut viewer, false);
+        assert!(!viewer.due() && !viewer.incremental);
+        db.execute(
+            "UPDATE thread_items SET item_json=?1 WHERE item_id='3'",
+            [user("row X").to_string()],
+        )
+        .unwrap();
+        assert!(!reusable(&viewer));
+        check_projection(&mut viewer, true);
+        assert!(reusable(&viewer));
+        db.execute(
+            "UPDATE thread_items SET created_at_ms=3000 WHERE item_id='4'",
+            [],
+        )
+        .unwrap();
+        assert!(!reusable(&viewer));
+        check_projection(&mut viewer, true);
+        db.execute(
+            "UPDATE thread_items SET rollout_ordinal=-2 WHERE item_id='5'",
+            [],
+        )
+        .unwrap();
+        assert!(!reusable(&viewer));
+        check_projection(&mut viewer, true);
+        db.execute("UPDATE thread_items SET turn_id='t2' WHERE item_id='8'", [])
+            .unwrap();
+        assert!(!reusable(&viewer));
+        check_projection(&mut viewer, true);
+    }
+
+    #[test]
+    fn unchanged_sqlite_rows_do_not_freeze_missing_or_changed_image_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut viewer) = long_thread(dir.path());
+        viewer.d.meta.cwd = dir.path().into();
+        db.execute("UPDATE thread_items SET item_json=?1 WHERE item_id='1'",[json!({"type":"userMessage","content":[{"type":"localImage","path":"example.png"}]}).to_string()]).unwrap();
+        check_projection(&mut viewer, true);
+        assert!(viewer.tail(&db, viewer.cursor, true).is_some());
+        let path = dir.path().join("example.png");
+        for color in [3, 80] {
+            image::RgbImage::from_pixel(6, 5, image::Rgb([color, 20, 70]))
+                .save(&path)
+                .unwrap();
+            assert!(viewer.tail(&db, viewer.cursor, true).is_none());
+            check_projection(&mut viewer, true);
+            assert!(viewer.tail(&db, viewer.cursor, true).is_some());
+        }
+    }
+
+    #[test]
+    #[ignore = "manual timing of periodic reconciliation on a synthetic thread"]
+    fn measure_periodic_reconciliation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut viewer) = long_thread(dir.path());
+        db.execute_batch("BEGIN; CREATE INDEX items_by_ordinal ON thread_items(thread_id,rollout_ordinal DESC,item_id)").unwrap();
+        let text = "example ".repeat(120);
+        for i in 100..8000 {
+            insert(
+                &db,
+                i,
+                &i.to_string(),
+                &json!({"type":"agentMessage","text":text}),
+            );
+        }
+        db.execute_batch("COMMIT").unwrap();
+        advance(&db);
+        viewer.poll().unwrap();
+        assert_eq!(viewer.previous.len(), 8000);
+        for full in [true, false] {
+            let start = Instant::now();
+            for _ in 0..8 {
+                if full {
+                    viewer.prefix = None;
+                }
+                viewer.last_full = Some(Instant::now() - RECHECK);
+                let delta = viewer.poll().unwrap();
+                assert!(!delta.reset && delta.messages.is_empty());
+            }
+            eprintln!(
+                "8000 records full={full} elapsed_ms={}",
+                start.elapsed().as_millis()
+            );
+        }
     }
 
     #[test]

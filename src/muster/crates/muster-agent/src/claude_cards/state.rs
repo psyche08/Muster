@@ -369,7 +369,20 @@ pub fn delivered_file(
     Ok(path)
 }
 
+pub(super) fn needs_desktop_tasks(snapshot: &crate::questions::Snapshot) -> bool {
+    snapshot.iter().any(|q| {
+        q.questions
+            .first()
+            .is_some_and(|first| first.id.starts_with("claude:proposal:"))
+    })
+}
+
 pub fn desktop_tasks(snapshot: &mut crate::questions::Snapshot, session: &str) {
+    // The registry can only retire a proposal already in this snapshot.
+    // Include additional cards behind a pending question.
+    if !needs_desktop_tasks(snapshot) {
+        return;
+    }
     let Some(root) = crate::claude::desktop_registry() else {
         return;
     };

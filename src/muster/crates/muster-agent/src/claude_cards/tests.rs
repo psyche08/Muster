@@ -140,6 +140,7 @@ fn proposals_survive_user_turns_coexist_and_retire_by_task_id() {
     t.record(&call("w", WRAP, args()));
     let s = t.snapshot();
     assert_eq!(s.iter().count(), 3);
+    assert!(super::state::needs_desktop_tasks(&s));
     assert_eq!(s.pending.unwrap().id, "question:w");
     t.record(&call("d", DISMISS, json!({"task_id":"task_a"})));
     t.record(&result("d", "withdrawn", false));
@@ -497,6 +498,9 @@ fn registry_is_scoped_to_cli_session_and_refreshes_without_transcript_changes() 
             .to_string(),
     )
     .unwrap();
+    assert!(!super::state::needs_desktop_tasks(
+        &Tracker::new("fixture").snapshot()
+    ));
     let mut s = t.snapshot();
     desktop_tasks_at(dir.path(), &mut s, "fixture");
     assert!(s.pending.is_some());
@@ -504,6 +508,7 @@ fn registry_is_scoped_to_cli_session_and_refreshes_without_transcript_changes() 
     desktop_tasks_at(dir.path(), &mut s, "fixture");
     assert!(s.pending.is_none());
     assert!(s.retired.contains("question:a"));
+    assert!(!super::state::needs_desktop_tasks(&s));
     assert!(s.resolved.is_empty());
 }
 
