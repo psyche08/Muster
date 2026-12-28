@@ -74,7 +74,15 @@ PRE_FIX_26_12_25 = "194e409592e987e2f7ee3ee4ae34ec14e6e61c48"
 PRE_STABLE_26_12_26 = "4f56413afacb3a04b5fb78dbe96a3392de13780d"
 
 
+# Private AX, delivery and focus verification on this line used builds through 382.
+PRE_STABLE_26_12_27 = "2fc2981b5e5e309be006000a8db91f38c4cede8c"
+
+
 def build_number(history, distance, step):
+    if PRE_STABLE_26_12_27 in history:
+        since = history.index(PRE_STABLE_26_12_27) + step
+        if since > 0:
+            return 382 + since
     if PRE_26_12_27 in history:
         since = history.index(PRE_26_12_27) + step
         if since > 0:
