@@ -158,8 +158,11 @@ last write even when the store goes quiet. It reads every older row in
 order in the same transaction as the suffix. A memory-only SHA-256 digest
 covers the turn, item identity, projected JSON, item type, timestamp,
 ordinal and independently refreshed preview output. A missing or changed
-digest requires a full projection. Usage is placed by turn across
-the split. With no event subscriber, session watch or controller, a viewer
+digest requires a full projection. A verified window tracks its UTF-8
+byte count separately from the character limit applied on projection.
+Usage is placed by turn across the split. The old messages stay in place
+only if the recomputed summaries match their previous positions and
+contents. With no event subscriber, session watch or controller, a viewer
 idle for over three seconds keeps its unconsumed stamp until the next
 request or observation, subject to normal eviction.
 

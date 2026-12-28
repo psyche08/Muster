@@ -114,6 +114,7 @@ impl crate::provider::AppDriver for Driver {
         _config: &crate::AgentConfig,
         _reader: &mut crate::queue::Reader,
         session: &Discovered,
+        _pass: &mut crate::queue::Poll,
     ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
         let rows = source::queued(&session.path, &session.id)?;
         Ok(rows.into_iter().map(|(_, row)| row).collect())

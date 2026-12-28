@@ -126,7 +126,7 @@ impl crate::provider::AppDriver for Driver {
         }
     }
 
-    fn retain(&self, state: &mut ScanState, paths: &HashSet<PathBuf>) {
+    fn retain(&self, state: &mut ScanState, paths: &crate::discovery::LivePaths<'_>) {
         retain_heads(state.of::<Heads>(), paths);
     }
 
@@ -235,13 +235,14 @@ impl crate::provider::AppDriver for Driver {
         config: &crate::AgentConfig,
         reader: &mut crate::queue::Reader,
         session: &Discovered,
+        pass: &mut crate::queue::Poll,
     ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
         let home = homes(config)
             .find(|home| session.path.starts_with(home))
             .ok_or_else(|| {
                 crate::Error::Unavailable(crate::display!(agent_errors::CODEX_QUEUE_UNAVAILABLE))
             })?;
-        crate::queue::read_session(reader, home, &session.id)
+        crate::queue::read_in_pass(reader, home, &session.id, pass)
     }
 
     fn predicts(&self) -> bool {
@@ -692,7 +693,7 @@ pub fn scan(home: &Path, heads: &mut Heads) -> Vec<Discovered> {
     found
 }
 
-pub(crate) fn retain_heads(heads: &mut Heads, paths: &std::collections::HashSet<PathBuf>) {
+pub(crate) fn retain_heads(heads: &mut Heads, paths: &crate::discovery::LivePaths<'_>) {
     heads.0.retain(paths);
 }
 

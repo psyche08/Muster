@@ -580,7 +580,30 @@ impl AgentService {
         provider: Option<Provider>,
         limit: usize,
     ) -> Vec<AgentSession> {
-        let mut activity = Self::descendant_activity(inner, true);
+        self.list_rows(inner, provider, limit, true)
+    }
+
+    /// Controller attachment only needs the ordered, bounded membership.
+    /// Exclude descendant decorations without changing the listing rules.
+    pub(crate) fn app_controller_ids(&self, provider: Provider) -> Vec<String> {
+        self.list_rows(&self.inner.lock().unwrap(), Some(provider), 0, false)
+            .into_iter()
+            .map(|row| row.id)
+            .collect()
+    }
+
+    fn list_rows(
+        &self,
+        inner: &Inner,
+        provider: Option<Provider>,
+        limit: usize,
+        decorate: bool,
+    ) -> Vec<AgentSession> {
+        let mut activity = if decorate {
+            Self::descendant_activity(inner, true)
+        } else {
+            HashMap::new()
+        };
         let mut sessions: Vec<AgentSession> = inner
             .catalog
             .iter()
@@ -957,6 +980,14 @@ mod tests {
     #[tokio::test]
     async fn an_app_subagent_is_as_its_app_shows_it() {
         let service = app_family();
+        let provider = crate::deepseek::PROVIDER;
+        let ids = service
+            .list(Some(provider), 0)
+            .into_iter()
+            .map(|s| s.id)
+            .collect::<Vec<_>>();
+        assert!(!ids.is_empty());
+        assert_eq!(service.app_controller_ids(provider), ids);
         let parent = PARENT;
         let session = service.session(parent).unwrap();
         let states: HashMap<_, _> = session

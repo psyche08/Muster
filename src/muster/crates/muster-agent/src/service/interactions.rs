@@ -4,6 +4,14 @@ use crate::*;
 
 impl AgentService {
     pub fn queued_messages(&self, session: &str) -> Result<Vec<queue::QueuedMessage>, Error> {
+        self.queue_in_pass(session, &mut queue::Poll::default())
+    }
+
+    fn queue_in_pass(
+        &self,
+        session: &str,
+        pass: &mut queue::Poll,
+    ) -> Result<Vec<queue::QueuedMessage>, Error> {
         let discovered = self.inner.lock().unwrap().catalog.get(session).cloned();
         let Some(discovered) = discovered.filter(|d| !d.hidden) else {
             return Ok(Vec::new());
@@ -28,6 +36,7 @@ impl AgentService {
             &self.config,
             &mut self.queue_reader.lock().unwrap(),
             &discovered,
+            pass,
         )?;
         // Only a conversation open in the app shows the row controls.
         if driver.queue_follows_desktop_input()
@@ -66,8 +75,9 @@ impl AgentService {
                 .cloned()
                 .collect()
         };
+        let mut pass = queue::Poll::default();
         for session in ids {
-            let Ok(messages) = self.queued_messages(&session) else {
+            let Ok(messages) = self.queue_in_pass(&session, &mut pass) else {
                 continue;
             };
             let current: Vec<_> = messages.iter().map(|m| m.interaction(&session)).collect();

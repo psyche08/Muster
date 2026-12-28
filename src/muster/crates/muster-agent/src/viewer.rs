@@ -142,9 +142,9 @@ impl<T: Clone> HeadCache<T> {
     }
 
     /// Incremental passes retain only sources still present in the catalog.
-    pub(crate) fn retain(&mut self, paths: &std::collections::HashSet<PathBuf>) {
-        self.last.retain(|path, _| paths.contains(path));
-        self.this.retain(|path, _| paths.contains(path));
+    pub(crate) fn retain(&mut self, paths: &crate::discovery::LivePaths<'_>) {
+        self.last.retain(|path, _| paths.contains(path.as_os_str()));
+        self.this.retain(|path, _| paths.contains(path.as_os_str()));
     }
 
     /// Ends a pass: files it did not see are forgotten.

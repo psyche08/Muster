@@ -1072,19 +1072,26 @@ impl RolloutUsage {
         offset
     }
 
-    fn place(&self, messages: &mut Vec<Message>) {
-        if self.summaries.is_empty() {
-            return;
+    /// Recompute summary positions over both halves. Keep the old prefix in
+    /// place only if every summary still belongs at the same index with the
+    /// same contents. In particular, a turn may now extend into the tail.
+    fn place(&self, previous: &[Message], reused: usize, tail: &mut Vec<Message>) -> usize {
+        fn prefix(previous: &[Message], reused: usize) -> impl Iterator<Item = &Message> {
+            previous
+                .iter()
+                .filter(|m| m.kind != MessageKind::TurnSummary)
+                .take(reused)
         }
-        // Item ids are `sqlite:<turn>:<item>`; find each turn's last item once.
         let mut last = HashMap::new();
-        for (index, message) in messages.iter().enumerate() {
-            if let Some((turn, _)) = message
-                .id
-                .strip_prefix("sqlite:")
-                .and_then(|rest| rest.split_once(':'))
-            {
-                last.insert(turn, index);
+        if !self.summaries.is_empty() {
+            for (index, message) in prefix(previous, reused).chain(tail.iter()).enumerate() {
+                if let Some((turn, _)) = message
+                    .id
+                    .strip_prefix("sqlite:")
+                    .and_then(|id| id.split_once(':'))
+                {
+                    last.insert(turn, index);
+                }
             }
         }
         let mut at: Vec<_> = self
@@ -1092,11 +1099,40 @@ impl RolloutUsage {
             .iter()
             .filter_map(|(turn, summary)| Some((*last.get(turn.as_str())?, summary)))
             .collect();
-        // Insert from the end so earlier positions stay valid.
+        // Match insertion from the end, including reverse order for ties.
         at.sort_by_key(|(index, _)| std::cmp::Reverse(*index));
-        for (index, summary) in at {
-            messages.insert(index + 1, summary.clone());
+        at.reverse();
+        let split = at.partition_point(|(index, _)| *index < reused);
+        let keep = reused + split;
+        let intact = previous.get(..keep).is_some_and(|old| {
+            old.iter()
+                .enumerate()
+                .filter(|(_, m)| m.kind == MessageKind::TurnSummary)
+                .eq(at[..split]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (index, m))| (index + 1 + i, *m)))
+        }) && previous
+            .get(keep)
+            .is_none_or(|m| m.kind != MessageKind::TurnSummary);
+        let (skip, start, placements) = if intact {
+            (keep, reused, &at[split..])
+        } else {
+            (0, 0, &at[..])
+        };
+        if !intact || !placements.is_empty() {
+            let mut next = Vec::with_capacity(reused - start + tail.len() + placements.len());
+            let mut inserts = placements.iter().peekable();
+            let older = prefix(previous, reused - start).cloned();
+            for (index, message) in older.chain(tail.drain(..)).enumerate() {
+                next.push(message);
+                while let Some((_, summary)) = inserts.next_if(|(pos, _)| *pos == index + start) {
+                    next.push((*summary).clone());
+                }
+            }
+            *tail = next;
         }
+        skip
     }
 }
 
@@ -1109,6 +1145,9 @@ const RECHECK: Duration = Duration::from_secs(10);
 /// variable-length field, include the projection order, and keep no raw JSON.
 /// Rows whose previews depend on files must also be projected on every audit.
 struct PrefixProof {
+    /// Exact UTF-8 size of the already bounded JSON. Rechecking the same
+    /// bytes does not need a second SQL pass counting Unicode characters.
+    octets: usize,
     digest: ring::digest::Digest,
     previews: Vec<usize>,
 }
@@ -1156,17 +1195,19 @@ struct Prefix {
 impl Prefix {
     fn verified(&self, db: &Connection, d: &Discovered) -> Option<()> {
         let proof = self.proof.as_ref()?;
-        let mut query = db.prepare(&item_query(" AND rollout_ordinal < ?3")).ok()?;
+        let mut query = db
+            .prepare(&item_query(" AND rollout_ordinal < ?3", false))
+            .ok()?;
         let mut rows = query
             .query((&d.id, (self.rows + 1) as i64, self.ordinal))
             .ok()?;
         let mut hash = Context::new(&SHA256);
         let mut previews = proof.previews.iter().copied().peekable();
-        let mut remaining = self.bytes;
+        let mut remaining = proof.octets;
         for i in 0..self.rows {
             let row = rows.next().ok()??;
-            let size = u64::try_from(row.get::<_, i64>(4).ok()?).ok()?;
-            remaining = remaining.checked_sub(size)?;
+            let raw = row.get_ref(2).ok()?.as_bytes().ok()?;
+            remaining = remaining.checked_sub(raw.len())?;
             hash_row(&mut hash, row)?;
             if previews.next_if_eq(&i).is_some() {
                 // A changed row may now have a different per-item limit.
@@ -1175,7 +1216,7 @@ impl Prefix {
                 } else {
                     1 << 20
                 };
-                if size > limit {
+                if raw.len() > limit && std::str::from_utf8(raw).ok()?.chars().count() > limit {
                     return None;
                 }
                 let id = format!(
@@ -1183,7 +1224,7 @@ impl Prefix {
                     row.get::<_, String>(0).ok()?,
                     row.get::<_, String>(1).ok()?
                 );
-                let json = serde_json::from_str(&row.get::<_, String>(2).ok()?).ok()?;
+                let json = serde_json::from_slice(raw).ok()?;
                 let shown = project_all(&id, &json, row.get(3).ok()?, Some(&d.meta.cwd))?;
                 hash_previews(&mut hash, &shown);
             }
@@ -1360,22 +1401,11 @@ impl Viewer for History {
         let had_usage = !self.usage.summaries.is_empty();
         self.usage.refresh(&self.d, self.cache.as_deref());
         self.incremental = reused != 0 && !audit;
-        let mut skip = reused;
-        if reused != 0 && (had_usage || !self.usage.summaries.is_empty()) {
-            // A summary may move across the split or arrive without items.
-            // Re-place it against the combined projection, never a page.
-            let mut joined: Vec<_> = self
-                .previous
-                .iter()
-                .filter(|m| m.kind != MessageKind::TurnSummary)
-                .take(reused)
-                .cloned()
-                .collect();
-            joined.append(&mut messages);
-            messages = joined;
-            skip = 0;
-        }
-        self.usage.place(&mut messages);
+        let skip = if had_usage || !self.usage.summaries.is_empty() {
+            self.usage.place(&self.previous, reused, &mut messages)
+        } else {
+            reused
+        };
         let total = started.elapsed();
         if cold || total.as_millis() >= 250 {
             log::info!(
@@ -1451,9 +1481,10 @@ pub(crate) fn preview(
     Some(page)
 }
 
-fn item_query(range: &str) -> String {
+fn item_query(range: &str, measure: bool) -> String {
+    let size = if measure { "length(item)" } else { "NULL" };
     format!(
-        "SELECT turn_id, item_id, item, created_at_ms, length(item), item_type, rollout_ordinal FROM (\
+        "SELECT turn_id, item_id, item, created_at_ms, {size}, item_type, rollout_ordinal FROM (\
              SELECT turn_id, item_id, created_at_ms, item_type, rollout_ordinal, \
              CASE WHEN item_type='imageGeneration' AND json_valid(item_json) \
              THEN json_remove(item_json, '$.result') ELSE item_json END AS item \
@@ -1478,7 +1509,9 @@ fn read_window(
     } else {
         ""
     };
-    let mut q = db.prepare(&item_query(range)).map_err(|e| e.to_string())?;
+    let mut q = db
+        .prepare(&item_query(range, true))
+        .map_err(|e| e.to_string())?;
     let n = (limit + 1) as i64;
     let mut rows = match from {
         Some(first) => q.query((&d.id, n, first)),
@@ -1493,6 +1526,7 @@ fn read_window(
     let mut unique = true;
     let mut split = None;
     let mut oldest_tail = None;
+    let mut octets = 0;
     let mut proof = (limit == HISTORY_ROWS).then(|| (Context::new(&SHA256), Vec::new()));
     while let Some(r) = rows.next().map_err(|e| e.to_string())? {
         if count == OVERLAP && limit == HISTORY_ROWS {
@@ -1537,6 +1571,7 @@ fn read_window(
                 if count > OVERLAP
                     && let Some((hash, previews)) = &mut proof
                 {
+                    octets += raw.len();
                     if hash_row(hash, r).is_none() {
                         proof = None;
                     } else if value.as_ref().is_some_and(|v| match v["type"].as_str() {
@@ -1578,6 +1613,7 @@ fn read_window(
         .filter(|&(_, _, tail)| !partial && unique && messages.len() > tail)
         .map(|(ordinal, tail_bytes, tail_messages)| Prefix {
             proof: proof.map(|(hash, previews)| PrefixProof {
+                octets,
                 digest: hash.finish(),
                 previews,
             }),
@@ -2124,6 +2160,12 @@ mod item_gap_tests {
     fn audit_proves_the_entire_prefix_including_same_size_edits_and_order() {
         let dir = tempfile::tempdir().unwrap();
         let (db, mut viewer) = long_thread(dir.path());
+        db.execute(
+            "UPDATE thread_items SET item_json=?1 WHERE item_id='1'",
+            [user("示例 🦀").to_string()],
+        )
+        .unwrap();
+        check_projection(&mut viewer, true);
         let reusable = |v: &History| v.tail(&db, v.cursor, true).is_some();
         assert!(reusable(&viewer));
         viewer.last_full = Some(Instant::now() - RECHECK);
@@ -2263,6 +2305,37 @@ mod item_gap_tests {
         assert!(viewer.changed_stamp((UNIX_EPOCH, 0)).unwrap().is_some());
         check_projection(&mut viewer, true);
         assert!(!viewer.incremental);
+    }
+
+    #[test]
+    fn usage_keeps_only_an_identical_prefix_and_moves_crossing_summaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, viewer) = long_thread(dir.path());
+        let mut base = viewer.previous;
+        let mut usage = RolloutUsage::default();
+        let mut summary = base[0].clone();
+        summary.kind = MessageKind::TurnSummary;
+        usage.summaries.push(("t1".to_string(), summary.clone()));
+        for message in &mut base[36..] {
+            message.id = message.id.replace("sqlite:t1:", "sqlite:t2:");
+        }
+        let mut old = base.clone();
+        assert_eq!(usage.place(&[], 0, &mut old), 0);
+        assert_eq!(old[36], summary);
+        let mut tail = base[36..].to_vec();
+        assert_eq!(usage.place(&old, 36, &mut tail), 37);
+        assert_eq!(tail, base[36..]);
+        usage.summaries[0].1.text.push('!');
+        assert_eq!(usage.place(&old, 36, &mut tail), 0);
+        assert_eq!(tail[36], usage.summaries[0].1);
+        let mut crossing = base[36..].to_vec();
+        crossing[0].id = "sqlite:t1:continued".into();
+        assert_eq!(usage.place(&tail, 36, &mut crossing), 0);
+        assert_eq!(crossing[37], usage.summaries[0].1);
+        usage.summaries.clear();
+        let mut removed = base[36..].to_vec();
+        assert_eq!(usage.place(&old, 36, &mut removed), 0);
+        assert_eq!(removed, base);
     }
 
     #[test]
