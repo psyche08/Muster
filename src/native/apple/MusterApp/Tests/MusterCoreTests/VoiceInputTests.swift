@@ -65,6 +65,28 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertFalse(asked)
     }
 
+    /// ADR 0010: the form asks for a key when the address is not the one the
+    /// stored key was saved for, also after the on-device recognizer.
+    func testAnotherServiceNeedsItsOwnKey() {
+        var status = Muster_V1_VoiceInputStatus.with {
+            $0.keyStored = true
+            $0.keyBaseURL = "https://api.example.com/v1"
+            $0.apiFormat = "apple"
+        }
+        var draft = VoiceDraft()
+        draft.baseURL = " https://api.example.com/v1/ "
+        XCTAssertTrue(draft.keepsKey(of: status))
+        draft.baseURL = "https://api.example.net/v1"
+        XCTAssertFalse(draft.keepsKey(of: status))
+        // A key from before its service was recorded: nobody knows whose.
+        status.keyBaseURL = ""
+        XCTAssertFalse(draft.keepsKey(of: status))
+        draft.baseURL = "https://api.example.com/v1"
+        status.keyBaseURL = draft.baseURL
+        status.keyStored = false
+        XCTAssertFalse(draft.keepsKey(of: status))
+    }
+
     /// Only this recording's answer is taken; an emptied slot means the
     /// words will not come, so nothing may be sent for them.
     func testTheVoiceSlotIsReadOnlyForTheAwaitedRecording() {

@@ -2560,7 +2560,9 @@ message VoiceInputRequest {
   // openai and apple: optional ISO-639-1 code, e.g. zh. For openai a hint;
   // for apple the recognizer's language (empty: the app's language).
   string language = 6;
-  string api_key = 7;  // SAVE only; empty keeps the stored key
+  // SAVE only; empty keeps the stored key. Another base_url than the one the
+  // key was saved for needs a new one.
+  string api_key = 7;
 }
 // A starting point the settings screen offers; Rust owns the values.
 message VoiceInputPreset {
@@ -2590,6 +2592,9 @@ message VoiceInputStatus {
   string message = 8;
   bool busy = 9; // projected by the app while a request is outstanding
   repeated VoiceInputPreset presets = 10;
+  // The base URL the stored key was saved for, without a trailing slash; it
+  // is sent to no other. Empty without a key, or when that is not known.
+  string key_base_url = 11;
   DisplayText message_text = 20;
 }
 // One bounded recording the shell made; never stored or logged.

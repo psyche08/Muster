@@ -109,7 +109,9 @@ pub(super) fn apply_result(state: &mut State, result: Result<v1::VoiceInputStatu
             state.voice_runtime.retry = false;
         }
         Err(error) => {
-            state.voice_input.message = error.to_string();
+            // The last answer's own text would be shown in its place.
+            state.voice_input.message = error.shown();
+            state.voice_input.message_text = None;
             state.voice_runtime.retry = !state.voice_runtime.loaded;
         }
     }
@@ -924,5 +926,30 @@ mod tests {
         apply_result(&mut state, Err(Error::Unavailable("busy".into())));
         assert!(!wants_reload(&state));
         assert_eq!(state.voice_input.api_format, "apple");
+    }
+
+    /// A refusal replaces the last answer on screen, in the app's language.
+    #[test]
+    fn a_refused_save_does_not_show_the_last_answer() {
+        use muster_agent::display;
+        let (message, message_text) = display!(settings_status::VOICE_SAVED_ON).split();
+        let mut state = State::new(false, Some("host".into()));
+        let saved = v1::VoiceInputStatus {
+            supported: true,
+            message,
+            message_text,
+            ..Default::default()
+        };
+        apply_result(&mut state, Ok(saved));
+        let refusal = display!(daemon_errors::VOICE_KEY_FOR_SERVICE);
+        let reason = refusal.english.clone();
+        apply_result(&mut state, Err(Error::Invalid(refusal)));
+        let mut vm = app::ViewModel {
+            voice_input: Some(state.voice_input.clone()),
+            ..Default::default()
+        };
+        crate::daemon_text::view(&mut vm);
+        // Named text is shown without the English kind of the error.
+        assert_eq!(vm.voice_input.unwrap().message, reason);
     }
 }

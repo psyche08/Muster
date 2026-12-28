@@ -171,8 +171,9 @@ lines (off at first) and Copy.
   `ms-settings:privacy-microphone`.
 - A conversation whose host recognizes speech itself needs no service on
   this PC: the voice setup then only turns the microphone on. In the full
-  form a typed key is cleared when a preset names another service, and Test
-  connection waits until the form is saved.
+  form a typed key is cleared when a preset names another service, a stored
+  key counts only for the address it was saved for, and Test connection
+  waits until the form is saved.
 - Read aloud plays the MP3 or WAV clip from memory with the WinRT
   `MediaPlayer`. `SpeechPlayer` tells them apart by the first bytes. Windows
   N editions need the Media Feature Pack; without it the request fails and

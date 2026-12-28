@@ -176,6 +176,11 @@ pub struct Config {
     pub model: String,
     #[serde(default)]
     pub language: String,
+    /// The API root the stored key was saved for ([`Config::root`]); empty
+    /// when that is not known. Settings from before this was recorded have
+    /// none: their key belongs to the service they name.
+    #[serde(default)]
+    pub key_root: Option<String>,
 }
 
 impl Config {
@@ -192,6 +197,49 @@ impl Config {
         } else {
             Self::default()
         }
+    }
+
+    /// The API root requests go to, as a key is bound to it: parsed and
+    /// without a trailing slash, so another spelling of it is the same
+    /// root. Empty for the on-device recognizer and without an address.
+    pub fn root(&self) -> String {
+        if self.format.on_device() {
+            return String::new();
+        }
+        checked_base_url(&self.base_url).map_or_else(
+            |_| self.base_url.trim().to_owned(),
+            |url| url.as_str().trim_end_matches('/').to_owned(),
+        )
+    }
+
+    /// The root the stored key was saved for, as the settings remember it.
+    /// The on-device recognizer keeps the key and this record of it.
+    pub fn key_root(&self) -> String {
+        self.key_root.clone().unwrap_or_else(|| self.root())
+    }
+
+    /// Whether the stored key is this service's, as the settings remember it.
+    pub fn takes_stored_key(&self) -> bool {
+        self.root() == self.key_root()
+    }
+
+    /// `key` as the secret store keeps it: with the root it was entered for,
+    /// in one value. The settings are written apart from it, so they alone
+    /// could name another service after a power loss or beside another
+    /// musterd of the same user.
+    pub fn bound_key(&self, key: &str) -> String {
+        format!("{}\n{key}", self.root())
+    }
+
+    /// The key in a stored value, if it was entered for this service. It is
+    /// sent to no other. A value from before the root was kept in it is
+    /// whose the settings say.
+    pub fn own_key<'a>(&self, stored: &'a str) -> Option<&'a str> {
+        let (own, key) = match stored.split_once('\n') {
+            Some((root, key)) => (root == self.root(), key),
+            None => (self.takes_stored_key(), stored),
+        };
+        own.then_some(key)
     }
 
     /// The endpoint a recording goes to; the base URL follows
@@ -510,7 +558,7 @@ mod tests {
             } else {
                 String::new()
             },
-            language: String::new(),
+            ..Default::default()
         }
     }
 
@@ -560,7 +608,7 @@ mod tests {
                 format: preset.format,
                 base_url: preset.base_url.into(),
                 model: preset.model.into(),
-                language: String::new(),
+                ..Default::default()
             };
             assert!(config.validate(true).is_ok(), "{}", preset.id);
         }
@@ -694,6 +742,77 @@ mod tests {
         assert!(bad_model.validate(true).is_err());
         assert!(Config::default().validate(false).is_ok());
         assert!(!Config::default().usable(true));
+    }
+
+    /// ADR 0010: a key goes only to the service it was saved for.
+    #[test]
+    fn a_stored_key_belongs_to_the_root_it_was_saved_for() {
+        let saved = Config {
+            key_root: Some("https://api.example.com/v1".into()),
+            ..config(Format::OpenAi, "https://api.example.com/v1")
+        };
+        assert!(saved.takes_stored_key());
+        for same in [
+            " https://api.example.com/v1/ ",
+            "https://API.example.com:443/v1",
+        ] {
+            let c = Config {
+                base_url: same.into(),
+                ..saved.clone()
+            };
+            assert!(c.takes_stored_key(), "{same}");
+        }
+        for other in [
+            "https://api.example.net/v1",
+            "https://api.example.com/other",
+            "https://api.example.com:8443/v1",
+            "https://api.example.com.example.net/v1",
+            "http://127.0.0.1:8080/v1",
+        ] {
+            let c = Config {
+                base_url: other.into(),
+                ..saved.clone()
+            };
+            assert!(!c.takes_stored_key(), "{other}");
+        }
+        // The on-device recognizer has no root and remembers the key's.
+        let device = Config {
+            format: Format::Apple,
+            ..saved
+        };
+        assert_eq!(device.root(), "");
+        assert_eq!(device.key_root(), "https://api.example.com/v1");
+        // Settings from before the record: the key is their service's, and
+        // under the on-device recognizer nobody knows whose it is.
+        let old: Config = serde_json::from_str(
+            r#"{"enabled":true,"format":"deepseek","base_url":"https://asr.example.com/"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.key_root(), "https://asr.example.com");
+        assert_eq!(old.own_key("sk-test-0000"), Some("sk-test-0000"));
+        let old: Config =
+            serde_json::from_str(r#"{"enabled":true,"format":"apple","base_url":""}"#).unwrap();
+        assert_eq!(old.key_root(), "");
+    }
+
+    /// The stored value decides whose key it is, whatever the settings say.
+    #[test]
+    fn a_stored_value_names_the_service_of_its_key() {
+        let one = config(Format::OpenAi, "https://one.example.com/v1/");
+        let two = config(Format::OpenAi, "https://two.example.com/v1");
+        let stored = one.bound_key("sk-test-0000");
+        assert_eq!(one.own_key(&stored), Some("sk-test-0000"));
+        assert!(two.takes_stored_key());
+        assert_eq!(two.own_key(&stored), None);
+        // A key entered without an address is nobody's yet.
+        let nowhere = config(Format::OpenAi, "").bound_key("sk-test-0000");
+        assert_eq!(one.own_key(&nowhere), None);
+        // One from before, whose settings remember another service.
+        let moved = Config {
+            key_root: Some(one.root()),
+            ..two
+        };
+        assert_eq!(moved.own_key("sk-test-0000"), None);
     }
 
     #[test]

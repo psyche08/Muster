@@ -213,8 +213,9 @@ struct GatewaySettings: View {
                             if let edit { $0.voice = edit }
                         }))
                     }
+                    // The gateway keys stay until a new revision answers: a
+                    // refused voice edit saves no gateway.
                     voiceDraft.apiKey = ""
-                    keys = [:]
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!view.hasConfig || (draft == view.config && keys.isEmpty && voiceEdit == nil))

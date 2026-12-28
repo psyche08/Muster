@@ -2246,6 +2246,11 @@ en = "this device recognizes speech in the Muster app; musterd has no service to
 zh-Hans = "此设备在 Muster App 中识别语音；musterd 没有可发送录音的服务"
 note = "Sent as unavailable (ADR 0010): a transcription request reached musterd while the on-device recognizer is chosen."
 
+[voice_key_for_service]
+en = "Another speech-to-text service needs its own API key: enter the key for this API URL. The saved key is only sent to the service it was saved for."
+zh-Hans = "更换语音转文字服务时，需要填写新服务的 API 密钥：请输入此 API URL 对应的密钥。已保存的密钥只会发给保存时对应的服务。"
+note = "Sent as invalid (ADR 0010): the voice settings were saved with another API URL and an empty key field while a key is stored."
+
 [install_desktop_app_with_browser]
 en = "Install the current Muster desktop app containing Muster Extension first"
 zh-Hans = "请先安装包含 Muster Extension 的最新版 Muster 桌面应用"

@@ -74,12 +74,15 @@ fun VoiceInputSettings(core: MusterCore, status: VoiceInputStatus) {
     var loaded by remember { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
 
-    /** A preset fills the fields; Custom keeps what is typed. */
+    /** A preset fills the fields; Custom keeps what is typed. A key typed for one service never goes to another. */
     fun choose(id: String) {
         preset = id
         val chosen = status.presetsList.firstOrNull { it.id == id } ?: return
         format = chosen.apiFormat.ifEmpty { "openai" }
-        if (chosen.baseUrl.isNotEmpty()) baseUrl = chosen.baseUrl
+        if (chosen.baseUrl.isNotEmpty() && chosen.baseUrl != baseUrl.trim()) {
+            apiKey = ""
+            baseUrl = chosen.baseUrl
+        }
         if (id != "custom") model = chosen.model
         if (format != "openai") language = ""
     }
@@ -126,10 +129,12 @@ fun VoiceInputSettings(core: MusterCore, status: VoiceInputStatus) {
             MusterTextField(language, { language = it }, Modifier.fillMaxWidth(), label = stringResource(R.string.voice_language),
                 placeholder = stringResource(R.string.voice_language_placeholder), singleLine = true)
         }
+        // Rust sends the stored key only to the address it was saved for.
+        val keepsKey = status.keyStored && baseUrl.trim().trimEnd('/') == status.keyBaseUrl
         // Write-only and kept off the in-app keyboard's suggestions.
         OutlinedTextField(
             apiKey, { apiKey = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.voice_api_key)) },
-            placeholder = { Text(stringResource(if (status.keyStored) R.string.voice_api_key_saved else R.string.voice_api_key_required)) }, singleLine = true,
+            placeholder = { Text(stringResource(if (keepsKey) R.string.voice_api_key_saved else R.string.voice_api_key_required)) }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )

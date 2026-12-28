@@ -160,6 +160,9 @@ internal sealed class VoiceInputDialog : Form
         test.Enabled = !status.Busy && status.KeyStored && status.BaseUrl.Length > 0 && !Edits;
         // Disabling the focused button would hand the keyboard to Done.
         enable.Enabled = !status.Busy && status.Presets.Count > 0 || enable.Focused;
+        // Rust sends the stored key only to the address it was saved for.
+        apiKey.PlaceholderText = status.KeyStored && baseUrl.Text.Trim().TrimEnd('/') == status.KeyBaseUrl
+            ? L.T("voice_key_saved") : L.T("voice_key_required");
     }
 
     void Restore()
@@ -217,7 +220,6 @@ internal sealed class VoiceInputDialog : Form
         gateway.Visible = status.Supported && hostHears;
         route.Visible = status.Supported;
         route.Text = hostHears ? L.T("voice_gateway_note") : L.T("voice_asr_override");
-        apiKey.PlaceholderText = status.KeyStored ? L.T("voice_key_saved") : L.T("voice_key_required");
         clearKey.Visible = status.KeyStored;
         message.Text = status.Message;
         message.Visible = status.Message.Length > 0;

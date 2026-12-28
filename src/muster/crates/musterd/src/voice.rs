@@ -7,7 +7,8 @@
 //! sealed file of this daemon on Windows (ADR 0019), the app's keychain on a
 //! phone whose core embeds this daemon. The rules
 //! (providers, formats, endpoints, bounds, what an error says) are
-//! `muster_agent::voice`. Neither the audio nor the key is stored or logged.
+//! `muster_agent::voice`. Neither the audio nor the key is logged, and the
+//! audio is not stored. A key goes only to the service it was saved for.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -124,17 +125,26 @@ fn presets() -> Vec<v1::VoiceInputPreset> {
 async fn status(daemon: &Daemon, message: Text) -> v1::VoiceInputStatus {
     let config = config(daemon);
     let (message, message_text) = message.split();
+    let key_stored = !cfg!(target_os = "ios")
+        && stored(daemon, |dir| Ok(key::exists(dir)))
+            .await
+            .unwrap_or(false);
     v1::VoiceInputStatus {
         supported: true,
         enabled: config.enabled,
         api_format: config.format.name().into(),
+        key_base_url: if !key_stored {
+            String::new()
+        } else if !config.base_url.is_empty() && config.takes_stored_key() {
+            // As the owner spelled it, which is what the form shows.
+            config.base_url.trim_end_matches('/').into()
+        } else {
+            config.key_root()
+        },
         base_url: config.base_url,
         model: config.model,
         language: config.language,
-        key_stored: !cfg!(target_os = "ios")
-            && stored(daemon, |dir| Ok(key::exists(dir)))
-                .await
-                .unwrap_or(false),
+        key_stored,
         message,
         busy: false,
         presets: presets(),
@@ -151,7 +161,7 @@ async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> 
             daemon_errors::VOICE_INPUT_NOT_AVAILABLE_DEVICE
         )));
     }
-    let config = Config {
+    let mut config = Config {
         enabled: r.enabled,
         format,
         // The on-device recognizer has no endpoint and no model, and
@@ -172,6 +182,7 @@ async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> 
         } else {
             String::new()
         },
+        key_root: Some(config(daemon).key_root()),
     };
     let new_key = r.api_key.trim().to_owned();
     if !new_key.is_empty()
@@ -186,7 +197,15 @@ async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> 
         .validate(!new_key.is_empty() || has_key)
         .map_err(|e| Error::Invalid(e.into()))?;
     if !new_key.is_empty() {
-        stored(daemon, move |dir| key::set(dir, &new_key)).await?;
+        let value = config.bound_key(&new_key);
+        stored(daemon, move |dir| key::set(dir, &value)).await?;
+        config.key_root = Some(config.root());
+    } else if has_key && !config.root().is_empty() && !config.takes_stored_key() {
+        // The stored key stays with its service. Without an address there is
+        // none it could reach.
+        return Err(Error::Invalid(display!(
+            daemon_errors::VOICE_KEY_FOR_SERVICE
+        )));
     }
     save_config(daemon, &config)?;
     Ok(if config.enabled {
@@ -289,11 +308,12 @@ pub(super) async fn recognize(
     Ok(v1::Transcript { text })
 }
 
+/// The key of the service `config` names.
 async fn stored_key(daemon: &Daemon, config: &Config) -> Result<String, String> {
     config.validate(true)?;
-    stored(daemon, key::get)
-        .await
-        .map_err(|e| e.to_string())?
+    let value = stored(daemon, key::get).await.map_err(|e| e.to_string())?;
+    value
+        .and_then(|value| config.own_key(&value).map(str::to_owned))
         .ok_or_else(|| "enter an API key".to_owned())
 }
 
@@ -485,6 +505,178 @@ mod key {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    async fn windows_host(dir: &Path) -> std::sync::Arc<Daemon> {
+        let mut config = crate::DaemonConfig::new(dir);
+        config.listen = false;
+        config.agent = None;
+        config.cloud = false;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        let platform = std::sync::Arc::new(crate::DefaultPlatform);
+        Daemon::start_with(config, platform, None).await.unwrap()
+    }
+
+    #[cfg(windows)]
+    fn service(base_url: &str, api_key: &str) -> v1::VoiceInputRequest {
+        v1::VoiceInputRequest {
+            action: v1::voice_input_request::Action::Save as i32,
+            enabled: true,
+            api_format: "openai".into(),
+            base_url: base_url.into(),
+            model: "recognizer".into(),
+            api_key: api_key.into(),
+            ..Default::default()
+        }
+    }
+
+    #[cfg(windows)]
+    async fn kept(daemon: &Daemon) -> Option<String> {
+        stored(daemon, key::get)
+            .await
+            .unwrap()
+            .map(|value| value.split_once('\n').unwrap().1.to_owned())
+    }
+
+    /// ADR 0010: a key goes only to the service it was saved for. Another
+    /// one needs its own, also with the microphone off and after the
+    /// on-device recognizer, which names no service.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn another_service_needs_its_own_key() {
+        const ONE: &str = "https://one.example.invalid/v1";
+        const TWO: &str = "https://two.example.invalid/v1";
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = windows_host(dir.path()).await;
+        let refused = |r: v1::VoiceInputRequest| {
+            let daemon = daemon.clone();
+            async move {
+                let before = config(&daemon);
+                let error = request(&daemon, r).await.unwrap_err();
+                let named = error.named().map(|text| text.key);
+                assert_eq!(
+                    named.as_deref(),
+                    Some("daemon_errors.voice_key_for_service"),
+                    "{error:?}"
+                );
+                assert_eq!(config(&daemon), before);
+                assert_eq!(kept(&daemon).await.as_deref(), Some("synthetic-one"));
+            }
+        };
+        let status = request(&daemon, service(ONE, "synthetic-one"))
+            .await
+            .unwrap();
+        assert_eq!(status.key_base_url, ONE);
+        refused(service(TWO, "")).await;
+        refused(v1::VoiceInputRequest {
+            enabled: false,
+            ..service(TWO, "")
+        })
+        .await;
+        // Another spelling or model of the same service keeps the key.
+        let same = v1::VoiceInputRequest {
+            model: "other".into(),
+            ..service("https://ONE.example.invalid/v1/", "")
+        };
+        let status = request(&daemon, same).await.unwrap();
+        // The form compares the address with what it shows.
+        assert_eq!(status.key_base_url, "https://ONE.example.invalid/v1");
+        let own = stored_key(&daemon, &config(&daemon)).await;
+        assert_eq!(own.unwrap(), "synthetic-one");
+
+        // Without an address there is no service to send it to, and the
+        // record of whose key it is stays.
+        let none = v1::VoiceInputRequest {
+            enabled: false,
+            ..service("", "")
+        };
+        assert_eq!(request(&daemon, none).await.unwrap().key_base_url, ONE);
+        refused(service(TWO, "")).await;
+        // The same with the on-device recognizer, which Windows has not.
+        let device = Config {
+            key_root: Some(ONE.into()),
+            ..Config::initial(true)
+        };
+        save_config(&daemon, &device).unwrap();
+        refused(service(TWO, "")).await;
+        assert!(request(&daemon, service(ONE, "")).await.unwrap().enabled);
+        // Before the record, nobody knows whose key it was.
+        save_config(&daemon, &Config::initial(true)).unwrap();
+        refused(service(ONE, "")).await;
+
+        let status = request(&daemon, service(TWO, "synthetic-two"))
+            .await
+            .unwrap();
+        assert!(status.enabled && status.key_stored);
+        assert_eq!(status.key_base_url, TWO);
+        assert_eq!(kept(&daemon).await.as_deref(), Some("synthetic-two"));
+        daemon.shutdown().await;
+    }
+
+    /// The stored value names the service of its key, so settings that name
+    /// another one, for whatever reason, never get it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn no_settings_pair_a_key_with_another_service() {
+        const ONE: &str = "https://one.example.invalid/v1";
+        const TWO: &str = "https://two.example.invalid/v1";
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = windows_host(dir.path()).await;
+        request(&daemon, service(ONE, "synthetic-one"))
+            .await
+            .unwrap();
+        let one = config(&daemon);
+        assert_eq!(stored_key(&daemon, &one).await.unwrap(), "synthetic-one");
+        // A recording that read the settings before the service changed, and
+        // the same settings after a power loss brought them back.
+        request(&daemon, service(TWO, "synthetic-two"))
+            .await
+            .unwrap();
+        assert!(stored_key(&daemon, &one).await.is_err());
+
+        // A new key that cannot be stored (no new file may appear beside the
+        // old one) changes nothing.
+        request(&daemon, service(ONE, "synthetic-one"))
+            .await
+            .unwrap();
+        let denied = std::process::Command::new("icacls")
+            .arg(dir.path().join("secrets"))
+            .args(["/deny", "*S-1-1-0:(WD)"])
+            .output()
+            .unwrap();
+        assert!(denied.status.success(), "{denied:?}");
+        assert!(
+            request(&daemon, service(TWO, "synthetic-two"))
+                .await
+                .is_err()
+        );
+        assert_eq!(config(&daemon), one);
+        assert_eq!(stored_key(&daemon, &one).await.unwrap(), "synthetic-one");
+        daemon.shutdown().await;
+    }
+
+    /// A key and settings from before the service was kept with the key.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn an_older_key_belongs_to_the_service_of_its_settings() {
+        const ONE: &str = "https://one.example.invalid/v1";
+        const TWO: &str = "https://two.example.invalid/v1";
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = windows_host(dir.path()).await;
+        key::set(dir.path(), "synthetic-old").unwrap();
+        let old = format!(r#"{{"enabled":true,"format":"openai","base_url":"{ONE}","model":"m"}}"#);
+        daemon.store().kv_set(CONFIG_KEY, old.as_bytes()).unwrap();
+        let config = || config(&daemon);
+        let key = stored_key(&daemon, &config()).await;
+        assert_eq!(key.unwrap(), "synthetic-old");
+        assert!(request(&daemon, service(TWO, "")).await.is_err());
+        // It keeps its service once the settings are saved again.
+        request(&daemon, service(ONE, "")).await.unwrap();
+        assert!(request(&daemon, service(TWO, "")).await.is_err());
+        let key = stored_key(&daemon, &config()).await;
+        assert_eq!(key.unwrap(), "synthetic-old");
+        daemon.shutdown().await;
+    }
+
     /// The Windows host's own store (ADR 0019): the key goes in once, is
     /// reported only as stored, and never comes back.
     #[cfg(windows)]
@@ -492,25 +684,12 @@ mod tests {
     async fn a_windows_host_keeps_the_key_of_its_speech_service() {
         use v1::voice_input_request::Action;
         let dir = tempfile::tempdir().unwrap();
-        let mut config = crate::DaemonConfig::new(dir.path());
-        config.listen = false;
-        config.agent = None;
-        config.cloud = false;
-        config.bind = "127.0.0.1:0".parse().unwrap();
-        let platform = std::sync::Arc::new(crate::DefaultPlatform);
-        let daemon = Daemon::start_with(config, platform, None).await.unwrap();
+        let daemon = windows_host(dir.path()).await;
         let ask = |r: v1::VoiceInputRequest| request(&daemon, r);
         let first = ask(v1::VoiceInputRequest::default()).await.unwrap();
         assert!(first.supported && !first.enabled && !first.key_stored);
 
-        let save = v1::VoiceInputRequest {
-            action: Action::Save as i32,
-            enabled: true,
-            api_format: "openai".into(),
-            base_url: "https://example.invalid/v1".into(),
-            model: "recognizer".into(),
-            ..Default::default()
-        };
+        let save = service("https://example.invalid/v1", "");
         assert!(ask(save.clone()).await.is_err(), "a service needs a key");
         let on = ask(v1::VoiceInputRequest {
             api_key: "synthetic-voice".into(),
@@ -521,8 +700,7 @@ mod tests {
         assert!(on.enabled && on.key_stored);
         assert!(!format!("{on:?}").contains("synthetic-voice"));
         assert!(ask(save).await.unwrap().enabled, "a blank key is kept");
-        let key = stored(&daemon, key::get).await.unwrap();
-        assert_eq!(key.as_deref(), Some("synthetic-voice"));
+        assert_eq!(kept(&daemon).await.as_deref(), Some("synthetic-voice"));
 
         let off = ask(v1::VoiceInputRequest {
             action: Action::ClearKey as i32,
@@ -542,6 +720,7 @@ mod tests {
             format: Format::OpenAi,
             model: "sample".into(),
             base_url: "https://example.com".into(),
+            key_root: None,
         };
         let mobile = viewer_voice(old, true);
         assert!(mobile.format.on_device() && mobile.model.is_empty() && mobile.base_url.is_empty());

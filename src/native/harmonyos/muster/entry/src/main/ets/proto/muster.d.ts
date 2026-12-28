@@ -18344,6 +18344,9 @@ export namespace muster {
             /** VoiceInputStatus presets */
             presets?: (muster.v1.IVoiceInputPreset[]|null);
 
+            /** VoiceInputStatus keyBaseUrl */
+            keyBaseUrl?: (string|null);
+
             /** VoiceInputStatus messageText */
             messageText?: (muster.v1.IDisplayText|null);
         }
@@ -18386,6 +18389,9 @@ export namespace muster {
 
             /** VoiceInputStatus presets. */
             public presets: muster.v1.IVoiceInputPreset[];
+
+            /** VoiceInputStatus keyBaseUrl. */
+            public keyBaseUrl: string;
 
             /** VoiceInputStatus messageText. */
             public messageText?: (muster.v1.IDisplayText|null);

@@ -475,6 +475,17 @@ is a miss. A hit returns text only and confers no delivery authority.
   only, so a remote member can neither read them nor spend the key. Preset
   labels and hints are catalog text in English and Chinese. (was 0377,
   0454, 0503)
+- **A key stays with its service.** A stored key is sent only to the API
+  root it was entered for. The secret store keeps the root and the key in
+  one value, and a recording checks that root before it uses the key, so
+  settings that name another service, after an interrupted change or beside
+  another musterd of the same user, never get it. The settings remember the
+  root too (`key_root`), because reading a key may ask the person: saving
+  another root without a new key is refused, with the microphone on or off,
+  also after the on-device recognizer, which has no address. Roots are
+  compared parsed and without a trailing slash; another path, such as a
+  final `/v1`, is another root. The form asks for a key as soon as the
+  address differs.
 
 ### 7. Session chrome and styles
 
@@ -641,6 +652,20 @@ is a miss. A hit returns text only and confers no delivery authority.
   now names no service, and Rust stores the state of a new device. A
   microphone the owner turned off stays off, with or without a key. Verified
   with the app-core `translation::` tests and `windows-agent-catalog`.
+
+- 2026-12-28. Ask for a new voice key when its service changes (§6). A save
+  with another address and an empty key field kept the stored key, and the
+  next recording sent it to the new address. The AX agent already refuses
+  this ([ADR 0024](0024-add-ons.md)). A key saved before its root was kept
+  with it belongs to the service the settings name. If they name the
+  on-device recognizer instead, nobody knows whose key it is, and it has to
+  be entered again once. An older version does not accept a key saved by
+  this one and asks for it again. A refused save also shows its reason now;
+  the last answer, such as "Saved", stood in its place. On a Mac, a refused
+  voice edit no longer drops the gateway keys typed beside it.
+  Verified with the `voice::` tests, which on Windows use the real key
+  store, and `windows-agent-catalog`. A Mac keychain and the Mac form remain
+  open.
 
 - 2026-12-27. Offer the languages and the display on Windows (§5a). The
   core dropped them there, so a PC showed what its host was set up for in

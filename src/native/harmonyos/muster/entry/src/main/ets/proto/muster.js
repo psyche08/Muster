@@ -47172,6 +47172,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [message] VoiceInputStatus message
              * @property {boolean|null} [busy] VoiceInputStatus busy
              * @property {Array.<muster.v1.IVoiceInputPreset>|null} [presets] VoiceInputStatus presets
+             * @property {string|null} [keyBaseUrl] VoiceInputStatus keyBaseUrl
              * @property {muster.v1.IDisplayText|null} [messageText] VoiceInputStatus messageText
              */
 
@@ -47272,6 +47273,14 @@ export const muster = $root.muster = (() => {
             VoiceInputStatus.prototype.presets = $util.emptyArray;
 
             /**
+             * VoiceInputStatus keyBaseUrl.
+             * @member {string} keyBaseUrl
+             * @memberof muster.v1.VoiceInputStatus
+             * @instance
+             */
+            VoiceInputStatus.prototype.keyBaseUrl = "";
+
+            /**
              * VoiceInputStatus messageText.
              * @member {muster.v1.IDisplayText|null|undefined} messageText
              * @memberof muster.v1.VoiceInputStatus
@@ -47328,6 +47337,8 @@ export const muster = $root.muster = (() => {
                 if (message.presets != null && message.presets.length)
                     for (let i = 0; i < message.presets.length; ++i)
                         $root.muster.v1.VoiceInputPreset.encode(message.presets[i], writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
+                if (message.keyBaseUrl != null && Object.hasOwnProperty.call(message, "keyBaseUrl"))
+                    writer.uint32(/* id 11, wireType 2 =*/90).string(message.keyBaseUrl);
                 if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
                     $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
@@ -47407,6 +47418,10 @@ export const muster = $root.muster = (() => {
                             if (!(message.presets && message.presets.length))
                                 message.presets = [];
                             message.presets.push($root.muster.v1.VoiceInputPreset.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 11: {
+                            message.keyBaseUrl = reader.string();
                             break;
                         }
                     case 20: {

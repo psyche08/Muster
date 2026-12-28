@@ -42,6 +42,13 @@ struct VoiceDraft {
         }?.id ?? "custom"
     }
 
+    /// Rust sends the stored key only to the address it was saved for.
+    func keepsKey(of status: Muster_V1_VoiceInputStatus) -> Bool {
+        var url = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while url.hasSuffix("/") { url.removeLast() }
+        return status.keyStored && url == status.keyBaseURL
+    }
+
     func changes(from status: Muster_V1_VoiceInputStatus, usingGateway: Bool) -> Muster_V1_VoiceInputRequest? {
         guard loaded else { return nil }
         var value = Muster_V1_VoiceInputRequest()
@@ -134,7 +141,7 @@ struct VoiceEditor: View {
                         languageField(Text("Optional, e.g. zh or en; leave empty to auto-detect"))
                     }
                     SecureField("API Key", text: $draft.apiKey,
-                                prompt: status.keyStored ? Text("Saved; leave empty to keep") : Text("Required"))
+                                prompt: draft.keepsKey(of: status) ? Text("Saved; leave empty to keep") : Text("Required"))
                         .accessibilityIdentifier("voice-api-key")
                 }
                 Toggle("Show microphone in the input field", isOn: $draft.enabled)

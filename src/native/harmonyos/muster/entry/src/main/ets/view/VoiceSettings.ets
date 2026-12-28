@@ -34,13 +34,23 @@ export struct VoiceInputSettings {
   private urlPrompt(): string { return this.current()?.baseUrl || 'https://example.com/v1'; } // i18n: example URL
   private busy(): boolean { return this.status.busy === true; }
 
-  /** A preset fills the fields; Custom keeps what is typed. */
+  /** Rust sends the stored key only to the address it was saved for. */
+  private keepsKey(): boolean {
+    return this.status.keyStored === true &&
+      this.baseUrl.trim().replace(new RegExp('/+$'), '') === (this.status.keyBaseUrl ?? '');
+  }
+
+  /** A preset fills the fields; Custom keeps what is typed. A key typed for one service never goes to another. */
   private choose(id: string): void {
     this.preset = id;
     const chosen = this.presets().find((p: pb.v1.IVoiceInputPreset): boolean => p.id === id);
     if (chosen === undefined) return;
     this.format = chosen.apiFormat || 'openai';
-    if ((chosen.baseUrl ?? '') !== '') this.baseUrl = chosen.baseUrl ?? '';
+    const url = chosen.baseUrl ?? '';
+    if (url !== '' && url !== this.baseUrl.trim()) {
+      this.apiKey = '';
+      this.baseUrl = url;
+    }
     if (id !== 'custom') this.model = chosen.model ?? '';
     if (this.format !== 'openai') this.language = '';
   }
@@ -113,7 +123,7 @@ export struct VoiceInputSettings {
           this.fieldLabel('API Key') // i18n: product term, the same in both
           // Write-only, and never offered to the password vault.
           TextInput({ text: this.apiKey,
-            placeholder: this.status.keyStored ? $r('app.string.voice_key_saved') : $r('app.string.voice_key_required') })
+            placeholder: this.keepsKey() ? $r('app.string.voice_key_saved') : $r('app.string.voice_key_required') })
             .type(InputType.Password).enableAutoFill(false).width('100%').height(44).borderRadius(10)
             .onChange((value: string): void => { this.apiKey = value; })
         }.width('100%').alignItems(HorizontalAlign.Start)

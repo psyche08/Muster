@@ -445,7 +445,9 @@ available on every desktop, and on Windows one of them or the host's ASR
 gateway is the only way. Their requests use HTTPS, or HTTP to loopback,
 and carry at most 6 MiB of audio. The key is write-only and stays on the
 transcribing device: in its keychain, or in a file sealed for the signed-in
-user on Windows. Voice settings are local only, so a remote
+user on Windows. It goes only to the service it was saved for: with another
+API URL the key field says **Required**, and saving without a new key is
+refused. Voice settings are local only, so a remote
 member can neither read them nor spend the key. The transcript is appended
 to the draft of the chat that recorded it. Use Settings › Agent › Voice input (ASR)
 on Mac, Settings › General › Voice input (ASR) on iPhone and iPad, or

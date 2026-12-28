@@ -405,7 +405,7 @@ fn recognition(root: &str, model: &str) -> speech::Config {
         } else {
             model.into()
         },
-        language: String::new(),
+        ..Default::default()
     }
 }
 

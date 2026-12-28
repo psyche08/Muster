@@ -39,7 +39,7 @@ internal static class VoiceInputDialogTests
     {
         var status = Unset();
         status.KeyStored = true;
-        status.BaseUrl = "https://api.example.com";
+        status.BaseUrl = status.KeyBaseUrl = "https://api.example.com";
         status.ApiFormat = "deepseek";
         status.Message = "Fixture message";
         using var dialog = new VoiceInputDialog(status, _ => { }, closesWhenReady: false)
@@ -87,7 +87,7 @@ internal static class VoiceInputDialogTests
                 var saved = status.Clone();
                 saved.KeyStored = true;
                 saved.ApiFormat = "openai";
-                saved.BaseUrl = "https://api.example.net/v1";
+                saved.BaseUrl = saved.KeyBaseUrl = "https://api.example.net/v1";
                 saved.Model = "fixture-transcribe";
                 saved.Message = "Fixture saved";
                 dialog.Display(saved, false);
@@ -106,6 +106,18 @@ internal static class VoiceInputDialogTests
                     undo();
                     Check(test.Enabled, "nothing left to save");
                 }
+                // Another service needs its own key; another spelling of the same one does not.
+                preset.SelectedIndex = 0;
+                Check(key.PlaceholderText == L.T("voice_key_required"), "the stored key belongs to the other preset");
+                preset.SelectedIndex = 1;
+                Check(key.PlaceholderText == L.T("voice_key_saved"), "back on the key's own service");
+                url.Text = "https://api.example.org/v1";
+                Check(key.PlaceholderText == L.T("voice_key_required"), "an address typed by hand");
+                dialog.Display(saved, false);
+                Check(key.PlaceholderText == L.T("voice_key_required"), "an answer keeps what the edited address needs");
+                url.Text = " https://api.example.net/v1/ ";
+                Check(key.PlaceholderText == L.T("voice_key_saved"), "a trailing slash is the same service");
+                url.Text = "https://api.example.net/v1";
                 model.Text = "fixture-edited";
                 dialog.Display(saved, false);
                 Check(!test.Enabled, "an answer about the old service");
@@ -130,7 +142,7 @@ internal static class VoiceInputDialogTests
         stored.KeyStored = true;
         stored.Enabled = false;
         stored.ApiFormat = "openai";
-        stored.BaseUrl = "https://api.example.net/v1";
+        stored.BaseUrl = stored.KeyBaseUrl = "https://api.example.net/v1";
         stored.Model = "fixture-saved";
         using (var dialog = new VoiceInputDialog(stored, sent.Add) { Opacity = 0 })
             Modal(dialog, () =>
