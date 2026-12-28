@@ -240,6 +240,16 @@ app is not input. A gap over 250 ms or an out-of-order sample counts as
 input. The platform samples every 50 ms while a generation was asked for in
 the last 20 s. Locked Use and native creation keep Mac-wide counters.
 
+**Motion during focus.** For an explicit, uncovered macOS Codex or Claude
+send, if only unbuttoned pointer motion overlaps first focus, discard the
+stale observation. Require 250 ms quiet within 3 s, a live unsubmitted
+operation, the same process and session, and the same editor, empty before
+and after focus and still empty and focused on a fresh read. Skip clearing
+and use the new generation for the first draft write and all later guards.
+Any key, modifier, button, drag or scroll anywhere during recovery, lost
+authority or changed editor stops the send. No focus or edit is replayed.
+Questions, existing drafts, creation and Locked Use retain their guards.
+
 **Quiet waits.**
 
 | Work | Rule |

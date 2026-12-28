@@ -2659,24 +2659,25 @@ impl NativeAppController {
                     let composer = fresh.composer.clone().ok_or_else(|| {
                         Error::Unavailable("The native prompt is not visible".into())
                     })?;
-                    let action = draft_action(
-                        self.profile,
-                        composer.string("AXValue").as_deref(),
-                        text,
-                        on_draft,
-                    )?;
+                    let value = composer.string("AXValue");
+                    let action = draft_action(self.profile, value.as_deref(), text, on_draft)?;
                     self.check_write_surface(&fresh.web_area, &composer)?;
                     let working_view = (on_draft == Draft::Replace
                         && expected.is_none()
                         && fresh.composer_button == ComposerButton::Stop)
                         .then(|| fresh.web_area.clone());
                     *self.surface.lock().unwrap() = fresh;
-                    Ok((action, composer, working_view))
+                    Ok((
+                        action,
+                        composer,
+                        working_view,
+                        value.is_some_and(|v| self.profile.is_empty(&v)),
+                    ))
                 },
             )
         };
         let mut recovered_preparation = false;
-        let ((mut action, composer, working_view), generation) = loop {
+        let ((mut action, composer, working_view, was_empty), mut generation) = loop {
             let error = match prepare().await {
                 Err(error @ (Error::Unavailable(_) | Error::NotFound(_))) => error,
                 result => break result?,
@@ -2691,6 +2692,13 @@ impl NativeAppController {
             recovered_preparation = true;
         };
         muster_agent::control_guard::check()?;
+        let focus_input = (was_empty
+            && expected.is_none()
+            && required_generation.is_none()
+            && on_draft == Draft::Replace
+            && ax_recovery::sending()
+            && muster_agent::control_guard::console_remaining().is_none())
+        .then(super::input::focus_input);
         if (recovered_preparation && generation != initial)
             || self.input_generation() != generation
             || required_generation.is_some_and(|g| g != generation)
@@ -2715,7 +2723,7 @@ impl NativeAppController {
                     format!("AX composer focus failed ({code}); not sent").into(),
                 ));
             }
-            action = self
+            let (after_focus, still_empty) = self
                 .read_for_send(Stage::Focus, generation, || {
                     let fresh = self.fresh_surface()?;
                     let current = fresh.composer.as_ref().ok_or_else(|| {
@@ -2729,63 +2737,97 @@ impl NativeAppController {
                             "AX composer focus was not confirmed; not sent".into(),
                         ));
                     }
-                    let action = draft_action(
-                        self.profile,
-                        current.string("AXValue").as_deref(),
-                        text,
-                        on_draft,
-                    )?;
+                    let value = current.string("AXValue");
+                    let action = draft_action(self.profile, value.as_deref(), text, on_draft)?;
                     *self.surface.lock().unwrap() = fresh;
-                    Ok(action)
+                    Ok((action, value.is_some_and(|v| self.profile.is_empty(&v))))
                 })
                 .await?;
             muster_agent::control_guard::check()?;
+            action = after_focus;
+            let mut settled = None;
             if self.input_generation() != generation {
-                return Err(Error::Conflict(
-                    "local input changed during focus; not sent".into(),
-                ));
+                use muster_agent::control_guard::focus_conflict as conflict;
+                let before = focus_input
+                    .filter(|_| focus.is_ok() && still_empty)
+                    .ok_or_else(conflict)?;
+                trace.stage("settle_focus_motion");
+                let (editor, stable) = muster_agent::control_guard::settle_focus_motion(
+                    before,
+                    super::input::focus_input,
+                    || self.input_generation(),
+                    |stable| async move {
+                        self.read_for_send(Stage::Focus, stable, || {
+                            self.composer_question_guard(None)?;
+                            let fresh = self.fresh_surface()?;
+                            let current = fresh.composer.as_ref().ok_or_else(conflict)?;
+                            self.check_write_surface(&fresh.web_area, current)?;
+                            if current != &composer
+                                || screen_locked()
+                                || !ax::trusted()
+                                || current.bool("AXFocused") != Some(true)
+                                || !current
+                                    .string("AXValue")
+                                    .is_some_and(|v| self.profile.is_empty(&v))
+                            {
+                                return Err(conflict());
+                            }
+                            *self.surface.lock().unwrap() = fresh;
+                            Ok(composer.clone())
+                        })
+                        .await
+                    },
+                )
+                .await?;
+                generation = stable;
+                settled = Some(editor);
             }
             if action == DraftAction::Write {
                 // Start from an empty composer: a write over a draft is
                 // merged, never replaced, so the echo below could not match.
-                trace.stage("clear_draft");
-                let current = match self
-                    .empty_composer(&trace, generation, expected, false)
-                    .await
-                {
-                    Err(error @ (Error::Unavailable(_) | Error::NotFound(_)))
-                        if ax_recovery::sending() =>
+                let current = if let Some(editor) = settled {
+                    // The revalidated path never clears a draft.
+                    editor
+                } else {
+                    trace.stage("clear_draft");
+                    match self
+                        .empty_composer(&trace, generation, expected, false)
+                        .await
                     {
-                        // A clear may already have applied. Only prove emptiness,
-                        // never start another sequence of edits.
-                        if self
-                            .recover_view(Stage::Clear, generation, 0)
-                            .await
-                            .is_none()
+                        Err(error @ (Error::Unavailable(_) | Error::NotFound(_)))
+                            if ax_recovery::sending() =>
                         {
-                            return Err(error);
+                            // A clear may already have applied. Only prove emptiness,
+                            // never start another sequence of edits.
+                            if self
+                                .recover_view(Stage::Clear, generation, 0)
+                                .await
+                                .is_none()
+                            {
+                                return Err(error);
+                            }
+                            self.read_for_send(Stage::Clear, generation, || {
+                                let fresh = self.fresh_surface()?;
+                                let editor = fresh
+                                    .composer
+                                    .filter(|c| {
+                                        c.string("AXValue")
+                                            .is_some_and(|v| self.profile.is_empty(&v))
+                                    })
+                                    .ok_or_else(|| {
+                                        Error::Unavailable(
+                                            "The composer is not confirmed empty; not sent".into(),
+                                        )
+                                    })?;
+                                self.check_write_surface(&fresh.web_area, &editor)?;
+                                Ok(editor)
+                            })
+                            .await?
                         }
-                        self.read_for_send(Stage::Clear, generation, || {
-                            let fresh = self.fresh_surface()?;
-                            let editor = fresh
-                                .composer
-                                .filter(|c| {
-                                    c.string("AXValue")
-                                        .is_some_and(|v| self.profile.is_empty(&v))
-                                })
-                                .ok_or_else(|| {
-                                    Error::Unavailable(
-                                        "The composer is not confirmed empty; not sent".into(),
-                                    )
-                                })?;
-                            self.check_write_surface(&fresh.web_area, &editor)?;
-                            Ok(editor)
-                        })
-                        .await?
+                        result => result?.ok_or_else(|| {
+                            Error::Unavailable("The native prompt is not visible; not sent".into())
+                        })?,
                     }
-                    result => result?.ok_or_else(|| {
-                        Error::Unavailable("The native prompt is not visible; not sent".into())
-                    })?,
                 };
                 trace.stage("write_draft");
                 self.composer_question_guard(expected)?;

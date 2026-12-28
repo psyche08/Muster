@@ -308,6 +308,65 @@ pub async fn wait_for_quiet(
     }
 }
 
+pub fn focus_conflict() -> crate::Error {
+    crate::Error::Conflict(crate::display!(
+        agent_errors::LOCAL_INPUT_CHANGED_DURING_FOCUS
+    ))
+}
+
+/// HID facts bracketing the *first* focus request. Button-up, drag, scroll,
+/// keys and modifier changes are all actions, even outside the target app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FocusInput {
+    pub movement: u64,
+    pub actions: u64,
+}
+
+/// Only an empty editor before the first edit may use this path. Discard
+/// the stale read, never replay focus. A new generation is valid only with
+/// fresh proof of the same empty, focused editor and live delivery.
+pub async fn settle_focus_motion<T, F>(
+    before: FocusInput,
+    input: impl Fn() -> FocusInput,
+    generation: impl Fn() -> u64,
+    prove_empty: impl FnOnce(u64) -> F,
+) -> Result<(T, u64), crate::Error>
+where
+    F: Future<Output = Result<T, crate::Error>>,
+{
+    use tokio::time::{Duration, Instant};
+    let admitted = || {
+        check()?;
+        if current_delivery().is_none_or(|d| !d.not_started()) {
+            return Err(focus_conflict());
+        }
+        let now = input();
+        if now.actions != before.actions || now.movement <= before.movement {
+            log::info!("native focus: input was not movement alone");
+            return Err(focus_conflict());
+        }
+        Ok(now)
+    };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let (stable, quiet_sample) = loop {
+        let sample = admitted()?;
+        let gen_before = generation();
+        tokio::time::sleep_until(deadline.min(Instant::now() + Duration::from_millis(250))).await;
+        let now = admitted()?;
+        if Instant::now() >= deadline {
+            return Err(focus_conflict());
+        }
+        if now == sample && generation() == gen_before {
+            break (gen_before, sample);
+        }
+    };
+    let proof = prove_empty(stable).await?;
+    if generation() != stable || admitted()? != quiet_sample {
+        return Err(focus_conflict());
+    }
+    Ok((proof, stable))
+}
+
 /// Prepare a write using read-only observations. If local input changes during
 /// preparation, wait for a short quiet interval and revalidate from scratch.
 /// Never put a side effect in `prepare`: once a write begins its original input
@@ -406,6 +465,122 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BEFORE: FocusInput = FocusInput {
+        movement: 10,
+        actions: 4,
+    };
+    const MOVED: FocusInput = FocusInput {
+        movement: 11,
+        ..BEFORE
+    };
+
+    #[tokio::test(start_paused = true)]
+    async fn focus_motion_requires_a_quiet_interval_and_one_fresh_proof() {
+        let start = tokio::time::Instant::now();
+        let generation = || {
+            if start.elapsed().as_millis() < 120 {
+                1
+            } else {
+                2
+            }
+        };
+        let proof = Delivery::default()
+            .scope(settle_focus_motion(
+                BEFORE,
+                || MOVED,
+                generation,
+                |stable| async move {
+                    assert_eq!(stable, 2);
+                    assert!(start.elapsed().as_millis() >= 500);
+                    Ok("empty")
+                },
+            ))
+            .await
+            .unwrap();
+        assert_eq!(proof, ("empty", 2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn focus_motion_never_absorbs_actions_or_an_unproved_editor() {
+        for changed in [
+            BEFORE,
+            FocusInput {
+                actions: 5,
+                ..MOVED
+            },
+        ] {
+            assert!(
+                Delivery::default()
+                    .scope(settle_focus_motion::<(), _>(
+                        BEFORE,
+                        || changed,
+                        || 1,
+                        |_| async { panic!("not movement alone") },
+                    ))
+                    .await
+                    .is_err()
+            );
+        }
+        let input = std::cell::Cell::new(MOVED);
+        let result = Delivery::default()
+            .scope(settle_focus_motion(
+                BEFORE,
+                || input.get(),
+                || 1,
+                |_| async {
+                    input.set(FocusInput {
+                        actions: 5,
+                        ..MOVED
+                    });
+                    Ok(())
+                },
+            ))
+            .await;
+        assert!(result.is_err());
+        assert!(
+            Delivery::default()
+                .scope(settle_focus_motion(
+                    BEFORE,
+                    || MOVED,
+                    || 1,
+                    |_| async { Err::<(), _>(crate::Error::Conflict("draft appeared".into())) },
+                ))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn focus_motion_is_bounded_revocable_and_never_follows_submission() {
+        let start = tokio::time::Instant::now();
+        let generation = || start.elapsed().as_millis() as u64;
+        let run = || {
+            settle_focus_motion::<(), _>(
+                BEFORE,
+                || MOVED,
+                generation,
+                |_| async { panic!("no stable proof") },
+            )
+        };
+        assert!(Delivery::default().scope(run()).await.is_err());
+        assert_eq!(start.elapsed().as_secs(), 3);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(100);
+        assert!(matches!(
+            Delivery::default()
+                .scope(scope(
+                    Arc::new(move || tokio::time::Instant::now() < deadline),
+                    run()
+                ))
+                .await,
+            Err(crate::Error::Unavailable(_))
+        ));
+        let delivery = Delivery::default();
+        delivery.scope(async { delivery_attempt() }).await;
+        let at = tokio::time::Instant::now();
+        assert!(delivery.scope(run()).await.is_err());
+        assert_eq!(at.elapsed(), std::time::Duration::ZERO);
+    }
 
     #[tokio::test]
     async fn an_accessibility_failure_names_its_recovery_only_for_its_own_error() {
