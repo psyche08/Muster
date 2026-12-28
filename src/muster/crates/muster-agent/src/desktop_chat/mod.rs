@@ -887,6 +887,36 @@ mod send_receipt_tests {
     use super::*;
     use crate::model::Role;
     #[test]
+    fn reply_follows_latest_prompt_and_waits_for_stream_end() {
+        let mut page = Conversation {
+            key: ChatKey::Id("test".into()),
+            title: String::new(),
+            web_area: 0,
+            lines: vec![],
+            composer: vec![],
+            send: vec![],
+            stop: None,
+        };
+        let line = |role, text: &str| ChatLine {
+            role,
+            text: text.into(),
+        };
+        page.lines.push(line(Role::Assistant, "earlier"));
+        assert!(!page.reply_complete());
+        page.lines.push(line(Role::User, "test"));
+        assert!(!page.reply_complete());
+        page.lines.push(line(Role::Assistant, " "));
+        assert!(!page.reply_complete());
+        page.stop = Some(1);
+        page.lines.push(line(Role::Assistant, "new"));
+        assert!(!page.reply_complete());
+        page.stop = None;
+        assert!(page.reply_complete());
+        page.lines.push(line(Role::User, "next"));
+        assert!(!page.reply_complete());
+    }
+
+    #[test]
     fn late_new_chat_requires_a_fresh_page_and_matching_first_user() {
         let blank = Conversation {
             key: ChatKey::New,

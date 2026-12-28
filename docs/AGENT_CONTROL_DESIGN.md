@@ -310,11 +310,21 @@ Windows Claude Chat may restore a minimized signed window with
 `SW_SHOWNOACTIVATE` during navigation or drafting. Chat and Code share the Windows
 `Visit` guard. It temporarily raises a fully covered page without
 requesting activation, then restores the window order. Refresh a stale
-editor once with ScrollIntoView and use SetFocus only under the existing
-foreground or lease check. Re-read the exact composer and unique enabled
-button before the single Invoke. If UIA activated Claude, attempt to
-return focus to the previous window of the same owner. Skip cleanup on
-input, lock or provider identity changes.
+editor once with ScrollIntoView. Background Chat temporarily adds
+`WS_EX_NOACTIVATE` on that window, skips SetFocus, and never calls
+SetForegroundWindow during cleanup. Remove only the style bit we added
+on the original window and process. Re-read the exact composer and
+unique enabled button before the single Invoke.
+
+On an unlocked send, keep an already restored page drawable until the
+confirmed conversation has a nonempty assistant reply after the last
+user turn and no Stop control. Limit a raised visit to 15 seconds and
+a background restore to 60 seconds from submission. The receipt still
+returns independently. A new explicit visit supersedes the old one.
+Local input, lock, authorization loss, provider change or a different
+conversation ends the hold. Re-minimize only with unchanged input,
+window identity and unlocked console. Passive reads and status checks
+never start a visit. Locked Use retains its original cleanup boundary.
 
 ## Question cards
 

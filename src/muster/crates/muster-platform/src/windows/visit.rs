@@ -112,6 +112,7 @@ pub(super) struct Visit {
     above: RefCell<Vec<isize>>,
     /// Set while Muster keeps the window on top of the others.
     raised: Cell<bool>,
+    passive: bool,
 }
 
 impl Visit {
@@ -123,8 +124,17 @@ impl Visit {
             above: RefCell::default(),
             // A daemon that was killed during a send left it so.
             raised: Cell::new(marked(window)),
+            passive: false,
         }
     }
+    /// Chat prevents activation before UIA writes. Its deferred cleanup
+    /// must never move the keyboard, even if foreground ownership changes.
+    pub(super) fn background(window: isize) -> Self {
+        let mut visit = Self::new(window);
+        visit.passive = true;
+        visit
+    }
+
     /// A window that Muster just had the app show, over the one that had
     /// the keyboard then.
     pub(super) fn shown(window: isize, before: Keyboard) -> Self {
@@ -225,7 +235,8 @@ impl Visit {
             return true;
         }
         let before = self.before.get();
-        if before.front == self.window
+        if self.passive
+            || before.front == self.window
             || (before.input != now.input && Instant::now() >= self.activates.get())
         {
             return false;

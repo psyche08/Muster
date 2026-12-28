@@ -230,8 +230,13 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   signed, responsive, minimized window without requesting activation.
   Use the same window visit as Code mode if the page is fully covered.
   Refresh a stale composer through its scroll pattern and the existing
-  focus policy. Require a fresh draft read even after a successful UIA
-  call. Only restore prior window state while the same window, process,
+  foreground check. For background Chat, prevent activation before UIA,
+  never request focus, and never activate a window during cleanup.
+  An unlocked send may defer ending its existing visit for the reply
+  following its confirmed prompt. Release it on completion, a different
+  conversation, cancellation, local activity or a bounded deadline.
+  Never extend a Locked Use lease. Require a fresh draft read even after
+  a successful UIA call. Only restore prior window state while the same window, process,
   console and input generation still match. Receipt observation cannot
   restore, focus, type, navigate or press.
 - **No foreground waits inside a provider queue.** Navigation that needs
@@ -508,6 +513,12 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-28 — Separate Windows Claude Chat delivery from completion of
+  the subsequent reply. Minimizing immediately after the user echo froze
+  the accessibility tree. Verify the latest turn and stream state in
+  shared tests, then check reply visibility and foreground events on
+  a paired Windows desktop, both minimized and fully covered.
 
 - 2026-12-27 — Handle frozen Chromium accessibility trees without a
   second draft write or submit. Check minimized and background sends,
