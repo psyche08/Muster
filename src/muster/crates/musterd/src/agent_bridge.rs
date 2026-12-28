@@ -26,11 +26,14 @@ pub(crate) async fn native_apps(
     agent: Arc<AgentService>,
     queues: ProviderQueues,
 ) {
-    use muster_platform::macos::native_app::{NativeAppController, app_pids, discover, profiles};
+    use muster_platform::macos::native_app::{
+        NativeAppController, discover, discovery_pids, profiles, still_candidate,
+    };
     let mut last_error: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
     let mut warned = false;
-    let resolvers: Vec<_> = profiles()
+    let profiles = profiles();
+    let resolvers: Vec<_> = profiles
         .iter()
         .map(|profile| resolver(profile, &agent))
         .collect();
@@ -57,14 +60,17 @@ pub(crate) async fn native_apps(
             continue;
         }
         warned = false;
-        for (profile, resolver) in profiles().iter().zip(resolvers.iter()) {
+        let candidates = discovery_pids(&profiles);
+        for ((profile, resolver), pids) in profiles.iter().zip(&resolvers).zip(candidates) {
             if queues.busy(profile.app.provider) {
                 continue;
             }
             // The app's main process by executable path (pgrep does not
             // list it); the controller verifies its signature.
-            let pids = app_pids(profile);
             for pid in pids {
+                if !still_candidate(profile, pid) {
+                    continue;
+                }
                 // A single discovery returns one batch of visible sessions.
                 // Missing rows share its inventory refresh, never a negative
                 // cache across observations or an explicit recovery request.

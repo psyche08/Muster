@@ -41,6 +41,39 @@ fn pids_where(matches: impl Fn(&str) -> bool) -> Vec<u32> {
 /// Calls `visit` with the pid and executable path of every process this
 /// user may inspect.
 fn each_process(mut visit: impl FnMut(u32, &str)) {
+    each_path(|pid, path| visit(pid, &String::from_utf8_lossy(path)));
+}
+
+/// Enumerate once per discovery pass. No pid or path outlives the pass.
+pub(super) fn matching_processes(suffixes: &[Option<&str>]) -> Vec<Vec<u32>> {
+    let mut groups = vec![Vec::new(); suffixes.len()];
+    each_process(|pid, path| {
+        for (suffix, group) in suffixes.iter().zip(&mut groups) {
+            if suffix.is_some_and(|s| path.ends_with(s)) {
+                group.push(pid);
+            }
+        }
+    });
+    groups
+}
+
+/// Use the path already returned by libproc. As in executable(), reject
+/// truncated paths and malformed UTF-8 before looking up a bundle.
+pub(super) fn running_bundles() -> std::collections::BTreeSet<std::path::PathBuf> {
+    let mut bundles = std::collections::BTreeSet::new();
+    each_path(|_, bytes| {
+        if bytes.len() < libc::PROC_PIDPATHINFO_MAXSIZE as usize
+            && let Ok(path) = std::str::from_utf8(bytes)
+            && let Some(bundle) = bundle_for_executable(Path::new(path))
+            && !bundles.contains(bundle)
+        {
+            bundles.insert(bundle.to_path_buf());
+        }
+    });
+    bundles
+}
+
+fn each_path(mut visit: impl FnMut(u32, &[u8])) {
     // SAFETY: a null buffer asks for the size only.
     let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
     if count <= 0 {
@@ -63,8 +96,7 @@ fn each_process(mut visit: impl FnMut(u32, &str)) {
         if len <= 0 {
             continue;
         }
-        let text = String::from_utf8_lossy(&path[..len as usize]);
-        visit(pid as u32, text.as_ref());
+        visit(pid as u32, &path[..len as usize]);
     }
 }
 
@@ -424,6 +456,19 @@ mod bundle_tests {
         );
         assert!(!executables_named(name).is_empty());
         assert!(executables_named("no-process-is-named-this").is_empty());
+    }
+
+    #[test]
+    fn batched_discovery_preserves_overlaps_and_disabled_profiles() {
+        let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let groups = matching_processes(&[
+            Some(exe.to_str().unwrap()),
+            None,
+            Some(exe.file_name().unwrap().to_str().unwrap()),
+        ]);
+        assert!(groups[0].contains(&std::process::id()));
+        assert!(groups[1].is_empty());
+        assert!(groups[2].contains(&std::process::id()));
     }
 
     #[test]

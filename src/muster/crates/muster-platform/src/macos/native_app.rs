@@ -278,6 +278,22 @@ pub fn app_pids(profile: &AppProfile) -> Vec<u32> {
     }
 }
 
+/// Candidates for one background scan. An earlier profile can spend time
+/// in AX, so recheck the executable before using a later candidate.
+pub fn discovery_pids(profiles: &[&AppProfile]) -> Vec<Vec<u32>> {
+    let suffixes = profiles
+        .iter()
+        .map(|p| p.gui.map(|Gui::Executable| p.executable))
+        .collect::<Vec<_>>();
+    super::procs::matching_processes(&suffixes)
+}
+
+pub fn still_candidate(profile: &AppProfile, pid: u32) -> bool {
+    profile.gui.is_some()
+        && super::procs::executable(pid)
+            .is_some_and(|p| p.to_string_lossy().ends_with(profile.executable))
+}
+
 /// The web areas an app shows, raw (for diagnosis).
 pub fn web_areas(pid: u32) -> Vec<WebAreaKey> {
     let mut out = Vec::new();
