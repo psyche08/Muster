@@ -433,7 +433,9 @@ candidates and the registered-device iOS OTA consumed builds through 370
 on a side branch. The stable 26.12.26 integration uses 371 and subsequent
 first-parent integrations advance from there. Private AX and receipt
 verification used builds through 374. The combined 26.12.27 build starts
-at 375 and continues the first-parent count. A prerelease
+at 375. Private delivery and focus verification used builds through
+382. The stable 26.12.27 integration resumes the first-parent count at 383.
+A prerelease
 on the same numeric version as the stable feed sorts below it, so the
 updater can replace a newer local build with an older stable build. Use
 a higher numeric version for local candidates with updates enabled.
