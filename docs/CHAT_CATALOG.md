@@ -154,7 +154,11 @@ plus new rows, with a limit of 256 rows and 8 MiB of measured item text.
 A cursor rollback, changed prefix row count, ambiguous split, duplicate
 message identity across the split or exceeded budget triggers the normal
 10,000-row, 64 MiB window. The ten-second reconciliation includes the
-last write even when the store goes quiet. Usage is placed by turn across
+last write even when the store goes quiet. It reads every older row in
+order in the same transaction as the suffix. A memory-only SHA-256 digest
+covers the turn, item identity, projected JSON, item type, timestamp,
+ordinal and independently refreshed preview output. A missing or changed
+digest requires a full projection. Usage is placed by turn across
 the split. With no event subscriber, session watch or controller, a viewer
 idle for over three seconds keeps its unconsumed stamp until the next
 request or observation, subject to normal eviction.

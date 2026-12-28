@@ -476,7 +476,7 @@ actions use the guarded Accessibility path.
 | Recap only | A status card with no invented pending question |
 | Task proposal | `start_session` on Claude's own initiative and legacy `spawn_task`; independent proposals survive unrelated turns |
 | Session offer | A required new-session or do-it-here choice, or an ordinary composer reply; starts the person asked for show as results |
-| Task lifetime | Start and dismiss results, the registry's started, dismissed and expired states, and a seven-day expiry retire proposals |
+| Task lifetime | Start and dismiss results, the registry's started, dismissed and expired states, and a seven-day expiry retire proposals. Only snapshots containing a proposal, including additional cards, consult the registry |
 | Plan | Full item lists, done and start updates, boolean or string advance, completion by a successful wrap-up |
 | Chapter | Title and summary stay in the transcript |
 | Handoff and start targets | A successful handoff shows its title and remaining plan; target discovery shows the returned targets |

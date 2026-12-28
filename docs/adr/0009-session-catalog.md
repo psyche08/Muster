@@ -227,6 +227,9 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   when the thread cursor advances. It rereads an overlapping suffix,
   falls back to a full window on ambiguity, and checks the entire window
   within the existing ten-second reconciliation cycle even if writes stop.
+  During that check, compare a framed SHA-256 digest of each ordered
+  prefix's source fields and fresh file-dependent preview output in the
+  same SQLite transaction as the suffix. Reuse only on a complete match.
   This optimization has no role in receipt verification or control.
 - **Client cache.** `view-cache-v1` keeps normalized records, not raw logs,
   scoped by network, source host and session. The recent cache of 200
@@ -367,6 +370,11 @@ of [ADR 0006](0006-accessibility-control.md).
 | [0514](archive/0514-cheaper-catalog-projection-and-visibility.md) | Cheaper catalog projection and visibility for watching clients | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-28 — Avoid repeatedly parsing unchanged older items during
+  reconciliation. Validate ordered source rows and refresh file-backed
+  previews before reuse. Compare with a cold projection after equal-size
+  edits, timestamp and order changes, and preview creation or replacement.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
