@@ -66,6 +66,10 @@ The daemon reuses work for unchanged inputs.
 
 - transcript heads are cached by modification time and size
   (`viewer::HeadCache`);
+- discovery keeps per-path message time and child state for competing
+  segments until their files change or disappear. A verified runtime
+  observation matches file paths and Codex rollout IDs in one catalog pass,
+  then finds direct children without projecting the whole session list.
 - process signatures are cached by PID, launch time and code identity;
 - Codex message times are cached per thread and reconciled once a minute;
 - unchanged display rows and transcript-derived activity are reused, and a
@@ -143,6 +147,17 @@ MiB of complete rollout lines, including progress on an unfinished turn.
 It verifies the SHA-256 digest of the consumed prefix on reopening, resumes
 at the saved byte offset after an append and rejects a changed prefix.
 Compressed rollouts use their existing reader.
+
+An open Codex SQLite viewer reuses the older part of a complete projection
+when its cursor advances. It rereads the last 64 rows of the snapshot
+plus new rows, with a limit of 256 rows and 8 MiB of measured item text.
+A cursor rollback, changed prefix row count, ambiguous split, duplicate
+message identity across the split or exceeded budget triggers the normal
+10,000-row, 64 MiB window. The ten-second reconciliation includes the
+last write even when the store goes quiet. Usage is placed by turn across
+the split. With no event subscriber, session watch or controller, a viewer
+idle for over three seconds keeps its unconsumed stamp until the next
+request or observation, subject to normal eviction.
 
 The client keeps `view-cache-v1`: normalized records scoped by network,
 source host and session, with a recent cache of 200 records apart from

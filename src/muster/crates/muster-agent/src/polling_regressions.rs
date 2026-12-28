@@ -286,3 +286,57 @@ async fn slow_poll_releases_catalog_and_cannot_overwrite_replaced_viewer() {
         "replacement"
     );
 }
+
+#[tokio::test]
+async fn runtime_prefers_last_matching_worker_and_does_not_infer_grandchildren() {
+    use controller::ProcessIdentity;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("sessions");
+    std::fs::create_dir_all(&dir).unwrap();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let path = dir.join(format!("rollout-{id}.jsonl"));
+    std::fs::write(
+        &path,
+        format!(
+            "{}\n",
+            serde_json::json!({"type":"session_meta","payload":{"id":id}})
+        ),
+    )
+    .unwrap();
+    let service = AgentService::start(isolated_config());
+    let mut parent = codex::scan(temp.path(), &mut codex::Heads::default())
+        .pop()
+        .unwrap();
+    let mut child = parent.clone();
+    child.id = "child".into();
+    child.parent_id = Some(id.into());
+    child.hidden = true;
+    let mut grandchild = child.clone();
+    grandchild.id = "grandchild".into();
+    grandchild.parent_id = Some(child.id.clone());
+    grandchild.path = dir.join("grandchild.jsonl");
+    child.path = dir.join("child.jsonl");
+    parent.path = temp.path().join("thread_history_1.sqlite");
+    let db = parent.path.clone();
+    {
+        let mut inner = service.inner.lock().unwrap();
+        for d in [parent, child, grandchild] {
+            inner.catalog.insert(d.id.clone(), d);
+        }
+    }
+    assert!(service.has_session(id));
+    assert!(!service.has_session("absent"));
+    service.observe_runtime_files(vec![
+        (ProcessIdentity { pid: 1, start: 10 }, db),
+        (ProcessIdentity { pid: 2, start: 20 }, path.clone()),
+        (ProcessIdentity { pid: 3, start: 30 }, path),
+    ]);
+    {
+        let inner = service.inner.lock().unwrap();
+        assert_eq!(inner.runtime[id].start, 30);
+        assert_eq!(inner.runtime["child"].start, 30);
+        assert!(!inner.runtime.contains_key("grandchild"));
+    }
+    service.observe_runtime_files(vec![]);
+    assert!(service.inner.lock().unwrap().runtime.is_empty());
+}

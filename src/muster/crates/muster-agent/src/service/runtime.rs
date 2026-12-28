@@ -15,37 +15,69 @@ impl AgentService {
         files: Vec<(controller::ProcessIdentity, PathBuf)>,
         claude: Vec<(claude_runtime::Registration, ProcessState)>,
     ) {
-        let (catalog, plugins) = {
+        // Index the verified inputs, not a persistent copy of the catalog.
+        // Keep the last match, including when a shared-store session also
+        // matched an exact path, just as the ordered observation loop did.
+        let mut paths = HashMap::new();
+        let mut threads = HashMap::new();
+        for (i, (_, path)) in files.iter().enumerate() {
+            paths.insert(path.as_path(), i);
+            if let Some(id) = codex::filename_id(path) {
+                threads.insert(id, i);
+            }
+        }
+        let (catalog, plugins, matches) = {
             let inner = self.inner.lock().unwrap();
-            // A live plugin knows the terminal its session runs in (ADR 0011).
             let plugins: Vec<_> = inner
                 .controllers
                 .iter()
                 .filter(|(_, c)| c.kind() == ControllerKind::Plugin)
                 .map(|(id, c)| (id.clone(), c.process_state(), c.process_identity().start))
                 .collect();
-            (inner.catalog.clone(), plugins)
+            // Snapshot only workers and their direct children. Do no file
+            // reads under the catalog lock, even on a cold activity cache.
+            let mut workers = HashSet::new();
+            workers.extend(plugins.iter().map(|p| &p.0));
+            workers.extend(claude.iter().map(|(r, _)| &r.session));
+            let mut matches = Vec::new();
+            if !files.is_empty() {
+                for (id, d) in &inner.catalog {
+                    let rollout = threads.get(id).filter(|_| codex_history::is(d));
+                    if let Some(&i) = paths.get(d.path.as_path()).max(rollout) {
+                        workers.insert(id);
+                        matches.push((id.clone(), d.provider, i));
+                    }
+                }
+            }
+            let mut catalog = HashMap::new();
+            if !workers.is_empty() {
+                for (id, d) in &inner.catalog {
+                    if workers.contains(id)
+                        || (d.parent_id.as_ref().is_some_and(|p| workers.contains(p))
+                            && !d.archived
+                            && recency::child_transcript(d))
+                    {
+                        catalog.insert(id.clone(), d.clone());
+                    }
+                }
+            }
+            (catalog, plugins, matches)
         };
         let mut reader = self.activity_reader.lock().unwrap();
         let mut observed = HashMap::new();
-        for (process, path) in files {
-            // Codex's paginated history lists a thread from its shared SQLite
-            // store, while the worker still writes that thread's own rollout.
-            let thread = codex::filename_id(&path);
-            for (id, d) in catalog.iter().filter(|(id, d)| {
-                d.path == path || (codex_history::is(d) && thread.as_ref() == Some(*id))
-            }) {
-                observed.insert(
-                    id.clone(),
-                    RuntimeObservation {
-                        observed: Instant::now(),
-                        activity: reader.read(id, &path, d.provider, process.start, false).0,
-                        process_state: ProcessState::Running,
-                        start: process.start,
-                        claude: None,
-                    },
-                );
-            }
+        for (id, provider, i) in matches {
+            let (process, path) = &files[i];
+            let activity = reader.read(&id, path, provider, process.start, false).0;
+            observed.insert(
+                id,
+                RuntimeObservation {
+                    observed: Instant::now(),
+                    activity,
+                    process_state: ProcessState::Running,
+                    start: process.start,
+                    claude: None,
+                },
+            );
         }
         crate::claude::observe(claude, &catalog, &mut reader, &mut observed);
         Self::observe_subagents(&catalog, &plugins, &mut reader, &mut observed);
@@ -97,43 +129,44 @@ impl AgentService {
         reader: &mut recency::ActivityReader,
         observed: &mut HashMap<String, RuntimeObservation>,
     ) {
-        let workers: Vec<_> = observed
-            .iter()
-            .map(|(id, o)| (id.clone(), o.process_state, o.start))
-            .chain(
-                plugins
-                    .iter()
-                    .filter(|(id, ..)| !observed.contains_key(id))
-                    .cloned(),
-            )
-            .collect();
-        for (parent, process_state, start) in workers {
-            let Some(provider) = catalog.get(&parent).map(|p| p.provider) else {
+        // Freeze the worker set before adding children. An inferred child
+        // must never become evidence for one of its own children.
+        let mut workers = HashMap::new();
+        for (id, o) in observed.iter() {
+            workers.insert(id.clone(), (o.process_state, o.start));
+        }
+        for (id, state, start) in plugins {
+            workers.entry(id.clone()).or_insert((*state, *start));
+        }
+        for child in catalog.values() {
+            let Some(parent) = child.parent_id.as_ref() else {
                 continue;
             };
-            for child in catalog.values().filter(|child| {
-                recency::child_transcript(child)
-                    && !child.archived
-                    && child.provider == provider
-                    && child.parent_id.as_deref() == Some(parent.as_str())
-            }) {
-                if observed.contains_key(&child.id) {
-                    continue;
-                }
-                let activity = reader
-                    .read(&child.id, &child.path, child.provider, start, true)
-                    .0;
-                observed.insert(
-                    child.id.clone(),
-                    RuntimeObservation {
-                        observed: Instant::now(),
-                        activity,
-                        process_state,
-                        start,
-                        claude: None,
-                    },
-                );
+            let Some(&(process_state, start)) = workers.get(parent) else {
+                continue;
+            };
+            if observed.contains_key(&child.id)
+                || child.archived
+                || !recency::child_transcript(child)
+                || catalog
+                    .get(parent)
+                    .is_none_or(|p| p.provider != child.provider)
+            {
+                continue;
             }
+            let activity = reader
+                .read(&child.id, &child.path, child.provider, start, true)
+                .0;
+            observed.insert(
+                child.id.clone(),
+                RuntimeObservation {
+                    observed: Instant::now(),
+                    activity,
+                    process_state,
+                    start,
+                    claude: None,
+                },
+            );
         }
     }
 }

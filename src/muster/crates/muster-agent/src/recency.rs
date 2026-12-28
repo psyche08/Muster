@@ -73,6 +73,68 @@ impl FileStamp {
         })
     }
 }
+/// The live catalog keeps one segment per session. Retain the other
+/// segments' scalar results too, without caching any transcript text.
+#[derive(Default)]
+pub(crate) struct TailCache(std::collections::HashMap<std::path::PathBuf, Tail>);
+
+struct Tail {
+    provider: Provider,
+    child: bool,
+    stamp: FileStamp,
+    time: u64,
+    state: Option<crate::model::SessionState>,
+}
+
+impl TailCache {
+    pub(crate) fn retain(&mut self, paths: &std::collections::HashSet<std::path::PathBuf>) {
+        self.0.retain(|p, _| paths.contains(p));
+    }
+
+    pub(crate) fn refresh(&mut self, d: &mut crate::viewer::Discovered) {
+        let child = d.parent_id.is_some();
+        let turn = child_transcript(d);
+        let before = FileStamp::read(&d.path);
+        if let Some(tail) = self.0.get(&d.path)
+            && Some(tail.stamp) == before
+            && tail.provider == d.provider
+            && tail.child == child
+            && tail.state.is_some() == turn
+        {
+            d.meta.updated_unix = tail.time;
+            if let Some(state) = tail.state {
+                d.meta.state = state;
+            }
+            return;
+        }
+        self.0.remove(&d.path);
+        let time = last_message_time_scoped(&d.path, d.provider, child);
+        let activity = turn.then(|| activity_at_scope(&d.path, d.provider, 0, true));
+        d.meta.updated_unix = time.as_ref().copied().unwrap_or_default();
+        if let Some(result) = &activity {
+            d.meta.state = result
+                .as_ref()
+                .map_or(crate::model::SessionState::Unknown, |x| x.0);
+        }
+        if let Some(stamp) = before
+            && FileStamp::read(&d.path) == Some(stamp)
+            && let Ok(time) = time
+            && let Ok(state) = activity.transpose()
+        {
+            self.0.insert(
+                d.path.clone(),
+                Tail {
+                    provider: d.provider,
+                    child,
+                    stamp,
+                    time,
+                    state: state.map(|x| x.0),
+                },
+            );
+        }
+    }
+}
+
 type Activity = (crate::model::SessionState, u64);
 struct CachedActivity {
     path: std::path::PathBuf,
@@ -132,7 +194,7 @@ impl ActivityReader {
 }
 
 /// A subagent's transcript, whose own turn the scan reads into its
-/// `meta.state` (see [`child_turn`]): a hidden child of a provider that keeps
+/// `meta.state`: a hidden child of a provider that keeps
 /// one JSONL file per session. A shared store (Codex's history database,
 /// Orca's journal) or an app's snapshot is not one.
 pub(crate) fn child_transcript(d: &crate::viewer::Discovered) -> bool {
@@ -140,15 +202,6 @@ pub(crate) fn child_transcript(d: &crate::viewer::Discovered) -> bool {
         && d.provider.file_transcripts()
         && !crate::app_rpc::is(d)
         && !crate::codex_history::is(d)
-}
-
-/// How a child transcript's newest turn stands, whichever launch wrote it:
-/// `Idle` when it completed, `Ended` when the person interrupted it,
-/// `Running` while it is open, `Unknown` without a dated turn record.
-pub(crate) fn child_turn(path: &Path, provider: Provider) -> crate::model::SessionState {
-    activity_at_scope(path, provider, 0, true)
-        .map(|(state, _)| state)
-        .unwrap_or(crate::model::SessionState::Unknown)
 }
 
 /// The newest dated lifecycle or conversation record for this worker
@@ -384,6 +437,39 @@ mod tests {
             last_message_time_scoped(file.path(), crate::claude::PROVIDER, true).unwrap(),
             parse_ts("2026-11-01T01:00:00Z")
         );
+    }
+
+    #[test]
+    fn cached_tail_is_scoped_to_the_segment_and_child_role() {
+        use crate::claude;
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("projects/example");
+        std::fs::create_dir_all(&project).unwrap();
+        let path = project.join("11111111-1111-4111-8111-111111111111.jsonl");
+        let record = serde_json::json!({"type":"assistant","isSidechain":true,"timestamp":"2026-11-01T01:00:00Z","message":{"role":"assistant","content":"Child reply"}});
+        std::fs::write(&path, format!("{record}\n")).unwrap();
+        let mut d = claude::scan(root.path(), &mut claude::Heads::default())
+            .pop()
+            .unwrap();
+        let mut tails = TailCache::default();
+        d.parent_id = None;
+        d.hidden = false;
+        tails.refresh(&mut d);
+        assert_eq!(d.meta.updated_unix, 0);
+        d.parent_id = Some("parent".into());
+        d.hidden = true;
+        tails.refresh(&mut d);
+        let ts = parse_ts("2026-11-01T01:00:00Z");
+        assert_eq!(d.meta.updated_unix, ts);
+        d.meta.updated_unix = 0;
+        tails.refresh(&mut d);
+        assert_eq!(d.meta.updated_unix, ts);
+        std::fs::write(&path, "").unwrap();
+        tails.refresh(&mut d);
+        assert_eq!(d.meta.updated_unix, 0);
+        assert_eq!(d.meta.state, crate::model::SessionState::Unknown);
+        tails.retain(&Default::default());
+        assert!(tails.0.is_empty());
     }
 
     #[test]

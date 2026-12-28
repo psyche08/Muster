@@ -470,6 +470,16 @@ impl AgentService {
             })
     }
 
+    /// Presence check for background discovery. Preserve the dispatch of
+    /// synthetic IDs, but avoid projecting descendants for a native row.
+    pub fn has_session(&self, id: &str) -> bool {
+        if matches!(SessionRef::parse(id), SessionRef::App { .. }) {
+            self.inner.lock().unwrap().catalog.contains_key(id)
+        } else {
+            self.session(id).is_some()
+        }
+    }
+
     pub fn session(&self, id: &str) -> Option<AgentSession> {
         if Domain::of(id) == Domain::Cli {
             return self.cli.as_ref()?.session(id);

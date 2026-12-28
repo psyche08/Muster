@@ -99,6 +99,7 @@ impl Changes {
 pub(crate) struct Sources {
     rows: Vec<Discovered>,
     state: ScanState,
+    pub(crate) tails: crate::recency::TailCache,
 }
 impl Sources {
     pub fn update(&mut self, config: &AgentConfig, changes: &Changes) -> Vec<Discovered> {
@@ -111,6 +112,7 @@ impl Sources {
         for provider in Provider::all() {
             provider.driver().retain(&mut self.state, &paths);
         }
+        self.tails.retain(&paths);
         // Keep all source candidates so deleting the newest one exposes an
         // older segment; each driver chooses what its output lists.
         let mut rows = self.rows.clone();

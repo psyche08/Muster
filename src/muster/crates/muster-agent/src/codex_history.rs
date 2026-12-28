@@ -1100,10 +1100,32 @@ impl RolloutUsage {
     }
 }
 
+const HISTORY_ROWS: usize = 10_000;
+const HISTORY_BYTES: u64 = 64 << 20;
+const OVERLAP: usize = 64;
+const RECHECK: Duration = Duration::from_secs(10);
+
+/// A complete snapshot can lend its older projected messages to subsequent
+/// reads. Never split an ordinal or reuse a partial / deduplicated window.
+struct Prefix {
+    ordinal: i64,
+    rows: usize,
+    bytes: u64,
+    messages: usize,
+}
+
+struct Window {
+    messages: Vec<Message>,
+    partial: bool,
+    prefix: Option<Prefix>,
+}
+
 pub(crate) struct History {
     d: Discovered,
     previous: Vec<Message>,
-    cursor: Option<(i64, i64)>,
+    cursor: Option<Cursor>,
+    prefix: Option<Prefix>,
+    incremental: bool,
     last_full: Option<Instant>,
     unchanged: std::cell::Cell<Option<(SystemTime, u64)>>,
     notice: String,
@@ -1116,6 +1138,8 @@ impl History {
             d,
             previous: Vec::new(),
             cursor: None,
+            prefix: None,
+            incremental: false,
             last_full: None,
             unchanged: Default::default(),
             notice: String::new(),
@@ -1126,6 +1150,51 @@ impl History {
     pub(crate) fn with_cache(mut self, root: Option<PathBuf>) -> Self {
         self.cache = root;
         self
+    }
+    fn due(&self) -> bool {
+        self.last_full.is_none_or(|at| at.elapsed() >= RECHECK)
+    }
+
+    fn tail(&self, db: &Connection, cursor: Option<Cursor>) -> Option<(Vec<Message>, usize)> {
+        let prefix = self.prefix.as_ref()?;
+        let (old, new) = (self.cursor?, cursor?);
+        if self.due() || old == new || new.0 < old.0 || new.1 < old.1 {
+            return None;
+        }
+        // The count checks the old side of the split without fetching any
+        // item JSON. Deletions, rollback and a moving window need a rebuild.
+        let count: i64 = db
+            .query_row(
+                "SELECT count(*) FROM thread_items WHERE thread_id=?1 AND rollout_ordinal < ?2",
+                (&self.d.id, prefix.ordinal),
+                |row| row.get(0),
+            )
+            .ok()?;
+        if count != prefix.rows as i64 {
+            return None;
+        }
+        let tail = read_window(
+            db,
+            &self.d,
+            (HISTORY_ROWS - prefix.rows).min(256),
+            (HISTORY_BYTES - prefix.bytes).min(8 << 20),
+            Some(prefix.ordinal),
+        )
+        .ok()?;
+        if tail.partial {
+            return None;
+        }
+        let ids: HashSet<_> = tail.messages.iter().map(|m| m.id.as_str()).collect();
+        if self
+            .previous
+            .iter()
+            .filter(|m| m.kind != MessageKind::TurnSummary)
+            .take(prefix.messages)
+            .any(|m| ids.contains(m.id.as_str()))
+        {
+            return None;
+        }
+        Some((tail.messages, prefix.messages))
     }
 }
 impl Viewer for History {
@@ -1159,14 +1228,14 @@ impl Viewer for History {
     ) -> std::io::Result<Option<(SystemTime, u64)>> {
         let current = self.stamp()?;
         if current == prior {
-            return Ok(None);
+            // The last advancing cursor can also carry an edit in the
+            // reused prefix. Recheck even if there are no further writes.
+            return Ok((self.incremental && self.due()).then_some(current));
         }
         // Keep the previous file stamp unconsumed. Reconcile unmarked edits
         // even if this is the final write and the provider cursor never moves.
         if let Some(cursor) = self.cursor
-            && self
-                .last_full
-                .is_some_and(|at| at.elapsed() < Duration::from_secs(10))
+            && !self.due()
         {
             if self.unchanged.get() == Some(current) {
                 return Ok(None);
@@ -1185,16 +1254,40 @@ impl Viewer for History {
         let tx = db.transaction().map_err(std::io::Error::other)?;
         let cursor = projection_cursor(&tx, &self.d.id);
         let started = Instant::now();
-        let (mut messages, partial) = read(&tx, &self.d).map_err(std::io::Error::other)?;
+        let (mut messages, partial, reused) = if let Some((tail, reused)) = self.tail(&tx, cursor) {
+            (tail, false, reused)
+        } else {
+            let full = read_window(&tx, &self.d, HISTORY_ROWS, HISTORY_BYTES, None)
+                .map_err(std::io::Error::other)?;
+            self.prefix = full.prefix;
+            (full.messages, full.partial, 0)
+        };
         drop(tx);
         let items = started.elapsed();
         let cold = self.last_full.is_none();
+        let had_usage = !self.usage.summaries.is_empty();
         self.usage.refresh(&self.d, self.cache.as_deref());
+        self.incremental = reused != 0;
+        let mut skip = reused;
+        if reused != 0 && (had_usage || !self.usage.summaries.is_empty()) {
+            // A summary may move across the split or arrive without items.
+            // Re-place it against the combined projection, never a page.
+            let mut joined: Vec<_> = self
+                .previous
+                .iter()
+                .filter(|m| m.kind != MessageKind::TurnSummary)
+                .take(reused)
+                .cloned()
+                .collect();
+            joined.append(&mut messages);
+            messages = joined;
+            skip = 0;
+        }
         self.usage.place(&mut messages);
         let total = started.elapsed();
         if cold || total.as_millis() >= 250 {
             log::info!(
-                "Codex history cold={cold} records={} items_ms={} usage_ms={} indexed_bytes={}",
+                "Codex history cold={cold} reused={reused} records={} items_ms={} usage_ms={} indexed_bytes={}",
                 messages.len(),
                 items.as_millis(),
                 (total - items).as_millis(),
@@ -1203,21 +1296,27 @@ impl Viewer for History {
         }
         self.unchanged.set(None);
         self.cursor = cursor;
-        self.last_full = Some(std::time::Instant::now());
+        if !self.incremental {
+            self.last_full = Some(Instant::now());
+        }
         self.notice = if partial {
             "Showing available Codex local history; some items exceed the supported history window or format.".into()
-        } else if messages.is_empty() {
+        } else if skip == 0 && messages.is_empty() {
             "Codex has no readable local history for this conversation.".into()
         } else {
             String::new()
         };
-        let append = messages.starts_with(&self.previous);
+        let old = &self.previous[skip..];
+        let append = messages.starts_with(old);
         let next = if append {
-            messages[self.previous.len()..].to_vec()
+            let delta = messages.split_off(old.len());
+            self.previous.extend_from_slice(&delta);
+            delta
         } else {
-            messages.clone()
+            self.previous.truncate(skip);
+            self.previous.append(&mut messages);
+            self.previous.clone()
         };
-        self.previous = messages;
         Ok(Polled {
             messages: next,
             reset: !append,
@@ -1237,7 +1336,11 @@ pub(crate) fn preview(
     uploads: Option<&Path>,
 ) -> Option<muster_proto::v1::AgentMessagePage> {
     let db = open(&d.path).ok()?;
-    let (mut recent, partial) = read_window(&db, d, 256, 2 << 20).ok()?;
+    let Window {
+        messages: mut recent,
+        partial,
+        ..
+    } = read_window(&db, d, 256, 2 << 20, None).ok()?;
     if partial && let Some(first) = recent.iter().position(muster_proto::outline::starts_turn) {
         recent.drain(..first);
     }
@@ -1256,39 +1359,54 @@ pub(crate) fn preview(
     Some(page)
 }
 
-fn read(db: &Connection, d: &Discovered) -> Result<(Vec<Message>, bool), String> {
-    read_window(db, d, 10000, 64 << 20)
-}
-
 fn read_window(
     db: &Connection,
     d: &Discovered,
     limit: usize,
     byte_limit: u64,
-) -> Result<(Vec<Message>, bool), String> {
+    from: Option<i64>,
+) -> Result<Window, String> {
     let start = Instant::now();
     let mut projection = Duration::ZERO;
     // A generated image's item carries the image itself as base64 (`result`,
     // megabytes): read the item without it, and measure what remains.
+    let range = if from.is_some() {
+        " AND rollout_ordinal >= ?3"
+    } else {
+        ""
+    };
     let mut q = db
-        .prepare(
-            "SELECT turn_id, item_id, item, created_at_ms, length(item), item_type FROM (\
+        .prepare(&format!(
+            "SELECT turn_id, item_id, item, created_at_ms, length(item), item_type, rollout_ordinal FROM (\
              SELECT turn_id, item_id, created_at_ms, item_type, rollout_ordinal, \
              CASE WHEN item_type='imageGeneration' AND json_valid(item_json) \
              THEN json_remove(item_json, '$.result') ELSE item_json END AS item \
-             FROM thread_items WHERE thread_id=?1) \
+             FROM thread_items WHERE thread_id=?1{range}) \
              ORDER BY rollout_ordinal DESC, item_id LIMIT ?2",
-        )
+        ))
         .map_err(|e| e.to_string())?;
-    let mut rows = q
-        .query(rusqlite::params![&d.id, (limit + 1) as i64])
-        .map_err(|e| e.to_string())?;
+    let n = (limit + 1) as i64;
+    let mut rows = match from {
+        Some(first) => q.query((&d.id, n, first)),
+        None => q.query((&d.id, n)),
+    }
+    .map_err(|e| e.to_string())?;
     let mut messages = Vec::new();
     let mut count = 0;
     let mut bytes = 0;
     let mut partial = false;
     let mut ids = HashSet::new();
+    let mut unique = true;
+    let mut split = None;
+    let mut oldest_tail = None;
     while let Some(r) = rows.next().map_err(|e| e.to_string())? {
+        if count == OVERLAP && limit == HISTORY_ROWS {
+            split = oldest_tail
+                .filter(|&ordinal| r.get::<_, i64>(6).is_ok_and(|n| n < ordinal))
+                .map(|ordinal| (ordinal, bytes, messages.len()));
+        } else if count + 1 == OVERLAP {
+            oldest_tail = r.get::<_, i64>(6).ok();
+        }
         count += 1;
         let len = r.get::<_, i64>(4).map_err(|e| e.to_string())?.max(0) as u64;
         if count > limit || bytes + len > byte_limit {
@@ -1323,6 +1441,8 @@ fn read_window(
                 for m in shown.into_iter().rev() {
                     if ids.insert(m.id.clone()) {
                         messages.push(m);
+                    } else {
+                        unique = false;
                     }
                 }
             }
@@ -1340,7 +1460,19 @@ fn read_window(
             projection.as_millis()
         );
     }
-    Ok((messages, partial))
+    let prefix = split
+        .filter(|&(_, _, tail)| !partial && unique && messages.len() > tail)
+        .map(|(ordinal, tail_bytes, tail_messages)| Prefix {
+            ordinal,
+            rows: count - OVERLAP,
+            bytes: bytes - tail_bytes,
+            messages: messages.len() - tail_messages,
+        });
+    Ok(Window {
+        messages,
+        partial,
+        prefix,
+    })
 }
 /// A text-only indexed query on one authorized thread, bounded independently of UI paging.
 pub(crate) fn search(
@@ -1776,6 +1908,204 @@ mod item_gap_tests {
 
     fn user(text: &str) -> Value {
         json!({"type":"userMessage","content":[{"type":"text","text":text}]})
+    }
+
+    fn long_thread(home: &Path) -> (Connection, History) {
+        let (db, d) = store(home, "rollout.jsonl", &[]);
+        db.execute_batch("CREATE TABLE thread_history_projection_state(thread_id TEXT PRIMARY KEY,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER);").unwrap();
+        db.execute(
+            "INSERT INTO thread_history_projection_state VALUES(?1,100,100)",
+            [ID],
+        )
+        .unwrap();
+        for i in 0..100 {
+            insert(&db, i, &i.to_string(), &user(&format!("row {i}")));
+        }
+        let mut viewer = History::new(d);
+        assert_eq!(viewer.poll().unwrap().messages.len(), 100);
+        (db, viewer)
+    }
+
+    fn advance(db: &Connection) {
+        db.execute("UPDATE thread_history_projection_state SET next_rollout_ordinal=next_rollout_ordinal+1",[]).unwrap();
+    }
+
+    fn check_projection(viewer: &mut History, expected_reset: bool) -> Polled {
+        let old = viewer.previous.clone();
+        let delta = viewer.poll().unwrap();
+        assert_eq!(delta.reset, expected_reset);
+        let mut applied = if delta.reset { Vec::new() } else { old };
+        applied.extend_from_slice(&delta.messages);
+        let mut cold = History::new(viewer.d.clone());
+        assert_eq!(applied, cold.poll().unwrap().messages);
+        assert_eq!(viewer.transcript_notice(), cold.transcript_notice());
+        assert_eq!(viewer.progress(), cold.progress());
+        delta
+    }
+
+    #[tokio::test]
+    async fn idle_history_keeps_its_stamp_until_an_observer_returns() {
+        use crate::{AgentConfig, AgentService};
+        let dir = tempfile::tempdir().unwrap();
+        let (db, viewer) = long_thread(dir.path());
+        let service = AgentService::start(AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            poll: Duration::from_secs(600),
+            ..Default::default()
+        });
+        let _scan = service.scan_lock.lock().await;
+        service
+            .inner
+            .lock()
+            .unwrap()
+            .catalog
+            .insert(ID.to_owned(), viewer.d);
+        service.ensure_open(ID).await.unwrap();
+        let stamp = || service.inner.lock().unwrap().open[ID].stat;
+        let before = stamp();
+        service
+            .inner
+            .lock()
+            .unwrap()
+            .open
+            .get_mut(ID)
+            .unwrap()
+            .last_used -= Duration::from_secs(5);
+        insert(&db, 100, "late", &user("while idle"));
+        advance(&db);
+        service.poll_open().await;
+        assert_eq!(stamp(), before);
+        let _watch = service.watch_session(ID);
+        service.poll_open().await;
+        assert_eq!(
+            service.inner.lock().unwrap().open[ID]
+                .messages
+                .last()
+                .unwrap()
+                .text,
+            "while idle"
+        );
+        drop(_watch);
+        insert(&db, 101, "later", &user("reopen"));
+        advance(&db);
+        service.ensure_open(ID).await.unwrap();
+        assert_eq!(
+            service.inner.lock().unwrap().open[ID]
+                .messages
+                .last()
+                .unwrap()
+                .text,
+            "reopen"
+        );
+    }
+
+    #[test]
+    fn advancing_cursor_reuses_only_an_intact_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut viewer) = long_thread(dir.path());
+        let initial = viewer.last_full;
+        insert(&db, 100, "new", &user("appended"));
+        advance(&db);
+        assert_eq!(check_projection(&mut viewer, false).messages.len(), 1);
+        assert!(viewer.incremental);
+        assert_eq!(viewer.last_full, initial);
+        db.execute(
+            "UPDATE thread_items SET item_json=?1 WHERE item_id='90'",
+            [user("edited").to_string()],
+        )
+        .unwrap();
+        advance(&db);
+        check_projection(&mut viewer, true);
+        assert!(viewer.incremental);
+        db.execute("DELETE FROM thread_items WHERE item_id='10'", [])
+            .unwrap();
+        advance(&db);
+        check_projection(&mut viewer, true);
+        assert!(!viewer.incremental);
+        db.execute_batch("DELETE FROM thread_items WHERE rollout_ordinal>=50;UPDATE thread_history_projection_state SET next_rollout_byte_offset=1").unwrap();
+        check_projection(&mut viewer, true);
+        assert!(viewer.prefix.is_none());
+    }
+
+    #[test]
+    fn older_edits_reconcile_without_another_wake() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut viewer) = long_thread(dir.path());
+        db.execute(
+            "UPDATE thread_items SET item_json=?1 WHERE item_id='1'",
+            [user("earlier edit").to_string()],
+        )
+        .unwrap();
+        advance(&db);
+        assert!(viewer.poll().unwrap().messages.is_empty());
+        let consumed = viewer.stamp().unwrap();
+        assert!(viewer.changed_stamp(consumed).unwrap().is_none());
+        viewer.last_full = Some(Instant::now() - RECHECK);
+        assert_eq!(viewer.changed_stamp(consumed).unwrap(), Some(consumed));
+        check_projection(&mut viewer, true);
+        assert!(viewer.changed_stamp(consumed).unwrap().is_none());
+        db.execute("DELETE FROM thread_items WHERE item_id='98'", [])
+            .unwrap();
+        viewer.last_full = Some(Instant::now() - RECHECK);
+        assert!(viewer.changed_stamp((UNIX_EPOCH, 0)).unwrap().is_some());
+        check_projection(&mut viewer, true);
+        assert!(!viewer.incremental);
+    }
+
+    #[test]
+    fn tail_rebuilds_for_id_collisions_window_shifts_and_usage() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut viewer) = long_thread(dir.path());
+        let rollout = dir.path().join("rollout.jsonl");
+        let lines = [
+            json!({"type":"session_meta","payload":{"id":ID}}),
+            json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}),
+            json!({"type":"turn_context","payload":{"model":"example"}}),
+            json!({"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"output_tokens":2}}}}),
+            json!({"type":"event_msg","payload":{"type":"task_complete"}}),
+        ];
+        std::fs::write(
+            &rollout,
+            lines.iter().map(|v| format!("{v}\n")).collect::<String>(),
+        )
+        .unwrap();
+        advance(&db);
+        let usage = check_projection(&mut viewer, false);
+        assert_eq!(
+            usage.messages.last().unwrap().kind,
+            MessageKind::TurnSummary
+        );
+        insert(&db, 100, "new", &user("after summary"));
+        advance(&db);
+        check_projection(&mut viewer, true);
+        assert!(viewer.incremental);
+        std::fs::write(&rollout, "").unwrap();
+        advance(&db);
+        check_projection(&mut viewer, true);
+        insert(&db, 101, "0", &user("collision"));
+        advance(&db);
+        check_projection(&mut viewer, true);
+        assert!(!viewer.incremental);
+        assert!(viewer.prefix.is_none());
+    }
+
+    #[test]
+    fn tail_budget_overflow_falls_back_without_losing_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut viewer) = long_thread(dir.path());
+        for i in 100..400 {
+            insert(&db, i, &i.to_string(), &user("batch"));
+        }
+        advance(&db);
+        assert_eq!(check_projection(&mut viewer, false).messages.len(), 300);
+        assert!(!viewer.incremental);
+        db.execute_batch("UPDATE thread_items SET rollout_ordinal=0")
+            .unwrap();
+        check_projection(&mut viewer, true);
+        assert!(viewer.prefix.is_none());
     }
 
     #[test]

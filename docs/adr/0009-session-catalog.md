@@ -115,6 +115,12 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   - Transcript heads are cached by modification time and size
     (`viewer::HeadCache`); a finished scan forgets paths it did not see.
     (was 0090)
+  - Discovery retains the last message time and child turn state of
+    each file segment, including segments hidden by a newer one with the
+    same session ID. A changed file or scope requires a fresh read.
+  - Runtime observations index the verified open files for one pass.
+    Only a reported worker or plugin supplies a launch generation for its
+    direct children. An inferred child cannot identify a new worker.
   - Passive process signatures are cached by PID, launch time, code hash
     and requirement. Idle native observation runs less often, and
     unchanged display rows are reused. (was 0172)
@@ -217,6 +223,11 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   the last complete rollout line. Reuse requires a matching source prefix,
   session, file path, reader binary and pricing revision. It shares the
   projection budget. The original provider store remains authoritative.
+  A live viewer can reuse the older messages from a complete snapshot
+  when the thread cursor advances. It rereads an overlapping suffix,
+  falls back to a full window on ambiguity, and checks the entire window
+  within the existing ten-second reconciliation cycle even if writes stop.
+  This optimization has no role in receipt verification or control.
 - **Client cache.** `view-cache-v1` keeps normalized records, not raw logs,
   scoped by network, source host and session. The recent cache of 200
   records is separate from older pages. Memory and disk are each bounded to
@@ -359,6 +370,13 @@ of [ADR 0006](0006-accessibility-control.md).
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
+
+- 2026-12-28. §§4 and 7 bound repeated history projection, reuse file
+  recency across duplicate session IDs and index verified worker evidence.
+  Shared database activity previously caused repeated full reads and
+  catalog walks. Checked with synthetic SQLite edits, deletions, usage
+  changes, idle wakeups, worker generations and child sessions. No
+  installed daemon was changed.
 
 - 2026-12-27. §7 gives Windows hosts the history index. It was limited to
   Unix until another platform offered the same proof of a source's
