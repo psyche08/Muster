@@ -209,6 +209,14 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   must be quiet for 250 ms within 3 s, else the operation stops with
   nothing written ("The app is being used locally"). Idle compaction needs
   1 s of quiet within 30 s (was 0115).
+- **Motion during editor focus.** On an uncovered macOS Codex or Claude
+  send, a successful first focus may coincide with unbuttoned mouse motion.
+  Before any edit, discard that read and allow a new input generation only
+  after 250 ms quiet within 3 s and fresh proof of the same empty, focused
+  editor in the same session. Require an empty editor both before and
+  immediately after focus. Count keys, modifiers, button events, drags and
+  scrolling anywhere as conflicts. Keep the original live delivery and
+  skip clearing. Never repeat focus or relax the guard after an edit.
 - **Held modifiers.** No application-directed key is sent while any
   modifier is held (was 0115, 0528).
 - **One desktop turn per host.** Desktop agent UI work on one host runs in
@@ -513,6 +521,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-28 — Avoid rejecting a still-empty editor solely because the
+  pointer moved while focus settled. Exercise bounded quiet, stale proof,
+  revocation, intentional input and the submission boundary with paused
+  time. Verify native sends and delivery counts on paired Macs.
 
 - 2026-12-28 — Separate Windows Claude Chat delivery from completion of
   the subsequent reply. Minimizing immediately after the user echo froze

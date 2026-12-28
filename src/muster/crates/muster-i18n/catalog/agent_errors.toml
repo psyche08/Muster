@@ -884,6 +884,11 @@ en = "local HID input changed"
 zh-Hans = "本地 HID 输入已变更"
 note = "Sent as conflict."
 
+[local_input_changed_during_focus]
+en = "Input changed while focusing the editor. Nothing was sent. Check the draft before trying again."
+zh-Hans = "聚焦输入框期间，输入状态发生了变化。消息未发送，请先检查草稿。"
+note = "Conflict before the first edit of a native desktop send."
+
 [local_input_changed_during_session_navigation]
 en = "local input changed during session navigation; nothing more was pressed"
 zh-Hans = "会话导航期间本地输入已变更；未再按任何键"

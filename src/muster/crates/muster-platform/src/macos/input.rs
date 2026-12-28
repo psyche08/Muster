@@ -98,6 +98,21 @@ fn idle_of(types: &[u32]) -> Duration {
     }
 }
 
+/// Separate unbuttoned motion (kCGEventMouseMoved) from deliberate input.
+/// Keep the normal generation, Locked Use and creation counters unchanged.
+pub(super) fn focus_input() -> muster_agent::control_guard::FocusInput {
+    const MOVED: u32 = 5;
+    muster_agent::control_guard::FocusInput {
+        movement: count(&[MOVED]),
+        actions: count(&KEY_TYPES)
+            + POINTER_TYPES
+                .iter()
+                .filter(|&&t| t != MOVED)
+                .map(|t| count(std::slice::from_ref(t)))
+                .sum::<u64>(),
+    }
+}
+
 /// Every local input on this Mac, whatever it reaches.
 pub fn user_input_generation() -> u64 {
     count(&TYPES)
