@@ -253,7 +253,12 @@ without it reads as on. It is active only with `allow_locked_control`.
   per delay while asking fails, and never while another lease holds the
   console or a Remote viewer is engaged.
 - A member's lease whose queue drains is kept as the standing unlock
-  instead of relocking. A later withdrawal by that member is ignored.
+  instead of relocking. After all native work drains, the owner publishes
+  standing admission and releases the signed desktop turn under the same
+  lock. A waiting remote operation rechecks its grants at the head of
+  the queue and joins the standing owner if eligible. The owner retains
+  the cover and console write guard. A later withdrawal by the original
+  member is ignored.
 - While it holds, any member's operation queues on that member's own grants.
 - Local input (key, mouse, a Touch ID press), either switch turning off, or
   any failed check ends it: relock, then the cover comes off once the lock

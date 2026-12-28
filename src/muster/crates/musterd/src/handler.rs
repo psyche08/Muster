@@ -431,10 +431,17 @@ impl Handler for MusterHandler {
             }
             // Creation has its own source-specific gate above. iTerm2 must
             // not enter an agent queue or require a Ghostty unlock.
-            if let Principal::Remote(peer) = ctx.principal
-                && !matches!(request, Req::TerminalCreate(_))
-                && muster_proto::locked_use::operation(&request).is_some()
-                && !independent_session(&daemon, &request)
+            let queued_peer = match ctx.principal {
+                Principal::Remote(peer)
+                    if !matches!(request, Req::TerminalCreate(_))
+                        && muster_proto::locked_use::operation(&request).is_some()
+                        && !independent_session(&daemon, &request) =>
+                {
+                    Some(peer)
+                }
+                _ => None,
+            };
+            if let Some(peer) = queued_peer
                 && !daemon
                     .locked_use
                     .wait_for_desktop_turn(&daemon, peer, &request)
@@ -502,6 +509,18 @@ impl Handler for MusterHandler {
                 };
                 if let Err(error) = authorize_request(&daemon, &ctx, &request, &access) {
                     return fail(error);
+                }
+                // The signed lease ahead of us may have become a standing
+                // unlock while we waited. No operation has been dispatched.
+                // Route through the same authenticated actor, never around it.
+                if let Some(peer) = queued_peer
+                    && daemon.locked_use.holds_standing()
+                    && let Some(result) = daemon
+                        .locked_use
+                        .enqueue(&daemon, peer, request.clone(), cancelled.clone())
+                        .await
+                {
+                    return result.unwrap_or_else(fail);
                 }
                 Some(turn)
             } else {

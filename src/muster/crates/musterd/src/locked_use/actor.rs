@@ -45,6 +45,7 @@ pub(super) async fn run(
     request: Option<Req>,
     digest: [u8; 32],
     mut rx: mpsc::Receiver<Command>,
+    mut desktop_turn: Option<Arc<tokio::sync::OwnedMutexGuard<()>>>,
     _write: OwnedRwLockWriteGuard<()>,
     work: muster_agent::control_guard::WorkQueue,
     provider: Option<String>,
@@ -800,7 +801,7 @@ pub(super) async fn run(
             } else if !manual {
                 // Atomic empty-queue barrier against RPC enqueue. Commands
                 // already accepted into the mailbox must be handled first.
-                let current = owner.current.lock().unwrap();
+                let mut current = owner.current.lock().unwrap();
                 // With the standing unlock on, the console stays unlocked
                 // under the cover once the operations are done, until local
                 // input (ADR 0004). A failed check stops the lease instead.
@@ -834,10 +835,15 @@ pub(super) async fn run(
                             let _ = reply.send(outcome.take().unwrap());
                         }
                     }
-                    if let Some(current) = current.as_ref() {
+                    if let Some(current) = current.as_mut() {
                         current
                             .standing
                             .store(true, std::sync::atomic::Ordering::SeqCst);
+                        // The signed operation and all its AX work have drained.
+                        // Publish ordinary standing admission before waking FIFO
+                        // waiters. The cover and exclusive console guard stay here.
+                        current.desktop_turn = false;
+                        drop(desktop_turn.take());
                     }
                 } else if rx.is_empty() {
                     if let Some(current) = current.as_ref() {

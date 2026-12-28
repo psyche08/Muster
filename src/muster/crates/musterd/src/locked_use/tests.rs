@@ -298,7 +298,7 @@ async fn start_with(
     DeviceId,
     tokio::task::JoinHandle<()>,
 ) {
-    start_fixture(terminal, false).await
+    start_fixture(terminal, false, false).await
 }
 
 struct CreationHost(Arc<Os>);
@@ -346,6 +346,7 @@ impl muster_terminal::ghostty::GhosttyOs for CreationHost {
 async fn start_fixture(
     terminal: bool,
     creation: bool,
+    signed_turn: bool,
 ) -> (
     tempfile::TempDir,
     Arc<Daemon>,
@@ -467,7 +468,7 @@ async fn start_fixture(
     });
     let (tx, rx) = mpsc::channel(16);
     *owner.current.lock().unwrap() = Some(Current {
-        desktop_turn: false,
+        desktop_turn: signed_turn,
         receipt: None,
         tx,
         scope: None,
@@ -478,6 +479,14 @@ async fn start_fixture(
     });
     let write = owner.writes.clone().write_owned().await;
     let runtime = owner_runtime().unwrap();
+    let turn = if signed_turn {
+        daemon
+            .desktop_tasks
+            .run(async { crate::desktop_tasks::current() })
+            .await
+    } else {
+        None
+    };
     let task = run(
         owner.clone(),
         Arc::downgrade(&daemon),
@@ -497,6 +506,7 @@ async fn start_fixture(
         }),
         [9; 32],
         rx,
+        turn,
         write,
         os.work.clone(),
         None,
@@ -925,7 +935,9 @@ async fn a_standing_unlock_needs_its_switch_on() {
 /// leaves the console unlocked under the cover; local input still ends it.
 #[tokio::test]
 async fn a_kept_standing_unlock_survives_its_requesters_withdrawal() {
-    let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
+    let (_dir, daemon, owner, os, c, key, peer, job) = start_fixture(false, false, true).await;
+    let mut waiting = Box::pin(daemon.desktop_tasks.enter());
+    assert!(futures_util::poll!(&mut waiting).is_pending());
     daemon.policy().write().unwrap().standing.enabled = true;
     let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let nonce = consume(&owner).await;
@@ -949,6 +961,14 @@ async fn a_kept_standing_unlock_survives_its_requesters_withdrawal() {
         assert!(Instant::now() < deadline, "the lease was not kept");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    // A different member already queued behind the signed turn must
+    // wake. New arrivals must take the actor's standing admission path.
+    let head = tokio::time::timeout(SETTLE, waiting).await.unwrap();
+    assert!(owner.writes.clone().try_read_owned().is_err());
+    let other = SoftSigner::generate().public_key().device_id();
+    let req = send_request("missing", "hello", "op-2");
+    assert!(!owner.wait_for_desktop_turn(&daemon, other, &req));
+    drop(head);
     owner
         .cancel(
             peer,
@@ -2320,7 +2340,8 @@ async fn manual_cover_returns_each_receipt_without_relocking_and_drains_io_on_ca
 #[tokio::test]
 async fn locked_creation_is_one_shot_and_drains_before_releasing_cover() {
     for cancel in [false, true] {
-        let (_dir, daemon, owner, os, old, key, peer, old_job) = start_fixture(false, true).await;
+        let (_dir, daemon, owner, os, old, key, peer, old_job) =
+            start_fixture(false, true, false).await;
         owner.cancel(peer, old.nonce(), None).await.unwrap();
         old_job.await.unwrap();
         os.released.store(false, Ordering::SeqCst);

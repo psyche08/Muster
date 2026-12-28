@@ -792,7 +792,6 @@ impl Owner {
         let challenge = c.clone();
         let turn = crate::desktop_tasks::current();
         tokio::task::spawn_blocking(move || {
-            let _turn = turn;
             runtime.block_on(async move {
                 run(
                     owner.clone(),
@@ -805,6 +804,7 @@ impl Owner {
                     request,
                     digest,
                     rx,
+                    turn,
                     write,
                     muster_agent::control_guard::WorkQueue::default(),
                     provider,
