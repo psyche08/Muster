@@ -14,7 +14,11 @@ use windows::{
 };
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
-    WindowsAndMessaging::{SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, ShowWindowAsync},
+    WindowsAndMessaging::{
+        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId,
+        SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+        SWP_NOSIZE, SetWindowLongW, SetWindowPos, ShowWindowAsync, WS_EX_NOACTIVATE,
+    },
 };
 
 thread_local! { static CLIENT: OnceCell<IUIAutomation> = const { OnceCell::new() }; }
@@ -188,6 +192,71 @@ impl Element {
 pub(crate) struct ChatWindow {
     visit: Visit,
     restore: RestoreMinimized,
+    _activation: ActivationGuard,
+}
+
+/// SW_SHOWNOACTIVATE alone cannot prevent Chromium activating itself
+/// during a UIA write. Own just the bit added on the verified window.
+struct ActivationGuard {
+    pid: u32,
+    start: u64,
+    hwnd: isize,
+    added: bool,
+}
+
+impl ActivationGuard {
+    fn acquire(root: &Element, start: u64) -> Result<Self, Error> {
+        let mut guard = Self {
+            pid: root.pid,
+            start,
+            hwnd: root.hwnd,
+            added: false,
+        };
+        let h = root.hwnd as _;
+        // SAFETY: the caller verified this provider and its unique HWND.
+        unsafe {
+            if GetForegroundWindow() != h {
+                let style = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+                if style & WS_EX_NOACTIVATE == 0 {
+                    if style == 0
+                        || SetWindowLongW(h, GWL_EXSTYLE, (style | WS_EX_NOACTIVATE) as i32) == 0
+                    {
+                        return Err(Error::Unavailable(
+                            "Cannot guard background Claude activation".into(),
+                        ));
+                    }
+                    guard.added = true;
+                }
+            }
+        }
+        Ok(guard)
+    }
+
+    fn same_window(&self) -> bool {
+        let mut owner = 0;
+        // A popup may make the primary window ambiguous. Only remove
+        // our bit from the exact HWND still owned by the original launch.
+        unsafe { GetWindowThreadProcessId(self.hwnd as _, &mut owner) };
+        owner == self.pid && process_start(self.pid) == Some(self.start)
+    }
+}
+
+impl Drop for ActivationGuard {
+    fn drop(&mut self) {
+        if self.added && self.same_window() {
+            // SAFETY: preserve unrelated changes, including the restored Z order.
+            unsafe {
+                let style = GetWindowLongW(self.hwnd as _, GWL_EXSTYLE) as u32;
+                if style & WS_EX_NOACTIVATE != 0 {
+                    SetWindowLongW(
+                        self.hwnd as _,
+                        GWL_EXSTYLE,
+                        (style & !WS_EX_NOACTIVATE) as i32,
+                    );
+                }
+            }
+        }
+    }
 }
 
 struct RestoreMinimized {
@@ -231,8 +300,10 @@ impl ChatWindow {
         if process_start(root.pid) != Some(start) || provider::hung(root.hwnd) {
             return Err(Error::Unavailable("Claude window unavailable".into()));
         }
+        finish_paint();
         let guard = Self {
-            visit: Visit::new(root.hwnd),
+            _activation: ActivationGuard::acquire(root, start)?,
+            visit: Visit::background(root.hwnd),
             restore: RestoreMinimized {
                 pid: root.pid,
                 start,
@@ -261,6 +332,25 @@ impl ChatWindow {
                 }
             }
         }
+        // A restore can place a maximized window over the user's app
+        // despite not activating it. Put it behind that app before drawing.
+        if guard.restore.minimized {
+            guard.check()?;
+            unsafe {
+                let front = GetForegroundWindow();
+                if !front.is_null() && front as isize != root.hwnd {
+                    SetWindowPos(
+                        root.hwnd as _,
+                        front,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER,
+                    );
+                }
+            }
+        }
         guard.draw()?;
         Ok(Some(guard))
     }
@@ -275,6 +365,10 @@ impl ChatWindow {
         Ok(())
     }
 
+    pub(crate) fn needs_paint(&self) -> bool {
+        self.restore.minimized || self.visit.raised()
+    }
+
     pub(crate) fn draw(&self) -> Result<(), Error> {
         self.check()?;
         self.visit.give_back();
@@ -284,6 +378,68 @@ impl ChatWindow {
             ));
         }
         self.check()
+    }
+}
+
+/// Retain only an already prepared visit. Neither status queries nor
+/// passive transcript polling may initiate a restore or a new visit.
+struct Paint {
+    operation: String,
+    session: Option<String>,
+    window: ChatWindow,
+}
+
+static PAINT: std::sync::Mutex<Option<Paint>> = std::sync::Mutex::new(None);
+
+fn finish_paint() {
+    PAINT.lock().unwrap().take();
+}
+
+pub(crate) fn hold_paint(window: ChatWindow, operation: String) {
+    let allowed = muster_agent::control_guard::current_check();
+    let budget = if window.visit.raised() { 15 } else { 60 };
+    let until = Instant::now() + Duration::from_secs(budget);
+    *PAINT.lock().unwrap() = Some(Paint {
+        operation: operation.clone(),
+        session: None,
+        window,
+    });
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let revoked = allowed.as_ref().is_some_and(|check| !check());
+            let mut paint = PAINT.lock().unwrap();
+            let Some(p) = paint.as_ref().filter(|p| p.operation == operation) else {
+                return;
+            };
+            if revoked
+                || Instant::now() >= until
+                || !p.window.restore.unchanged()
+                || provider::minimized(p.window.restore.hwnd)
+            {
+                paint.take();
+                return;
+            }
+        }
+    });
+}
+
+pub(crate) fn bind_paint(operation: &str, session: &str) {
+    let mut paint = PAINT.lock().unwrap();
+    if let Some(p) = paint.as_mut().filter(|p| p.operation == operation) {
+        p.session = Some(session.to_owned());
+    }
+}
+
+pub(crate) fn observed_reply(pid: u32, start: u64, shown: &str, complete: bool) {
+    let mut paint = PAINT.lock().unwrap();
+    if let Some(p) = paint.as_ref()
+        && p.window.restore.pid == pid
+        && p.window.restore.start == start
+        && let Some(session) = &p.session
+        && (session != shown || complete)
+    {
+        paint.take();
     }
 }
 

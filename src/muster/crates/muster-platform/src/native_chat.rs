@@ -1374,6 +1374,11 @@ impl ChatDriver {
             }
             Some(c) => {
                 let running = c.stop.is_some();
+                #[cfg(windows)]
+                if self.app == ChatApp::Claude {
+                    let id = agent.chat_session_for(self.app, &c.key);
+                    os::observed_reply(self.pid, self.start, &id, c.reply_complete());
+                }
                 (
                     agent.chat_observed(self.app, previous.as_deref(), c.key, &c.title, c.lines),
                     running,
@@ -1550,7 +1555,7 @@ impl ChatDriver {
                 if muster_agent::native_send::may_focus(
                     os::FOCUS_TAKES_FOREGROUND,
                     os::in_front(self.pid),
-                    muster_agent::control_guard::current_check().is_some(),
+                    !windows_claude && muster_agent::control_guard::current_check().is_some(),
                 ) {
                     muster_agent::control_guard::check()?;
                     self.check_identity()?;
@@ -1589,7 +1594,8 @@ impl ChatDriver {
                         ));
                     }
                     let in_front = os::in_front(self.pid);
-                    let leased = muster_agent::control_guard::current_check().is_some();
+                    let leased =
+                        !windows_claude && muster_agent::control_guard::current_check().is_some();
                     if muster_agent::native_send::may_focus(
                         os::FOCUS_TAKES_FOREGROUND,
                         in_front,
@@ -1647,6 +1653,16 @@ impl ChatDriver {
             .unknown
             .insert(session.to_string());
         let _press = elements[send].press();
+        #[cfg(windows)]
+        if persist.is_some()
+            && muster_agent::control_guard::console_remaining().is_none()
+            && let Some(operation) = muster_agent::control_guard::current_operation()
+            && !operation.is_empty()
+            && window.as_ref().is_some_and(os::ChatWindow::needs_paint)
+            && let Some(window) = window
+        {
+            os::hold_paint(window, operation);
+        }
         let landed = if let Some(persist) = persist {
             // Start before the first await after submission. Dropping the RPC
             // or timing out detaches only this read-only task. It has neither a
@@ -1767,6 +1783,10 @@ impl ChatDriver {
                 if new {
                     state.shown = Some(id.clone());
                 }
+            }
+            #[cfg(windows)]
+            if let Some((operation, _)) = &persist {
+                os::bind_paint(operation, id);
             }
             if new {
                 self.attach(id);

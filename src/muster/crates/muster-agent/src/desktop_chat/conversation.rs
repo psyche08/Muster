@@ -21,6 +21,23 @@ pub struct Conversation {
     pub stop: Option<usize>,
 }
 
+impl Conversation {
+    /// Only a completed reply after the most recent prompt ends the
+    /// Windows paint hold. A receipt, old reply or streaming fragment cannot.
+    pub fn reply_complete(&self) -> bool {
+        self.stop.is_none()
+            && self
+                .lines
+                .iter()
+                .rposition(|l| l.role == Role::User)
+                .is_some_and(|i| {
+                    self.lines[i + 1..]
+                        .iter()
+                        .any(|l| l.role == Role::Assistant && !l.text.trim().is_empty())
+                })
+    }
+}
+
 /// A successful press alone is not delivery: the same conversation must append
 /// the requested user message after its previously observed history.
 pub fn confirms_send(before: &Conversation, after: &Conversation, text: &str) -> bool {
