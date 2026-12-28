@@ -5,7 +5,7 @@
 
 use std::any::{Any, TypeId};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -125,7 +125,7 @@ pub(crate) trait AppDriver: Send + Sync {
     }
 
     /// Forget what was kept about files that are no row's any more.
-    fn retain(&self, _state: &mut ScanState, _paths: &HashSet<PathBuf>) {}
+    fn retain(&self, _state: &mut ScanState, _paths: &crate::discovery::LivePaths<'_>) {}
 
     /// Leave among `rows` the ones to list: a scan may keep several
     /// candidates for one session.
@@ -190,6 +190,7 @@ pub(crate) trait AppDriver: Send + Sync {
         _config: &AgentConfig,
         _reader: &mut queue::Reader,
         _session: &Discovered,
+        _pass: &mut crate::queue::Poll,
     ) -> Result<Vec<queue::QueuedMessage>, Error> {
         Ok(Vec::new())
     }

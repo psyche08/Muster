@@ -84,19 +84,13 @@ impl crate::provider::AppDriver for Driver {
         }
     }
 
-    fn retain(&self, state: &mut ScanState, paths: &HashSet<PathBuf>) {
+    fn retain(&self, state: &mut ScanState, paths: &crate::discovery::LivePaths<'_>) {
         retain_heads(state.of::<Heads>(), paths);
     }
 
     /// One row per session: the newest of its transcript files.
     fn listed(&self, _config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
-        let own = newest(
-            rows.iter()
-                .filter(|r| r.provider == PROVIDER)
-                .cloned()
-                .collect(),
-        );
-        rows.retain(|r| r.provider != PROVIDER);
+        let own = newest(rows.extract_if(.., |r| r.provider == PROVIDER));
         rows.extend(own);
     }
 
@@ -174,6 +168,7 @@ impl crate::provider::AppDriver for Driver {
         _config: &crate::AgentConfig,
         reader: &mut crate::queue::Reader,
         session: &Discovered,
+        _pass: &mut crate::queue::Poll,
     ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
         crate::queue::read_claude(reader, &session.path, &session.id)
     }
@@ -589,7 +584,7 @@ pub fn scan(home: &Path, heads: &mut Heads) -> Vec<Discovered> {
     newest(found)
 }
 
-pub(crate) fn newest(found: Vec<Discovered>) -> Vec<Discovered> {
+pub(crate) fn newest(found: impl IntoIterator<Item = Discovered>) -> Vec<Discovered> {
     let mut by_id: HashMap<String, Discovered> = HashMap::new();
     for row in found {
         if by_id
@@ -602,7 +597,7 @@ pub(crate) fn newest(found: Vec<Discovered>) -> Vec<Discovered> {
     by_id.into_values().collect()
 }
 
-pub(crate) fn retain_heads(heads: &mut Heads, paths: &std::collections::HashSet<PathBuf>) {
+pub(crate) fn retain_heads(heads: &mut Heads, paths: &crate::discovery::LivePaths<'_>) {
     heads.0.retain(paths);
 }
 

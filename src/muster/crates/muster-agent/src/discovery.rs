@@ -101,6 +101,10 @@ pub(crate) struct Sources {
     state: ScanState,
     pub(crate) tails: crate::recency::TailCache,
 }
+/// Only for evicting head and tail cache entries. Borrow the exact OS
+/// strings for this pass. A different spelling can only force a reread.
+pub(crate) type LivePaths<'a> = HashSet<&'a std::ffi::OsStr>;
+
 impl Sources {
     pub fn update(&mut self, config: &AgentConfig, changes: &Changes) -> Vec<Discovered> {
         for provider in Provider::all() {
@@ -108,7 +112,7 @@ impl Sources {
                 .driver()
                 .scan(config, changes, &mut self.rows, &mut self.state);
         }
-        let paths: HashSet<PathBuf> = self.rows.iter().map(|r| r.path.clone()).collect();
+        let paths: LivePaths = self.rows.iter().map(|r| r.path.as_os_str()).collect();
         for provider in Provider::all() {
             provider.driver().retain(&mut self.state, &paths);
         }

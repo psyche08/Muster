@@ -395,7 +395,12 @@ mod tests {
                 ..Default::default()
             };
             let mut reader = crate::queue::Reader::default();
-            let rows = crate::orca_ide::DRIVER.queued(&config, &mut reader, discovered);
+            let rows = crate::orca_ide::DRIVER.queued(
+                &config,
+                &mut reader,
+                discovered,
+                &mut crate::queue::Poll::default(),
+            );
             rows.unwrap()
         };
 

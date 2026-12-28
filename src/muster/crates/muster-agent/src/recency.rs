@@ -87,8 +87,8 @@ struct Tail {
 }
 
 impl TailCache {
-    pub(crate) fn retain(&mut self, paths: &std::collections::HashSet<std::path::PathBuf>) {
-        self.0.retain(|p, _| paths.contains(p));
+    pub(crate) fn retain(&mut self, paths: &crate::discovery::LivePaths<'_>) {
+        self.0.retain(|p, _| paths.contains(p.as_os_str()));
     }
 
     pub(crate) fn refresh(&mut self, d: &mut crate::viewer::Discovered) {

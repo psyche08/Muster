@@ -338,6 +338,57 @@ pub fn read_session(
     home: &Path,
     session: &str,
 ) -> Result<Vec<QueuedMessage>, Error> {
+    read_in_pass(reader, home, session, &mut Poll::default())
+}
+
+/// One synchronous poll of the open sessions. Only the read-only handle
+/// and compiled SQL are reused, never a transaction or any result rows.
+/// Explicit reads and delivery checks always start a new pass.
+#[derive(Default)]
+pub(crate) struct Poll {
+    server: Option<(
+        PathBuf,
+        Option<crate::recency::FileStamp>,
+        rusqlite::Connection,
+    )>,
+}
+
+impl Poll {
+    fn open(&mut self, path: &Path) -> Result<&rusqlite::Connection, Error> {
+        // Unix stamps include the device and inode. Without that evidence
+        // reopen as before, even for an identical length and timestamp.
+        let stamp = crate::recency::FileStamp::read(path);
+        let same = cfg!(unix)
+            && stamp.is_some()
+            && self
+                .server
+                .as_ref()
+                .is_some_and(|(p, old, _)| p == path && *old == stamp);
+        if !same {
+            self.server = None;
+            let db = rusqlite::Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .map_err(|_| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::CANNOT_READ_NATIVE_SERVER_QUEUE
+                ))
+            })?;
+            db.busy_timeout(std::time::Duration::from_millis(100))
+                .map_err(|e| Error::Unavailable(e.to_string().into()))?;
+            self.server = Some((path.to_owned(), stamp, db));
+        }
+        Ok(&self.server.as_ref().unwrap().2)
+    }
+}
+
+pub(crate) fn read_in_pass(
+    reader: &mut Reader,
+    home: &Path,
+    session: &str,
+    pass: &mut Poll,
+) -> Result<Vec<QueuedMessage>, Error> {
     let mut result = if crate::codex_global_state::exists(home) {
         reader.read(home)?.get(session).cloned().unwrap_or_default()
     } else {
@@ -345,16 +396,8 @@ pub fn read_session(
     };
     let path = home.join("queue_1.sqlite");
     if path.exists() {
-        let db =
-            rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .map_err(|_| {
-                    Error::Unavailable(crate::display!(
-                        agent_errors::CANNOT_READ_NATIVE_SERVER_QUEUE
-                    ))
-                })?;
-        db.busy_timeout(std::time::Duration::from_millis(100))
-            .map_err(|e| Error::Unavailable(e.to_string().into()))?;
-        let mut query = db.prepare("SELECT id, payload_json FROM queued_items WHERE thread_id=?1 ORDER BY queue_order, created_at_ms, id LIMIT 257")
+        let db = pass.open(&path)?;
+        let mut query = db.prepare_cached("SELECT id, payload_json FROM queued_items WHERE thread_id=?1 ORDER BY queue_order, created_at_ms, id LIMIT 257")
             .map_err(|_| Error::Unavailable(crate::display!(agent_errors::NATIVE_SERVER_QUEUE_FORMAT_UNAVAILABLE)))?;
         let rows = query
             .query_map([session], |r| {
@@ -1055,6 +1098,87 @@ mod tests {
             writeln!(f, "{value}").unwrap();
         }
         assert_eq!(texts(&mut reader), ["Second"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn one_poll_sees_new_wal_commits_and_replaced_databases() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("queue_1.sqlite");
+        let schema = "CREATE TABLE queued_items (id TEXT, thread_id TEXT, payload_json TEXT, queue_order INTEGER, created_at_ms INTEGER);";
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL").unwrap();
+        db.execute_batch(schema).unwrap();
+        let mut reader = Reader::default();
+        let mut poll = Poll::default();
+        let read = |reader: &mut Reader, pass: &mut Poll, id| {
+            read_in_pass(reader, dir.path(), id, pass).unwrap()
+        };
+        assert!(read(&mut reader, &mut poll, "s").is_empty());
+        let before = poll.open(&path).unwrap();
+        before.execute_batch("PRAGMA cache_size=37").unwrap();
+        assert!(before.is_autocommit());
+        assert!(before.execute("DELETE FROM queued_items", []).is_err());
+        let payload = serde_json::json!({"input":[{"type":"text","text":"example"}]});
+        db.execute(
+            "INSERT INTO queued_items VALUES ('a','s',?1,0,0)",
+            [payload.to_string()],
+        )
+        .unwrap();
+        assert!(read(&mut reader, &mut poll, "other").is_empty());
+        assert_eq!(read(&mut reader, &mut poll, "s")[0].text, "example");
+        let after = poll.open(&path).unwrap();
+        assert_eq!(
+            after
+                .query_row("PRAGMA cache_size", [], |row| row.get::<_, i32>(0))
+                .unwrap(),
+            37
+        );
+        assert!(after.is_autocommit());
+        // Replace a closed rollback-mode file independently of the WAL pair.
+        drop(poll);
+        drop(db);
+        let mut poll = Poll::default();
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA journal_mode=DELETE").unwrap();
+        drop(db);
+        assert_eq!(read(&mut reader, &mut poll, "s").len(), 1);
+        let replacement = dir.path().join("replacement");
+        rusqlite::Connection::open(&replacement)
+            .unwrap()
+            .execute_batch(schema)
+            .unwrap();
+        std::fs::rename(replacement, path).unwrap();
+        assert!(read(&mut reader, &mut poll, "s").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "manual timing of an idle multi-session poll"]
+    fn measure_queue_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = rusqlite::Connection::open(dir.path().join("queue_1.sqlite")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE queued_items (id TEXT, thread_id TEXT, payload_json TEXT, queue_order INTEGER, created_at_ms INTEGER);").unwrap();
+        let sessions: Vec<_> = (0..32).map(|n| format!("example-{n}")).collect();
+        let mut reader = Reader::default();
+        for reuse in [false, true] {
+            let start = std::time::Instant::now();
+            for _ in 0..40 {
+                let mut pass = Poll::default();
+                for id in &sessions {
+                    let result = if reuse {
+                        read_in_pass(&mut reader, dir.path(), id, &mut pass)
+                    } else {
+                        read_session(&mut reader, dir.path(), id)
+                    };
+                    assert!(result.unwrap().is_empty());
+                }
+            }
+            eprintln!(
+                "32 sessions, 40 polls, reuse={reuse} elapsed_ms={}",
+                start.elapsed().as_millis()
+            );
+        }
     }
 
     #[test]
