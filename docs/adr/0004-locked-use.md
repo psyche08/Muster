@@ -198,7 +198,11 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
   delay_secs }`). It starts on, and a stored policy without it reads as on.
   It also needs `allow_locked_control` (was 0524).
 - While it holds, any member queues on its own grants. A kept member lease
-  outlives that member's withdrawal (was 0511, 0524).
+  outlives that member's withdrawal (was 0511, 0524). After the original
+  operation, provider queue and OS work drain, publish standing admission
+  and release the original desktop turn together. Keep exclusive console
+  ownership and the cover. Reauthorize requests already waiting for the
+  turn and route eligible remote writes through the standing owner.
 - Local input, either switch turning off, or any failed check ends it:
   relock, then the cover comes off once the lock screen shows. A Remote
   viewer being admitted also ends it once nothing runs under it, and no
@@ -311,6 +315,12 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
 | [0544](archive/0544-keep-the-cover-until-the-lock-screen-shows.md) | Keep the Locked Use cover until the lock screen shows | In force: §6, §7 |
 
 ## Amendments
+
+- 2026-12-28 — A signed desktop turn retained by an indefinite standing
+  unlock stranded other members and providers before admission. Hand the
+  turn back at promotion. Verify an existing waiter wakes, subsequent
+  arrivals use standing admission, and the exclusive console guard
+  remains held until relock.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.
