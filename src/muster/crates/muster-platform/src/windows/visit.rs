@@ -18,7 +18,7 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::*,
-        Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+        Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
         System::Power::{ES_DISPLAY_REQUIRED, SetThreadExecutionState},
         UI::{Accessibility::NotifyWinEvent, WindowsAndMessaging::*},
     },
@@ -61,6 +61,66 @@ pub(super) fn drawn(window: isize) -> bool {
         EnumChildWindows(window as HWND, Some(page), &mut found as *mut _ as LPARAM);
     }
     found
+}
+
+/// Whether some part of the window can be seen.
+fn in_view(window: isize) -> bool {
+    let over = |own: RECT| {
+        walk(window, GW_HWNDPREV)
+            .filter(|above| hides(*above as HWND))
+            .filter_map(bounds)
+            .filter(|r| {
+                r.left < own.right && r.right > own.left && r.top < own.bottom && r.bottom > own.top
+            })
+            .collect::<Vec<_>>()
+    };
+    seen(window as HWND)
+        && !cloaked(window as HWND)
+        && bounds(window).is_none_or(|own| shows_beside(own, &over(own)))
+}
+/// Whether `others` leave a part of `own` free. The top left corner of such
+/// a part is on an edge of each direction.
+fn shows_beside(own: RECT, others: &[RECT]) -> bool {
+    let right = others.iter().map(|o| o.right);
+    let below = others.iter().map(|o| o.bottom);
+    let xs: Vec<i32> = right.chain([own.left]).collect();
+    let ys: Vec<i32> = below.chain([own.top]).collect();
+    let inside = |x, y, r: &RECT| (r.left..r.right).contains(&x) && (r.top..r.bottom).contains(&y);
+    xs.iter().any(|x| {
+        ys.iter()
+            .any(|y| inside(*x, *y, &own) && !others.iter().any(|other| inside(*x, *y, other)))
+    })
+}
+/// Whether nothing below the window shows through it.
+fn hides(window: HWND) -> bool {
+    // SAFETY: plain calls on a window handle, with out-pointers.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+        let (mut alpha, mut flags) = (u8::MAX, 0);
+        let solid = style & WS_EX_LAYERED == 0
+            || GetLayeredWindowAttributes(window, std::ptr::null_mut(), &mut alpha, &mut flags)
+                != 0
+                && flags & LWA_COLORKEY == 0
+                && (flags & LWA_ALPHA == 0 || alpha == u8::MAX);
+        seen(window) && !cloaked(window) && style & WS_EX_TRANSPARENT == 0 && solid
+    }
+}
+/// Where the window is on the desktop, without the borders that nobody sees:
+/// those of a maximized window reach beyond the screen.
+fn bounds(window: isize) -> Option<RECT> {
+    let mut bounds = RECT::default();
+    // SAFETY: an out-pointer whose size is stated.
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            window as HWND,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            &mut bounds as *mut _ as *mut _,
+            size_of::<RECT>() as u32,
+        )
+    };
+    // DWM may not supply a frame for a non-composited desktop.
+    // SAFETY: a window handle and a writable RECT.
+    (read == 0 || unsafe { GetWindowRect(window as HWND, &mut bounds) } != 0).then_some(bounds)
 }
 
 /// Which window has the keyboard, and the last input on this PC.
@@ -148,7 +208,11 @@ impl Visit {
     }
     /// Whether the app draws a page in the window now.
     pub(super) fn drawn(&self) -> bool {
-        drawn(self.window)
+        // Navigation just put Chat back under its original covers. Chromium
+        // can still report a visible renderer until it processes that change.
+        // Writing to that renderer can activate it despite WS_EX_NOACTIVATE
+        // on its parent. Require a visible part of the frame before UIA.
+        drawn(self.window) && (!self.passive || in_view(self.window))
     }
     /// Whether Muster keeps the window on top of the others now.
     pub(super) fn raised(&self) -> bool {
@@ -176,8 +240,13 @@ impl Visit {
             announce(self.window);
             thread::sleep(POLL);
         }
+        // The old renderer can still be present when the raise completes.
+        // Ask Chromium to recompute occlusion even if we never had to poll.
+        if self.passive {
+            announce(self.window);
+        }
         thread::sleep(SETTLED);
-        Ok(true)
+        Ok(!self.passive || self.drawn())
     }
     fn raise(&self) {
         if !self.raised.get() {
@@ -493,6 +562,60 @@ mod tests {
         drop(visit);
         assert!(above(cover, window));
         assert!(!on_top(under.0));
+    }
+
+    #[test]
+    fn background_chat_rechecks_cover_between_navigation_and_drafting() {
+        let _alone = alone();
+        let under = Own::new(Some(PAGE), true);
+        let over = Own::new(None, false);
+        let (window, cover) = (under.0 as isize, over.0 as isize);
+        place(window, over.0);
+        for _ in 0..2 {
+            let visit = Visit::background(window);
+            assert!(drawn(window) && !visit.drawn());
+            assert_eq!(visit.draw(|| Ok::<_, ()>(())), Ok(true));
+            assert!(visit.raised() && !above(cover, window));
+            drop(visit);
+            assert!(above(cover, window) && !on_top(under.0));
+            assert_ne!(front(), window);
+        }
+    }
+
+    #[test]
+    fn a_part_that_no_window_covers_is_in_view() {
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let own = rect(0, 0, 100, 100);
+        let (left, right) = (rect(-9, 0, 50, 100), rect(50, 0, 100, 100));
+        for (others, expected) in [
+            (vec![], true),
+            (vec![own], false),
+            (vec![rect(-7, -7, 107, 107)], false),
+            (vec![left], true),
+            (vec![left, right], false),
+            // A gap of one pixel, between the two and at the bottom.
+            (vec![left, rect(51, 0, 100, 100)], true),
+            (vec![left, rect(50, 0, 100, 99)], true),
+            // A hole in the middle, and windows elsewhere.
+            (
+                vec![
+                    rect(0, 0, 100, 40),
+                    rect(0, 60, 100, 100),
+                    rect(0, 0, 40, 100),
+                    rect(60, 0, 100, 100),
+                ],
+                true,
+            ),
+            (vec![rect(200, 0, 300, 100)], true),
+        ] {
+            assert_eq!(shows_beside(own, &others), expected);
+        }
+        assert!(!shows_beside(rect(0, 0, 0, 0), &[]));
     }
 
     #[test]
