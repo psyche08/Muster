@@ -187,12 +187,14 @@ impl Element {
         }
     }
 }
-/// Keep the verified page drawn through the receipt wait. Drop the visit
-/// first to restore the keyboard and window order before minimizing again.
+/// Rust drops fields in declaration order. Remove the activation bit
+/// *before* Visit posts asynchronous Z-order restoration. Otherwise a
+/// concurrent style write can put WS_EX_TOPMOST back after the demotion
+/// and prevent the next covered visit from raising the window.
 pub(crate) struct ChatWindow {
+    _activation: ActivationGuard,
     visit: Visit,
     restore: RestoreMinimized,
-    _activation: ActivationGuard,
 }
 
 /// SW_SHOWNOACTIVATE alone cannot prevent Chromium activating itself
@@ -244,7 +246,7 @@ impl ActivationGuard {
 impl Drop for ActivationGuard {
     fn drop(&mut self) {
         if self.added && self.same_window() {
-            // SAFETY: preserve unrelated changes, including the restored Z order.
+            // SAFETY: preserve unrelated changes before restoring Z order.
             unsafe {
                 let style = GetWindowLongW(self.hwnd as _, GWL_EXSTYLE) as u32;
                 if style & WS_EX_NOACTIVATE != 0 {
