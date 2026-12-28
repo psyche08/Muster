@@ -75,7 +75,8 @@ impl AgentService {
         sources: &Mutex<discovery::Sources>,
         changes: &discovery::Changes,
     ) -> Vec<Discovered> {
-        let mut out = sources.lock().unwrap().update(config, changes);
+        let mut sources = sources.lock().unwrap();
+        let mut out = sources.update(config, changes);
         for provider in Provider::all() {
             provider.driver().after_scan(config, &mut out);
         }
@@ -106,22 +107,22 @@ impl AgentService {
                 }
                 continue;
             }
-            let known = cache.get(&d.id).filter(|known| known.path == d.path);
-            let unchanged = known.filter(|k| k.modified == d.modified && k.size == d.size);
-            d.meta.updated_unix = match unchanged {
-                Some(known) => known.meta.updated_unix,
-                None => {
-                    recency::last_message_time_scoped(&d.path, d.provider, d.parent_id.is_some())
-                        .unwrap_or(0)
+            let known = cache
+                .get(&d.id)
+                .filter(|k| k.path == d.path && k.provider == d.provider);
+            let unchanged = known.filter(|k| {
+                k.modified == d.modified
+                    && k.size == d.size
+                    && k.parent_id.is_some() == d.parent_id.is_some()
+                    && recency::child_transcript(k) == recency::child_transcript(d)
+            });
+            if let Some(known) = unchanged {
+                d.meta.updated_unix = known.meta.updated_unix;
+                if recency::child_transcript(d) {
+                    d.meta.state = known.meta.state;
                 }
-            };
-            if recency::child_transcript(d) {
-                // A subagent has no worker of its own: its turn is what its
-                // transcript recorded, read again only when the file changed.
-                d.meta.state = match unchanged.filter(|known| recency::child_transcript(known)) {
-                    Some(known) => known.meta.state,
-                    None => recency::child_turn(&d.path, d.provider),
-                };
+            } else {
+                sources.tails.refresh(d);
             }
             let cached = cache.get(&d.id);
             d.provider
@@ -195,10 +196,10 @@ impl AgentService {
                 {
                     continue;
                 }
-                let rank = |d: &Discovered| (d.meta.updated_unix, d.modified, d.path.clone());
+                let rank = |d: &Discovered| (d.meta.updated_unix, d.modified);
                 if new_catalog
                     .get(&d.id)
-                    .is_none_or(|old| rank(&d) > rank(old))
+                    .is_none_or(|old| (rank(&d), &d.path) > (rank(old), &old.path))
                 {
                     new_catalog.insert(d.id.clone(), d);
                 }

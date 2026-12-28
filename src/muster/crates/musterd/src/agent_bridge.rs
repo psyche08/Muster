@@ -65,6 +65,10 @@ pub(crate) async fn native_apps(
             // list it); the controller verifies its signature.
             let pids = app_pids(profile);
             for pid in pids {
+                // A single discovery returns one batch of visible sessions.
+                // Missing rows share its inventory refresh, never a negative
+                // cache across observations or an explicit recovery request.
+                let mut rescanned = false;
                 for session in discover(profile, pid, resolver) {
                     // A CLI in an Orca terminal is driven through Orca
                     // (ADR 0011), also while the desktop app shows it.
@@ -74,9 +78,12 @@ pub(crate) async fn native_apps(
                     {
                         continue;
                     }
-                    if agent.session(&session).is_none() {
-                        agent.rescan().await;
-                        if agent.session(&session).is_none() {
+                    if !agent.has_session(&session) {
+                        if !rescanned {
+                            agent.rescan().await;
+                            rescanned = true;
+                        }
+                        if !agent.has_session(&session) {
                             continue;
                         }
                     }

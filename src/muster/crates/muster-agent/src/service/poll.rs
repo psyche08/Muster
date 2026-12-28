@@ -115,18 +115,27 @@ impl AgentService {
                     open,
                     watching,
                     rpc,
+                    catalog,
+                    controllers,
                     ..
                 } = &mut *inner;
                 open.retain(|id, row| {
-                    !rpc.contains_key(id)
+                    row.last_used.elapsed() < service.config.idle_evict
                         || watching.contains_key(id)
-                        || row.last_used.elapsed() < service.config.idle_evict
+                        || (!rpc.contains_key(id) && controllers.contains_key(id))
                 });
+                let subscribed = service.watched();
                 open.iter()
                     .filter(|(id, row)| {
-                        !rpc.contains_key(*id)
-                            || watching.contains_key(*id)
+                        // An unopened client cannot consume shared-WAL changes.
+                        // Keep the prior stamp: ensure_open polls synchronously
+                        // on entry, and an event subscriber resumes on the next tick.
+                        watching.contains_key(*id)
                             || row.last_used.elapsed() <= Duration::from_secs(3)
+                            || (!rpc.contains_key(*id)
+                                && (subscribed
+                                    || controllers.contains_key(*id)
+                                    || !catalog.get(*id).is_some_and(codex_history::is)))
                     })
                     .map(|(id, _)| id.clone())
                     .collect()
