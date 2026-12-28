@@ -8,7 +8,6 @@
 //! `CFPreferences` (cfprefsd, the same store Flowbar's `UserDefaults` uses)
 //! and the running processes through libproc. musterd decides what to do.
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use core_foundation::base::{CFType, TCFType};
@@ -62,11 +61,7 @@ pub fn brightness_sync_on() -> bool {
 /// runs: Flowbar itself or one of its helpers inside it.
 pub fn running() -> bool {
     // Every process inside an app bundle, each bundle once.
-    let bundles: BTreeSet<_> = super::procs::pids_by_executable_suffix("")
-        .into_iter()
-        .filter_map(super::procs::process_bundle)
-        .collect();
-    bundles
+    super::procs::running_bundles()
         .iter()
         .any(|bundle| bundle_identifier(bundle).as_deref() == Some(BUNDLE_ID))
 }

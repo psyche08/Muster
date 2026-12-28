@@ -959,8 +959,8 @@ pub fn refresh(agent: &AgentService, link: &Arc<Link>, host: &dyn Host) {
         let _ = events.try_send((session.to_string(), event));
     };
     if let Status::Live(process, _) = &status {
-        for session in agent.list(Some(crate::deepseek::PROVIDER), 0) {
-            let controller = PluginController::new(session.id, *process, link.clone());
+        for session in agent.app_controller_ids(crate::deepseek::PROVIDER) {
+            let controller = PluginController::new(session, *process, link.clone());
             agent.attach_native(controller as Arc<dyn Controller>);
         }
     }
