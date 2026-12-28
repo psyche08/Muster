@@ -24,6 +24,36 @@ installation is not acceptance. Each entry reports the hosted CI results
 available at publication. Older releases may link to archived records for
 artifact digests and notarization submission IDs.
 
+## 26.12.27 (Apple build 383, 2026-12-28)
+
+- **Changes.** Agent settings now separate languages to leave unchanged,
+  the target for replies and reasoning, and the target for outgoing drafts.
+  Mac voice input, read-aloud and gateway settings ship alongside these
+  preferences ([ADR 0010]). Authorized accessibility recovery continues
+  after direct actions fail. Claude delivery checks reuse the operation ID
+  after a receipt timeout ([ADR 0006] and [ADR 0013]).
+- **Source and tests.** Built from clean merge `365a83ae`. All seven
+  checks passed on [PR #581](https://github.com/psyche08/Muster/pull/581)
+  after a hosted macOS runner retry. Local verification passed 21 Apple
+  settings and voice input tests and ten OTA packaging tests.
+- **Signing and publication.** Apple accepted both Developer ID builds.
+  Both passed stapling and Gatekeeper. Each portable includes the updater
+  and matches all 13 Mach-O files in its own update package.
+  [GitHub v26.12.27](https://github.com/psyche08/Muster/releases/tag/v26.12.27)
+  ships without a preset file protection policy. All three downloaded
+  asset digests matched. The site retains its preset policy and the other
+  platforms' download links. Both channels include matching host sources.
+  The iOS OTA kept the previous entitlements and registered devices.
+  Its IPA SHA-256 is
+  `df72eb57a78e74bd9b7385eed750013aba53427fb611016912d8648d171b6dc5`.
+- **Rollout at publication.** HTTPS readback verified 16 files and seven
+  aliases. The signed Mac feed stayed on 26.12.25 during an active transfer.
+  The 26.12.27 update package and signed metadata were verified separately.
+  The first Mac installation from the site passed signature, updater,
+  GUI, daemon and paired restart checks. Further installations were
+  scheduled around active work. No provider send, physical iOS install
+  or TestFlight submission was part of this publication.
+
 ## 26.12.26 (iOS build 370, 2026-12-25)
 
 - **Changes.** Apple viewers can choose on-device or host translation,
