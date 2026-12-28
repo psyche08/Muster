@@ -90,8 +90,10 @@ impl crate::provider::AppDriver for Driver {
 
     /// One row per session: the newest of its transcript files.
     fn listed(&self, _config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
-        let own = newest(rows.extract_if(.., |r| r.provider == PROVIDER));
-        rows.extend(own);
+        let (own, mut others): (Vec<_>, Vec<_>) =
+            rows.drain(..).partition(|r| r.provider == PROVIDER);
+        others.extend(newest(own));
+        *rows = others;
     }
 
     /// Claude Desktop hands the text to Claude Code, which runs the command.
@@ -584,7 +586,7 @@ pub fn scan(home: &Path, heads: &mut Heads) -> Vec<Discovered> {
     newest(found)
 }
 
-pub(crate) fn newest(found: impl IntoIterator<Item = Discovered>) -> Vec<Discovered> {
+pub(crate) fn newest(found: Vec<Discovered>) -> Vec<Discovered> {
     let mut by_id: HashMap<String, Discovered> = HashMap::new();
     for row in found {
         if by_id
