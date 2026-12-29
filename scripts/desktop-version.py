@@ -40,7 +40,9 @@ PRE_26_12_26 = "c9550d861e89c8be5726a3ed91eaf169b63fffc3"  # First candidate abo
 
 PRE_26_12_27 = "c08b8da7a750011dd69f614a13d2540b0924127e"  # Private Mac validation used build 374.
 
-MILESTONES = ((PRE_26_12_27, "26.12.27"), (PRE_26_12_26, "26.12.26"), (PRE_26_12_25, "26.12.25"), (PRE_26_12_24, "26.12.24"), (PRE_26_12_13, "26.12.13"), (PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
+PRE_26_12_28 = "66e45607fc429a98ebf5e5bf9a9202be5e4989c0"  # Private Mac verification used builds through 397.
+
+MILESTONES = ((PRE_26_12_28, "26.12.28"), (PRE_26_12_27, "26.12.27"), (PRE_26_12_26, "26.12.26"), (PRE_26_12_25, "26.12.25"), (PRE_26_12_24, "26.12.24"), (PRE_26_12_13, "26.12.13"), (PRE_197, 197), (PRE_196, 196), (PRE_195, 195), (PRE_194_RESTAMP, 194))
 HISTORICAL_MILESTONES = ((PRE_194, 194), (PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 # Builds spent on Windows test versions, on whichever branch (ADR 0021).
@@ -79,6 +81,10 @@ PRE_STABLE_26_12_27 = "2fc2981b5e5e309be006000a8db91f38c4cede8c"
 
 
 def build_number(history, distance, step):
+    if PRE_26_12_28 in history:
+        since = history.index(PRE_26_12_28) + step
+        if since > 0:
+            return 397 + since
     if PRE_STABLE_26_12_27 in history:
         since = history.index(PRE_STABLE_26_12_27) + step
         if since > 0:

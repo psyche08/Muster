@@ -451,7 +451,7 @@ takes only a higher one, so `msi-feed.py` refuses a later test version or
 release that is not above it, and `desktop-version.py --stamp-next` asks for
 a new baseline in `build_number`.
 
-The product label uses year.month.day. It stays at 26.12.27 until the
+The product label uses year.month.day. It stays at 26.12.28 until the
 next explicit release milestone
 in `scripts/desktop-version.py`. The shared build number continues to advance
 with first-parent integrations. The release record for build 360 and the
@@ -465,6 +465,8 @@ first-parent integrations advance from there. Private AX and receipt
 verification used builds through 374. The combined 26.12.27 build starts
 at 375. Private delivery and focus verification used builds through
 382. The stable 26.12.27 integration resumes the first-parent count at 383.
+Private Mac verification used builds through 397. The 26.12.28 integration
+starts at 398.
 A prerelease
 on the same numeric version as the stable feed sorts below it, so the
 updater can replace a newer local build with an older stable build. Use
