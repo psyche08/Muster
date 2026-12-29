@@ -24,6 +24,32 @@ installation is not acceptance. Each entry reports the hosted CI results
 available at publication. Older releases may link to archived records for
 artifact digests and notarization submission IDs.
 
+## 26.12.28 (Apple build 398, 2026-12-29)
+
+- **Changes.** Workspace and accessibility events drive Mac discovery.
+  Idle observers reuse history summaries and narrow process scans. Native
+  input checks revalidate empty editors after focus changes. Agent handoff
+  and late receipt checks preserve the original delivery operation
+  ([ADR 0006] and [ADR 0013]). Builds read service hosts from private
+  settings ([ADR 0021]).
+- **Source and tests.** Both Apple platforms came from clean merge
+  `fe77c1ea`. All seven checks passed on
+  [PR #595](https://github.com/psyche08/Muster/pull/595). Local checks
+  passed 24 version and MSI tests and ten iOS packaging tests.
+- **Signing and publication.** Both Developer ID packages passed Apple
+  notarization, stapling and Gatekeeper. Each portable includes the updater
+  and matches the 13 Mach-O files in its own update package.
+  [GitHub v26.12.28](https://github.com/psyche08/Muster/releases/tag/v26.12.28)
+  carries no default file protection policy. The site keeps its preset.
+  Both include matching host source downloads. The iOS OTA retained the
+  previous profile, entitlements and five registered devices. IPA SHA-256
+  is `0e162b1cfedda99f8c6169ba9b86407b0f1f6cc0606749dcaaa44c76c611b36d`.
+- **Verification.** All three GitHub attachments, 16 site files and seven
+  aliases matched on download. Three Macs running the higher private
+  package version verified the published feed and downloaded and verified
+  the full update. They kept their private builds. No physical installation
+  of build 398, provider send or TestFlight submission was performed.
+
 ## 26.12.27 (Apple build 383, 2026-12-28)
 
 - **Changes.** Agent settings now separate languages to leave unchanged,
