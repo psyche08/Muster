@@ -80,6 +80,13 @@ Running sessions with demand, pending approvals and receipt checks stay
 on the fast path. A provider already cooling down skips background input
 sampling for model recovery. Explicit actions bypass these timers.
 
+**Mac process discovery.** The first pass runs immediately. Later
+three-second ticks may skip one pass when no session or unfiltered
+transcript watch, recent read, running worker or pending worker approval
+needs discovery. Refresh before the next tick would expire ten-second
+runtime evidence. A skipped tick does not delay an explicit action or
+change the observation schedule of an attached controller.
+
 **Captures.** A walk produces a capture under a plan built from the profile
 (`ax_engine::plan`). Decisions are made only on a complete capture of at
 most 4,096 nodes (`NODE_LIMIT`). No OS element outlives its capture; an
