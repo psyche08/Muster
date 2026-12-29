@@ -71,14 +71,16 @@ pub(crate) fn awaits_person(transcript: &std::path::Path) -> bool {
     if file.seek(SeekFrom::Start(start)).is_err() || file.read_to_end(&mut bytes).is_err() {
         return false;
     }
-    let text = String::from_utf8_lossy(&bytes);
-    let mut lines = text.lines();
+    // Decode only records reached by the backwards search. A newline
+    // cannot occur inside a UTF-8 sequence.
+    let mut lines = bytes.split(|b| *b == b'\n');
     if start > 0 {
         // The first line read is the end of a record.
         lines.next();
     }
-    for line in lines.rev() {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
+    for bytes in lines.rev().filter(|line| !line.is_empty()) {
+        let line = String::from_utf8_lossy(bytes);
+        let Ok(record) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
         if record["isSidechain"] == true {

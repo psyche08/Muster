@@ -134,8 +134,48 @@ impl Session {
 }
 struct Store {
     db: Connection,
+    // Owned, exclusive journal. This cache lives only as long as this
+    // connection. Process and title projections are always rebuilt.
+    evidence: Option<(u64, HashMap<String, CatalogEvidence>)>,
     sessions: HashMap<String, Session>,
 }
+impl Store {
+    fn catalog_evidence(&self) -> Result<HashMap<String, CatalogEvidence>, Error> {
+        let mut query = self
+            .db
+            .prepare(
+                "WITH summary AS (
+                SELECT session, MAX(observed) AS updated,
+                       MAX(CASE WHEN id GLOB 'user:*' OR id GLOB 'turn:*' THEN seq END) AS boundary,
+                       MAX(CASE WHEN id GLOB 'prompt:*' THEN
+                           CASE WHEN json_extract(body,'$.resolution.state') = 'pending'
+                                THEN json_extract(body,'$.generation') END END) AS pending
+                FROM items GROUP BY session
+            )
+            SELECT summary.session, updated, pending,
+                   CASE WHEN item.id GLOB 'turn:*' THEN json_extract(item.body,'$.state') END,
+                   item.observed
+            FROM summary LEFT JOIN items AS item ON item.seq = boundary",
+            )
+            .map_err(db_error)?;
+        query
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    CatalogEvidence {
+                        updated: row.get::<_, i64>(1)?.max(0) as u64,
+                        pending_generation: row.get(2)?,
+                        outcome: row.get(3)?,
+                        observed: row.get::<_, Option<i64>>(4)?.map(|n| n.max(0) as u64),
+                    },
+                ))
+            })
+            .map_err(db_error)?
+            .collect::<Result<_, _>>()
+            .map_err(db_error)
+    }
+}
+
 pub struct NativeRuntime {
     store: Mutex<Store>,
     running: tokio::sync::Mutex<HashMap<String, Arc<Process>>>,
@@ -214,7 +254,11 @@ impl NativeRuntime {
             .canonicalize()
             .map_err(|_| unavailable("CLI journal directory unavailable"))?;
         let runtime = Arc::new_cyclic(|owner| Self {
-            store: Mutex::new(Store { db, sessions }),
+            store: Mutex::new(Store {
+                db,
+                sessions,
+                evidence: None,
+            }),
             running: tokio::sync::Mutex::new(HashMap::new()),
             runtime,
             mutations: Default::default(),
@@ -1095,39 +1139,16 @@ impl NativeRuntime {
         claude_titles: Option<&HashMap<String, String>>,
     ) -> Result<Vec<(String, AgentSession)>, Error> {
         self.ensure_active()?;
-        let store = self.store.lock().unwrap();
-        let mut query = store
-            .db
-            .prepare(
-                "WITH summary AS (
-                SELECT session, MAX(observed) AS updated,
-                       MAX(CASE WHEN id GLOB 'user:*' OR id GLOB 'turn:*' THEN seq END) AS boundary,
-                       MAX(CASE WHEN id GLOB 'prompt:*' THEN
-                           CASE WHEN json_extract(body,'$.resolution.state') = 'pending'
-                                THEN json_extract(body,'$.generation') END END) AS pending
-                FROM items GROUP BY session
-            )
-            SELECT summary.session, updated, pending,
-                   CASE WHEN item.id GLOB 'turn:*' THEN json_extract(item.body,'$.state') END,
-                   item.observed
-            FROM summary LEFT JOIN items AS item ON item.seq = boundary",
-            )
-            .map_err(db_error)?;
-        let evidence: HashMap<String, CatalogEvidence> = query
-            .query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    CatalogEvidence {
-                        updated: row.get::<_, i64>(1)?.max(0) as u64,
-                        pending_generation: row.get(2)?,
-                        outcome: row.get(3)?,
-                        observed: row.get::<_, Option<i64>>(4)?.map(|n| n.max(0) as u64),
-                    },
-                ))
-            })
-            .map_err(db_error)?
-            .collect::<Result<_, _>>()
-            .map_err(db_error)?;
+        let mut store = self.store.lock().unwrap();
+        let generation = store.db.total_changes();
+        if store
+            .evidence
+            .as_ref()
+            .is_none_or(|(at, _)| *at != generation)
+        {
+            store.evidence = Some((generation, store.catalog_evidence()?));
+        }
+        let evidence = &store.evidence.as_ref().unwrap().1;
         Ok(store
             .sessions
             .values()
@@ -2602,8 +2623,8 @@ mod tests {
         drop(runtime);
 
         let runtime = NativeRuntime::open(journal.path()).unwrap();
-        let (events, _) = tokio::sync::broadcast::channel(8);
-        let source = crate::cli::Source::new(runtime, events);
+        let (events, mut rx) = tokio::sync::broadcast::channel(8);
+        let source = crate::cli::Source::new(runtime.clone(), events);
         let fallback = format!(
             "Claude Code CLI · {}",
             cwd.path().file_name().unwrap().to_str().unwrap()
@@ -2613,6 +2634,12 @@ mod tests {
             ("provider-b".into(), "Second review".into()),
         ]);
         source.discover_with_titles(Some(&titles)).await.unwrap();
+        assert!(matches!(rx.try_recv(), Ok(crate::Event::ListChanged)));
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        assert!(matches!(
+            rx.try_recv(),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+        ));
         let completed = source.session(&keys[0]).unwrap();
         assert_eq!(completed.last_turn_outcome, "completed");
         assert!(completed.last_turn_unix > 0);
@@ -2631,6 +2658,26 @@ mod tests {
         source.discover_with_titles(Some(&titles)).await.unwrap();
         source.discover().await.unwrap();
         assert_eq!(names(), ["Renamed review", &fallback, &fallback]);
+        assert!(matches!(rx.try_recv(), Ok(crate::Event::ListChanged)));
+        assert!(rx.try_recv().is_err());
+        runtime
+            .item(
+                &first,
+                "turn:old",
+                json!({"kind":"turn","state":"interrupted"}),
+            )
+            .unwrap();
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        assert_eq!(
+            source.session(&keys[0]).unwrap().last_turn_outcome,
+            "interrupted"
+        );
+        assert!(matches!(rx.try_recv(), Ok(crate::Event::ListChanged)));
+        runtime
+            .update(&unbound, |s| s.provider_id = "new-binding".into())
+            .unwrap();
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        assert!(matches!(rx.try_recv(), Ok(crate::Event::ListChanged)));
     }
     #[tokio::test]
     #[ignore = "requires installed native Codex and Claude CLIs"]

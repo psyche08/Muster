@@ -219,11 +219,11 @@ impl Store {
     /// Ownership is append-only. Watches use this durable revision even when
     /// another Store connection commits adoption or a pre-create reservation.
     pub fn multica_ownership_revision(&self) -> Result<u64> {
-        Ok(self.conn.lock().unwrap().query_row(
-            "SELECT COUNT(*) FROM multica_owners",
-            [],
-            |row| row.get::<_, i64>(0),
-        )? as u64)
+        // Only the statement is reused. Every visibility pass still
+        // executes the count, including after a different connection writes.
+        let db = self.conn.lock().unwrap();
+        let mut count = db.prepare_cached("SELECT COUNT(*) FROM multica_owners")?;
+        Ok(count.query_row([], |row| row.get::<_, i64>(0))? as u64)
     }
 
     /// Every owned native session at the current ownership revision, read

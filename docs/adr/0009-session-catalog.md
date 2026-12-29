@@ -153,6 +153,10 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   `AgentService::watched_catalog` keeps one shared build and rebuilds it
   only after a list change, a state change or a lag. Each client still
   projects it through its own visibility pass. (was 0514)
+- **CLI journal.** Reuse the item summary on one exclusive connection
+  until its total change count moves. Still project live session fields
+  and bindings. Emit events for changes, including title overrides,
+  binding changes and in-place edits, without an idle list heartbeat.
 - **Pacing.** After startup a catalog watch sends at most one page every
   five seconds, and only a changed page. The transition to live discovery
   and changes in grants or ownership skip the wait.
@@ -374,6 +378,11 @@ of [ADR 0006](0006-accessibility-control.md).
 | [0514](archive/0514-cheaper-catalog-projection-and-visibility.md) | Cheaper catalog projection and visibility for watching clients | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-29: Suppress identical CLI updates to avoid rebuilding all
+  visible pages on every discovery tick. Verify idle rediscovery, title
+  overrides, updated item bodies and binding-only changes in the native
+  CLI catalog test.
 
 - 2026-12-29: Scope transcript and queue polling to consumers so a catalog
   page cannot keep unrelated histories hot. Verify scoped, unfiltered
