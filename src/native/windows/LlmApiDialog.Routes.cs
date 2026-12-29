@@ -17,7 +17,9 @@ internal sealed partial class LlmApiDialog
     readonly Button discover = Command("FetchModels", L.T("llm_fetch")),
         testGroup = Command("TestRoute", L.T("llm_test"));
     readonly ComboBox groups = Picker("llm_routes", L.T("llm_routes")), members = Picker("llm_members", L.T("llm_members")),
-        provider = Picker("llm_gateways", L.T("llm_gateways")), protocol = Picker("llm_protocol", L.T("llm_protocol")), modelId = Picker("llm_models", L.T("llm_models"), true);
+        provider = Picker("RouteMemberGateway", L.F("llm_service_gateway", L.T("llm_members"))),
+        protocol = Picker("llm_protocol", L.T("llm_protocol")),
+        modelId = Picker("llm_models", L.T("llm_models"), true);
     readonly TextBox groupName = Field("RouteName", L.T("llm_route_name"));
     readonly NumericUpDown deadline = new() { Name = "FirstContentSeconds", AccessibleName = L.T("llm_deadline"),
         Minimum = 1, Maximum = 300, Width = 72 };
@@ -69,6 +71,9 @@ internal sealed partial class LlmApiDialog
             ShowGroups();
         }), testGroup);
         Row(Caption(L.T("llm_route_name")), groupName, external);
+        // WinForms supplies a separate edit control inside the stepper.
+        foreach (var editor in deadline.Controls.OfType<TextBoxBase>())
+            editor.AccessibleName = deadline.AccessibleName;
         Row(Caption(L.T("llm_deadline")), deadline);
         Row(members, Cmd("llm_add_member", L.T("llm_add_member"), () => {
             if (Group is not {} g) return;
