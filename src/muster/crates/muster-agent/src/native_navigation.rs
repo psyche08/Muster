@@ -179,7 +179,9 @@ impl RouteOwner {
 fn route_handoff_is_one_way_and_requires_fresh_proof() {
     use crate::native_runtime::NativeConsole::*;
     assert!(input_conflict(&check_generation(1, 2).unwrap_err()));
-    assert!(!input_conflict(&Error::Conflict("other".into())));
+    assert!(!input_conflict(
+        &Waiting.check_navigation(Provider).unwrap_err()
+    ));
     let owner = RouteOwner::default();
     let start = Background(10);
     assert!(owner.check(start, start, || false).is_ok());
