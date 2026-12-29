@@ -3,6 +3,24 @@
 use crate::*;
 
 impl AgentService {
+    /// Only an otherwise idle, unobserved desktop can skip a single
+    /// three-second discovery tick. Never age out ten-second OS evidence.
+    pub fn needs_native_discovery(&self) -> bool {
+        let inner = self.inner.lock().unwrap();
+        self.all_transcripts_watched()
+            || !inner.watching.is_empty()
+            || inner
+                .open
+                .values()
+                .any(|row| row.last_used.elapsed() < Duration::from_secs(10))
+            || inner.runtime.values().any(|r| {
+                matches!(
+                    r.activity,
+                    SessionState::Running | SessionState::WaitingApproval
+                ) || r.observed.elapsed() + Duration::from_secs(3) >= RUNTIME_FRESHNESS
+            })
+    }
+
     /// Read-only OS evidence; it never attaches a controller or grants input.
     pub fn observe_runtime_files(&self, files: Vec<(controller::ProcessIdentity, PathBuf)>) {
         self.observe_runtime(files, Vec::new());

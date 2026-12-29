@@ -37,11 +37,19 @@ pub(crate) async fn native_apps(
         .iter()
         .map(|profile| resolver(profile, &agent))
         .collect();
+    let mut can_skip = false;
     let mut scan = tokio::time::interval(SCAN);
     scan.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         // The first tick is immediate: warm visible sessions at daemon startup.
         scan.tick().await;
+        // Keep the timer running so a new watch restores normal cadence.
+        // Attached controllers and explicit operations run independently.
+        if can_skip && !agent.needs_native_discovery() {
+            can_skip = false;
+            continue;
+        }
+        can_skip = true;
         let (candidates, files) = discovery_processes(&profiles).await;
         let observer = agent.clone();
         let _ = tokio::task::spawn_blocking(move || {

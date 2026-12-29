@@ -71,6 +71,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   pending approvals and receipts every second. Skip starting a background
   input watch during recovery cooldown. Admission still checks the
   cooldown atomically. Explicit operations bypass background throttling.
+- **Mac discovery.** Run process discovery immediately, then check demand
+  every three seconds. Skip at most one consecutive pass when no session
+  or unfiltered transcript watch, recent read or known active worker needs
+  it. Do not skip if another tick would age out runtime evidence. This
+  gate never governs an explicit operation or attached controller.
 - **Captures and plans.** A walk reads a capture under a plan built in
   Rust from the profile (`ax_engine::plan`). A decision is made only on a
   complete capture of at most 4,096 nodes; a larger tree is incomplete,
@@ -526,6 +531,10 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-29: Bound idle process enumeration while preserving active
+  discovery. Test watch lifetimes, worker states and the freshness
+  boundary. Verify paired sends and receipts separately.
 
 - 2026-12-29: Avoid redundant observations of unwatched windows and
   unused input watches. Verify cadence and cooldown boundaries in the

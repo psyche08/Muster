@@ -4,7 +4,7 @@
 //! the engine in `crate::jsonl`; this module keeps discovery, the head
 //! metadata and the [`Hooks`] the grammar cannot express.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -133,48 +133,56 @@ impl crate::provider::AppDriver for Driver {
     /// The migrated store's precedence: a paginated thread hides its
     /// rollout files, and a rollout file hides any other store row.
     fn listed(&self, config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
-        // One native id cannot safely denote two independent histories.
-        // Keep the original desktop identity if an old copy still exists.
-        if let Some(runtime) = &config.orca_runtime_codex_home {
-            // Shared runtime history ranks below both explicit homes.
-            let existing: HashSet<_> = rows
-                .iter()
-                .filter(|r| r.provider == PROVIDER && !r.path.starts_with(runtime))
-                .map(|r| r.id.clone())
-                .collect();
-            rows.retain(|r| {
-                r.provider != PROVIDER || !r.path.starts_with(runtime) || !existing.contains(&r.id)
-            });
-        }
-        if config.orca_codex_home.is_some() {
-            let primary: HashSet<_> = rows
-                .iter()
-                .filter(|r| r.provider == PROVIDER && !config.in_orca_codex_home(&r.path))
-                .map(|r| r.id.clone())
-                .collect();
-            rows.retain(|r| {
-                r.provider != PROVIDER
-                    || !config.in_orca_codex_home(&r.path)
-                    || !primary.contains(&r.id)
-            });
-        }
-        let paginated: BTreeSet<_> = rows
+        // Most IDs have only one source. Borrow the IDs and classify only
+        // collisions. Keep every tied segment in input order for scan_all.
+        let mut first = HashMap::with_capacity(rows.len());
+        let mut duplicates = HashMap::new();
+        for (i, row) in rows
             .iter()
-            .filter(|r| crate::codex_history::is(r) && r.entrypoint.as_deref() == Some("paginated"))
-            .map(|r| r.id.clone())
-            .collect();
-        let files: BTreeSet<_> = rows
-            .iter()
-            .filter(|r| r.provider == PROVIDER && !crate::codex_history::is(r))
-            .map(|r| r.id.clone())
-            .collect();
-        rows.retain(|r| {
-            if crate::codex_history::is(r) {
-                paginated.contains(&r.id) || !files.contains(&r.id)
-            } else {
-                r.provider != PROVIDER || !paginated.contains(&r.id)
+            .enumerate()
+            .filter(|(_, r)| r.provider == PROVIDER)
+        {
+            if let Some(previous) = first.insert(row.id.as_str(), i) {
+                duplicates
+                    .entry(row.id.as_str())
+                    .or_insert_with(|| vec![previous])
+                    .push(i);
             }
-        });
+        }
+        if duplicates.is_empty() {
+            return;
+        }
+        let mut keep = vec![true; rows.len()];
+        for indices in duplicates.into_values() {
+            // Resolve homes before formats. A paginated mirror must not
+            // displace a rollout in a higher-priority home.
+            let rank = |i: usize| {
+                let row = &rows[i];
+                let runtime = config
+                    .orca_runtime_codex_home
+                    .as_ref()
+                    .is_some_and(|h| row.path.starts_with(h));
+                let isolated =
+                    config.orca_codex_home.is_some() && config.in_orca_codex_home(&row.path);
+                let format = if !crate::codex_history::is(row) {
+                    1
+                } else if row.entrypoint.as_deref() == Some("paginated") {
+                    2
+                } else {
+                    0
+                };
+                (!runtime, !isolated, format)
+            };
+            let best = indices.iter().copied().map(rank).max().unwrap();
+            for i in indices {
+                let r = rank(i);
+                // A paginated candidate selects the store, including any
+                // other segment of that store, just as before.
+                keep[i] = (r.0, r.1, r.2 == 1) == (best.0, best.1, best.2 == 1);
+            }
+        }
+        let mut keep = keep.into_iter();
+        rows.retain(|_| keep.next().unwrap());
     }
 
     /// The thread history asked to be read again once its recency settles.
@@ -1132,6 +1140,41 @@ mod tests {
     use super::*;
     use crate::viewer::Viewer as _;
     use std::io::Write;
+
+    #[test]
+    fn home_precedes_format_and_all_winning_segments_survive() {
+        use crate::provider::AppDriver;
+        let config = crate::AgentConfig {
+            codex_home: Some("desktop".into()),
+            orca_codex_home: Some("private".into()),
+            orca_runtime_codex_home: Some("runtime".into()),
+            ..Default::default()
+        };
+        let row = |path: &str, paginated: bool| {
+            let mut r = crate::app_rpc::row(PROVIDER, "same".into(), "test", Default::default(), 1);
+            r.path = path.into();
+            r.entrypoint = paginated.then(|| "paginated".into());
+            r
+        };
+        let mut cases = vec![
+            row("runtime/thread_history_1.sqlite", true),
+            row("private/thread_history_1.sqlite", true),
+            row("desktop/a.jsonl", false),
+            row("desktop/thread_history_1.sqlite", false),
+            row("desktop/b.jsonl", false),
+        ];
+        let mut other = row("other/file", false);
+        other.provider = crate::claude::PROVIDER;
+        cases.push(other);
+        let check = |mut rows: Vec<Discovered>, expected: &[usize]| {
+            let paths: Vec<_> = expected.iter().map(|&i| rows[i].path.clone()).collect();
+            DRIVER.listed(&config, &mut rows);
+            assert_eq!(rows.into_iter().map(|r| r.path).collect::<Vec<_>>(), paths);
+        };
+        check(cases.clone(), &[2, 4, 5]);
+        cases.push(row("desktop/thread_history_1.sqlite", true));
+        check(cases, &[3, 5, 6]);
+    }
 
     #[test]
     fn multiline_user_display_and_receipts_follow_each_provider() {

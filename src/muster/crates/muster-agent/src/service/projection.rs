@@ -1030,6 +1030,37 @@ mod tests {
         assert_eq!(AgentService::summary_state(&inner, "session-missing"), None);
     }
 
+    #[tokio::test]
+    async fn native_discovery_tracks_demand_and_worker_freshness() {
+        let service = app_family();
+        let _catalog = service.watch_events(true);
+        assert!(!service.needs_native_discovery());
+        let watch = service.watch_session(PARENT);
+        assert!(service.needs_native_discovery());
+        drop(watch);
+        let all = service.subscribe();
+        assert!(service.needs_native_discovery());
+        drop(all);
+        for (activity, age, expected) in [
+            (SessionState::Idle, 0, false),
+            (SessionState::Running, 0, true),
+            (SessionState::WaitingApproval, 0, true),
+            (SessionState::Idle, 7, true),
+        ] {
+            service.inner.lock().unwrap().runtime.insert(
+                PARENT.into(),
+                RuntimeObservation {
+                    observed: Instant::now() - Duration::from_secs(age),
+                    activity,
+                    process_state: ProcessState::Running,
+                    start: 1,
+                    claude: None,
+                },
+            );
+            assert_eq!(service.needs_native_discovery(), expected);
+        }
+    }
+
     /// Watching clients share one catalog: it is built again only after an
     /// event, and then shows what changed (ADR 0009).
     #[tokio::test]
