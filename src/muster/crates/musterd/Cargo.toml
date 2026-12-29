@@ -57,6 +57,7 @@ muster-logs = { path = "../muster-logs", default-features = false }
 anyhow.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+futures-util.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }
 clap.workspace = true
 log.workspace = true
@@ -80,7 +81,6 @@ rand.workspace = true
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tokio-tungstenite.workspace = true
-futures-util.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 tempfile = "3"
 
@@ -105,7 +105,6 @@ windows-sys = { version = "0.61", features = ["Win32_System_Pipes", "Win32_Syste
 [dev-dependencies]
 # Tests start daemons without a TPM (ADR 0003).
 muster-platform = { path = "../muster-platform", features = ["linux-soft-key", "windows-soft-key"] }
-futures-util.workspace = true
 # The monitors actor's tests run on tokio's paused clock (ADR 0017).
 tokio = { workspace = true, features = ["test-util"] }
 muster-relay = { path = "../muster-relay" }
