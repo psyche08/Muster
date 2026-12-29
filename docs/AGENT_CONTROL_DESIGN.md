@@ -126,6 +126,12 @@ area gets one readiness step: reassert `AXManualAccessibility` and
 `AXEnhancedUserInterface`, nudge a hit test, and look again after 100 ms and
 250 ms.
 
+- **Off-screen send surfaces.** If the standard window inventory is
+  empty, inspect the application's direct children and the focused
+  element's window. Require one same-process session window with a
+  positive non-minimized reading. Preserve the original window binding
+  and count hidden windows when checking uniqueness. Never change Spaces.
+
 **Failures.** Every failure is an `AxFailure` with a class and a kind.
 
 | Class | Meaning |
@@ -194,11 +200,19 @@ before the press, and a fresh proof of the destination after it:
    or uniquely mapped Claude desktop UUID. Recheck the mapping and window,
    record the dispatch for restoration and send one noninteractive GURL
    event directly to the running PID. Check the sole window again through
-   verification and recovery. A new window or changed owner stops the write.
+   verification and recovery. A new window or unexpected owner stops the write.
 3. Else a guarded press on the session's row in the app's own sidebar,
    in the bound window, without Launch Services or global input. Hidden
    rows are revealed with the profile's "Show more" control (at most five
    presses) and collapsed parents are expanded, then restored.
+
+- **Quiet route handoff.** During an uncovered Mac send, only the exact
+  addressed provider may take the foreground in response to its one URL
+  event. Require a quiet outgoing console, unchanged action counters, the
+  same process and sole focused window, and fresh foreground admission.
+  A third owner or a reverse transition stops the write. Before editing,
+  isolated pointer motion can request a fresh destination read after
+  250 ms of quiet within 3 s. Never repeat the route or the submit.
 
 A dispatched route is never retried or switched. The row is a locator only:
 the destination's id is verified after the press. A provider's "temporarily
@@ -607,6 +621,8 @@ original receipt. The controller checks the grant, input generation,
 process, window and session or creation binding throughout. The model
 cannot supply text, answers, coordinates or a different session.
 
+A failed renderer refresh after dispatch still permits a checked read of the destination.
+
 A stalled echo or Send control requests help after 900 ms. An explicit
 send allows two seconds to settle after each admitted recovery, without
 repeating focus or typing. A Regions read can spend four seconds on
@@ -615,8 +631,8 @@ discrepancy the controller can instead verify the entire UTF-16 range
 against the draft, preserving interior whitespace and line breaks.
 
 The advisor waits up to 2 s per step, 2.5 s for a creation form or
-project and 500 ms for destination or receipt verification. Total model
-wait is capped at 5 s and leaves 2 s of a known console grant for the
+project and 1.25 s for destination or receipt verification. Total model
+wait is capped at 7 s and leaves 2 s of a known console grant for the
 controller. A short covered receipt check adds no model wait. On timeout,
 exhausted budget or transient transport or server failure the local
 strategy reads Regions, Form or Verify as appropriate. Invalid replies,

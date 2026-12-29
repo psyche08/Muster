@@ -96,6 +96,17 @@ ordinary comparisons. No draft write or press is repeated.
   row and the original request body, then reads the outcome without a
   console, a controller or a replay, also after a daemon restart. For an
   unknown send it looks the send up again, read-only (`lookup_send`).
+- **Native send checkpoints.** A Mac records a content-free read position
+  for a text-only Codex or Claude prompt before submission when it can
+  identify its source. An unresolved checkpoint blocks a different send
+  to that session, including after a restart. Only an exact status request
+  can reconcile restarted work. Reopen the registered session, verify the
+  file identity and boundary, and match the first appended prompt. For
+  Codex, also support the first new SQLite user item beyond the pre-press
+  ordinal in the same thread. Require an intact anchor, a fresh timestamp
+  and matching text. Never infer success from time, a reply or a click.
+  Clear the checkpoint on settlement or explicit release. Older operations
+  without a checkpoint cannot be reconstructed from nearby history.
 - **Receipts.** Only newly appended provider records of matching text in the
   registered session confirm a send: a user record, a Claude prompt-queue
   acceptance or delivery, or a queued item absent from the baseline taken
@@ -105,7 +116,7 @@ ordinary comparisons. No draft write or press is repeated.
   ignored. Turn-end records, tool results and sidechains never confirm or
   disprove a send. Codex receipts follow each thread's paginated rollout.
 - **After relock.** A receipt that arrives after Locked Use relocked still
-  settles the send, read-only. After native cleanup, Claude sends poll the
+  settles the send, read-only. After native cleanup, Claude and Codex sends poll the
   existing guard and ledger every 500 ms for up to 30 seconds. Other native
   sends keep their 18-second ledger wait. Neither path extends console use.
 - **Windows Claude Chat.** Wait up to 20 seconds within the available

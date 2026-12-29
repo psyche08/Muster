@@ -143,6 +143,56 @@ enum Ready<S, C> {
     Route(String, bool),
 }
 
+/// A targeted URL can make the addressed application frontmost. Only a
+/// quiet, observed transition to that exact process and window is admissible.
+/// Once seen, ownership cannot bounce back or move to a third process.
+#[derive(Default)]
+pub struct RouteOwner(std::sync::OnceLock<()>);
+
+impl RouteOwner {
+    pub fn check(
+        &self,
+        original: crate::native_runtime::NativeConsole,
+        current: crate::native_runtime::NativeConsole,
+        prove: impl FnOnce() -> bool,
+    ) -> Result<(), Error> {
+        use crate::native_runtime::NativeConsole::{Background, Provider};
+        if matches!(original, Background(_)) {
+            if current == Provider && prove() {
+                self.0.get_or_init(|| ());
+                return Ok(());
+            }
+            if self.0.get().is_some() {
+                return Err(Error::Conflict(crate::display!(
+                    agent_errors::FOREGROUND_OWNER_CHANGED_UNAVAILABLE_DURING
+                )));
+            }
+        }
+        original.check_navigation(current)
+    }
+    pub fn transferred(&self) -> bool {
+        self.0.get().is_some()
+    }
+}
+
+#[test]
+fn route_handoff_is_one_way_and_requires_fresh_proof() {
+    use crate::native_runtime::NativeConsole::*;
+    assert!(input_conflict(&check_generation(1, 2).unwrap_err()));
+    assert!(!input_conflict(&Error::Conflict("other".into())));
+    let owner = RouteOwner::default();
+    let start = Background(10);
+    assert!(owner.check(start, start, || false).is_ok());
+    for other in [Waiting, Covered, Background(12)] {
+        assert!(owner.check(start, other, || true).is_err());
+    }
+    assert!(owner.check(start, Provider, || false).is_err());
+    assert!(owner.check(start, Provider, || true).is_ok());
+    assert!(owner.check(start, Provider, || false).is_err());
+    assert!(owner.check(start, start, || true).is_err());
+    assert!(owner.check(Waiting, Provider, || true).is_err());
+}
+
 /// Recheck immediately before the OS action, after potentially slow identity IPC.
 pub fn check_generation(expected: u64, current: u64) -> Result<(), Error> {
     control_guard::check()?;
@@ -152,6 +202,10 @@ pub fn check_generation(expected: u64, current: u64) -> Result<(), Error> {
         )));
     }
     Ok(())
+}
+
+pub fn input_conflict(error: &Error) -> bool {
+    matches!(error, Error::Conflict(reason) if crate::display_text::names(reason.named.as_deref(),crate::display_text::k::agent_errors::LOCAL_INPUT_CHANGED_DURING_SESSION_NAVIGATION))
 }
 
 /// A non-serializable deadline/input binding. OS adapters must recheck it after
@@ -227,7 +281,11 @@ pub async fn select_with_recovery<H: Host>(
         check()?;
         if let Err(reason) = refreshed {
             error = reason;
-            continue;
+            // A refresh may fail after the renderer has already exposed
+            // the destination. Never route a second time to find out.
+            if !verify {
+                continue;
+            }
         }
         if verify {
             // The renderer may update only after the AX query returns.

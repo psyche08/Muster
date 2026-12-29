@@ -63,6 +63,13 @@ replaces".
   an uncertain result. The exact session surface must be verified before any
   mutation. The order of navigation strategies is
   [ADR 0006](0006-accessibility-control.md). (was 0039, 0040)
+- **Quiet route handoff.** During an uncovered Mac send, only the exact
+  addressed provider may take the foreground in response to its one URL
+  event. Require a quiet outgoing console, unchanged action counters, the
+  same process and sole focused window, and fresh foreground admission.
+  A third owner or a reverse transition stops the write. Before editing,
+  isolated pointer motion can request a fresh destination read after
+  250 ms of quiet within 3 s. Never repeat the route or the submit.
 - Codex's scanned title in Shared Rust is authoritative. A viewer may refine
   only a generic placeholder. Duplicate names stay ambiguous. Identity
   discovery prunes each Codex page's descendants but visits every window and
@@ -450,6 +457,8 @@ replaces".
 | [0536](archive/0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer | In force: §7, §8 |
 
 ## Amendments
+
+- 2026-12-29 — Verify a quiet target activation on a dispatched route without another navigation. Test refusal of other owners and single dispatch.
 
 - 2026-12-25. Use the running PID for existing session URLs to avoid launching
   another instance. Focus and recheck an empty new-session editor before

@@ -12,7 +12,10 @@ use std::path::Path;
 
 pub type Source = std::sync::Arc<dyn Fn(&str) -> Result<Receipt, crate::Error> + Send + Sync>;
 
-pub struct Receipt(Inner);
+mod checkpoint;
+pub struct Receipt(Inner, Option<Box<checkpoint::Live>>);
+
+pub(crate) use checkpoint::verify as verify_checkpoint;
 
 enum Inner {
     Transcript {
@@ -30,26 +33,45 @@ enum Inner {
 
 impl Receipt {
     pub fn new(path: &Path, provider: Provider, text: &str) -> std::io::Result<Self> {
-        Ok(Self(Inner::Transcript {
-            tail: Tail::from_end(path)?,
-            provider,
-            text: text.trim_end().into(),
-            invalidated: false,
-            turn_ended: None,
-        }))
+        Ok(Self(
+            Inner::Transcript {
+                tail: Tail::from_end(path)?,
+                provider,
+                text: text.trim_end().into(),
+                invalidated: false,
+                turn_ended: None,
+            },
+            None,
+        ))
     }
     /// The receipt for a discovered session, from whatever its provider keeps.
     pub fn for_session(session: &Discovered, text: &str) -> std::io::Result<Self> {
         if let Some(own) = session.provider.driver().receipt(session, text) {
             return own;
         }
-        if crate::codex_history::is(session) {
-            return match crate::codex_history::receipt_rollout(session) {
-                Some(path) => Self::new(&path, session.provider, text),
-                None => Ok(Self(Inner::NoRollout)),
-            };
+        let mut receipt = if crate::codex_history::is(session) {
+            match crate::codex_history::receipt_rollout(session) {
+                Some(path) => Self::new(&path, session.provider, text)?,
+                None => Self(Inner::NoRollout, None),
+            }
+        } else {
+            Self::new(&session.path, session.provider, text)?
+        };
+        let tail = match &receipt.0 {
+            Inner::Transcript { tail, .. } => Some(tail),
+            Inner::NoRollout => None,
+        };
+        receipt.1 = checkpoint::Live::capture(session, text, tail).map(Box::new);
+        Ok(receipt)
+    }
+    /// Only the final candidate for a submit may persist its read position.
+    pub fn checkpoint(&self) -> Result<(), crate::Error> {
+        if let Some(live) = &self.1
+            && let Some(delivery) = crate::control_guard::current_delivery()
+        {
+            delivery.checkpoint(&live.text, &live.encode()?)?;
         }
-        Self::new(&session.path, session.provider, text)
+        Ok(())
     }
     /// The transcript was rewritten after the press: its offsets, and so any
     /// "newly appended" record, can no longer be trusted.
@@ -73,6 +95,10 @@ impl Receipt {
         }
     }
     pub fn confirmed(&mut self) -> bool {
+        self.appended() || self.1.as_mut().is_some_and(|c| c.confirmed())
+    }
+
+    fn appended(&mut self) -> bool {
         let (tail, provider, text, invalidated, turn_ended) = match &mut self.0 {
             Inner::Transcript {
                 tail,

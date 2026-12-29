@@ -231,7 +231,7 @@ pub async fn navigation_frame<W>(
         Ok(window) => return Ok(window),
         Err(state) => state,
     };
-    let last_read = if sending() { 12 } else { 6 };
+    let last_read = if sending() { 24 } else { 6 };
     for attempt in 0..=last_read {
         if !matches!(
             state,
@@ -245,7 +245,7 @@ pub async fn navigation_frame<W>(
                 break;
             }
         } else {
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            tokio::time::sleep(Duration::from_millis(if attempt > 12 { 250 } else { 150 })).await;
         }
         check()?;
         let result = read();
@@ -332,11 +332,11 @@ async fn choose(
             Stage::Receipt if control_guard::receipt_budget() <= Duration::from_millis(500) => {
                 Duration::ZERO
             }
-            Stage::Receipt | Stage::Destination => Duration::from_millis(500),
+            Stage::Receipt | Stage::Destination => Duration::from_millis(1250),
             Stage::Creation | Stage::ProjectCreation => Duration::from_millis(2500),
             _ => Duration::from_secs(2),
         };
-        let mut available = Duration::from_secs(5).saturating_sub(turns.waiting);
+        let mut available = Duration::from_secs(7).saturating_sub(turns.waiting);
         if let Some(remaining) = control_guard::console_remaining() {
             available = available.min(remaining.saturating_sub(Duration::from_secs(2)));
         }
@@ -428,7 +428,7 @@ mod tests {
                 for stage in [Frame, Navigation, Composer, Focus, Clear, Echo, Echo, Send] {
                     assert_eq!(request("codex", "a", stage, 0).await, Some(Tool::Regions));
                 }
-                assert_eq!(started.elapsed(), Duration::from_secs(5));
+                assert_eq!(started.elapsed(), Duration::from_secs(7));
                 assert_eq!(request("codex", "a", Send, 0).await, None);
                 control_guard::delivery_attempt();
                 assert_eq!(request("codex", "a", Receipt, 0).await, Some(Tool::Verify));

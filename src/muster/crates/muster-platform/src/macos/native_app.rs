@@ -600,6 +600,8 @@ struct NavigationHost<'a> {
     inspect_uncovered: bool,
     inspect: bool,
     routed: std::sync::atomic::AtomicBool,
+    route_owner: muster_agent::native_navigation::RouteOwner,
+    route_input: std::sync::OnceLock<(muster_agent::control_guard::FocusInput, bool)>,
 }
 
 impl NavigationHost<'_> {
@@ -610,11 +612,20 @@ impl NavigationHost<'_> {
         Ok(())
     }
     fn check_owner(&self) -> Result<(), Error> {
-        self.console.check_navigation(NativeConsole::observe(
+        let now = NativeConsole::observe(
             self.console == NativeConsole::Covered,
             Some(self.pid),
             super::events::foreground_owner(),
-        ))
+        );
+        self.route_owner.check(self.console, now, || {
+            self.route_input.get().is_some_and(|(start, quiet)| {
+                *quiet && start.actions == super::input::focus_input().actions
+            }) && self.routed.load(std::sync::atomic::Ordering::Acquire)
+                && super::session_window::sole(&self.app, &self.root)
+                && super::input::focused_window(None).as_ref() == Some(&self.root)
+                && super::events::foreground_owner()
+                    == muster_agent::local_input::Owner::Process(self.pid)
+        })
     }
 }
 
@@ -860,6 +871,14 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
             ));
         }
         permit.check(self.generation())?;
+        if ax_recovery::sending() && !self.inspect && self.console != NativeConsole::Covered {
+            let sample = super::input::focus_input();
+            let quiet =
+                super::input::user_input_idle() >= muster_agent::local_input::FOREGROUND_QUIET;
+            self.check_owner()?;
+            permit.check(self.generation())?;
+            let _ = self.route_input.set((sample, quiet));
+        }
         muster_agent::native_navigation::restore::dispatch(true);
         self.dispatched
             .store(true, std::sync::atomic::Ordering::Release);
@@ -978,20 +997,65 @@ pub async fn select_session(
             inspect_uncovered: inspect && !covered,
             inspect,
             routed: false.into(),
+            route_owner: Default::default(),
+            route_input: Default::default(),
         };
         use muster_agent::native_navigation::Host as _;
-        let (surface, generation) = muster_agent::native_navigation::select_with_recovery(
+        let selected = muster_agent::native_navigation::select_with_recovery(
             &host,
             profile.provider(),
             &session,
             || host.dispatched.load(std::sync::atomic::Ordering::Acquire),
             Default::default(),
         )
-        .await?;
+        .await;
+        // An app taking the front on its own URL event must prove its
+        // focused window and the quiet interval before any edit. Never
+        // route again, even when the renderer is slow.
+        let (surface, generation) = match selected {
+            Err(error)
+                if muster_agent::native_navigation::input_conflict(&error)
+                    && host.route_input.get().is_some() =>
+            {
+                let (before, _) = *host.route_input.get().unwrap();
+                host.check()?;
+                host.check_navigation()?;
+                if super::input::focus_input().actions != before.actions
+                    || ax_recovery::request(profile.provider(), &session, Stage::Destination, 0)
+                        .await
+                        != Some(Tool::Verify)
+                {
+                    return Err(error);
+                }
+                muster_agent::control_guard::settle_focus_motion(
+                    before,
+                    super::input::focus_input,
+                    || host.generation(),
+                    |_| async {
+                        host.check()?;
+                        host.check_navigation()?;
+                        host.surface()?.ok_or(error)
+                    },
+                )
+                .await?
+            }
+            other => other?,
+        };
         // Includes the advisor's read-only recovery after a possible dispatch.
         if host.routed.load(std::sync::atomic::Ordering::Acquire) {
             host.check()?;
             host.check_navigation()?;
+            if host.route_owner.transferred() {
+                let watch = super::input::quiet_foreground_now(pid)?;
+                watch.check()?;
+                if watch.window() != &host.root {
+                    return Err(Error::Conflict("Session navigation window changed".into()));
+                }
+                host.check()?;
+                host.check_navigation()?;
+                super::navigation_restore::note_foreground();
+                log::info!("AX navigation verified quiet provider handoff");
+            }
             if !host.sole_window() {
                 return Err(Error::Conflict(
                     muster_agent::native_navigation::ROUTE_WINDOW.into(),
@@ -3152,6 +3216,7 @@ impl NativeAppController {
             }
             tokio::time::sleep(ECHO_POLL).await;
         };
+        receipt.checkpoint()?;
         muster_agent::control_guard::check()?;
         if self.input_generation() != generation
             || required_generation.is_some_and(|g| g != generation)

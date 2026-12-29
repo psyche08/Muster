@@ -291,6 +291,17 @@ operation ledger.
   never replayed, on the same route or another. `AgentSendStatus` reads the
   outcome without a console, a controller or a replay, also after a daemon
   restart (was 0046, 0094).
+- **Native send checkpoints.** A Mac records a content-free read position
+  for a text-only Codex or Claude prompt before submission when it can
+  identify its source. An unresolved checkpoint blocks a different send
+  to that session, including after a restart. Only an exact status request
+  can reconcile restarted work. Reopen the registered session, verify the
+  file identity and boundary, and match the first appended prompt. For
+  Codex, also support the first new SQLite user item beyond the pre-press
+  ordinal in the same thread. Require an intact anchor, a fresh timestamp
+  and matching text. Never infer success from time, a reply or a click.
+  Clear the checkpoint on settlement or explicit release. Older operations
+  without a checkpoint cannot be reconstructed from nearby history.
 - Receipts come only from newly appended provider records of matching
   text in the registered session: a user record, a Claude prompt-queue
   acceptance or delivery, or a queued-item identity not in the baseline.
@@ -301,7 +312,7 @@ operation ledger.
   submit control is ignored; Codex Markdown escapes are decoded before
   matching (was 0292, 0409).
 - A receipt that arrives after relock still settles the send (was 0045).
-  After native cleanup a Claude send has 30 seconds of read-only settlement.
+  After native cleanup a Claude or Codex send has 30 seconds of read-only settlement.
   The host checks the existing write guard even when the UI observer is
   idle. Only the original ledger row, including its request hash, can
   settle the call. This wait never extends a console lease. After expiry
@@ -464,6 +475,8 @@ The detailed AX rules are in [ADR 0006](0006-accessibility-control.md).
 | [0543](archive/0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | In force: §1, §2 |
 
 ## Amendments
+
+- 2026-12-29 — Preserve a native receipt position to resolve a lost reply after restart. Test original request binding, replacement, late evidence, release races and duplicate suppression.
 
 - 2026-12-27 — Keep Windows Claude Chat receipts alive after the RPC
   ends. A placeholder cannot identify the conversation that received the

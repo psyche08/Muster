@@ -1366,6 +1366,31 @@ where
                         persist(resolved)
                     }));
                 } else {
+                    #[cfg(target_os = "macos")]
+                    {
+                        use muster_proto::Message;
+                        let store = daemon.store.clone();
+                        let session = result_subject.clone();
+                        let operation = op_id.to_owned();
+                        if let Ok(original) = v1::AgentSendRequest::decode(body)
+                            && original.attachments.is_empty()
+                            && original.session == session
+                            && original.op_id == operation
+                        {
+                            delivery.set_checkpoint(Arc::new(move |text, data| {
+                                if muster_agent::native_send::composer_text(&original.text, false)?
+                                    .trim_end()
+                                    != text.trim_end()
+                                {
+                                    return Ok(());
+                                }
+                                store
+                                    .ledger()
+                                    .arm_send(&operation, &hash, &session, data)
+                                    .map_err(|e| muster_agent::Error::Io(e.to_string()))
+                            }));
+                        }
+                    }
                     delivery.set_confirmation(Arc::new(move || persist(&result_subject)));
                 }
             }
@@ -3050,10 +3075,28 @@ async fn dispatch(
                     .lookup_send(&r.session, &r.op_id)
                     .await
                     .unwrap_or(false);
+                use muster_proto::Message;
+                let hash = muster_store::Ledger::body_hash(&r.encode_to_vec());
+                let restarted = if !confirmed
+                    && let Some(position) = daemon
+                        .store()
+                        .ledger()
+                        .restarted_send(&r.op_id, &hash, &r.session)?
+                {
+                    agent_of(daemon)?
+                        .verify_send_checkpoint(&r.session, r.text.clone(), position)
+                        .await
+                } else {
+                    false
+                };
                 let query = Req::AgentSendStatus(r.clone());
                 authorize_request(daemon, ctx, &query, &access_for(&query))?;
-                if confirmed {
-                    use muster_proto::Message;
+                if restarted {
+                    daemon
+                        .store()
+                        .ledger()
+                        .confirm_restarted_send(&r.op_id, &hash, &r.session)?;
+                } else if confirmed {
                     daemon.store().ledger().confirm(
                         &r.op_id,
                         "agent.send",
@@ -3785,6 +3828,24 @@ where
         true,
         &body,
         async move {
+            #[cfg(target_os = "macos")]
+            if let Some(operation) = daemon.store().ledger().pending_send(&request.session)?
+                && operation != request.release_unconfirmed
+                && let Some(agent) = daemon.agent()
+            {
+                let _ = agent.desktop_receipt(&request.session, &operation).await;
+            }
+            if let Some(operation) = daemon.store().ledger().pending_send(&request.session)?
+                && request.release_unconfirmed != operation
+            {
+                return Err(Error::Unconfirmed {
+                    message: muster_agent::display!(
+                        agent_errors::EARLIER_WRITE_UNCONFIRMED,
+                        earlier = operation.clone()
+                    ),
+                    operation,
+                });
+            }
             prepare.await?;
             submit(request).await
         },
@@ -4258,6 +4319,7 @@ async fn native_operation(
                 .map_err(|e| Error::Unavailable(e.to_string().into()))??;
                 // The user checked the Mac: the earlier write never arrived.
                 if !r.release_unconfirmed.is_empty() {
+                    let guarded = daemon.store().ledger().pending_send(&r.session)?.is_some();
                     let agent = agent.clone();
                     let session = r.session.clone();
                     let operation = r.release_unconfirmed.clone();
@@ -4266,6 +4328,16 @@ async fn native_operation(
                     })
                     .await
                     .map_err(|e| Error::Unavailable(e.to_string().into()))??;
+                    if guarded
+                        && !daemon
+                            .store()
+                            .ledger()
+                            .release_send(&r.session, &r.release_unconfirmed)?
+                    {
+                        return Err(Error::Conflict(muster_agent::display!(
+                            agent_errors::NOT_SENT_EARLIER_SEND_DID_REACH
+                        )));
+                    }
                 }
                 if plugin {
                     let sent = agent.send_to_plugin(&r.session, &text).await;
