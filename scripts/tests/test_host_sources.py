@@ -39,6 +39,12 @@ class HostSourcesTest(unittest.TestCase):
         self.assertEqual(files, ["dependencies/build-deps/CMakeLists.txt",
                                  "dependencies/build-deps/third-party/FFmpeg/AMF/amf/public/include/core/Factory.h"])
 
+    @patch.dict("os.environ", clear=True)
+    def test_unconfigured_build_offers_source_on_github_only(self):
+        notice = host.sources_notice("archive.tar.gz", "ab" * 32, 42)
+        self.assertIn(host.SOURCES_RELEASES, notice)
+        self.assertEqual(notice.count("https://"), 1)
+
     @patch.dict("os.environ", MUSTER_OTA_HOST="ota.example.org")
     def test_notice_names_archive_digest_and_locations(self):
         notice = host.sources_notice("Muster-Host-Sources-macos-arm64-0123456789abcdef.tar.gz", "ab" * 32, 42)

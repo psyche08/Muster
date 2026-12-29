@@ -29,10 +29,11 @@ that Mac, export both yourself into the ignored `keys/`: Keychain Access
 password. "Not trusted" there only means the WWDR G4 intermediate is not
 installed on that Mac; APNs does not need it.
 
-Then, from this workspace on the Mac:
+Set `MUSTER_APNS_SSH_HOST` to the private SSH destination of the relay
+host that runs the APNs service. From this workspace on the Mac, run
 
 ```sh
-deploy/apns/upload-key.sh ../../keys/apns_20260929.p12 ${MUSTER_OTA_HOST}
+deploy/apns/upload-key.sh ../../keys/apns_20260929.p12 "${MUSTER_APNS_SSH_HOST:?}"
 ```
 
 It asks for the `.p12` password once, splits the export into the PEM pair
