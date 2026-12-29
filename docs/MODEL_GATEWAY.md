@@ -4,6 +4,11 @@ The desktop owner can choose model groups for translation, Mac AX, native CLI se
 The daemon owns model selection, credentials and transport. See [ADR 0033](adr/0033-model-gateway.md)
 and the [CC Switch source manifest](../src/muster/crates/muster-llm/UPSTREAM.md).
 
+For a CLI login, short-lived SSO credentials or a private request format,
+see the [owner-run provider bridge](MODEL_PROVIDER_BRIDGE.md). Its reserved
+root requires a bearer key and a group with explicit external access.
+The host never launches a provider executable from saved settings.
+
 ## Configure and roll back
 
 1. On Mac open Settings → Agent. On Windows open LLM API. Add a named
@@ -19,7 +24,7 @@ and the [CC Switch source manifest](../src/muster/crates/muster-llm/UPSTREAM.md)
    Fetch saved models requests GET /v1/models. A manually entered ID also works.
 3. Under Model routes add a group. Add members in priority order with
    provider, upstream model ID, wire protocol and supported input features.
-   Use Up and Down to reorder. Leave external HTTPS disabled to restrict
+   Use Up and Down to reorder. Leave external access disabled to restrict
    every candidate to loopback or the paired network. A local program may
    itself forward data. Review its configuration before sending private data.
 4. Save and inspect the ordered preview or refresh diagnostics without sending

@@ -87,10 +87,8 @@ class CodexRunner:
             final, usage, error = await self._follow(turn, req)
             structured, problems = self._check(final, req)
             if error is None and final and (structured is None or problems):
-                # A model behind a gateway may not hold to the output schema
-                # (seen with catpaw-cli/gemini-4-neon on 2026-12-21: findings
-                # without "project", "description" for "detail"). Ask once more
-                # in the same thread; a second miss fails this engine only.
+                # A model may omit "project" or return "description" for "detail".
+                # Retry once in the same thread. A second miss fails this engine only.
                 why = "; ".join(problems[:10]) or "the answer is not a JSON object"
                 req.log(self.name, "error", f"answer does not match the output schema ({why}); asking again")
                 turn = await thread.turn([TextInput(repair_prompt(why, req.output_schema))], output_schema=req.output_schema,

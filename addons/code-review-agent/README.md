@@ -582,9 +582,9 @@ unit of your own, such as the quota a gateway counts. Tell the engine how
 with `[meters]` rules, one per model glob; the first that matches applies:
 
 ```toml
-# Codex reviewers on the gateway's catpaw-cli models: their own quota,
+# Illustrative quota for models under the example/ prefix,
 # about 1,700 units per priced USD, kept out of the monthly budget.
-[meters."catpaw-cli/*"]
+[meters."example/*"]
 input_usd_per_mtok = 1.0
 cached_input_usd_per_mtok = 0.1
 output_usd_per_mtok = 4.0
@@ -1003,7 +1003,7 @@ the proposal PR is the approval, and its content is the `repo` source.
 ```toml
 [schedule]
 close_prs = ["12:00", "18:00", "22:00"]     # every day, local time
-archive_model = "catpaw-cli/gemini-4-neon"  # after close_prs; "" only lists the sessions
+archive_model = "example/review-large"  # after close_prs; "" only lists the sessions
 tidy_memory = ["2026-12-25 00:00"]          # once; "HH:MM" repeats daily
 ```
 

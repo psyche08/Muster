@@ -17,7 +17,7 @@ depends only on the layers below it, with the three exceptions named in §2.
 ┌─ 6 Clients ──────────────────────────────────────────────────────────────┐
 │ muster-app-core (Intent → State → ViewModel / Effect)   muster-ffi (C ABI) │
 ├─ 5 Composition ───────────────────────────────────────────────────────────┤
-│ musterd (the device daemon)                   muster-cli / muster-acp   │
+│ musterd (device daemon)      muster-provider    muster-cli / muster-acp   │
 ├─ 4 OS adapters ───────────────────────────────────────────────────────────┤
 │ muster-platform (macOS: AX, lock state, SEP, NetHelper XPC, Locked Use)    │
 ├─ 3 Services (the integration layer) ──────────────────────────────────────┤
@@ -37,7 +37,7 @@ depends only on the layers below it, with the three exceptions named in §2.
 | 2 Infrastructure | `muster-store`, `muster-rpc`, `muster-net`, `muster-relay`, `muster-apns`, `muster-logs` | SQLite state and the OperationLedger; muster-rpc envelopes over any byte stream; the QUIC link, paths, gossip, pairing, forwarding, vnet; the dumb relay; the APNs provider; the hourly redacted log upload and its collector (ADR 0022) | Product semantics (what an agent session or a terminal is), authorization decisions beyond what `muster-core` exports |
 | 3 Services | `muster-llm`, `muster-agent`, `muster-terminal`, `muster-browser`, `muster-web`, `muster-monitors`, `muster-desk` | Model protocol conversion (ADR 0033), Agent Halo: viewers, controllers, Chat mode, question cards, queues, receipts, **app profiles**; the iTerm2 client, VT grid, SSH client; the Chrome native host; the web window onto one foreign origin (ADR 0024); display brightness rules: control order and verification, the DDC breaker and frames, quiet rules, the restore record, disconnect bookkeeping (ADR 0017, pure) and when to reconnect a display once none is left active (ADR 0017, pure); Universal Control's portable input model, macOS key tables, input validation, rate limits and desk geometry (ADR 0017, [DESK_INPUT_SPEC](DESK_INPUT_SPEC.md)), its engine and simulator (ADR 0017), arrangement, layout document and run register (ADR 0017), the `desk.v1` wire codec and per-target admission (ADR 0017), clipboard sharing rules (ADR 0017) | OS calls (no Accessibility, no Apple Events, no XPC); knowledge of the daemon or the shells |
 | 4 OS adapters | `muster-platform`, `muster-cua-ax` (Cua Driver's Accessibility core, macOS only, ADR 0024) | Traits for what only the OS provides, and their macOS implementations: Accessibility driving of the profiled apps, lock state, input counter, code signing, Secure Enclave signing, NetHelper XPC, Locked Use console helpers, the display monitors helper and its client (ADR 0017), the desk input shim and its binding to the desk engine (ADR 0017), the desk pasteboard helper and its client (ADR 0017), network interfaces and kernel network events for the desk lanes (ADR 0017) | Business decisions: it executes a profile's strategies and the engine's checks, it does not choose them; a dependency on `musterd` or `muster-app-core` |
-| 5 Composition | `musterd`, `muster-cli`, `muster-acp` | The daemon composes identity, roster, link, services, authorization and the Locked Use actor; the CLI and its ACP runtime adapter speak muster-rpc to it | Logic that another layer should own (a provider branch belongs in a profile, a protocol rule in `muster-core` / `muster-net`) |
+| 5 Composition | `musterd`, `muster-cli`, `muster-acp`, `muster-provider` | The optional provider bridge runs independently under the owner account. The daemon composes identity, roster, link, services, authorization and the Locked Use actor; the CLI and its ACP runtime adapter speak muster-rpc to it | Logic that another layer should own (a provider branch belongs in a profile, a protocol rule in `muster-core` / `muster-net`) |
 | 6 Clients | `muster-app-core`, `muster-ffi`, `muster-fileguard-ffi` | One reducer per feature, ViewModel projections, subscriptions, in-app SSH; nine C functions; the file protection extension's rule store and C ABI (ADR 0023) | Anything a shell could reconstruct business state from: the shell receives display-only ViewModels and sends Intents |
 
 ## 2. Dependency Rules
@@ -63,6 +63,7 @@ muster-cua-ax    → (none) (vendored upstream code behind one facade, ADR 0024)
 muster-linux-tpm → core (the Linux TPM device key, ADR 0003)
 musterd          → llm, secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs, monitors, desk, i18n
 muster-acp       → agent, proto, rpc
+muster-provider  → (none) (owner-run model provider bridge, ADR 0033)
 muster-cli       → core (desktop app names), proto, rpc, paths, browser, acp
 muster-vnet     → core, net, store (Windows network-only process)
 muster-app-core  → local, agent, proto, rpc, musterd, terminal, core, net, fileguard, i18n, desk, monitors

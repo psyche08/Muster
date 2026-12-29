@@ -168,7 +168,9 @@ impl Engine {
                     } else {
                         "ready"
                     };
-                    let scope = if plan::external(provider) {
+                    let scope = if plan::bridge(provider) {
+                        "external bridge"
+                    } else if plan::external(provider) {
                         "HTTPS"
                     } else if provider.device.is_some() {
                         "VNet"

@@ -416,3 +416,37 @@ async fn invalid_content_after_a_tool_start_in_the_same_packet_cannot_replay() {
     assert_eq!(hits.lock().unwrap().len(), 1);
     assert!(unused.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn provider_bridge_needs_external_consent_and_keeps_credentials_separate() {
+    let (local, first) = mock(vec![(503, "")]).await;
+    let (root, second) = mock(vec![(200, OK)]).await;
+    let mut s = settings(&[&local, &root]);
+    let mut c = s.config.clone();
+    c.gateways[0].api_key_header = true;
+    for suffix in ["", "/v1"] {
+        c.gateways[1].base_url =
+            format!("{}/muster-provider{suffix}", root.trim_end_matches("/v1"));
+        assert!(s.updated(c.clone(), &s.keys).is_err());
+    }
+    c.routes[0].allow_external = true;
+    let mut direct = c.clone();
+    direct.translation_gateway = "member-1".into();
+    assert!(s.updated(direct, &s.keys).is_err());
+    let mut no_key = c.clone();
+    no_key.gateways[1].keyless = true;
+    assert!(super::super::normalize(no_key).is_err());
+    s = s.updated(c, &s.keys).unwrap();
+    let engine = Engine::default();
+    let session = engine
+        .session(Arc::new(s), Weak::new(), "group", "alias")
+        .unwrap();
+    session.probe().await.unwrap();
+    let local = first.lock().unwrap();
+    assert!(local[0].contains("x-api-key: test-secret-0"));
+    assert!(!local[0].contains("test-secret-1"));
+    let remote = second.lock().unwrap();
+    assert!(remote[0].starts_with("POST /muster-provider/v1/chat/completions "));
+    assert!(remote[0].contains("Bearer test-secret-1"));
+    assert!(!remote[0].contains("test-secret-0"));
+}

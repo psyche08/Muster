@@ -90,7 +90,11 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
             .find(|g| g.id == *id)
             .ok_or_else(invalid)?;
         // Device-bound and keyless endpoints require a managed route.
-        if gateway.device.is_some() || gateway.keyless || gateway.api_key_header {
+        if gateway.device.is_some()
+            || gateway.keyless
+            || gateway.api_key_header
+            || plan::bridge(gateway)
+        {
             return Err(invalid());
         }
         if speech && gateway.base_url == DEEPSEEK {

@@ -50,6 +50,17 @@ role-only stream packets as prelude. Stop on the first refusal, credential
 failure, revocation or post-commit interruption. Keep only bounded usage
 metadata in memory. The fact document specifies limits and supported paths.
 
+Treat an [owner-run provider bridge](../MODEL_PROVIDER_BRIDGE.md) as
+external even though the first hop is loopback. Require an authenticated
+group binding with explicit external consent. Reserve the bridge prefix
+and do not accept direct service bindings. The owner launches the bridge
+separately with a fixed model, protocol and trusted executable. No remote
+request or saved setting can specify a command or upstream URL. A credential
+helper supplies a short-lived bearer for one fixed HTTPS endpoint. A request
+helper may instead own the upstream protocol and login. Browser callbacks,
+renewal and application-specific ticket exchange stay outside the daemon.
+The local bridge key is independent of upstream credentials.
+
 ## Alternatives
 
 A separate routing process would hold account state outside the service
@@ -69,6 +80,11 @@ installed-client probe in the fact document is separate from CI, product
 installation and live-provider validation.
 
 ## Amendments
+
+- 2026-12-29. Added an optional owner-run provider bridge to support
+  private login flows without embedding provider credentials or running
+  commands from settings. Verify scope refusal, token isolation, helper
+  failure and native JSON and SSE paths with synthetic providers.
 
 - 2026-12-29. Enabled managed creation without automatic migration. Verify caller-bound options, replay, revocation and installed-client tool calls.
 

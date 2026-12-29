@@ -257,7 +257,7 @@ def test_a_task_shows_each_agents_use_in_its_unit():
     from review_agent.orchestrator import Outcome
 
     uses = [{"engine": "claude", "model": "m", "usd": 0.5},
-            {"engine": "kimi", "model": "catpaw-cli/kimi-k3", "usd": 0.2, "unit": "额度", "units": 340.0,
+            {"engine": "kimi", "model": "example/kimi-k3", "usd": 0.2, "unit": "额度", "units": 340.0,
              "show": "units", "budget": False}]
     text = render_outcome(Outcome(7, "done", "replied on thread 12", details={"usage": uses}), store=None)
     assert text.splitlines() == ["✔ replied on thread 12", "Use: claude $0.50 · kimi 340 额度 (budget $0.50)"]

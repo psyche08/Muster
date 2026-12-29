@@ -233,13 +233,13 @@ on an installed app, and signed release or installation.
 A signed Muster 1.4.6 host (`b547d177`) ran Multica 0.3.72 in its existing
 container. CatBoss v26.11.30.2102 passed strict code-signature verification
 on both the source and destination Macs, with matching code directory hashes.
-After local enrollment, the gateway listed 24 models from `catpaw-cli`.
+After local enrollment, the gateway listed 24 models from `example`.
 
 | Codex route | Observed result |
 | --- | --- |
 | Native CLI | The assigned task completed. Its result, run messages and issue comment all contained the expected marker. |
-| CatBoss with `catpaw-cli/MiniMax-M3.1-Flash` | A direct Responses request returned the marker. The first Multica attempt timed out after 220 seconds. A fresh task completed on the assigned runtime. Its working directory and run ID matched the host pin for the selected model, the gateway recorded successful inference, and the result, run messages and issue comment all contained the new marker. The first timeout remains unexplained. |
-| CatBoss with GPT models | The task pinned `catpaw-cli/gpt-6.1-sol`, but the gateway returned HTTP 502. The upstream reported no matching route or fallback. Direct probes of `gpt-6-sol`, `gpt-5.6-sol` and `gpt-6-luna` returned the same error. The other catalog entries were not exercised. |
+| CatBoss with `example/fast` | A direct Responses request returned the marker. The first Multica attempt timed out after 220 seconds. A fresh task completed on the assigned runtime. Its working directory and run ID matched the host pin for the selected model, the gateway recorded successful inference, and the result, run messages and issue comment all contained the new marker. The first timeout remains unexplained. |
+| CatBoss with GPT models | The task pinned `example/general`, but the gateway returned HTTP 502. The upstream reported no matching route or fallback. Direct probes of `gpt-6-sol`, `gpt-5.6-sol` and `gpt-6-luna` returned the same error. The other catalog entries were not exercised. |
 | Desktop | The task pinned the desktop route. The native adapter could not identify a unique composer and stopped before sending. A successful desktop reply remains outstanding. |
 
 The test issues and agents were archived. The host reported the original

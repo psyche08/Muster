@@ -177,11 +177,11 @@ def test_a_meter_rule_prices_a_model_and_shows_it_in_its_own_unit(tmp_path):
 
     cfg = parse_config({
         "state_dir": str(tmp_path / "s"), "auth": {"mode": "api_key", "api_key_env": "K"},
-        "meters": {"catpaw-cli/*": {"input_usd_per_mtok": 1.0, "cached_input_usd_per_mtok": 0.1,
+        "meters": {"example/*": {"input_usd_per_mtok": 1.0, "cached_input_usd_per_mtok": 0.1,
                                     "output_usd_per_mtok": 4.0, "unit": "额度", "per_usd": 1700,
                                     "show": "both", "budget": False}},
     }, base_dir=tmp_path)
-    use = meter.priced(cfg, engine="kimi", model="catpaw-cli/kimi-k3", input_tokens=1_000_000,
+    use = meter.priced(cfg, engine="kimi", model="example/kimi-k3", input_tokens=1_000_000,
                        cached_input_tokens=2_000_000, cache_write_tokens=0, output_tokens=250_000, usd=0.0)
     assert use.usd == pytest.approx(1.0 + 0.2 + 1.0)
     assert use.units == pytest.approx(2.2 * 1700) and not use.budget

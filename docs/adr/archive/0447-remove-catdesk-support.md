@@ -13,16 +13,18 @@
   ADR 0343's page rows of a page without a landmark (`sidebar::page_rows`);
   ADR 0445's "the command socket does not answer" case of "no process".
 
+> The bundle identifier in this archived record is a placeholder.
+
 ## Context
 
-The owner decided to drop CatDesk (bundle `com.catpaw.cowork`). Its support
+The owner decided to drop CatDesk (bundle `com.example.cowork`). Its support
 landed on 2026-10-02 (see the adaptation record) and never passed device
 acceptance: its window is not exposed to Accessibility while the Mac is
 locked, and the target allowlist never included it by default.
 
 It carried code nothing else uses:
 
-- in `muster-agent`: the store reader for `catpaw-memory.db` (`catdesk.rs`),
+- in `muster-agent`: the store reader for `example-memory.db` (`catdesk.rs`),
   the client of the app's owner-only command socket for its GUI process,
   live status, project paths and current session (`catdesk_app.rs`), its
   routes and row matching (`catdesk_ui.rs`), its profile
@@ -38,7 +40,7 @@ It carried code nothing else uses:
   join default.
 
 Devices that ran it may still hold data naming it: the local policy's
-`ax_allowlist` entry `com.catpaw.cowork`, receiver-owned grants and signed
+`ax_allowlist` entry `com.example.cowork`, receiver-owned grants and signed
 roster scopes `agents:catdesk`, and catalog rows that hosts on older versions
 send to peers.
 
@@ -70,7 +72,7 @@ send to peers.
      any other unknown label.
 4. Upgrades migrate and rewrite nothing. Provider names and bundle ids are
    strings everywhere they are stored or received, so:
-   - a stored local policy that lists `com.catpaw.cowork` or grants
+   - a stored local policy that lists `com.example.cowork` or grants
      `agents:catdesk` loads unchanged; the entry names no app, so it allows
      nothing, and the grant matches no session;
    - a signed roster that holds `agents:catdesk` is accepted as before, and
@@ -83,7 +85,7 @@ send to peers.
      native organization controls, Locked Use's unknown-provider refusal);
      nothing panics and no other row is affected.
    The owner removes a stale allowlist entry with
-   `muster policy --ax-remove com.catpaw.cowork` or in Settings.
+   `muster policy --ax-remove com.example.cowork` or in Settings.
 5. Update the living documents. The adaptation record in `docs/history/`,
    the validation records in `docs/validation/`, accepted ADRs' decision
    text and the recorded AX trees of other apps (whose recent-items menus
@@ -94,7 +96,7 @@ send to peers.
 
 - **Keep the code dormant behind the allowlist.** About 1,500 lines and five
   engine strategies would stay untested on any device. Rejected.
-- **Rewrite stored data at load** (strip `com.catpaw.cowork` and
+- **Rewrite stored data at load** (strip `com.example.cowork` and
   `agents:catdesk`). It would change the owner's policy without their
   action, and roster scopes are signed by an admin and cannot be rewritten
   locally. The entries already do nothing. Rejected.

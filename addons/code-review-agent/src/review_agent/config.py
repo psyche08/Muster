@@ -309,7 +309,7 @@ class IntegrationConfig:
 
 @dataclass(frozen=True)
 class MeterConfig:
-    # [meters."<model glob>"], such as [meters."catpaw-cli/*"]: how a task's
+    # [meters."<model glob>"], such as [meters."example/*"]: how a task's
     # use of the matching models is priced and shown. The first rule whose
     # glob matches the model applies (see meter.py).
     # USD per million tokens. All 0: Claude keeps its own reported cost.
@@ -387,7 +387,7 @@ class ScheduleConfig:
     # Close the reviews of merged and declined PRs and remove their checkouts.
     close_prs: tuple[str, ...] = ()
     # The model that then decides which desktop sessions of closed PRs to
-    # archive, such as "catpaw-cli/gemini-4-neon". It runs on the Codex SDK
+    # archive, such as "example/review-large". It runs on the Codex SDK
     # like codex.models, never on Claude. Muster archives them in the Claude
     # app. Empty: they are only listed in closed-sessions.json.
     archive_model: str = ""

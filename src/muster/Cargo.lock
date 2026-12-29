@@ -2603,6 +2603,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-provider"
+version = "0.1.0"
+dependencies = [
+ "async-stream",
+ "bytes",
+ "clap",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rcgen",
+ "reqwest",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "muster-relay"
 version = "0.1.0"
 dependencies = [
