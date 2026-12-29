@@ -71,11 +71,15 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   pending approvals and receipts every second. Skip starting a background
   input watch during recovery cooldown. Admission still checks the
   cooldown atomically. Explicit operations bypass background throttling.
-- **Mac discovery.** Run process discovery immediately, then check demand
-  every three seconds. Skip at most one consecutive pass when no session
-  or unfiltered transcript watch, recent read or known active worker needs
-  it. Do not skip if another tick would age out runtime evidence. This
-  gate never governs an explicit operation or attached controller.
+- **Mac discovery.** Subscribe before inventory. Treat workspace and AX
+  events only as hints to inspect the corresponding live process. Coalesce
+  bursts and recover missed events with a full inventory every minute or
+  on overflow. Recheck on watch demand, detach, failed registration and
+  deferred work. Maintain separate three-second worker checks, skipping at
+  most one idle pass while evidence remains fresh. Rebuild worker ancestry
+  from live OS facts and retain signature and launch checks. Neither an
+  observer nor a cached PID grants control. Keep explicit operations,
+  recovery and attached controllers independent of discovery.
 - **Captures and plans.** A walk reads a capture under a plan built in
   Rust from the profile (`ax_engine::plan`). A decision is made only on a
   complete capture of at most 4,096 nodes; a larger tree is incomplete,
@@ -531,6 +535,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-29: Separate workspace and AX window notifications from worker
+  polling to avoid repeated idle captures. Test coalescing, overflow,
+  timer races and scoped process discovery. Check paired delivery and
+  AX recovery separately on installed Macs.
 
 - 2026-12-29: Bound idle process enumeration while preserving active
   discovery. Test watch lifetimes, worker states and the freshness

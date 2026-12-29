@@ -51,6 +51,7 @@ fn main() {
         ("Notice/Notice.m", "notice.o"),
         ("Keychain/Keychain.m", "keychain.o"),
         ("Process/AppHost.m", "apphost.o"),
+        ("Process/Discovery.m", "discovery.o"),
         ("Input/DeskInput.m", "desk_input.o"),
         ("Desk/Pasteboard.m", "pasteboard.o"),
     ] {

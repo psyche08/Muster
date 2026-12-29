@@ -269,6 +269,10 @@ impl AgentService {
                         {
                             continue;
                         }
+                        #[cfg(target_os = "macos")]
+                        if inner.controllers[&session].kind() == ControllerKind::NativeApp {
+                            self.discovery_wake.notify_one();
+                        }
                         inner.controllers.remove(&session);
                         inner.exited.insert(session.clone());
                         inner.interactions.retain(|_, s| s != &session);
