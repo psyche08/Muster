@@ -84,6 +84,7 @@ impl AgentService {
                 predictions: HashMap::new(),
             }),
             catalog_feed: Mutex::default(),
+            scoped_receivers: Arc::new(()),
             events,
             controller_events: ctl_tx,
             cloud,
@@ -180,6 +181,42 @@ impl AgentService {
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.events.subscribe()
+    }
+
+    /// Single-session watches register the session separately after
+    /// authorization. A legacy unfiltered watch consumes all messages.
+    pub fn watch_events(&self, scoped: bool) -> WatchEvents {
+        let receiver = self.subscribe();
+        WatchEvents {
+            _scoped: scoped.then(|| self.scoped_receivers.clone()),
+            receiver,
+        }
+    }
+
+    pub(crate) fn all_transcripts_watched(&self) -> bool {
+        let scoped = Arc::strong_count(&self.scoped_receivers) - 1;
+        self.events.receiver_count() > scoped
+    }
+
+    /// A weak binding so a periodic native observer cannot retain the
+    /// service that owns its controller.
+    pub fn observation_demand(
+        self: &Arc<Self>,
+        session: &str,
+    ) -> Arc<dyn Fn() -> bool + Send + Sync> {
+        let agent = Arc::downgrade(self);
+        let id = session.to_owned();
+        Arc::new(move || {
+            agent.upgrade().is_some_and(|agent| {
+                let inner = agent.inner.lock().unwrap();
+                agent.all_transcripts_watched()
+                    || inner.watching.contains_key(&id)
+                    || inner
+                        .open
+                        .get(&id)
+                        .is_some_and(|row| row.last_used.elapsed() < Duration::from_secs(10))
+            })
+        })
     }
 
     pub fn controller_events(&self) -> mpsc::Sender<(String, ControllerEvent)> {

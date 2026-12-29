@@ -65,7 +65,12 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   2 s to resume after stepping aside) proceeds without it (was 0343).
 - **Observation backoff.** A failed periodic look at an attached session
   waits 3 s, then doubles to a 15 s ceiling. Operations never wait on it
-  (was 0343).
+  (was 0343). For a complete Mac observation without a consumer or
+  recent operation, check an idle view every 15 s and a running one
+  every 3 s. Demand interrupts the delay. Keep checking the process,
+  pending approvals and receipts every second. Skip starting a background
+  input watch during recovery cooldown. Admission still checks the
+  cooldown atomically. Explicit operations bypass background throttling.
 - **Captures and plans.** A walk reads a capture under a plan built in
   Rust from the profile (`ax_engine::plan`). A decision is made only on a
   complete capture of at most 4,096 nodes; a larger tree is incomplete,
@@ -521,6 +526,10 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-29: Avoid redundant observations of unwatched windows and
+  unused input watches. Verify cadence and cooldown boundaries in the
+  port and daemon tests, and check paired delivery separately.
 
 - 2026-12-28 — Avoid rejecting a still-empty editor solely because the
   pointer moved while focus settled. Exercise bounded quiet, stale proof,

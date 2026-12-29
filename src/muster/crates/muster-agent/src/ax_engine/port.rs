@@ -142,6 +142,18 @@ impl ObservationBackoff {
     pub const BASE: Duration = Duration::from_secs(3);
     pub const CEILING: Duration = Duration::from_secs(15);
 
+    /// Only display refreshes of unwatched, confirmed sessions can coast.
+    /// A new watch or pending write interrupts this wait on the next tick.
+    pub fn after_snapshot(active: bool, state: crate::model::SessionState) -> Duration {
+        use crate::model::SessionState::*;
+        match state {
+            WaitingApproval => Duration::ZERO,
+            Running if active => Duration::ZERO,
+            Idle if !active => Self::CEILING,
+            _ => Self::BASE,
+        }
+    }
+
     /// Records a failed look and returns the wait before the next one.
     pub fn failed(&mut self) -> Duration {
         self.failures = self.failures.saturating_add(1);
@@ -292,6 +304,20 @@ mod tests {
         assert_eq!(gate.step_aside(Priority::Operation), (Duration::ZERO, true));
         gate.release();
         assert!(waiter.join().unwrap());
+    }
+
+    #[test]
+    fn only_background_snapshots_slow_down() {
+        use crate::model::SessionState::*;
+        let delay = ObservationBackoff::after_snapshot;
+        assert_eq!(delay(false, Idle), Duration::from_secs(15));
+        assert_eq!(delay(true, Idle), Duration::from_secs(3));
+        assert_eq!(delay(true, Running), Duration::ZERO);
+        assert_eq!(delay(false, Running), Duration::from_secs(3));
+        assert_eq!(delay(false, Unknown), Duration::from_secs(3));
+        for active in [true, false] {
+            assert_eq!(delay(active, WaitingApproval), Duration::ZERO);
+        }
     }
 
     #[test]

@@ -280,12 +280,19 @@ pub fn app_pids(profile: &AppProfile) -> Vec<u32> {
 
 /// Candidates for one background scan. An earlier profile can spend time
 /// in AX, so recheck the executable before using a later candidate.
-pub fn discovery_pids(profiles: &[&AppProfile]) -> Vec<Vec<u32>> {
+pub async fn discovery_processes(
+    profiles: &[&AppProfile],
+) -> (Vec<Vec<u32>>, Vec<(ProcessIdentity, std::path::PathBuf)>) {
     let suffixes = profiles
         .iter()
         .map(|p| p.gui.map(|Gui::Executable| p.executable))
         .collect::<Vec<_>>();
-    super::procs::matching_processes(&suffixes)
+    let relay = super::procs::own_relay();
+    let (groups, rows) = super::procs::matching_processes(&suffixes, relay.as_deref());
+    (
+        groups,
+        super::procs::codex_runtime_files(&rows, relay.as_deref()).await,
+    )
 }
 
 pub fn still_candidate(profile: &AppProfile, pid: u32) -> bool {
@@ -1818,6 +1825,7 @@ pub struct NativeAppController {
     question_writes: std::sync::atomic::AtomicU64,
     write: tokio::sync::Mutex<()>,
     observation: tokio::sync::Mutex<()>,
+    last_send: Mutex<Option<std::time::Instant>>,
     events: ControllerEvents,
     question_source: muster_agent::questions::Source,
     send_receipt_source: muster_agent::receipt::Source,
@@ -1877,6 +1885,7 @@ impl NativeAppController {
         send_receipt_source: muster_agent::receipt::Source,
         queue_source: muster_agent::queue::Source,
         unconfirmed: Arc<muster_agent::unconfirmed::WriteGuard>,
+        demand: Arc<dyn Fn() -> bool + Send + Sync>,
         runtime: tokio::runtime::Handle,
     ) -> Result<Arc<Self>, Error> {
         // An untrusted reading is read again for up to 1.5 s: off the
@@ -1922,6 +1931,7 @@ impl NativeAppController {
             send_receipt_source,
             queue_source,
             unconfirmed,
+            demand,
             runtime,
         )
     }
@@ -1935,6 +1945,7 @@ impl NativeAppController {
         send_receipt_source: muster_agent::receipt::Source,
         queue_source: muster_agent::queue::Source,
         unconfirmed: Arc<muster_agent::unconfirmed::WriteGuard>,
+        demand: Arc<dyn Fn() -> bool + Send + Sync>,
         runtime: tokio::runtime::Handle,
     ) -> Result<Arc<Self>, Error> {
         let PreparedSession {
@@ -1968,6 +1979,7 @@ impl NativeAppController {
             surface: Mutex::new(surface),
             write: tokio::sync::Mutex::new(()),
             observation: tokio::sync::Mutex::new(()),
+            last_send: Mutex::new(None),
             shared: Mutex::new(Shared {
                 state: SessionState::Idle,
                 interaction: None,
@@ -1984,7 +1996,7 @@ impl NativeAppController {
             next_interaction: std::sync::atomic::AtomicU64::new(1),
         });
         let observer = ax_recovery::current();
-        runtime.spawn(controller.clone().poll_loop(observer));
+        runtime.spawn(controller.clone().poll_loop(observer, demand));
         Ok(controller)
     }
 
@@ -2186,13 +2198,19 @@ impl NativeAppController {
         .to_string())
     }
 
-    async fn poll_loop(self: Arc<Self>, observer: Option<Arc<ax_recovery::Run>>) {
+    async fn poll_loop(
+        self: Arc<Self>,
+        observer: Option<Arc<ax_recovery::Run>>,
+        demand: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) {
+        use muster_agent::ax_engine::port::ObservationBackoff;
+        let mut was_active = false;
         use super::ax_port::{Priority, with_priority};
         let mut previous_process = None;
         let mut next_observation = std::time::Instant::now();
         // A session whose view is not shown fails every look the same way;
         // look less often until one finds it again (archived ADR 0343 D1).
-        let mut backoff = muster_agent::ax_engine::port::ObservationBackoff::default();
+        let mut backoff = ObservationBackoff::default();
         loop {
             tokio::time::sleep(STATE_POLL).await;
             if Arc::strong_count(&self) == 1 {
@@ -2233,24 +2251,44 @@ impl NativeAppController {
                 self.unconfirmed.reconcile();
             }
             // Losing an AX surface (tab switch, lock or TCC change) is not a process exit.
-            if self.retain_locked_approval() {
-                // The verified process is still running. Preserve display only;
-                // respond always re-observes after the protected unlock.
+            let locked = screen_locked();
+            let trusted = ax::trusted();
+            if locked
+                && muster_agent::native_approval::retain_while_locked(
+                    self.profile,
+                    self.shared.lock().unwrap().interaction.as_ref(),
+                    locked,
+                    process,
+                    trusted,
+                )
+            {
                 continue;
             }
-            if screen_locked() || !ax::trusted() {
+            if locked || !trusted {
                 next_observation = std::time::Instant::now();
                 backoff.succeeded();
                 self.unobserve(SessionState::Unknown).await;
                 continue;
             }
-            if std::time::Instant::now() < next_observation {
+            let active = demand()
+                || self.unconfirmed.is_unconfirmed()
+                || self
+                    .last_send
+                    .lock()
+                    .unwrap()
+                    .is_some_and(|at| at.elapsed() < Duration::from_secs(60));
+            let wake = active && !was_active;
+            was_active = active;
+            if !wake && std::time::Instant::now() < next_observation {
                 continue;
             }
             // The background look gives way to a client's operation on the
             // same app.
             if let Err(error) = with_priority(Priority::Observation, || self.check_identity()) {
+                // A denied background turn must not start a 20 s input
+                // watch. Explicit operations never take this shortcut.
                 if let Some(run) = &observer
+                    && run.observation_due()
                     && !self.unconfirmed.is_unconfirmed()
                     && self.write.try_lock().is_ok()
                     && run
@@ -2274,15 +2312,14 @@ impl NativeAppController {
                 continue;
             }
             backoff.succeeded();
-            next_observation = std::time::Instant::now() + backoff.delay();
-            self.observe_at(Priority::Observation).await;
-            if matches!(
-                self.state(),
-                SessionState::Running | SessionState::WaitingApproval
-            ) || self.unconfirmed.is_unconfirmed()
-            {
-                next_observation = std::time::Instant::now();
-            }
+            let now = std::time::Instant::now();
+            let complete = self.observe_at(Priority::Observation).await;
+            let delay = if self.unconfirmed.is_unconfirmed() {
+                Duration::ZERO
+            } else {
+                ObservationBackoff::after_snapshot(active || !complete, self.state())
+            };
+            next_observation = now + delay;
         }
     }
 
@@ -2625,6 +2662,7 @@ impl NativeAppController {
         on_draft: Draft,
         required_generation: Option<u64>,
     ) -> Result<(), Error> {
+        *self.last_send.lock().unwrap() = Some(std::time::Instant::now());
         let mut trace = Trace::new("send", self.profile.app.provider, &self.session);
         if required_generation.is_some_and(|g| self.input_generation() != g) {
             return Err(Error::Conflict(
@@ -4644,6 +4682,7 @@ mod inspection_tests {
                     Arc::new(|_| panic!("read requested a send receipt")),
                     Arc::new(|| Ok(Vec::new())),
                     Default::default(),
+                    Arc::new(|| true),
                     tokio::runtime::Handle::current(),
                 )
                 .unwrap();
