@@ -63,15 +63,18 @@ impl AgentService {
     }
 
     pub(crate) fn poll_queues(&self) {
-        if !self.watched() {
-            return;
-        }
+        let all = self.all_transcripts_watched();
         let ids: Vec<_> = {
             let inner = self.inner.lock().unwrap();
+            if !all && inner.watching.is_empty() {
+                return;
+            }
             inner
                 .open
                 .keys()
-                .filter(|id| !inner.rpc.contains_key(*id) || inner.watching.contains_key(*id))
+                .filter(|id| {
+                    inner.watching.contains_key(*id) || (all && !inner.rpc.contains_key(*id))
+                })
                 .cloned()
                 .collect()
         };

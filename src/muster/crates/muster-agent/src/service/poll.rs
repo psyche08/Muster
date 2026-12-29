@@ -124,7 +124,7 @@ impl AgentService {
                         || watching.contains_key(id)
                         || (!rpc.contains_key(id) && controllers.contains_key(id))
                 });
-                let subscribed = service.watched();
+                let subscribed = service.all_transcripts_watched();
                 open.iter()
                     .filter(|(id, row)| {
                         // An unopened client cannot consume shared-WAL changes.
@@ -133,9 +133,7 @@ impl AgentService {
                         watching.contains_key(*id)
                             || row.last_used.elapsed() <= Duration::from_secs(3)
                             || (!rpc.contains_key(*id)
-                                && (subscribed
-                                    || controllers.contains_key(*id)
-                                    || !catalog.get(*id).is_some_and(codex_history::is)))
+                                && (subscribed || !catalog.get(*id).is_some_and(codex_history::is)))
                     })
                     .map(|(id, _)| id.clone())
                     .collect()

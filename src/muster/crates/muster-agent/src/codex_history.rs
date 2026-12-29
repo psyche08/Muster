@@ -2128,11 +2128,34 @@ mod item_gap_tests {
             .get_mut(ID)
             .unwrap()
             .last_used -= Duration::from_secs(5);
+        let demand = service.observation_demand(ID);
+        assert!(demand());
+        service
+            .inner
+            .lock()
+            .unwrap()
+            .open
+            .get_mut(ID)
+            .unwrap()
+            .last_used -= Duration::from_secs(10);
+        let _catalog = service.watch_catalog();
+        let _filtered = service.watch_events(true);
+        let _other = service.watch_session("other");
+        assert!(!demand());
+        {
+            let _full = service.watch_events(false);
+            assert!(demand());
+        }
+        let all = service.subscribe();
+        assert!(demand());
+        drop(all);
+        assert!(!demand());
         insert(&db, 100, "late", &user("while idle"));
         advance(&db);
         service.poll_open().await;
         assert_eq!(stamp(), before);
         let _watch = service.watch_session(ID);
+        assert!(demand());
         service.poll_open().await;
         assert_eq!(
             service.inner.lock().unwrap().open[ID]

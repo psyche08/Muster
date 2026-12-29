@@ -214,7 +214,7 @@ struct CatalogFeed {
     watchers: usize,
     /// The service's events, received only while some client watches: a
     /// receiver nobody reads would keep the last 1,024 events alive.
-    events: Option<broadcast::Receiver<Event>>,
+    events: Option<WatchEvents>,
     /// A catalog event came since `current` was built.
     dirty: bool,
     current: Option<Arc<CatalogSnapshot>>,
@@ -311,7 +311,22 @@ impl Drop for SessionWatch {
     }
 }
 
+/// A catalog or filtered watch does not consume every open transcript.
+/// Drop the scope marker before its receiver so a transition can only
+/// temporarily overstate demand.
+pub struct WatchEvents {
+    _scoped: Option<Arc<()>>,
+    receiver: broadcast::Receiver<Event>,
+}
+
+impl WatchEvents {
+    pub async fn recv(&mut self) -> Result<Event, broadcast::error::RecvError> {
+        self.receiver.recv().await
+    }
+}
+
 pub struct AgentService {
+    scoped_receivers: Arc<()>,
     runtime: tokio::runtime::Handle,
     config: AgentConfig,
     queue_reader: Mutex<queue::Reader>,

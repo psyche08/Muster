@@ -1474,8 +1474,8 @@ pub fn refresh(agent: &AgentService, bridge: &Arc<Bridge>, host: &dyn Host) {
     }
     if let Status::Live(link, _) = &status {
         let at = Serving::of(link);
-        for session in agent.list(Some(super::PROVIDER), 0) {
-            let controller = Chat::new(session.id, at.clone(), bridge.clone());
+        for id in agent.app_controller_ids(super::PROVIDER) {
+            let controller = Chat::new(id, at.clone(), bridge.clone());
             agent.attach_native(controller as Arc<dyn Controller>);
         }
         terminal::refresh(agent, bridge, link, &at, listed.as_ref(), &send);

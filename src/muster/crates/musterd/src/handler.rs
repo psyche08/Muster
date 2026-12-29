@@ -1009,7 +1009,7 @@ fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<St
 }
 
 async fn wait_for_live_label(agent: &muster_agent::AgentService, session: &str) {
-    let mut events = agent.subscribe();
+    let mut events = agent.watch_events(true);
     let _ = tokio::time::timeout(Duration::from_secs(2), async {
         // Subscribe before checking again so a commit cannot be missed.
         while agent.pending_catalog_label(session).is_some() {
@@ -2783,7 +2783,7 @@ async fn dispatch(
         Req::AgentWatch(r) => {
             let agent = agent_of(daemon)?.clone();
             let visible = AgentVisibility::new(daemon, ctx);
-            let mut rx = agent.subscribe();
+            let mut rx = agent.watch_events(r.catalog_only || !r.session.is_empty());
             let mut ownership_tick = tokio::time::interval(Duration::from_millis(250));
             ownership_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut ownership_revision = daemon.store().multica_ownership_revision()?;

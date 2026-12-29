@@ -534,7 +534,7 @@ impl AgentService {
         let mut feed = self.catalog_feed.lock().unwrap();
         feed.watchers += 1;
         if feed.events.is_none() {
-            feed.events = Some(self.events.subscribe());
+            feed.events = Some(self.watch_events(true));
             // Nothing was followed while nobody watched.
             feed.dirty = true;
         }
@@ -552,7 +552,7 @@ impl AgentService {
         let mut feed = self.catalog_feed.lock().unwrap();
         let feed = &mut *feed;
         while let Some(events) = &mut feed.events {
-            match events.try_recv() {
+            match events.receiver.try_recv() {
                 // The events a watched catalog was rebuilt on before it was
                 // shared (ADR 0009).
                 Ok(Event::ListChanged | Event::State(_)) | Err(TryRecvError::Lagged(_)) => {

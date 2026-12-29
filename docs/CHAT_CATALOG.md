@@ -162,9 +162,13 @@ digest requires a full projection. A verified window tracks its UTF-8
 byte count separately from the character limit applied on projection.
 Usage is placed by turn across the split. The old messages stay in place
 only if the recomputed summaries match their previous positions and
-contents. With no event subscriber, session watch or controller, a viewer
-idle for over three seconds keeps its unconsumed stamp until the next
-request or observation, subject to normal eviction.
+contents. After three seconds without a read, a Codex history viewer
+needs a watch on that session or an unfiltered message subscriber to
+continue polling. A catalog watch, an unrelated watch and an attached
+controller alone leave its stamp unconsumed until the next request or
+subscription. Discovery and provider receipts continue independently.
+Queue events likewise follow the receiving sessions. Explicit queue
+reads continue to query the source on demand.
 
 The client keeps `view-cache-v1`: normalized records scoped by network,
 source host and session, with a recent cache of 200 records apart from

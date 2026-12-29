@@ -91,7 +91,16 @@ impl AgentService {
             inner.runtime.remove(id);
         }
         let mut changed = !removed.is_empty();
-        if provider == crate::deepseek::PROVIDER {
+        if provider == crate::deepseek::PROVIDER
+            && (workspace.is_some()
+                || inner
+                    .sections
+                    .sections
+                    .iter()
+                    .any(|s| s.provider == "deepseek")
+                || inner.sections.members.keys().any(|(p, _)| p == "deepseek")
+                || inner.sections.pinned.iter().any(|(p, _)| p == "deepseek"))
+        {
             let mut next_sections = inner.sections.clone();
             next_sections.replace_workspace(&workspace.unwrap_or_default());
             changed |= next_sections != inner.sections;

@@ -27,7 +27,7 @@ pub(crate) async fn native_apps(
     queues: ProviderQueues,
 ) {
     use muster_platform::macos::native_app::{
-        NativeAppController, discover, discovery_pids, profiles, still_candidate,
+        NativeAppController, discover, discovery_processes, profiles, still_candidate,
     };
     let mut last_error: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
@@ -42,7 +42,7 @@ pub(crate) async fn native_apps(
     loop {
         // The first tick is immediate: warm visible sessions at daemon startup.
         scan.tick().await;
-        let files = muster_platform::macos::procs::codex_runtime_files().await;
+        let (candidates, files) = discovery_processes(&profiles).await;
         let observer = agent.clone();
         let _ = tokio::task::spawn_blocking(move || {
             let claude = muster_platform::macos::procs::claude_runtime_sessions();
@@ -60,7 +60,6 @@ pub(crate) async fn native_apps(
             continue;
         }
         warned = false;
-        let candidates = discovery_pids(&profiles);
         for ((profile, resolver), pids) in profiles.iter().zip(&resolvers).zip(candidates) {
             if queues.busy(profile.app.provider) {
                 continue;
@@ -110,6 +109,7 @@ pub(crate) async fn native_apps(
                             agent.send_receipt_source(&session),
                             agent.queue_source(&session),
                             agent.desktop_write_guard(&session),
+                            agent.observation_demand(&session),
                             agent.controller_runtime(),
                         ))
                         .await
@@ -1019,6 +1019,7 @@ pub async fn ensure_native(
                     agent.send_receipt_source(session),
                     agent.queue_source(session),
                     agent.desktop_write_guard(session),
+                    agent.observation_demand(session),
                     agent.controller_runtime(),
                 )?;
                 // A background scan may have attached one meanwhile; keep it.

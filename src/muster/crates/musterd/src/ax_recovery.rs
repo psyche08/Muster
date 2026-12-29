@@ -10,11 +10,19 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub(super) struct Cooldown(Mutex<std::collections::HashMap<&'static str, Instant>>);
 impl Cooldown {
+    fn due(&self, provider: &'static str, now: Instant) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .get(provider)
+            .is_none_or(|at| now.duration_since(*at) >= Self::PERIOD)
+    }
+    const PERIOD: Duration = Duration::from_secs(300);
     fn admit(&self, provider: &'static str, now: Instant) -> bool {
         let mut last = self.0.lock().unwrap();
         if last
             .get(provider)
-            .is_some_and(|at| now.duration_since(*at) < Duration::from_secs(300))
+            .is_some_and(|at| now.duration_since(*at) < Self::PERIOD)
         {
             return false;
         }
@@ -120,6 +128,12 @@ impl Drop for Session<'_> {
 
 #[async_trait::async_trait]
 impl Advisor for Native {
+    fn observation_due(&self, provider: &'static str) -> bool {
+        self.daemon
+            .upgrade()
+            .is_some_and(|daemon| daemon.ax_agent.recovery.due(provider, Instant::now()))
+    }
+
     fn live(&self, background: bool) -> bool {
         let Some(daemon) = self.daemon.upgrade() else {
             return false;
@@ -594,7 +608,11 @@ mod tests {
     fn repeated_observations_are_coalesced_per_provider() {
         let c = Cooldown::default();
         let t = Instant::now();
+        assert!(c.due("codex", t));
         assert!(c.admit("codex", t));
+        assert!(!c.due("codex", t + Duration::from_secs(299)));
+        assert!(c.due("claude", t));
+        assert!(c.due("codex", t + Duration::from_secs(300)));
         for i in 1..=19 {
             assert!(!c.admit("codex", t + Duration::from_secs(i * 15)));
         }

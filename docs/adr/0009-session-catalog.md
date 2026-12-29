@@ -112,6 +112,10 @@ identity and routes are [ADR 0013](0013-agent-providers.md).
   coverage removes the need for periodic full scans. One discovery runs at a time while live polling
   continues, and file I/O runs on the blocking pool. (was 0142)
 - **Reused reads.**
+  - Distinguish catalog and single-session receivers from subscribers
+    that consume all messages. Keep unwatched Codex history stamps
+    pending after the recent-read grace period. Poll queues for actual
+    consumers. Preserve catalog discovery, direct reads and receipts.
   - Transcript heads are cached by modification time and size
     (`viewer::HeadCache`); a finished scan forgets paths it did not see.
     (was 0090)
@@ -370,6 +374,10 @@ of [ADR 0006](0006-accessibility-control.md).
 | [0514](archive/0514-cheaper-catalog-projection-and-visibility.md) | Cheaper catalog projection and visibility for watching clients | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-29: Scope transcript and queue polling to consumers so a catalog
+  page cannot keep unrelated histories hot. Verify scoped, unfiltered
+  and resumed watches in the idle history regression and paired reads.
 
 - 2026-12-28 — Avoid repeatedly parsing unchanged older items during
   reconciliation. Validate ordered source rows and refresh file-backed

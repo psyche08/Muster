@@ -65,6 +65,10 @@ pub struct Request {
 
 #[async_trait::async_trait]
 pub trait Advisor: Send + Sync {
+    /// Negative hint only. choose() still enforces admission atomically.
+    fn observation_due(&self, _provider: &'static str) -> bool {
+        true
+    }
     /// A timed-out gateway future cannot perform its own final live check.
     fn live(&self, _background: bool) -> bool {
         true
@@ -158,6 +162,9 @@ impl Run {
             turns: Default::default(),
             expanded: false.into(),
         })
+    }
+    pub fn observation_due(&self) -> bool {
+        self.advisor.observation_due(self.provider)
     }
     pub fn observer(&self) -> Arc<Self> {
         Self::new(self.advisor.clone(), self.provider, &self.session, true)

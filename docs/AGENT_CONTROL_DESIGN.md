@@ -72,7 +72,13 @@ discovery. A background walk steps aside between two nodes when an operation
 arrives. A walk that waits longer than its limit (2 s for operation and
 refresh, 4 s for observation and discovery, 2 s to resume) proceeds anyway:
 the port orders walks but never refuses one. A failed periodic observation
-backs off from 3 s, doubling to 15 s.
+backs off from 3 s, doubling to 15 s. A complete background snapshot
+of an unwatched Mac session is refreshed after 15 s when idle and 3 s
+when running. A watch, recent read (10 s), recent send (60 s) or
+unconfirmed write wakes observation on the next one-second tick.
+Running sessions with demand, pending approvals and receipt checks stay
+on the fast path. A provider already cooling down skips background input
+sampling for model recovery. Explicit actions bypass these timers.
 
 **Captures.** A walk produces a capture under a plan built from the profile
 (`ax_engine::plan`). Decisions are made only on a complete capture of at

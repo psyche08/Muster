@@ -45,16 +45,27 @@ fn each_process(mut visit: impl FnMut(u32, &str)) {
 }
 
 /// Enumerate once per discovery pass. No pid or path outlives the pass.
-pub(super) fn matching_processes(suffixes: &[Option<&str>]) -> Vec<Vec<u32>> {
+pub(super) fn matching_processes(
+    suffixes: &[Option<&str>],
+    relay: Option<&Path>,
+) -> (Vec<Vec<u32>>, Vec<Row>) {
+    let mut rows = Vec::new();
     let mut groups = vec![Vec::new(); suffixes.len()];
     each_process(|pid, path| {
+        // Only the app bundle and the optional relay can participate
+        // in the signed worker ancestry checked by desktop_codex_workers.
+        if (chatgpt_contents(path).is_some() || relay == Some(Path::new(path)))
+            && let Ok(Some((_, parent))) = super::codesign::process_info(pid)
+        {
+            rows.push((pid, parent, path.to_owned()));
+        }
         for (suffix, group) in suffixes.iter().zip(&mut groups) {
             if suffix.is_some_and(|s| path.ends_with(s)) {
                 group.push(pid);
             }
         }
     });
-    groups
+    (groups, rows)
 }
 
 /// Use the path already returned by libproc. As in executable(), reject
@@ -102,7 +113,10 @@ fn each_path(mut visit: impl FnMut(u32, &[u8])) {
 
 /// Observe files held by the signed Codex desktop's own worker. This does not
 /// invoke a provider CLI or confer an Accessibility controller.
-pub async fn codex_runtime_files() -> Vec<(
+pub(super) async fn codex_runtime_files(
+    rows: &[Row],
+    relay: Option<&Path>,
+) -> Vec<(
     muster_agent::controller::ProcessIdentity,
     std::path::PathBuf,
 )> {
@@ -114,20 +128,18 @@ pub async fn codex_runtime_files() -> Vec<(
         "anchor apple generic and certificate leaf[subject.OU] = \"{}\"",
         muster_core::apps::CODEX.team_id
     );
-    let relay = own_relay();
-    let workers: Vec<_> =
-        desktop_codex_workers(&process_rows(), relay.as_deref(), |pid, signer| {
-            codesign::discovery_process_satisfies(
-                pid,
-                match signer {
-                    Signer::App => &app,
-                    Signer::Team => &team,
-                },
-            )
-        })
-        .into_iter()
-        .filter_map(|pid| codesign::process_start(pid).map(|start| ProcessIdentity { pid, start }))
-        .collect();
+    let workers: Vec<_> = desktop_codex_workers(rows, relay, |pid, signer| {
+        codesign::discovery_process_satisfies(
+            pid,
+            match signer {
+                Signer::App => &app,
+                Signer::Team => &team,
+            },
+        )
+    })
+    .into_iter()
+    .filter_map(|pid| codesign::process_start(pid).map(|start| ProcessIdentity { pid, start }))
+    .collect();
     if workers.is_empty() {
         return Vec::new();
     }
@@ -174,18 +186,7 @@ pub async fn codex_runtime_files() -> Vec<(
 /// A process: its pid, its parent's pid and the executable file it runs,
 /// as the kernel reports them. `ps -o comm` is not used: it shows the
 /// launch's `argv[0]`, which can be relative or any text.
-type Row = (u32, u32, String);
-
-/// Every process this user may inspect, as [`Row`]s.
-fn process_rows() -> Vec<Row> {
-    let mut rows = Vec::new();
-    each_process(|pid, path| {
-        if let Ok(Some((_, parent))) = super::codesign::process_info(pid) {
-            rows.push((pid, parent, path.to_owned()));
-        }
-    });
-    rows
-}
+pub(super) type Row = (u32, u32, String);
 
 /// Whose signature a process on a Codex worker's line of launch must carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,7 +270,7 @@ fn desktop_codex_workers(
 
 /// Muster's opt-in desktop relay (ADR 0005) in this daemon's own bundle.
 /// It is known by the file it runs, which only Muster's installer writes.
-fn own_relay() -> Option<std::path::PathBuf> {
+pub(super) fn own_relay() -> Option<std::path::PathBuf> {
     let exe = executable(std::process::id())?;
     Some(bundle_for_executable(&exe)?.join("Contents/Helpers/muster-codex-desktop"))
 }
@@ -461,11 +462,14 @@ mod bundle_tests {
     #[test]
     fn batched_discovery_preserves_overlaps_and_disabled_profiles() {
         let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
-        let groups = matching_processes(&[
-            Some(exe.to_str().unwrap()),
+        let (groups, _) = matching_processes(
+            &[
+                Some(exe.to_str().unwrap()),
+                None,
+                Some(exe.file_name().unwrap().to_str().unwrap()),
+            ],
             None,
-            Some(exe.file_name().unwrap().to_str().unwrap()),
-        ]);
+        );
         assert!(groups[0].contains(&std::process::id()));
         assert!(groups[1].is_empty());
         assert!(groups[2].contains(&std::process::id()));
@@ -745,7 +749,8 @@ mod codex_worker_tests {
         let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
         let parent = std::os::unix::process::parent_id();
         assert!(
-            process_rows()
+            matching_processes(&[], Some(&exe))
+                .1
                 .iter()
                 .any(|(pid, up, path)| *pid == me && *up == parent && Path::new(path) == exe)
         );
