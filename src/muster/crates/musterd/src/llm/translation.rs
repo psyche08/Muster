@@ -134,6 +134,7 @@ fn rejected() -> Error {
 }
 
 async fn completion(
+    session: Option<&super::gateway::Session>,
     root: &str,
     key: &str,
     model: &str,
@@ -144,6 +145,18 @@ async fn completion(
         {"role":"system","content":system},
         {"role":"user","content":data.to_string()}
     ]});
+    if let Some(session) = session {
+        let super::gateway::Answer::Json(v) =
+            session.send(muster_llm::wire::Protocol::Chat, body).await?
+        else {
+            return Err(failed());
+        };
+        let raw = v.to_string();
+        if session.contains_key(&raw) {
+            return Err(rejected());
+        }
+        return decode_completion(raw.as_bytes(), "");
+    }
     let bytes = post(root, key, "chat/completions", body, 1024 * 1024).await?;
     decode_completion(&bytes, key)
 }
@@ -189,6 +202,7 @@ pub(super) async fn translate(
     r: &LlmRequest,
     root: &str,
     key: &str,
+    session: Option<&super::gateway::Session>,
 ) -> Result<String, Error> {
     let draft = matches!(
         r.action(),
@@ -211,7 +225,7 @@ pub(super) async fn translate(
         if attempt != 0 {
             prompt.push_str(" The last attempt failed validation. Translate each source segment again in full. Preserve the speaker's intent and return the exact JSON schema.");
         }
-        let raw = completion(root, key, model, &prompt, &input).await?;
+        let raw = completion(session, root, key, model, &prompt, &input).await?;
         let Some(candidate) = assemble(&r.text, &raw, chinese) else {
             continue;
         };
@@ -232,7 +246,7 @@ pub(super) async fn translate(
         } else {
             REVIEW.to_owned()
         };
-        let verdict = completion(root, key, model, &review, &pair).await?;
+        let verdict = completion(session, root, key, model, &review, &pair).await?;
         if matches!(
             serde_json::from_str::<Verdict>(&verdict),
             Ok(Verdict { faithful: true, issue }) if issue.trim().is_empty()

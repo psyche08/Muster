@@ -2155,4 +2155,91 @@
     <value>原路径：{0}</value>
     <comment>{0} is the file's previous path</comment>
   </data>
+  <data name="llm_keyless" xml:space="preserve">
+    <value>免密钥（仅限数字回环地址）</value>
+  </data>
+  <data name="llm_api_header" xml:space="preserve">
+    <value>路由使用 x-api-key</value>
+  </data>
+  <data name="llm_external" xml:space="preserve">
+    <value>允许使用外部 HTTPS 服务</value>
+  </data>
+  <data name="llm_tools" xml:space="preserve">
+    <value>工具调用</value>
+  </data>
+  <data name="llm_images" xml:space="preserve">
+    <value>图片输入</value>
+  </data>
+  <data name="llm_reasoning" xml:space="preserve">
+    <value>推理内容</value>
+  </data>
+  <data name="llm_fetch" xml:space="preserve">
+    <value>获取已保存服务的模型</value>
+  </data>
+  <data name="llm_test" xml:space="preserve">
+    <value>测试已保存的路由</value>
+  </data>
+  <data name="llm_routes" xml:space="preserve">
+    <value>模型路由</value>
+  </data>
+  <data name="llm_members" xml:space="preserve">
+    <value>候选成员</value>
+  </data>
+  <data name="llm_protocol" xml:space="preserve">
+    <value>协议</value>
+  </data>
+  <data name="llm_models" xml:space="preserve">
+    <value>模型列表</value>
+  </data>
+  <data name="llm_route_name" xml:space="preserve">
+    <value>路由名称</value>
+  </data>
+  <data name="llm_deadline" xml:space="preserve">
+    <value>首段有效内容超时（秒）</value>
+  </data>
+  <data name="llm_inspect" xml:space="preserve">
+    <value>已保存的路由和最近请求</value>
+  </data>
+  <data name="llm_new_route" xml:space="preserve">
+    <value>新路由</value>
+  </data>
+  <data name="llm_new_member" xml:space="preserve">
+    <value>新成员</value>
+  </data>
+  <data name="llm_add_route" xml:space="preserve">
+    <value>添加路由</value>
+  </data>
+  <data name="llm_delete_route" xml:space="preserve">
+    <value>移除路由</value>
+  </data>
+  <data name="llm_add_member" xml:space="preserve">
+    <value>添加成员</value>
+  </data>
+  <data name="llm_delete_member" xml:space="preserve">
+    <value>移除成员</value>
+  </data>
+  <data name="llm_up" xml:space="preserve">
+    <value>上移</value>
+  </data>
+  <data name="llm_down" xml:space="preserve">
+    <value>下移</value>
+  </data>
+  <data name="llm_routes_help" xml:space="preserve">
+    <value>按顺序尝试候选成员。翻译使用 Chat。AX 需要支持工具调用的 Chat 或 Messages。测试前请先保存。</value>
+  </data>
+  <data name="llm_test_confirm" xml:space="preserve">
+    <value>发送固定测试 prompt？服务商可能会计费。</value>
+  </data>
+  <data name="llm_passed" xml:space="preserve">
+    <value>路由测试通过</value>
+  </data>
+  <data name="llm_refresh" xml:space="preserve">
+    <value>刷新诊断</value>
+  </data>
+  <data name="llm_clear_diagnostics" xml:space="preserve">
+    <value>清除诊断记录</value>
+  </data>
+  <data name="llm_day" xml:space="preserve">
+    <value>UTC · 请求数 / 尝试数 · 输入 / 输出 · 用量缺报次数</value>
+  </data>
 </root>

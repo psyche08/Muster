@@ -1,4 +1,6 @@
 //! Conversion between client protocols and a Chat Completions upstream.
+mod inspect;
+pub use inspect::{Fault, Inspector, Usage};
 mod json_canonical;
 mod providers;
 mod reasoning;

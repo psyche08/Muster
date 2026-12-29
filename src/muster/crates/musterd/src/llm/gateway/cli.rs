@@ -1,12 +1,12 @@
 //! Optional installed-client contract. The only model is an in-process Chat
 //! fixture. No account, live provider, CatBoss configuration or user workspace.
 #![cfg(unix)]
+use crate::ax_gateway::{Destination, Gateway};
 use bytes::Bytes;
-use futures_util::{TryStreamExt, stream};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Request, Response, body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
-use muster_llm::wire::{self, Protocol};
+use muster_llm::wire::Protocol;
 use serde_json::{Value, json};
 use std::{
     io,
@@ -29,7 +29,7 @@ struct Fixture {
 
 impl Fixture {
     async fn serve(&self, request: Request<Incoming>) -> io::Result<Response<Full<Bytes>>> {
-        if request.uri().path() != self.kind.path() || request.method() != "POST" {
+        if request.uri().path() != Protocol::Chat.path() || request.method() != "POST" {
             eprintln!("unexpected endpoint {}", request.uri().path());
             return Ok(Response::builder()
                 .status(404)
@@ -58,8 +58,8 @@ impl Fixture {
                 .map_err(|_| io::Error::other("body"))?
                 .to_bytes(),
         )?;
-        let (chat, reply) = wire::prepare(self.kind, Protocol::Chat, body, "fixture-chat", false)
-            .map_err(io::Error::other)?;
+        assert_eq!(body["model"], "real-0");
+        let chat = body;
         let n = self.requests.fetch_add(1, Ordering::SeqCst);
         let tools = chat["tools"]
             .as_array()
@@ -112,15 +112,9 @@ impl Fixture {
             };
             let data =
                 chunk(delta, Value::Null) + &chunk(json!({}), json!(finish)) + "data: [DONE]\n\n";
-            let chunks = stream::iter(
-                data.as_bytes()
-                    .chunks(19)
-                    .map(|b| Ok(Bytes::copy_from_slice(b)))
-                    .collect::<Vec<_>>(),
-            );
-            reply.events(chunks).try_collect::<Vec<_>>().await?.concat()
+            data.into_bytes()
         } else {
-            let result=reply.value(json!({"id":format!("chatcmpl-{n}"),"model":"fixture-chat","choices":[{"index":0,"message":delta,"finish_reason":finish}],"usage":{"prompt_tokens":10,"completion_tokens":4}})).map_err(io::Error::other)?;
+            let result = json!({"id":format!("chatcmpl-{n}"),"model":"real-0","choices":[{"index":0,"message":delta,"finish_reason":finish}],"usage":{"prompt_tokens":10,"completion_tokens":4}});
             serde_json::to_vec(&result)?
         };
         Ok(Response::builder()
@@ -144,7 +138,7 @@ async fn run(kind: Protocol) {
         kind,
         cwd: cwd.clone(),
         marker: format!("{:032x}", rand::random::<u128>()),
-        token: format!("fixture-{:032x}", rand::random::<u128>()),
+        token: "test-secret-0".into(),
         requests: AtomicUsize::new(0),
     });
     std::fs::write(cwd.join("proof.txt"), &fixture.marker).unwrap();
@@ -161,6 +155,13 @@ async fn run(kind: Protocol) {
             });
         }
     });
+    let gateway = Gateway::default();
+    let (engine, mut session) = super::tests::setup(&[&root]);
+    session.alias = "fixture-chat".into();
+    let (root, token, _) = gateway
+        .open(Destination::Managed(session, kind))
+        .await
+        .unwrap();
     let codex = kind == Protocol::Responses;
     let mut cmd = Command::new(if codex { "codex" } else { "claude" });
     cmd.current_dir(&cwd)
@@ -172,14 +173,14 @@ async fn run(kind: Protocol) {
         .env("DISABLE_TELEMETRY", "1")
         .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
     if codex {
-        cmd.env("CODEX_HOME",&cwd).env("MUSTER_GATEWAY_TOKEN",&fixture.token)
+        cmd.env("CODEX_HOME",&cwd).env("MUSTER_GATEWAY_TOKEN",&token)
             .args(["app-server",
             "-c","model_provider=\"muster\"","-c",&format!(r#"model_providers.muster={{name="Muster",base_url="{root}/v1",wire_api="responses",env_key="MUSTER_GATEWAY_TOKEN",requires_openai_auth=false,supports_websockets=false}}"#),
             "-c","cli_auth_credentials_store=\"file\"","-c","web_search=\"disabled\""]);
     } else {
         cmd.env("CLAUDE_CONFIG_DIR", &cwd)
             .env("ANTHROPIC_BASE_URL", &root)
-            .env("ANTHROPIC_API_KEY", &fixture.token)
+            .env("ANTHROPIC_API_KEY", &token)
             .args([
                 "--bare",
                 "--setting-sources",
@@ -214,6 +215,8 @@ async fn run(kind: Protocol) {
     .await
     .expect("CLI timeout");
     handle.abort();
+    assert!(gateway.end(&token));
+    assert_eq!(engine.recent.lock().unwrap().attempts.len(), 2);
     assert_eq!(fixture.requests.load(Ordering::SeqCst), 2);
 }
 #[tokio::test]

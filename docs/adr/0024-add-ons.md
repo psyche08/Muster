@@ -254,6 +254,13 @@ replaces". Each add-on's README is its fact document.
   ([ADR 0030](0030-native-ax-recovery.md)). It grants no screenshot tool,
   additional applications or image access to the add-on or remote peers.
 
+- An AX selection can name a [managed group](0033-model-gateway.md).
+  Under the settings lock, mint a Messages-only lease with a fixed alias.
+  A missing or unusable member cannot select the standalone key. End the
+  lease on expiry, session end or a successful change to its binding.
+  Existing direct sessions keep their endpoint contract. No operation or
+  app admission changes.
+
 ### 6. The ax-agent add-on
 
 - `addons/ax-agent` is a Python package `ax_agent` (CLI `ax-agent`) on the
@@ -519,6 +526,9 @@ setting. The decisions:
 | [0534](archive/0534-an-ax-agent-addon-with-background-ax-commands.md) | An AX agent addon, driving owner-chosen apps through background `muster ax` commands | In force: §4–§6; its amendment of the Accessibility control rule is carried in ADR 0006 |
 
 ## Amendments
+
+- 2026-12-29. Route AX model calls through a restricted lease so provider
+  credentials remain in musterd. Verify the loopback and installed CLI tests.
 
 - 2026-12-25. Move AX settings to their own page. Keep image consent for
   native recovery separate from add-on permissions. Test its default and

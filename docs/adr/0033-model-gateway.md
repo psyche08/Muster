@@ -27,6 +27,22 @@ its application state. Preserve existing personal and CatBoss bindings.
 Future managed CLI creation requires its own negotiated operation. An older
 daemon could ignore a new option in the personal creation operation.
 
+The desktop owner saves all members and their credentials atomically.
+Use a distinct RPC write action and a versioned record when routed fields
+are present. Version checks and revocation occur under the host settings
+lock. Older editors cannot silently strip privacy restrictions. New member
+selection requires the intersection of protocol, capability and explicit
+external access. Bind paired-device requests to the Mac VNet under
+[ADR 0002](0002-network.md). No automatic change to a broader route.
+
+Keep new translation and AX bindings independent. Leases are scoped to
+one logical model and wire protocol. Never expose a general HTTP forwarder.
+Only retry before commitment, with a common deadline and bounded capacity.
+Pin tool history and review to the originating member. Treat heartbeat and
+role-only stream packets as prelude. Stop on the first refusal, credential
+failure, revocation or post-commit interruption. Keep only bounded usage
+metadata in memory. The fact document specifies limits and supported paths.
+
 ## Alternatives
 
 A separate routing process would hold account state outside the service
@@ -47,4 +63,6 @@ installation and live-provider validation.
 
 ## Amendments
 
-None yet.
+- 2026-12-29. Added host routing, restricted leases and service integration.
+  Verify pre-commit failover, post-commit interruption, key isolation,
+  configuration downgrade refusal, review affinity and per-host diagnostics.

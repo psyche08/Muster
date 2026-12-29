@@ -70,6 +70,7 @@ ALLOWED = {
     # Composition: the daemon and its command line.
     "muster-secure-surface": {"muster-local"},
     "musterd": {
+        "muster-llm",
         "muster-secure-surface",
         "muster-local",
         "muster-acp",  # Native scheduler framing composed by the daemon bridge.

@@ -87,3 +87,13 @@ Clients use a single relay endpoint. Losing that host or its uplink cuts off rel
 | `stun` | Return this probe socket's public address; an independent outer QUIC socket's reflected address is not an inner PeerLink hole-punching candidate |
 
 Relay and clients share `muster-core` roster and codecs, so Relay can verify signature chains but cannot forge entries. It sees metadata (participants and traffic sizes), not content, and makes no authorization decisions. It has no special cases such as owner-directory signature verification or grant binding.
+
+### Model traffic over VNet
+
+The [Mac model connector](../MODEL_GATEWAY.md) uses the active signed
+network and device IDs. Vnet::model_link checks membership and VIP ownership
+and reads the utun name from the helper descriptor. Each fresh request binds
+that interface and source address. It disables proxies, redirects and
+connection reuse. The transport rechecks the binding during the request
+and while relaying events. Inbound port rules still apply on the peer.
+No new listener, forwarding rule or general HTTP exception is required.

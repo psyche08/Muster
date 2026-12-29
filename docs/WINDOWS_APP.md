@@ -163,6 +163,9 @@ Appearance, LLM API and Updates.
   document, saved with the revision it started from. A draft with edits
   never moves to another revision: Save stays off until the reader reloads.
   A key is sent with one save and forgotten, whatever the outcome.
+  [Model routes](MODEL_GATEWAY.md) adds ordered providers for translation,
+  a saved-model query and a synthetic test. The diagnostics tab refreshes
+  host activity without sending unsaved credentials.
 - Local sharing names agents and desktop apps as Rust projects them and
   keeps identifiers it does not know. Everything is saved with `SetPolicy`.
 - This device opens the voice input settings and Report a problem

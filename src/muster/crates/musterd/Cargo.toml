@@ -43,6 +43,7 @@ muster-store = { path = "../muster-store" }
 muster-rpc = { path = "../muster-rpc" }
 muster-terminal = { path = "../muster-terminal" }
 muster-agent = { path = "../muster-agent" }
+muster-llm = { path = "../muster-llm" }
 muster-platform = { path = "../muster-platform" }
 # Display brightness rules (ADR 0017).
 muster-monitors = { path = "../muster-monitors" }

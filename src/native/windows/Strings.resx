@@ -2155,4 +2155,91 @@
     <value>From {0}</value>
     <comment>{0} is the file's previous path</comment>
   </data>
+  <data name="llm_keyless" xml:space="preserve">
+    <value>No key (numeric loopback only)</value>
+  </data>
+  <data name="llm_api_header" xml:space="preserve">
+    <value>Use x-api-key for routes</value>
+  </data>
+  <data name="llm_external" xml:space="preserve">
+    <value>Allow external HTTPS providers</value>
+  </data>
+  <data name="llm_tools" xml:space="preserve">
+    <value>Tool calls</value>
+  </data>
+  <data name="llm_images" xml:space="preserve">
+    <value>Image input</value>
+  </data>
+  <data name="llm_reasoning" xml:space="preserve">
+    <value>Reasoning content</value>
+  </data>
+  <data name="llm_fetch" xml:space="preserve">
+    <value>Fetch saved models</value>
+  </data>
+  <data name="llm_test" xml:space="preserve">
+    <value>Test saved route</value>
+  </data>
+  <data name="llm_routes" xml:space="preserve">
+    <value>Model routes</value>
+  </data>
+  <data name="llm_members" xml:space="preserve">
+    <value>Members</value>
+  </data>
+  <data name="llm_protocol" xml:space="preserve">
+    <value>Protocol</value>
+  </data>
+  <data name="llm_models" xml:space="preserve">
+    <value>Models</value>
+  </data>
+  <data name="llm_route_name" xml:space="preserve">
+    <value>Route name</value>
+  </data>
+  <data name="llm_deadline" xml:space="preserve">
+    <value>First content timeout (seconds)</value>
+  </data>
+  <data name="llm_inspect" xml:space="preserve">
+    <value>Saved routes and recent attempts</value>
+  </data>
+  <data name="llm_new_route" xml:space="preserve">
+    <value>New route</value>
+  </data>
+  <data name="llm_new_member" xml:space="preserve">
+    <value>New member</value>
+  </data>
+  <data name="llm_add_route" xml:space="preserve">
+    <value>Add route</value>
+  </data>
+  <data name="llm_delete_route" xml:space="preserve">
+    <value>Remove route</value>
+  </data>
+  <data name="llm_add_member" xml:space="preserve">
+    <value>Add member</value>
+  </data>
+  <data name="llm_delete_member" xml:space="preserve">
+    <value>Remove member</value>
+  </data>
+  <data name="llm_up" xml:space="preserve">
+    <value>Up</value>
+  </data>
+  <data name="llm_down" xml:space="preserve">
+    <value>Down</value>
+  </data>
+  <data name="llm_routes_help" xml:space="preserve">
+    <value>Members are tried in order. Translation uses Chat. AX requires tools and Chat or Messages. Save before testing.</value>
+  </data>
+  <data name="llm_test_confirm" xml:space="preserve">
+    <value>Send a fixed test prompt? Charges may apply.</value>
+  </data>
+  <data name="llm_passed" xml:space="preserve">
+    <value>Route test passed</value>
+  </data>
+  <data name="llm_refresh" xml:space="preserve">
+    <value>Refresh diagnostics</value>
+  </data>
+  <data name="llm_clear_diagnostics" xml:space="preserve">
+    <value>Clear diagnostics</value>
+  </data>
+  <data name="llm_day" xml:space="preserve">
+    <value>UTC · Requests / attempts · Input / output · Missing usage</value>
+  </data>
 </root>

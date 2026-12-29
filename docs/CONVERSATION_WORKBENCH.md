@@ -253,6 +253,11 @@ independently.
 
 ### LLM API gateways
 
+A [model route](MODEL_GATEWAY.md) can stand in for a named provider for
+translation and Mac AX. Keep private groups limited to loopback or paired
+devices. Draft review stays on the generating member. Route groups skip
+the persistent translation cache. ASR and TTS select single providers.
+
 In Settings → Agent on the Mac hosting the session, or in Settings → LLM API
 on a Windows PC hosting it, add named API roots and keys under API gateways.
 On Windows, Service models holds the gateway and model ID of each service,

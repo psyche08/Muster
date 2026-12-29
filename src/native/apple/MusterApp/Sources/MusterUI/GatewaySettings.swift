@@ -78,7 +78,10 @@ struct GatewaySettings: View {
 
     var body: some View {
         Group {
-            if view.supported { profiles }
+            if view.supported {
+                profiles
+                ModelRoutes(core: core, view: view, draft: $draft, hasKeys: !keys.isEmpty)
+            }
             #if os(macOS)
             AxAgentSettings(core: core, status: ax, gateways: view, config: $draft,
                             loaded: loadedRevision == view.config.revision)
@@ -115,7 +118,8 @@ struct GatewaySettings: View {
     }
 
     static func inUse(_ id: String, in config: Muster_V1_LlmConfig) -> Bool {
-        [config.axGateway, config.translationGateway, config.asrGateway, config.ttsGateway].contains(id)
+        [config.axGateway, config.translationGateway, config.asrGateway, config.ttsGateway].contains(id) ||
+            config.routes.contains { $0.members.contains { $0.gateway == id } }
     }
 
     private var profiles: some View {
@@ -153,12 +157,26 @@ struct GatewaySettings: View {
     private func profileFields(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Gateway name", text: Self.field($draft, id, \.name))
-            TextField("API URL", text: Self.field($draft, id, \.baseURL))
+            if let item = draft.gateways.first(where: { $0.id == id }) {
+                GatewayTarget(item: Binding(get: { draft.gateways.first { $0.id == id } ?? item }, set: { value in
+                    guard let i = draft.gateways.firstIndex(where: { $0.id == id }) else { return }
+                    draft.gateways[i] = value
+                    if value.keyless { keys[id] = nil }
+                }), devices: view.inspection.devices)
+            }
+            if draft.gateways.first(where: { $0.id == id })?.keyless != true {
             SecureField("API Key", text: Binding(get: { keys[id] ?? "" }, set: { value in
                 guard draft.gateways.contains(where: { $0.id == id }) else { return }
                 keys[id] = value
             }), prompt: view.config.gateways.contains(where: { $0.id == id })
                 ? Text("Leave blank to keep the current key") : Text("API Key"))
+            }
+            Button("Fetch saved models") {
+                core.send(.gatewaySettings(.with { $0.discover = id }))
+            }.disabled(view.busy || draft != view.config || !keys.isEmpty).buttonStyle(.borderless)
+            if view.inspection.provider == id {
+                Text(verbatim: view.inspection.models.joined(separator: " · ")).font(.caption).textSelection(.enabled)
+            }
             Button("Remove gateway", role: .destructive) {
                 guard !Self.inUse(id, in: draft) else { return }
                 keys[id] = nil
@@ -170,7 +188,7 @@ struct GatewaySettings: View {
 
     @ViewBuilder private var services: some View {
         Section {
-            GatewayRoute(gateways: draft.gateways, gateway: $draft.translationGateway, model: $draft.translationModel, fallback: "Default")
+            GatewayRoute(gateways: draft.gateways, routes: draft.routes, gateway: $draft.translationGateway, model: $draft.translationModel, fallback: "Default")
             DisclosureGroup("Translation glossary") {
                 TextField("Glossary · Chinese = English", text: $draft.glossary, axis: .vertical)
                     .lineLimit(3...10)
@@ -239,6 +257,7 @@ struct GatewaySettings: View {
 
 struct GatewayRoute: View {
     let gateways: [Muster_V1_LlmGateway]
+    var routes: [Muster_V1_LlmRoute] = []
     @Binding var gateway: String
     @Binding var model: String
     let fallback: LocalizedStringKey
@@ -246,11 +265,16 @@ struct GatewayRoute: View {
     var body: some View {
         Picker("Gateway", selection: $gateway) {
             Text(fallback).tag("")
+            ForEach(routes, id: \.id) { entry in
+                Label(entry.name, systemImage: "point.3.connected.trianglepath.dotted").tag(entry.id)
+            }
             ForEach(gateways, id: \.id) { entry in
                 Text(verbatim: entry.name.isEmpty ? String(localized: "New gateway") : entry.name).tag(entry.id)
             }
         }
-        if !gateway.isEmpty { TextField("Model", text: $model) }
+        if routes.contains(where: { $0.id == gateway }) {
+            TextField("Logical model (optional)", text: $model)
+        } else if !gateway.isEmpty { TextField("Model", text: $model) }
     }
 }
 

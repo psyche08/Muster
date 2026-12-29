@@ -164,6 +164,14 @@ the decisions in force and why.
   rule per line and saves with the latest reported values of the other
   fields. (was 0262)
 
+### Model connections on the Mac VNet
+
+For [model routes](0033-model-gateway.md), resolve the signed network and
+active device on the live VNet. Bind both the helper-owned utun interface
+and its source VIP. Use the numeric peer VIP and configured TCP port.
+Keep the receiving VNet packet policy in force. Stop on loss of the
+binding. Platforms without this binding cannot make device requests.
+
 ## Alternatives
 
 - Only lengthening the dwell keeps switching on one sample. Never switching
@@ -303,6 +311,9 @@ the decisions in force and why.
 | [0471](archive/0471-reply-only-servers.md) | Reply-only servers on the virtual network | In force: §6 |
 
 ## Amendments
+
+- 2026-12-29. Bind model requests to the active VNet to prevent LAN
+  fallback. Verify source, destination and a missing interface separately.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.

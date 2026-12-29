@@ -587,6 +587,57 @@ impl Vnet {
         self.cidr
     }
 
+    /// Resolve the peer again for each model connection. An HTTP address
+    /// supplied by an application cannot stand in for a roster identity.
+    /// The receiver's existing vnet filter still admits the specific TCP port.
+    #[cfg(target_os = "macos")]
+    pub fn model_link(&self, network: &str, peer: &str) -> Option<(String, Ipv4Addr, Ipv4Addr)> {
+        use std::os::fd::AsRawFd;
+        let peer = DeviceId::from_hex(peer).ok()?;
+        let me = self.node.device_id();
+        let roster = self.node.roster().read().ok()?;
+        let state = roster.state();
+        let local = state.active(&me)?;
+        let vip = state.active(&peer)?.record.vip?;
+        if me == peer
+            || local.record.kind.controlled_only()
+            || local.record.vip != Some(self.address)
+            || roster.network_id()?.to_hex() != network
+            || state.member_by_vip(vip)?.record.device_id != peer
+            || self.tasks.lock().ok()?.iter().any(|t| t.is_finished())
+        {
+            return None;
+        }
+        // Derive the name from the actual open helper fd. An existing fd
+        // carries no tun_name in tun::Device on Darwin.
+        let fd = self.helper_fd.lock().ok()?;
+        let mut name = [0u8; libc::IFNAMSIZ];
+        let mut size = name.len() as libc::socklen_t;
+        // SAFETY: the lock keeps the utun descriptor live. getsockopt writes
+        // at most size bytes into name and updates the separate length.
+        let ok = unsafe {
+            libc::getsockopt(
+                fd.as_ref()?.as_raw_fd(),
+                libc::SYSPROTO_CONTROL,
+                libc::UTUN_OPT_IFNAME,
+                name.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if ok != 0 {
+            return None;
+        }
+        let name = std::ffi::CStr::from_bytes_until_nul(&name)
+            .ok()?
+            .to_str()
+            .ok()?;
+        let number = name.strip_prefix("utun")?;
+        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        Some((name.into(), self.address, vip))
+    }
+
     /// Retire both packet loops. Transport replacement keeps this Vnet alive;
     /// only final shutdown/address removal retires its single datagram reader.
     pub fn shutdown(&self) {

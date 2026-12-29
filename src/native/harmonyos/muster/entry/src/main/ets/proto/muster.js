@@ -50878,6 +50878,9 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [id] LlmGateway id
              * @property {string|null} [name] LlmGateway name
              * @property {string|null} [baseUrl] LlmGateway baseUrl
+             * @property {muster.v1.ILlmDeviceTarget|null} [device] LlmGateway device
+             * @property {boolean|null} [apiKeyHeader] LlmGateway apiKeyHeader
+             * @property {boolean|null} [keyless] LlmGateway keyless
              */
 
             /**
@@ -50920,6 +50923,30 @@ export const muster = $root.muster = (() => {
             LlmGateway.prototype.baseUrl = "";
 
             /**
+             * LlmGateway device.
+             * @member {muster.v1.ILlmDeviceTarget|null|undefined} device
+             * @memberof muster.v1.LlmGateway
+             * @instance
+             */
+            LlmGateway.prototype.device = null;
+
+            /**
+             * LlmGateway apiKeyHeader.
+             * @member {boolean} apiKeyHeader
+             * @memberof muster.v1.LlmGateway
+             * @instance
+             */
+            LlmGateway.prototype.apiKeyHeader = false;
+
+            /**
+             * LlmGateway keyless.
+             * @member {boolean} keyless
+             * @memberof muster.v1.LlmGateway
+             * @instance
+             */
+            LlmGateway.prototype.keyless = false;
+
+            /**
              * Creates a new LlmGateway instance using the specified properties.
              * @function create
              * @memberof muster.v1.LlmGateway
@@ -50953,6 +50980,12 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.name);
                 if (message.baseUrl != null && Object.hasOwnProperty.call(message, "baseUrl"))
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.baseUrl);
+                if (message.device != null && Object.hasOwnProperty.call(message, "device"))
+                    $root.muster.v1.LlmDeviceTarget.encode(message.device, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.apiKeyHeader != null && Object.hasOwnProperty.call(message, "apiKeyHeader"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.apiKeyHeader);
+                if (message.keyless != null && Object.hasOwnProperty.call(message, "keyless"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.keyless);
                 return writer;
             };
 
@@ -51002,6 +51035,18 @@ export const muster = $root.muster = (() => {
                             message.baseUrl = reader.string();
                             break;
                         }
+                    case 4: {
+                            message.device = $root.muster.v1.LlmDeviceTarget.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 5: {
+                            message.apiKeyHeader = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            message.keyless = reader.bool();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -51033,6 +51078,1544 @@ export const muster = $root.muster = (() => {
             return LlmGateway;
         })();
 
+        v1.LlmDeviceTarget = (function() {
+
+            /**
+             * Properties of a LlmDeviceTarget.
+             * @memberof muster.v1
+             * @interface ILlmDeviceTarget
+             * @property {string|null} [network] LlmDeviceTarget network
+             * @property {string|null} [device] LlmDeviceTarget device
+             * @property {number|null} [port] LlmDeviceTarget port
+             * @property {string|null} [prefix] LlmDeviceTarget prefix
+             */
+
+            /**
+             * Constructs a new LlmDeviceTarget.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmDeviceTarget.
+             * @implements ILlmDeviceTarget
+             * @constructor
+             * @param {muster.v1.ILlmDeviceTarget=} [properties] Properties to set
+             */
+            function LlmDeviceTarget(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmDeviceTarget network.
+             * @member {string} network
+             * @memberof muster.v1.LlmDeviceTarget
+             * @instance
+             */
+            LlmDeviceTarget.prototype.network = "";
+
+            /**
+             * LlmDeviceTarget device.
+             * @member {string} device
+             * @memberof muster.v1.LlmDeviceTarget
+             * @instance
+             */
+            LlmDeviceTarget.prototype.device = "";
+
+            /**
+             * LlmDeviceTarget port.
+             * @member {number} port
+             * @memberof muster.v1.LlmDeviceTarget
+             * @instance
+             */
+            LlmDeviceTarget.prototype.port = 0;
+
+            /**
+             * LlmDeviceTarget prefix.
+             * @member {string} prefix
+             * @memberof muster.v1.LlmDeviceTarget
+             * @instance
+             */
+            LlmDeviceTarget.prototype.prefix = "";
+
+            /**
+             * Creates a new LlmDeviceTarget instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmDeviceTarget
+             * @static
+             * @param {muster.v1.ILlmDeviceTarget=} [properties] Properties to set
+             * @returns {muster.v1.LlmDeviceTarget} LlmDeviceTarget instance
+             */
+            LlmDeviceTarget.create = function create(properties) {
+                return new LlmDeviceTarget(properties);
+            };
+
+            /**
+             * Encodes the specified LlmDeviceTarget message. Does not implicitly {@link muster.v1.LlmDeviceTarget.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmDeviceTarget
+             * @static
+             * @param {muster.v1.ILlmDeviceTarget} message LlmDeviceTarget message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmDeviceTarget.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.network != null && Object.hasOwnProperty.call(message, "network"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.network);
+                if (message.device != null && Object.hasOwnProperty.call(message, "device"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.device);
+                if (message.port != null && Object.hasOwnProperty.call(message, "port"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).uint32(message.port);
+                if (message.prefix != null && Object.hasOwnProperty.call(message, "prefix"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.prefix);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmDeviceTarget message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmDeviceTarget
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmDeviceTarget} LlmDeviceTarget
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmDeviceTarget.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmDeviceTarget();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.network = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.device = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.port = reader.uint32();
+                            break;
+                        }
+                    case 4: {
+                            message.prefix = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmDeviceTarget
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmDeviceTarget
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmDeviceTarget.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmDeviceTarget";
+            };
+
+            return LlmDeviceTarget;
+        })();
+
+        v1.LlmMember = (function() {
+
+            /**
+             * Properties of a LlmMember.
+             * @memberof muster.v1
+             * @interface ILlmMember
+             * @property {string|null} [gateway] LlmMember gateway
+             * @property {string|null} [model] LlmMember model
+             * @property {string|null} [protocol] LlmMember protocol
+             * @property {boolean|null} [tools] LlmMember tools
+             * @property {boolean|null} [images] LlmMember images
+             * @property {boolean|null} [reasoningContent] LlmMember reasoningContent
+             */
+
+            /**
+             * Constructs a new LlmMember.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmMember.
+             * @implements ILlmMember
+             * @constructor
+             * @param {muster.v1.ILlmMember=} [properties] Properties to set
+             */
+            function LlmMember(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmMember gateway.
+             * @member {string} gateway
+             * @memberof muster.v1.LlmMember
+             * @instance
+             */
+            LlmMember.prototype.gateway = "";
+
+            /**
+             * LlmMember model.
+             * @member {string} model
+             * @memberof muster.v1.LlmMember
+             * @instance
+             */
+            LlmMember.prototype.model = "";
+
+            /**
+             * LlmMember protocol.
+             * @member {string} protocol
+             * @memberof muster.v1.LlmMember
+             * @instance
+             */
+            LlmMember.prototype.protocol = "";
+
+            /**
+             * LlmMember tools.
+             * @member {boolean} tools
+             * @memberof muster.v1.LlmMember
+             * @instance
+             */
+            LlmMember.prototype.tools = false;
+
+            /**
+             * LlmMember images.
+             * @member {boolean} images
+             * @memberof muster.v1.LlmMember
+             * @instance
+             */
+            LlmMember.prototype.images = false;
+
+            /**
+             * LlmMember reasoningContent.
+             * @member {boolean} reasoningContent
+             * @memberof muster.v1.LlmMember
+             * @instance
+             */
+            LlmMember.prototype.reasoningContent = false;
+
+            /**
+             * Creates a new LlmMember instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmMember
+             * @static
+             * @param {muster.v1.ILlmMember=} [properties] Properties to set
+             * @returns {muster.v1.LlmMember} LlmMember instance
+             */
+            LlmMember.create = function create(properties) {
+                return new LlmMember(properties);
+            };
+
+            /**
+             * Encodes the specified LlmMember message. Does not implicitly {@link muster.v1.LlmMember.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmMember
+             * @static
+             * @param {muster.v1.ILlmMember} message LlmMember message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmMember.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.gateway != null && Object.hasOwnProperty.call(message, "gateway"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.gateway);
+                if (message.model != null && Object.hasOwnProperty.call(message, "model"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.model);
+                if (message.protocol != null && Object.hasOwnProperty.call(message, "protocol"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.protocol);
+                if (message.tools != null && Object.hasOwnProperty.call(message, "tools"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.tools);
+                if (message.images != null && Object.hasOwnProperty.call(message, "images"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.images);
+                if (message.reasoningContent != null && Object.hasOwnProperty.call(message, "reasoningContent"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.reasoningContent);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmMember message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmMember
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmMember} LlmMember
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmMember.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmMember();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.gateway = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.model = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.protocol = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.tools = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.images = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            message.reasoningContent = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmMember
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmMember
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmMember.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmMember";
+            };
+
+            return LlmMember;
+        })();
+
+        v1.LlmRoute = (function() {
+
+            /**
+             * Properties of a LlmRoute.
+             * @memberof muster.v1
+             * @interface ILlmRoute
+             * @property {string|null} [id] LlmRoute id
+             * @property {string|null} [name] LlmRoute name
+             * @property {Array.<muster.v1.ILlmMember>|null} [members] LlmRoute members
+             * @property {boolean|null} [allowExternal] LlmRoute allowExternal
+             * @property {number|null} [firstContentSeconds] LlmRoute firstContentSeconds
+             */
+
+            /**
+             * Constructs a new LlmRoute.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmRoute.
+             * @implements ILlmRoute
+             * @constructor
+             * @param {muster.v1.ILlmRoute=} [properties] Properties to set
+             */
+            function LlmRoute(properties) {
+                this.members = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmRoute id.
+             * @member {string} id
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.id = "";
+
+            /**
+             * LlmRoute name.
+             * @member {string} name
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.name = "";
+
+            /**
+             * LlmRoute members.
+             * @member {Array.<muster.v1.ILlmMember>} members
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.members = $util.emptyArray;
+
+            /**
+             * LlmRoute allowExternal.
+             * @member {boolean} allowExternal
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.allowExternal = false;
+
+            /**
+             * LlmRoute firstContentSeconds.
+             * @member {number} firstContentSeconds
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.firstContentSeconds = 0;
+
+            /**
+             * Creates a new LlmRoute instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmRoute
+             * @static
+             * @param {muster.v1.ILlmRoute=} [properties] Properties to set
+             * @returns {muster.v1.LlmRoute} LlmRoute instance
+             */
+            LlmRoute.create = function create(properties) {
+                return new LlmRoute(properties);
+            };
+
+            /**
+             * Encodes the specified LlmRoute message. Does not implicitly {@link muster.v1.LlmRoute.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmRoute
+             * @static
+             * @param {muster.v1.ILlmRoute} message LlmRoute message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmRoute.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.id != null && Object.hasOwnProperty.call(message, "id"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.id);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.name);
+                if (message.members != null && message.members.length)
+                    for (let i = 0; i < message.members.length; ++i)
+                        $root.muster.v1.LlmMember.encode(message.members[i], writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.allowExternal != null && Object.hasOwnProperty.call(message, "allowExternal"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.allowExternal);
+                if (message.firstContentSeconds != null && Object.hasOwnProperty.call(message, "firstContentSeconds"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).uint32(message.firstContentSeconds);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmRoute message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmRoute
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmRoute} LlmRoute
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmRoute.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmRoute();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.id = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            if (!(message.members && message.members.length))
+                                message.members = [];
+                            message.members.push($root.muster.v1.LlmMember.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 4: {
+                            message.allowExternal = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.firstContentSeconds = reader.uint32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmRoute
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmRoute
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmRoute.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmRoute";
+            };
+
+            return LlmRoute;
+        })();
+
+        v1.LlmDeviceOption = (function() {
+
+            /**
+             * Properties of a LlmDeviceOption.
+             * @memberof muster.v1
+             * @interface ILlmDeviceOption
+             * @property {string|null} [network] LlmDeviceOption network
+             * @property {string|null} [device] LlmDeviceOption device
+             * @property {string|null} [label] LlmDeviceOption label
+             */
+
+            /**
+             * Constructs a new LlmDeviceOption.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmDeviceOption.
+             * @implements ILlmDeviceOption
+             * @constructor
+             * @param {muster.v1.ILlmDeviceOption=} [properties] Properties to set
+             */
+            function LlmDeviceOption(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmDeviceOption network.
+             * @member {string} network
+             * @memberof muster.v1.LlmDeviceOption
+             * @instance
+             */
+            LlmDeviceOption.prototype.network = "";
+
+            /**
+             * LlmDeviceOption device.
+             * @member {string} device
+             * @memberof muster.v1.LlmDeviceOption
+             * @instance
+             */
+            LlmDeviceOption.prototype.device = "";
+
+            /**
+             * LlmDeviceOption label.
+             * @member {string} label
+             * @memberof muster.v1.LlmDeviceOption
+             * @instance
+             */
+            LlmDeviceOption.prototype.label = "";
+
+            /**
+             * Creates a new LlmDeviceOption instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmDeviceOption
+             * @static
+             * @param {muster.v1.ILlmDeviceOption=} [properties] Properties to set
+             * @returns {muster.v1.LlmDeviceOption} LlmDeviceOption instance
+             */
+            LlmDeviceOption.create = function create(properties) {
+                return new LlmDeviceOption(properties);
+            };
+
+            /**
+             * Encodes the specified LlmDeviceOption message. Does not implicitly {@link muster.v1.LlmDeviceOption.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmDeviceOption
+             * @static
+             * @param {muster.v1.ILlmDeviceOption} message LlmDeviceOption message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmDeviceOption.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.network != null && Object.hasOwnProperty.call(message, "network"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.network);
+                if (message.device != null && Object.hasOwnProperty.call(message, "device"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.device);
+                if (message.label != null && Object.hasOwnProperty.call(message, "label"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.label);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmDeviceOption message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmDeviceOption
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmDeviceOption} LlmDeviceOption
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmDeviceOption.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmDeviceOption();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.network = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.device = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.label = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmDeviceOption
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmDeviceOption
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmDeviceOption.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmDeviceOption";
+            };
+
+            return LlmDeviceOption;
+        })();
+
+        v1.LlmAttempt = (function() {
+
+            /**
+             * Properties of a LlmAttempt.
+             * @memberof muster.v1
+             * @interface ILlmAttempt
+             * @property {string|null} [route] LlmAttempt route
+             * @property {string|null} [provider] LlmAttempt provider
+             * @property {string|null} [model] LlmAttempt model
+             * @property {string|null} [result] LlmAttempt result
+             * @property {number|Long|null} [elapsedMs] LlmAttempt elapsedMs
+             * @property {number|Long|null} [firstContentMs] LlmAttempt firstContentMs
+             * @property {number|Long|null} [input] LlmAttempt input
+             * @property {number|Long|null} [output] LlmAttempt output
+             * @property {number|Long|null} [cached] LlmAttempt cached
+             * @property {string|null} [protocol] LlmAttempt protocol
+             * @property {number|Long|null} [requestId] LlmAttempt requestId
+             * @property {number|Long|null} [firstByteMs] LlmAttempt firstByteMs
+             * @property {number|Long|null} [queuedMs] LlmAttempt queuedMs
+             */
+
+            /**
+             * Constructs a new LlmAttempt.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmAttempt.
+             * @implements ILlmAttempt
+             * @constructor
+             * @param {muster.v1.ILlmAttempt=} [properties] Properties to set
+             */
+            function LlmAttempt(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmAttempt route.
+             * @member {string} route
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.route = "";
+
+            /**
+             * LlmAttempt provider.
+             * @member {string} provider
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.provider = "";
+
+            /**
+             * LlmAttempt model.
+             * @member {string} model
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.model = "";
+
+            /**
+             * LlmAttempt result.
+             * @member {string} result
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.result = "";
+
+            /**
+             * LlmAttempt elapsedMs.
+             * @member {number|Long} elapsedMs
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.elapsedMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * LlmAttempt firstContentMs.
+             * @member {number|Long} firstContentMs
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.firstContentMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * LlmAttempt input.
+             * @member {number|Long|null|undefined} input
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.input = null;
+
+            /**
+             * LlmAttempt output.
+             * @member {number|Long|null|undefined} output
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.output = null;
+
+            /**
+             * LlmAttempt cached.
+             * @member {number|Long|null|undefined} cached
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.cached = null;
+
+            /**
+             * LlmAttempt protocol.
+             * @member {string} protocol
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.protocol = "";
+
+            /**
+             * LlmAttempt requestId.
+             * @member {number|Long} requestId
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.requestId = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * LlmAttempt firstByteMs.
+             * @member {number|Long} firstByteMs
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.firstByteMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * LlmAttempt queuedMs.
+             * @member {number|Long} queuedMs
+             * @memberof muster.v1.LlmAttempt
+             * @instance
+             */
+            LlmAttempt.prototype.queuedMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(LlmAttempt.prototype, "_input", {
+                get: $util.oneOfGetter($oneOfFields = ["input"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(LlmAttempt.prototype, "_output", {
+                get: $util.oneOfGetter($oneOfFields = ["output"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(LlmAttempt.prototype, "_cached", {
+                get: $util.oneOfGetter($oneOfFields = ["cached"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
+             * Creates a new LlmAttempt instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmAttempt
+             * @static
+             * @param {muster.v1.ILlmAttempt=} [properties] Properties to set
+             * @returns {muster.v1.LlmAttempt} LlmAttempt instance
+             */
+            LlmAttempt.create = function create(properties) {
+                return new LlmAttempt(properties);
+            };
+
+            /**
+             * Encodes the specified LlmAttempt message. Does not implicitly {@link muster.v1.LlmAttempt.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmAttempt
+             * @static
+             * @param {muster.v1.ILlmAttempt} message LlmAttempt message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmAttempt.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.route != null && Object.hasOwnProperty.call(message, "route"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.route);
+                if (message.provider != null && Object.hasOwnProperty.call(message, "provider"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.provider);
+                if (message.model != null && Object.hasOwnProperty.call(message, "model"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.model);
+                if (message.result != null && Object.hasOwnProperty.call(message, "result"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.result);
+                if (message.elapsedMs != null && Object.hasOwnProperty.call(message, "elapsedMs"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).uint64(message.elapsedMs);
+                if (message.firstContentMs != null && Object.hasOwnProperty.call(message, "firstContentMs"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).uint64(message.firstContentMs);
+                if (message.input != null && Object.hasOwnProperty.call(message, "input"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).uint64(message.input);
+                if (message.output != null && Object.hasOwnProperty.call(message, "output"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).uint64(message.output);
+                if (message.cached != null && Object.hasOwnProperty.call(message, "cached"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).uint64(message.cached);
+                if (message.protocol != null && Object.hasOwnProperty.call(message, "protocol"))
+                    writer.uint32(/* id 10, wireType 2 =*/82).string(message.protocol);
+                if (message.requestId != null && Object.hasOwnProperty.call(message, "requestId"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).uint64(message.requestId);
+                if (message.firstByteMs != null && Object.hasOwnProperty.call(message, "firstByteMs"))
+                    writer.uint32(/* id 12, wireType 0 =*/96).uint64(message.firstByteMs);
+                if (message.queuedMs != null && Object.hasOwnProperty.call(message, "queuedMs"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).uint64(message.queuedMs);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmAttempt message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmAttempt
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmAttempt} LlmAttempt
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmAttempt.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmAttempt();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.route = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.provider = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.model = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.result = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.elapsedMs = reader.uint64();
+                            break;
+                        }
+                    case 6: {
+                            message.firstContentMs = reader.uint64();
+                            break;
+                        }
+                    case 7: {
+                            message.input = reader.uint64();
+                            break;
+                        }
+                    case 8: {
+                            message.output = reader.uint64();
+                            break;
+                        }
+                    case 9: {
+                            message.cached = reader.uint64();
+                            break;
+                        }
+                    case 10: {
+                            message.protocol = reader.string();
+                            break;
+                        }
+                    case 11: {
+                            message.requestId = reader.uint64();
+                            break;
+                        }
+                    case 12: {
+                            message.firstByteMs = reader.uint64();
+                            break;
+                        }
+                    case 13: {
+                            message.queuedMs = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmAttempt
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmAttempt
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmAttempt.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmAttempt";
+            };
+
+            return LlmAttempt;
+        })();
+
+        v1.LlmInspection = (function() {
+
+            /**
+             * Properties of a LlmInspection.
+             * @memberof muster.v1
+             * @interface ILlmInspection
+             * @property {Array.<muster.v1.ILlmDeviceOption>|null} [devices] LlmInspection devices
+             * @property {Array.<muster.v1.ILlmAttempt>|null} [attempts] LlmInspection attempts
+             * @property {string|null} [provider] LlmInspection provider
+             * @property {Array.<string>|null} [models] LlmInspection models
+             * @property {Array.<string>|null} [preview] LlmInspection preview
+             * @property {boolean|null} [tested] LlmInspection tested
+             * @property {Array.<muster.v1.ILlmUsageDay>|null} [usage] LlmInspection usage
+             */
+
+            /**
+             * Constructs a new LlmInspection.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmInspection.
+             * @implements ILlmInspection
+             * @constructor
+             * @param {muster.v1.ILlmInspection=} [properties] Properties to set
+             */
+            function LlmInspection(properties) {
+                this.devices = [];
+                this.attempts = [];
+                this.models = [];
+                this.preview = [];
+                this.usage = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmInspection devices.
+             * @member {Array.<muster.v1.ILlmDeviceOption>} devices
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.devices = $util.emptyArray;
+
+            /**
+             * LlmInspection attempts.
+             * @member {Array.<muster.v1.ILlmAttempt>} attempts
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.attempts = $util.emptyArray;
+
+            /**
+             * LlmInspection provider.
+             * @member {string} provider
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.provider = "";
+
+            /**
+             * LlmInspection models.
+             * @member {Array.<string>} models
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.models = $util.emptyArray;
+
+            /**
+             * LlmInspection preview.
+             * @member {Array.<string>} preview
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.preview = $util.emptyArray;
+
+            /**
+             * LlmInspection tested.
+             * @member {boolean} tested
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.tested = false;
+
+            /**
+             * LlmInspection usage.
+             * @member {Array.<muster.v1.ILlmUsageDay>} usage
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.usage = $util.emptyArray;
+
+            /**
+             * Creates a new LlmInspection instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmInspection
+             * @static
+             * @param {muster.v1.ILlmInspection=} [properties] Properties to set
+             * @returns {muster.v1.LlmInspection} LlmInspection instance
+             */
+            LlmInspection.create = function create(properties) {
+                return new LlmInspection(properties);
+            };
+
+            /**
+             * Encodes the specified LlmInspection message. Does not implicitly {@link muster.v1.LlmInspection.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmInspection
+             * @static
+             * @param {muster.v1.ILlmInspection} message LlmInspection message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmInspection.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.devices != null && message.devices.length)
+                    for (let i = 0; i < message.devices.length; ++i)
+                        $root.muster.v1.LlmDeviceOption.encode(message.devices[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.attempts != null && message.attempts.length)
+                    for (let i = 0; i < message.attempts.length; ++i)
+                        $root.muster.v1.LlmAttempt.encode(message.attempts[i], writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.provider != null && Object.hasOwnProperty.call(message, "provider"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.provider);
+                if (message.models != null && message.models.length)
+                    for (let i = 0; i < message.models.length; ++i)
+                        writer.uint32(/* id 4, wireType 2 =*/34).string(message.models[i]);
+                if (message.preview != null && message.preview.length)
+                    for (let i = 0; i < message.preview.length; ++i)
+                        writer.uint32(/* id 5, wireType 2 =*/42).string(message.preview[i]);
+                if (message.tested != null && Object.hasOwnProperty.call(message, "tested"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.tested);
+                if (message.usage != null && message.usage.length)
+                    for (let i = 0; i < message.usage.length; ++i)
+                        $root.muster.v1.LlmUsageDay.encode(message.usage[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmInspection message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmInspection
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmInspection} LlmInspection
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmInspection.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmInspection();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.devices && message.devices.length))
+                                message.devices = [];
+                            message.devices.push($root.muster.v1.LlmDeviceOption.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            if (!(message.attempts && message.attempts.length))
+                                message.attempts = [];
+                            message.attempts.push($root.muster.v1.LlmAttempt.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 3: {
+                            message.provider = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            if (!(message.models && message.models.length))
+                                message.models = [];
+                            message.models.push(reader.string());
+                            break;
+                        }
+                    case 5: {
+                            if (!(message.preview && message.preview.length))
+                                message.preview = [];
+                            message.preview.push(reader.string());
+                            break;
+                        }
+                    case 6: {
+                            message.tested = reader.bool();
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.usage && message.usage.length))
+                                message.usage = [];
+                            message.usage.push($root.muster.v1.LlmUsageDay.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmInspection
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmInspection
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmInspection.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmInspection";
+            };
+
+            return LlmInspection;
+        })();
+
+        v1.LlmUsageDay = (function() {
+
+            /**
+             * Properties of a LlmUsageDay.
+             * @memberof muster.v1
+             * @interface ILlmUsageDay
+             * @property {string|null} [date] LlmUsageDay date
+             * @property {number|Long|null} [requests] LlmUsageDay requests
+             * @property {number|Long|null} [attempts] LlmUsageDay attempts
+             * @property {number|Long|null} [input] LlmUsageDay input
+             * @property {number|Long|null} [output] LlmUsageDay output
+             * @property {number|Long|null} [unreported] LlmUsageDay unreported
+             */
+
+            /**
+             * Constructs a new LlmUsageDay.
+             * @memberof muster.v1
+             * @classdesc Represents a LlmUsageDay.
+             * @implements ILlmUsageDay
+             * @constructor
+             * @param {muster.v1.ILlmUsageDay=} [properties] Properties to set
+             */
+            function LlmUsageDay(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * LlmUsageDay date.
+             * @member {string} date
+             * @memberof muster.v1.LlmUsageDay
+             * @instance
+             */
+            LlmUsageDay.prototype.date = "";
+
+            /**
+             * LlmUsageDay requests.
+             * @member {number|Long} requests
+             * @memberof muster.v1.LlmUsageDay
+             * @instance
+             */
+            LlmUsageDay.prototype.requests = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * LlmUsageDay attempts.
+             * @member {number|Long} attempts
+             * @memberof muster.v1.LlmUsageDay
+             * @instance
+             */
+            LlmUsageDay.prototype.attempts = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * LlmUsageDay input.
+             * @member {number|Long} input
+             * @memberof muster.v1.LlmUsageDay
+             * @instance
+             */
+            LlmUsageDay.prototype.input = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * LlmUsageDay output.
+             * @member {number|Long} output
+             * @memberof muster.v1.LlmUsageDay
+             * @instance
+             */
+            LlmUsageDay.prototype.output = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * LlmUsageDay unreported.
+             * @member {number|Long} unreported
+             * @memberof muster.v1.LlmUsageDay
+             * @instance
+             */
+            LlmUsageDay.prototype.unreported = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * Creates a new LlmUsageDay instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.LlmUsageDay
+             * @static
+             * @param {muster.v1.ILlmUsageDay=} [properties] Properties to set
+             * @returns {muster.v1.LlmUsageDay} LlmUsageDay instance
+             */
+            LlmUsageDay.create = function create(properties) {
+                return new LlmUsageDay(properties);
+            };
+
+            /**
+             * Encodes the specified LlmUsageDay message. Does not implicitly {@link muster.v1.LlmUsageDay.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.LlmUsageDay
+             * @static
+             * @param {muster.v1.ILlmUsageDay} message LlmUsageDay message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            LlmUsageDay.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.date != null && Object.hasOwnProperty.call(message, "date"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.date);
+                if (message.requests != null && Object.hasOwnProperty.call(message, "requests"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint64(message.requests);
+                if (message.attempts != null && Object.hasOwnProperty.call(message, "attempts"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).uint64(message.attempts);
+                if (message.input != null && Object.hasOwnProperty.call(message, "input"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint64(message.input);
+                if (message.output != null && Object.hasOwnProperty.call(message, "output"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).uint64(message.output);
+                if (message.unreported != null && Object.hasOwnProperty.call(message, "unreported"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).uint64(message.unreported);
+                return writer;
+            };
+
+            /**
+             * Decodes a LlmUsageDay message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.LlmUsageDay
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.LlmUsageDay} LlmUsageDay
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            LlmUsageDay.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.LlmUsageDay();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.date = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.requests = reader.uint64();
+                            break;
+                        }
+                    case 3: {
+                            message.attempts = reader.uint64();
+                            break;
+                        }
+                    case 4: {
+                            message.input = reader.uint64();
+                            break;
+                        }
+                    case 5: {
+                            message.output = reader.uint64();
+                            break;
+                        }
+                    case 6: {
+                            message.unreported = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for LlmUsageDay
+             * @function getTypeUrl
+             * @memberof muster.v1.LlmUsageDay
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            LlmUsageDay.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.LlmUsageDay";
+            };
+
+            return LlmUsageDay;
+        })();
+
         v1.LlmConfig = (function() {
 
             /**
@@ -51052,6 +52635,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [translationGateway] LlmConfig translationGateway
              * @property {string|null} [asrGateway] LlmConfig asrGateway
              * @property {string|null} [ttsGateway] LlmConfig ttsGateway
+             * @property {Array.<muster.v1.ILlmRoute>|null} [routes] LlmConfig routes
              */
 
             /**
@@ -51064,6 +52648,7 @@ export const muster = $root.muster = (() => {
              */
             function LlmConfig(properties) {
                 this.gateways = [];
+                this.routes = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -51175,6 +52760,14 @@ export const muster = $root.muster = (() => {
             LlmConfig.prototype.ttsGateway = "";
 
             /**
+             * LlmConfig routes.
+             * @member {Array.<muster.v1.ILlmRoute>} routes
+             * @memberof muster.v1.LlmConfig
+             * @instance
+             */
+            LlmConfig.prototype.routes = $util.emptyArray;
+
+            /**
              * Creates a new LlmConfig instance using the specified properties.
              * @function create
              * @memberof muster.v1.LlmConfig
@@ -51229,6 +52822,9 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 12, wireType 2 =*/98).string(message.asrGateway);
                 if (message.ttsGateway != null && Object.hasOwnProperty.call(message, "ttsGateway"))
                     writer.uint32(/* id 13, wireType 2 =*/106).string(message.ttsGateway);
+                if (message.routes != null && message.routes.length)
+                    for (let i = 0; i < message.routes.length; ++i)
+                        $root.muster.v1.LlmRoute.encode(message.routes[i], writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -51318,6 +52914,12 @@ export const muster = $root.muster = (() => {
                         }
                     case 13: {
                             message.ttsGateway = reader.string();
+                            break;
+                        }
+                    case 14: {
+                            if (!(message.routes && message.routes.length))
+                                message.routes = [];
+                            message.routes.push($root.muster.v1.LlmRoute.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     default:
@@ -51859,6 +53461,10 @@ export const muster = $root.muster = (() => {
              * @property {number} SERVICES=8 SERVICES value
              * @property {number} TRANSLATE_TO_ENGLISH=9 TRANSLATE_TO_ENGLISH value
              * @property {number} TRANSLATE_DRAFT_TO_CHINESE=10 TRANSLATE_DRAFT_TO_CHINESE value
+             * @property {number} SAVE_ROUTES=11 SAVE_ROUTES value
+             * @property {number} DISCOVER_MODELS=12 DISCOVER_MODELS value
+             * @property {number} TEST_ROUTE=13 TEST_ROUTE value
+             * @property {number} CLEAR_DIAGNOSTICS=14 CLEAR_DIAGNOSTICS value
              */
             LlmRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -51873,6 +53479,10 @@ export const muster = $root.muster = (() => {
                 values[valuesById[8] = "SERVICES"] = 8;
                 values[valuesById[9] = "TRANSLATE_TO_ENGLISH"] = 9;
                 values[valuesById[10] = "TRANSLATE_DRAFT_TO_CHINESE"] = 10;
+                values[valuesById[11] = "SAVE_ROUTES"] = 11;
+                values[valuesById[12] = "DISCOVER_MODELS"] = 12;
+                values[valuesById[13] = "TEST_ROUTE"] = 13;
+                values[valuesById[14] = "CLEAR_DIAGNOSTICS"] = 14;
                 return values;
             })();
 
@@ -52064,6 +53674,7 @@ export const muster = $root.muster = (() => {
              * Properties of a LlmReply.
              * @memberof muster.v1
              * @interface ILlmReply
+             * @property {muster.v1.ILlmInspection|null} [inspection] LlmReply inspection
              * @property {muster.v1.ILlmServices|null} [services] LlmReply services
              * @property {muster.v1.ILlmConfig|null} [config] LlmReply config
              * @property {string|null} [text] LlmReply text
@@ -52084,6 +53695,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * LlmReply inspection.
+             * @member {muster.v1.ILlmInspection|null|undefined} inspection
+             * @memberof muster.v1.LlmReply
+             * @instance
+             */
+            LlmReply.prototype.inspection = null;
 
             /**
              * LlmReply services.
@@ -52153,6 +53772,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 2 =*/26).bytes(message.audio);
                 if (message.services != null && Object.hasOwnProperty.call(message, "services"))
                     $root.muster.v1.LlmServices.encode(message.services, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.inspection != null && Object.hasOwnProperty.call(message, "inspection"))
+                    $root.muster.v1.LlmInspection.encode(message.inspection, writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -52190,6 +53811,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 5: {
+                            message.inspection = $root.muster.v1.LlmInspection.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     case 4: {
                             message.services = $root.muster.v1.LlmServices.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
@@ -97109,6 +98734,9 @@ export const muster = $root.muster = (() => {
              * @property {Object.<string,string>|null} [keys] GatewaySettings keys
              * @property {boolean|null} [clear] GatewaySettings clear
              * @property {muster.v1.IVoiceInputRequest|null} [voice] GatewaySettings voice
+             * @property {string|null} [discover] GatewaySettings discover
+             * @property {string|null} [testRoute] GatewaySettings testRoute
+             * @property {boolean|null} [clearDiagnostics] GatewaySettings clearDiagnostics
              */
 
             /**
@@ -97160,6 +98788,30 @@ export const muster = $root.muster = (() => {
             GatewaySettings.prototype.voice = null;
 
             /**
+             * GatewaySettings discover.
+             * @member {string} discover
+             * @memberof muster.app.GatewaySettings
+             * @instance
+             */
+            GatewaySettings.prototype.discover = "";
+
+            /**
+             * GatewaySettings testRoute.
+             * @member {string} testRoute
+             * @memberof muster.app.GatewaySettings
+             * @instance
+             */
+            GatewaySettings.prototype.testRoute = "";
+
+            /**
+             * GatewaySettings clearDiagnostics.
+             * @member {boolean} clearDiagnostics
+             * @memberof muster.app.GatewaySettings
+             * @instance
+             */
+            GatewaySettings.prototype.clearDiagnostics = false;
+
+            /**
              * Creates a new GatewaySettings instance using the specified properties.
              * @function create
              * @memberof muster.app.GatewaySettings
@@ -97196,6 +98848,12 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 0 =*/24).bool(message.clear);
                 if (message.voice != null && Object.hasOwnProperty.call(message, "voice"))
                     $root.muster.v1.VoiceInputRequest.encode(message.voice, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.discover != null && Object.hasOwnProperty.call(message, "discover"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.discover);
+                if (message.testRoute != null && Object.hasOwnProperty.call(message, "testRoute"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.testRoute);
+                if (message.clearDiagnostics != null && Object.hasOwnProperty.call(message, "clearDiagnostics"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.clearDiagnostics);
                 return writer;
             };
 
@@ -97276,6 +98934,18 @@ export const muster = $root.muster = (() => {
                             message.voice = $root.muster.v1.VoiceInputRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 5: {
+                            message.discover = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.testRoute = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.clearDiagnostics = reader.bool();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -97313,6 +98983,7 @@ export const muster = $root.muster = (() => {
              * Properties of a GatewayView.
              * @memberof muster.app
              * @interface IGatewayView
+             * @property {muster.v1.ILlmInspection|null} [inspection] GatewayView inspection
              * @property {muster.v1.ILlmConfig|null} [config] GatewayView config
              * @property {boolean|null} [busy] GatewayView busy
              * @property {string|null} [error] GatewayView error
@@ -97333,6 +99004,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * GatewayView inspection.
+             * @member {muster.v1.ILlmInspection|null|undefined} inspection
+             * @memberof muster.app.GatewayView
+             * @instance
+             */
+            GatewayView.prototype.inspection = null;
 
             /**
              * GatewayView config.
@@ -97402,6 +99081,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.error);
                 if (message.supported != null && Object.hasOwnProperty.call(message, "supported"))
                     writer.uint32(/* id 4, wireType 0 =*/32).bool(message.supported);
+                if (message.inspection != null && Object.hasOwnProperty.call(message, "inspection"))
+                    $root.muster.v1.LlmInspection.encode(message.inspection, writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -97439,6 +99120,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 5: {
+                            message.inspection = $root.muster.v1.LlmInspection.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     case 1: {
                             message.config = $root.muster.v1.LlmConfig.decode(reader, reader.uint32(), undefined, long + 1);
                             break;

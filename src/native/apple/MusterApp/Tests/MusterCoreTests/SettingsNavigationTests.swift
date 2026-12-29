@@ -36,6 +36,17 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(draft.gateways.first?.name, "new")
     }
 
+    func testRouteProtectsProvidersBeforeAServiceIsBound() {
+        var draft = Muster_V1_LlmConfig()
+        draft.routes = [.with { $0.id = "route"; $0.members = [.with { $0.gateway = "provider" }] }]
+        XCTAssertTrue(GatewaySettings.inUse("provider", in: draft))
+        XCTAssertFalse(GatewaySettings.inUse("route", in: draft))
+        draft.translationGateway = "route"
+        XCTAssertTrue(GatewaySettings.inUse("route", in: draft))
+        draft.routes.removeAll()
+        XCTAssertFalse(GatewaySettings.inUse("provider", in: draft))
+    }
+
     func testVoiceEditorDoesNotForwardPresetFieldsToAGateway() {
         var saved = Muster_V1_VoiceInputStatus()
         saved.enabled = true

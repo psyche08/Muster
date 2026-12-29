@@ -11219,6 +11219,209 @@ public nonisolated struct Muster_V1_LlmGateway: Sendable {
 
   public var baseURL: String = String()
 
+  /// mutually exclusive with a URL
+  public var device: Muster_V1_LlmDeviceTarget {
+    get {_device ?? Muster_V1_LlmDeviceTarget()}
+    set {_device = newValue}
+  }
+  /// Returns true if `device` has been explicitly set.
+  public var hasDevice: Bool {self._device != nil}
+  /// Clears the value of `device`. Subsequent reads from it will return its default value.
+  public mutating func clearDevice() {self._device = nil}
+
+  /// managed routes only
+  public var apiKeyHeader: Bool = false
+
+  /// explicit loopback model server
+  public var keyless: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _device: Muster_V1_LlmDeviceTarget? = nil
+}
+
+public nonisolated struct Muster_V1_LlmDeviceTarget: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var network: String = String()
+
+  public var device: String = String()
+
+  public var port: UInt32 = 0
+
+  public var prefix: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_LlmMember: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var gateway: String = String()
+
+  public var model: String = String()
+
+  /// chat, messages, responses
+  public var `protocol`: String = String()
+
+  public var tools: Bool = false
+
+  public var images: Bool = false
+
+  public var reasoningContent: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_LlmRoute: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var name: String = String()
+
+  public var members: [Muster_V1_LlmMember] = []
+
+  public var allowExternal: Bool = false
+
+  public var firstContentSeconds: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_LlmDeviceOption: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var network: String = String()
+
+  public var device: String = String()
+
+  public var label: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_LlmAttempt: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var route: String = String()
+
+  public var provider: String = String()
+
+  public var model: String = String()
+
+  public var result: String = String()
+
+  public var elapsedMs: UInt64 = 0
+
+  public var firstContentMs: UInt64 = 0
+
+  public var input: UInt64 {
+    get {_input ?? 0}
+    set {_input = newValue}
+  }
+  /// Returns true if `input` has been explicitly set.
+  public var hasInput: Bool {self._input != nil}
+  /// Clears the value of `input`. Subsequent reads from it will return its default value.
+  public mutating func clearInput() {self._input = nil}
+
+  public var output: UInt64 {
+    get {_output ?? 0}
+    set {_output = newValue}
+  }
+  /// Returns true if `output` has been explicitly set.
+  public var hasOutput: Bool {self._output != nil}
+  /// Clears the value of `output`. Subsequent reads from it will return its default value.
+  public mutating func clearOutput() {self._output = nil}
+
+  public var cached: UInt64 {
+    get {_cached ?? 0}
+    set {_cached = newValue}
+  }
+  /// Returns true if `cached` has been explicitly set.
+  public var hasCached: Bool {self._cached != nil}
+  /// Clears the value of `cached`. Subsequent reads from it will return its default value.
+  public mutating func clearCached() {self._cached = nil}
+
+  public var `protocol`: String = String()
+
+  public var requestID: UInt64 = 0
+
+  public var firstByteMs: UInt64 = 0
+
+  public var queuedMs: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _input: UInt64? = nil
+  fileprivate var _output: UInt64? = nil
+  fileprivate var _cached: UInt64? = nil
+}
+
+public nonisolated struct Muster_V1_LlmInspection: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var devices: [Muster_V1_LlmDeviceOption] = []
+
+  public var attempts: [Muster_V1_LlmAttempt] = []
+
+  public var provider: String = String()
+
+  public var models: [String] = []
+
+  public var preview: [String] = []
+
+  public var tested: Bool = false
+
+  /// UTC, current host process only
+  public var usage: [Muster_V1_LlmUsageDay] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_LlmUsageDay: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var date: String = String()
+
+  public var requests: UInt64 = 0
+
+  public var attempts: UInt64 = 0
+
+  public var input: UInt64 = 0
+
+  public var output: UInt64 = 0
+
+  public var unreported: UInt64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -11256,6 +11459,9 @@ public nonisolated struct Muster_V1_LlmConfig: Sendable {
   public var asrGateway: String = String()
 
   public var ttsGateway: String = String()
+
+  /// named alternatives for translation and AX only
+  public var routes: [Muster_V1_LlmRoute] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -11381,6 +11587,12 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
     /// Explicit direction and review requirements. Older hosts must refuse.
     case translateToEnglish // = 9
     case translateDraftToChinese // = 10
+
+    /// Local only. Separate writes prevent older hosts ignoring routing fields.
+    case saveRoutes // = 11
+    case discoverModels // = 12
+    case testRoute // = 13
+    case clearDiagnostics // = 14
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -11400,6 +11612,10 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       case 8: self = .services
       case 9: self = .translateToEnglish
       case 10: self = .translateDraftToChinese
+      case 11: self = .saveRoutes
+      case 12: self = .discoverModels
+      case 13: self = .testRoute
+      case 14: self = .clearDiagnostics
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -11417,6 +11633,10 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       case .services: return 8
       case .translateToEnglish: return 9
       case .translateDraftToChinese: return 10
+      case .saveRoutes: return 11
+      case .discoverModels: return 12
+      case .testRoute: return 13
+      case .clearDiagnostics: return 14
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -11434,6 +11654,10 @@ public nonisolated struct Muster_V1_LlmRequest: @unchecked Sendable {
       .services,
       .translateToEnglish,
       .translateDraftToChinese,
+      .saveRoutes,
+      .discoverModels,
+      .testRoute,
+      .clearDiagnostics,
     ]
 
   }
@@ -11465,6 +11689,16 @@ public nonisolated struct Muster_V1_LlmReply: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  /// local settings and probe only
+  public var inspection: Muster_V1_LlmInspection {
+    get {_storage._inspection ?? Muster_V1_LlmInspection()}
+    set {_uniqueStorage()._inspection = newValue}
+  }
+  /// Returns true if `inspection` has been explicitly set.
+  public var hasInspection: Bool {_storage._inspection != nil}
+  /// Clears the value of `inspection`. Subsequent reads from it will return its default value.
+  public mutating func clearInspection() {_uniqueStorage()._inspection = nil}
 
   public var services: Muster_V1_LlmServices {
     get {_storage._services ?? Muster_V1_LlmServices()}
@@ -28379,7 +28613,7 @@ nonisolated extension Muster_V1_AgentHandoff: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_LlmGateway: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LlmGateway"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{3}base_url\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{3}base_url\0\u{1}device\0\u{3}api_key_header\0\u{1}keyless\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -28390,6 +28624,167 @@ nonisolated extension Muster_V1_LlmGateway: SwiftProtobuf.Message, SwiftProtobuf
       case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._device) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.apiKeyHeader) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.keyless) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if !self.baseURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 3)
+    }
+    try { if let v = self._device {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    if self.apiKeyHeader != false {
+      try visitor.visitSingularBoolField(value: self.apiKeyHeader, fieldNumber: 5)
+    }
+    if self.keyless != false {
+      try visitor.visitSingularBoolField(value: self.keyless, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_LlmGateway, rhs: Muster_V1_LlmGateway) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.baseURL != rhs.baseURL {return false}
+    if lhs._device != rhs._device {return false}
+    if lhs.apiKeyHeader != rhs.apiKeyHeader {return false}
+    if lhs.keyless != rhs.keyless {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_LlmDeviceTarget: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LlmDeviceTarget"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}network\0\u{1}device\0\u{1}port\0\u{1}prefix\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.network) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.device) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.port) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.prefix) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.network.isEmpty {
+      try visitor.visitSingularStringField(value: self.network, fieldNumber: 1)
+    }
+    if !self.device.isEmpty {
+      try visitor.visitSingularStringField(value: self.device, fieldNumber: 2)
+    }
+    if self.port != 0 {
+      try visitor.visitSingularUInt32Field(value: self.port, fieldNumber: 3)
+    }
+    if !self.prefix.isEmpty {
+      try visitor.visitSingularStringField(value: self.prefix, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_LlmDeviceTarget, rhs: Muster_V1_LlmDeviceTarget) -> Bool {
+    if lhs.network != rhs.network {return false}
+    if lhs.device != rhs.device {return false}
+    if lhs.port != rhs.port {return false}
+    if lhs.prefix != rhs.prefix {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_LlmMember: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LlmMember"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}gateway\0\u{1}model\0\u{1}protocol\0\u{1}tools\0\u{1}images\0\u{3}reasoning_content\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.gateway) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.model) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.`protocol`) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.tools) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.images) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.reasoningContent) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.gateway.isEmpty {
+      try visitor.visitSingularStringField(value: self.gateway, fieldNumber: 1)
+    }
+    if !self.model.isEmpty {
+      try visitor.visitSingularStringField(value: self.model, fieldNumber: 2)
+    }
+    if !self.`protocol`.isEmpty {
+      try visitor.visitSingularStringField(value: self.`protocol`, fieldNumber: 3)
+    }
+    if self.tools != false {
+      try visitor.visitSingularBoolField(value: self.tools, fieldNumber: 4)
+    }
+    if self.images != false {
+      try visitor.visitSingularBoolField(value: self.images, fieldNumber: 5)
+    }
+    if self.reasoningContent != false {
+      try visitor.visitSingularBoolField(value: self.reasoningContent, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_LlmMember, rhs: Muster_V1_LlmMember) -> Bool {
+    if lhs.gateway != rhs.gateway {return false}
+    if lhs.model != rhs.model {return false}
+    if lhs.`protocol` != rhs.`protocol` {return false}
+    if lhs.tools != rhs.tools {return false}
+    if lhs.images != rhs.images {return false}
+    if lhs.reasoningContent != rhs.reasoningContent {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_LlmRoute: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LlmRoute"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}members\0\u{3}allow_external\0\u{3}first_content_seconds\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.members) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.allowExternal) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.firstContentSeconds) }()
       default: break
       }
     }
@@ -28402,16 +28797,273 @@ nonisolated extension Muster_V1_LlmGateway: SwiftProtobuf.Message, SwiftProtobuf
     if !self.name.isEmpty {
       try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
     }
-    if !self.baseURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 3)
+    if !self.members.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.members, fieldNumber: 3)
+    }
+    if self.allowExternal != false {
+      try visitor.visitSingularBoolField(value: self.allowExternal, fieldNumber: 4)
+    }
+    if self.firstContentSeconds != 0 {
+      try visitor.visitSingularUInt32Field(value: self.firstContentSeconds, fieldNumber: 5)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Muster_V1_LlmGateway, rhs: Muster_V1_LlmGateway) -> Bool {
+  public static func ==(lhs: Muster_V1_LlmRoute, rhs: Muster_V1_LlmRoute) -> Bool {
     if lhs.id != rhs.id {return false}
     if lhs.name != rhs.name {return false}
-    if lhs.baseURL != rhs.baseURL {return false}
+    if lhs.members != rhs.members {return false}
+    if lhs.allowExternal != rhs.allowExternal {return false}
+    if lhs.firstContentSeconds != rhs.firstContentSeconds {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_LlmDeviceOption: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LlmDeviceOption"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}network\0\u{1}device\0\u{1}label\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.network) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.device) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.network.isEmpty {
+      try visitor.visitSingularStringField(value: self.network, fieldNumber: 1)
+    }
+    if !self.device.isEmpty {
+      try visitor.visitSingularStringField(value: self.device, fieldNumber: 2)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_LlmDeviceOption, rhs: Muster_V1_LlmDeviceOption) -> Bool {
+    if lhs.network != rhs.network {return false}
+    if lhs.device != rhs.device {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_LlmAttempt: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LlmAttempt"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}route\0\u{1}provider\0\u{1}model\0\u{1}result\0\u{3}elapsed_ms\0\u{3}first_content_ms\0\u{1}input\0\u{1}output\0\u{1}cached\0\u{1}protocol\0\u{3}request_id\0\u{3}first_byte_ms\0\u{3}queued_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.route) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.model) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.result) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self.elapsedMs) }()
+      case 6: try { try decoder.decodeSingularUInt64Field(value: &self.firstContentMs) }()
+      case 7: try { try decoder.decodeSingularUInt64Field(value: &self._input) }()
+      case 8: try { try decoder.decodeSingularUInt64Field(value: &self._output) }()
+      case 9: try { try decoder.decodeSingularUInt64Field(value: &self._cached) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.`protocol`) }()
+      case 11: try { try decoder.decodeSingularUInt64Field(value: &self.requestID) }()
+      case 12: try { try decoder.decodeSingularUInt64Field(value: &self.firstByteMs) }()
+      case 13: try { try decoder.decodeSingularUInt64Field(value: &self.queuedMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.route.isEmpty {
+      try visitor.visitSingularStringField(value: self.route, fieldNumber: 1)
+    }
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 2)
+    }
+    if !self.model.isEmpty {
+      try visitor.visitSingularStringField(value: self.model, fieldNumber: 3)
+    }
+    if !self.result.isEmpty {
+      try visitor.visitSingularStringField(value: self.result, fieldNumber: 4)
+    }
+    if self.elapsedMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.elapsedMs, fieldNumber: 5)
+    }
+    if self.firstContentMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.firstContentMs, fieldNumber: 6)
+    }
+    try { if let v = self._input {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._output {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 8)
+    } }()
+    try { if let v = self._cached {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 9)
+    } }()
+    if !self.`protocol`.isEmpty {
+      try visitor.visitSingularStringField(value: self.`protocol`, fieldNumber: 10)
+    }
+    if self.requestID != 0 {
+      try visitor.visitSingularUInt64Field(value: self.requestID, fieldNumber: 11)
+    }
+    if self.firstByteMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.firstByteMs, fieldNumber: 12)
+    }
+    if self.queuedMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.queuedMs, fieldNumber: 13)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_LlmAttempt, rhs: Muster_V1_LlmAttempt) -> Bool {
+    if lhs.route != rhs.route {return false}
+    if lhs.provider != rhs.provider {return false}
+    if lhs.model != rhs.model {return false}
+    if lhs.result != rhs.result {return false}
+    if lhs.elapsedMs != rhs.elapsedMs {return false}
+    if lhs.firstContentMs != rhs.firstContentMs {return false}
+    if lhs._input != rhs._input {return false}
+    if lhs._output != rhs._output {return false}
+    if lhs._cached != rhs._cached {return false}
+    if lhs.`protocol` != rhs.`protocol` {return false}
+    if lhs.requestID != rhs.requestID {return false}
+    if lhs.firstByteMs != rhs.firstByteMs {return false}
+    if lhs.queuedMs != rhs.queuedMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_LlmInspection: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LlmInspection"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{1}attempts\0\u{1}provider\0\u{1}models\0\u{1}preview\0\u{1}tested\0\u{1}usage\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.devices) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.attempts) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      case 4: try { try decoder.decodeRepeatedStringField(value: &self.models) }()
+      case 5: try { try decoder.decodeRepeatedStringField(value: &self.preview) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.tested) }()
+      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.usage) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.devices.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.devices, fieldNumber: 1)
+    }
+    if !self.attempts.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.attempts, fieldNumber: 2)
+    }
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 3)
+    }
+    if !self.models.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.models, fieldNumber: 4)
+    }
+    if !self.preview.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.preview, fieldNumber: 5)
+    }
+    if self.tested != false {
+      try visitor.visitSingularBoolField(value: self.tested, fieldNumber: 6)
+    }
+    if !self.usage.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.usage, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_LlmInspection, rhs: Muster_V1_LlmInspection) -> Bool {
+    if lhs.devices != rhs.devices {return false}
+    if lhs.attempts != rhs.attempts {return false}
+    if lhs.provider != rhs.provider {return false}
+    if lhs.models != rhs.models {return false}
+    if lhs.preview != rhs.preview {return false}
+    if lhs.tested != rhs.tested {return false}
+    if lhs.usage != rhs.usage {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_LlmUsageDay: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LlmUsageDay"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}date\0\u{1}requests\0\u{1}attempts\0\u{1}input\0\u{1}output\0\u{1}unreported\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.date) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.requests) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.attempts) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.input) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self.output) }()
+      case 6: try { try decoder.decodeSingularUInt64Field(value: &self.unreported) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.date.isEmpty {
+      try visitor.visitSingularStringField(value: self.date, fieldNumber: 1)
+    }
+    if self.requests != 0 {
+      try visitor.visitSingularUInt64Field(value: self.requests, fieldNumber: 2)
+    }
+    if self.attempts != 0 {
+      try visitor.visitSingularUInt64Field(value: self.attempts, fieldNumber: 3)
+    }
+    if self.input != 0 {
+      try visitor.visitSingularUInt64Field(value: self.input, fieldNumber: 4)
+    }
+    if self.output != 0 {
+      try visitor.visitSingularUInt64Field(value: self.output, fieldNumber: 5)
+    }
+    if self.unreported != 0 {
+      try visitor.visitSingularUInt64Field(value: self.unreported, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_LlmUsageDay, rhs: Muster_V1_LlmUsageDay) -> Bool {
+    if lhs.date != rhs.date {return false}
+    if lhs.requests != rhs.requests {return false}
+    if lhs.attempts != rhs.attempts {return false}
+    if lhs.input != rhs.input {return false}
+    if lhs.output != rhs.output {return false}
+    if lhs.unreported != rhs.unreported {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -28419,7 +29071,7 @@ nonisolated extension Muster_V1_LlmGateway: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_LlmConfig: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LlmConfig"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}gateways\0\u{3}ax_model\0\u{3}ax_api_key_header\0\u{3}translation_model\0\u{3}asr_model\0\u{3}tts_model\0\u{1}voice\0\u{1}glossary\0\u{1}revision\0\u{3}ax_gateway\0\u{3}translation_gateway\0\u{3}asr_gateway\0\u{3}tts_gateway\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}gateways\0\u{3}ax_model\0\u{3}ax_api_key_header\0\u{3}translation_model\0\u{3}asr_model\0\u{3}tts_model\0\u{1}voice\0\u{1}glossary\0\u{1}revision\0\u{3}ax_gateway\0\u{3}translation_gateway\0\u{3}asr_gateway\0\u{3}tts_gateway\0\u{1}routes\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -28440,6 +29092,7 @@ nonisolated extension Muster_V1_LlmConfig: SwiftProtobuf.Message, SwiftProtobuf.
       case 11: try { try decoder.decodeSingularStringField(value: &self.translationGateway) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self.asrGateway) }()
       case 13: try { try decoder.decodeSingularStringField(value: &self.ttsGateway) }()
+      case 14: try { try decoder.decodeRepeatedMessageField(value: &self.routes) }()
       default: break
       }
     }
@@ -28485,6 +29138,9 @@ nonisolated extension Muster_V1_LlmConfig: SwiftProtobuf.Message, SwiftProtobuf.
     if !self.ttsGateway.isEmpty {
       try visitor.visitSingularStringField(value: self.ttsGateway, fieldNumber: 13)
     }
+    if !self.routes.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.routes, fieldNumber: 14)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -28502,6 +29158,7 @@ nonisolated extension Muster_V1_LlmConfig: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.translationGateway != rhs.translationGateway {return false}
     if lhs.asrGateway != rhs.asrGateway {return false}
     if lhs.ttsGateway != rhs.ttsGateway {return false}
+    if lhs.routes != rhs.routes {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -28695,7 +29352,7 @@ nonisolated extension Muster_V1_LlmRequest: SwiftProtobuf.Message, SwiftProtobuf
 }
 
 nonisolated extension Muster_V1_LlmRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}CLEAR\0\u{1}TRANSLATE\0\u{1}SPEAK\0\u{1}TRANSCRIBE\0\u{1}TRANSLATE_DRAFT\0\u{1}TRANSLATE_TO_CHINESE\0\u{1}SERVICES\0\u{1}TRANSLATE_TO_ENGLISH\0\u{1}TRANSLATE_DRAFT_TO_CHINESE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}CLEAR\0\u{1}TRANSLATE\0\u{1}SPEAK\0\u{1}TRANSCRIBE\0\u{1}TRANSLATE_DRAFT\0\u{1}TRANSLATE_TO_CHINESE\0\u{1}SERVICES\0\u{1}TRANSLATE_TO_ENGLISH\0\u{1}TRANSLATE_DRAFT_TO_CHINESE\0\u{1}SAVE_ROUTES\0\u{1}DISCOVER_MODELS\0\u{1}TEST_ROUTE\0\u{1}CLEAR_DIAGNOSTICS\0")
 }
 
 nonisolated extension Muster_V1_LlmServices: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -28745,9 +29402,10 @@ nonisolated extension Muster_V1_LlmServices: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_LlmReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LlmReply"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}config\0\u{1}text\0\u{1}audio\0\u{1}services\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}config\0\u{1}text\0\u{1}audio\0\u{1}services\0\u{1}inspection\0")
 
   fileprivate class _StorageClass {
+    var _inspection: Muster_V1_LlmInspection? = nil
     var _services: Muster_V1_LlmServices? = nil
     var _config: Muster_V1_LlmConfig? = nil
     var _text: String = String()
@@ -28762,6 +29420,7 @@ nonisolated extension Muster_V1_LlmReply: SwiftProtobuf.Message, SwiftProtobuf._
     private init() {}
 
     init(copying source: _StorageClass) {
+      _inspection = source._inspection
       _services = source._services
       _config = source._config
       _text = source._text
@@ -28788,6 +29447,7 @@ nonisolated extension Muster_V1_LlmReply: SwiftProtobuf.Message, SwiftProtobuf._
         case 2: try { try decoder.decodeSingularStringField(value: &_storage._text) }()
         case 3: try { try decoder.decodeSingularBytesField(value: &_storage._audio) }()
         case 4: try { try decoder.decodeSingularMessageField(value: &_storage._services) }()
+        case 5: try { try decoder.decodeSingularMessageField(value: &_storage._inspection) }()
         default: break
         }
       }
@@ -28812,6 +29472,9 @@ nonisolated extension Muster_V1_LlmReply: SwiftProtobuf.Message, SwiftProtobuf._
       try { if let v = _storage._services {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
       } }()
+      try { if let v = _storage._inspection {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -28821,6 +29484,7 @@ nonisolated extension Muster_V1_LlmReply: SwiftProtobuf.Message, SwiftProtobuf._
       let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
         let _storage = _args.0
         let rhs_storage = _args.1
+        if _storage._inspection != rhs_storage._inspection {return false}
         if _storage._services != rhs_storage._services {return false}
         if _storage._config != rhs_storage._config {return false}
         if _storage._text != rhs_storage._text {return false}

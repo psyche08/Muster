@@ -5479,6 +5479,10 @@ mod setup_permission_tests {
             request(Action::Get),
             request(Action::Clear),
             request(Action::Save),
+            request(Action::SaveRoutes),
+            request(Action::DiscoverModels),
+            request(Action::TestRoute),
+            request(Action::ClearDiagnostics),
             request(Action::Translate),
             v1::LlmRequest {
                 action: 999,

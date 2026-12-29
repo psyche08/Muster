@@ -1030,31 +1030,26 @@ pub(super) async fn recovery_session(daemon: &Daemon) -> Result<v1::AxAgentSessi
 }
 
 async fn open_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {
-    let (config, key) = match crate::llm::ax(&daemon.config.dir).await? {
+    let (model, destination) = match crate::llm::ax(daemon).await? {
         Some(pair) => pair,
-        None => (
+        None => crate::ax_gateway::direct(
             stored(daemon)?,
             key_call(|| key::get(false))
                 .await?
                 .ok_or_else(|| Error::Unavailable(display!(ax::NO_KEY)))?,
-        ),
+        )?,
     };
-    let endpoint = config.endpoint()?;
     let (base_url, token, expires_unix) = daemon
         .ax_agent
         .gateway
-        .open(crate::ax_gateway::Upstream {
-            endpoint,
-            auth: config.auth,
-            key,
-        })
+        .open(destination)
         .await
         .map_err(|error| Error::Unavailable(display!(ax::GATEWAY_FAILED, error = error)))?;
     log::info!("AX agent: gateway session opened at {base_url}");
     Ok(v1::AxAgentSession {
         base_url,
         token,
-        model: config.model,
+        model,
         expires_unix,
     })
 }
