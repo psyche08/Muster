@@ -136,9 +136,11 @@ Appearance holds conversation preferences, including the
 for six types of work steps. In [Group headings](CONVERSATION_WORKBENCH.md#editing-group-headings),
 edit a group's name, heading format and initial display. Preview and validation
 use the transcript formatter in Shared Rust. Displays contains only monitor controls.
-In Agent, select a named gateway or Custom endpoint for AX.
+In Agent, select a named gateway, a [model route](MODEL_GATEWAY.md) or
+Custom endpoint for AX. The same local editor manages VNet targets, model
+discovery, membership order and the host's recent attempts.
 Only Custom endpoint shows the standalone credentials and connection test.
-Optional recovery images and app restrictions apply to both choices. Integrations holds Multica.
+Optional recovery images and app restrictions apply to all choices. Integrations holds Multica.
 This configures sessions hosted by this Mac. A controller uses the session
 host's services. The phone has no gateway settings page.
 General (`SettingsGeneral.swift`) shows the build from

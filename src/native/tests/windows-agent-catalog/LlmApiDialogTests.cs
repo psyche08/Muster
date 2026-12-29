@@ -37,6 +37,26 @@ internal static class LlmApiDialogTests
         T Find<T>(Form form, string name) where T : Control => (T)form.Controls.Find(name, true).Single();
         Func<bool> never = () => throw new InvalidOperationException("asked to clear");
 
+        Dialog(Configured(), ax: false, never, (dialog, sent) =>
+        {
+            var tabs = Find<TabControl>(dialog, "LlmApiTabs");
+            tabs.SelectedIndex = 3;
+            Find<Button>(dialog, "llm_add_route").PerformClick();
+            Find<TextBox>(dialog, "RouteName").Text = "Fixture route";
+            Find<Button>(dialog, "llm_add_member").PerformClick();
+            Find<ComboBox>(dialog, "llm_models").Text = "fixture-chat";
+            Find<CheckBox>(dialog, "llm_external").Checked = true;
+            tabs.SelectedIndex = 1;
+            var translation = Find<ComboBox>(dialog, "TranslationGateway");
+            translation.SelectedIndex = translation.Items.Count - 1;
+            Check(translation.Text == "Fixture route" && Find<ComboBox>(dialog, "TtsGateway").Items.Count == 3, "groups are text-only");
+            Find<Button>(dialog, "LlmApiSave").PerformClick();
+            var c = sent.Single().GatewaySettings.Config;
+            var group = c.Routes.Single();
+            Check(c.TranslationGateway == group.Id && group.AllowExternal && group.Members.Single().Model == "fixture-chat"
+                && group.Members[0].Gateway == "gateway-a" && group.Members[0].Protocol == "chat", "preserve ordered route draft");
+        });
+
         // Editing, keys and a save the host accepts.
         Dialog(Configured(), ax: false, never, (dialog, sent) =>
         {

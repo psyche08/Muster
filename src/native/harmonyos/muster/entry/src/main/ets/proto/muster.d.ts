@@ -19762,6 +19762,15 @@ export namespace muster {
 
             /** LlmGateway baseUrl */
             baseUrl?: (string|null);
+
+            /** LlmGateway device */
+            device?: (muster.v1.ILlmDeviceTarget|null);
+
+            /** LlmGateway apiKeyHeader */
+            apiKeyHeader?: (boolean|null);
+
+            /** LlmGateway keyless */
+            keyless?: (boolean|null);
         }
 
         /** Represents a LlmGateway. */
@@ -19781,6 +19790,15 @@ export namespace muster {
 
             /** LlmGateway baseUrl. */
             public baseUrl: string;
+
+            /** LlmGateway device. */
+            public device?: (muster.v1.ILlmDeviceTarget|null);
+
+            /** LlmGateway apiKeyHeader. */
+            public apiKeyHeader: boolean;
+
+            /** LlmGateway keyless. */
+            public keyless: boolean;
 
             /**
              * Creates a new LlmGateway instance using the specified properties.
@@ -19809,6 +19827,592 @@ export namespace muster {
 
             /**
              * Gets the default type url for LlmGateway
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmDeviceTarget. */
+        interface ILlmDeviceTarget {
+
+            /** LlmDeviceTarget network */
+            network?: (string|null);
+
+            /** LlmDeviceTarget device */
+            device?: (string|null);
+
+            /** LlmDeviceTarget port */
+            port?: (number|null);
+
+            /** LlmDeviceTarget prefix */
+            prefix?: (string|null);
+        }
+
+        /** Represents a LlmDeviceTarget. */
+        class LlmDeviceTarget implements ILlmDeviceTarget {
+
+            /**
+             * Constructs a new LlmDeviceTarget.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmDeviceTarget);
+
+            /** LlmDeviceTarget network. */
+            public network: string;
+
+            /** LlmDeviceTarget device. */
+            public device: string;
+
+            /** LlmDeviceTarget port. */
+            public port: number;
+
+            /** LlmDeviceTarget prefix. */
+            public prefix: string;
+
+            /**
+             * Creates a new LlmDeviceTarget instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmDeviceTarget instance
+             */
+            public static create(properties?: muster.v1.ILlmDeviceTarget): muster.v1.LlmDeviceTarget;
+
+            /**
+             * Encodes the specified LlmDeviceTarget message. Does not implicitly {@link muster.v1.LlmDeviceTarget.verify|verify} messages.
+             * @param message LlmDeviceTarget message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmDeviceTarget, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmDeviceTarget message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmDeviceTarget
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmDeviceTarget;
+
+            /**
+             * Gets the default type url for LlmDeviceTarget
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmMember. */
+        interface ILlmMember {
+
+            /** LlmMember gateway */
+            gateway?: (string|null);
+
+            /** LlmMember model */
+            model?: (string|null);
+
+            /** LlmMember protocol */
+            protocol?: (string|null);
+
+            /** LlmMember tools */
+            tools?: (boolean|null);
+
+            /** LlmMember images */
+            images?: (boolean|null);
+
+            /** LlmMember reasoningContent */
+            reasoningContent?: (boolean|null);
+        }
+
+        /** Represents a LlmMember. */
+        class LlmMember implements ILlmMember {
+
+            /**
+             * Constructs a new LlmMember.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmMember);
+
+            /** LlmMember gateway. */
+            public gateway: string;
+
+            /** LlmMember model. */
+            public model: string;
+
+            /** LlmMember protocol. */
+            public protocol: string;
+
+            /** LlmMember tools. */
+            public tools: boolean;
+
+            /** LlmMember images. */
+            public images: boolean;
+
+            /** LlmMember reasoningContent. */
+            public reasoningContent: boolean;
+
+            /**
+             * Creates a new LlmMember instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmMember instance
+             */
+            public static create(properties?: muster.v1.ILlmMember): muster.v1.LlmMember;
+
+            /**
+             * Encodes the specified LlmMember message. Does not implicitly {@link muster.v1.LlmMember.verify|verify} messages.
+             * @param message LlmMember message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmMember, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmMember message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmMember
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmMember;
+
+            /**
+             * Gets the default type url for LlmMember
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmRoute. */
+        interface ILlmRoute {
+
+            /** LlmRoute id */
+            id?: (string|null);
+
+            /** LlmRoute name */
+            name?: (string|null);
+
+            /** LlmRoute members */
+            members?: (muster.v1.ILlmMember[]|null);
+
+            /** LlmRoute allowExternal */
+            allowExternal?: (boolean|null);
+
+            /** LlmRoute firstContentSeconds */
+            firstContentSeconds?: (number|null);
+        }
+
+        /** Represents a LlmRoute. */
+        class LlmRoute implements ILlmRoute {
+
+            /**
+             * Constructs a new LlmRoute.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmRoute);
+
+            /** LlmRoute id. */
+            public id: string;
+
+            /** LlmRoute name. */
+            public name: string;
+
+            /** LlmRoute members. */
+            public members: muster.v1.ILlmMember[];
+
+            /** LlmRoute allowExternal. */
+            public allowExternal: boolean;
+
+            /** LlmRoute firstContentSeconds. */
+            public firstContentSeconds: number;
+
+            /**
+             * Creates a new LlmRoute instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmRoute instance
+             */
+            public static create(properties?: muster.v1.ILlmRoute): muster.v1.LlmRoute;
+
+            /**
+             * Encodes the specified LlmRoute message. Does not implicitly {@link muster.v1.LlmRoute.verify|verify} messages.
+             * @param message LlmRoute message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmRoute, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmRoute message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmRoute
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmRoute;
+
+            /**
+             * Gets the default type url for LlmRoute
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmDeviceOption. */
+        interface ILlmDeviceOption {
+
+            /** LlmDeviceOption network */
+            network?: (string|null);
+
+            /** LlmDeviceOption device */
+            device?: (string|null);
+
+            /** LlmDeviceOption label */
+            label?: (string|null);
+        }
+
+        /** Represents a LlmDeviceOption. */
+        class LlmDeviceOption implements ILlmDeviceOption {
+
+            /**
+             * Constructs a new LlmDeviceOption.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmDeviceOption);
+
+            /** LlmDeviceOption network. */
+            public network: string;
+
+            /** LlmDeviceOption device. */
+            public device: string;
+
+            /** LlmDeviceOption label. */
+            public label: string;
+
+            /**
+             * Creates a new LlmDeviceOption instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmDeviceOption instance
+             */
+            public static create(properties?: muster.v1.ILlmDeviceOption): muster.v1.LlmDeviceOption;
+
+            /**
+             * Encodes the specified LlmDeviceOption message. Does not implicitly {@link muster.v1.LlmDeviceOption.verify|verify} messages.
+             * @param message LlmDeviceOption message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmDeviceOption, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmDeviceOption message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmDeviceOption
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmDeviceOption;
+
+            /**
+             * Gets the default type url for LlmDeviceOption
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmAttempt. */
+        interface ILlmAttempt {
+
+            /** LlmAttempt route */
+            route?: (string|null);
+
+            /** LlmAttempt provider */
+            provider?: (string|null);
+
+            /** LlmAttempt model */
+            model?: (string|null);
+
+            /** LlmAttempt result */
+            result?: (string|null);
+
+            /** LlmAttempt elapsedMs */
+            elapsedMs?: (number|Long|null);
+
+            /** LlmAttempt firstContentMs */
+            firstContentMs?: (number|Long|null);
+
+            /** LlmAttempt input */
+            input?: (number|Long|null);
+
+            /** LlmAttempt output */
+            output?: (number|Long|null);
+
+            /** LlmAttempt cached */
+            cached?: (number|Long|null);
+
+            /** LlmAttempt protocol */
+            protocol?: (string|null);
+
+            /** LlmAttempt requestId */
+            requestId?: (number|Long|null);
+
+            /** LlmAttempt firstByteMs */
+            firstByteMs?: (number|Long|null);
+
+            /** LlmAttempt queuedMs */
+            queuedMs?: (number|Long|null);
+        }
+
+        /** Represents a LlmAttempt. */
+        class LlmAttempt implements ILlmAttempt {
+
+            /**
+             * Constructs a new LlmAttempt.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmAttempt);
+
+            /** LlmAttempt route. */
+            public route: string;
+
+            /** LlmAttempt provider. */
+            public provider: string;
+
+            /** LlmAttempt model. */
+            public model: string;
+
+            /** LlmAttempt result. */
+            public result: string;
+
+            /** LlmAttempt elapsedMs. */
+            public elapsedMs: (number|Long);
+
+            /** LlmAttempt firstContentMs. */
+            public firstContentMs: (number|Long);
+
+            /** LlmAttempt input. */
+            public input?: (number|Long|null);
+
+            /** LlmAttempt output. */
+            public output?: (number|Long|null);
+
+            /** LlmAttempt cached. */
+            public cached?: (number|Long|null);
+
+            /** LlmAttempt protocol. */
+            public protocol: string;
+
+            /** LlmAttempt requestId. */
+            public requestId: (number|Long);
+
+            /** LlmAttempt firstByteMs. */
+            public firstByteMs: (number|Long);
+
+            /** LlmAttempt queuedMs. */
+            public queuedMs: (number|Long);
+
+            /**
+             * Creates a new LlmAttempt instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmAttempt instance
+             */
+            public static create(properties?: muster.v1.ILlmAttempt): muster.v1.LlmAttempt;
+
+            /**
+             * Encodes the specified LlmAttempt message. Does not implicitly {@link muster.v1.LlmAttempt.verify|verify} messages.
+             * @param message LlmAttempt message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmAttempt, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmAttempt message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmAttempt
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmAttempt;
+
+            /**
+             * Gets the default type url for LlmAttempt
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmInspection. */
+        interface ILlmInspection {
+
+            /** LlmInspection devices */
+            devices?: (muster.v1.ILlmDeviceOption[]|null);
+
+            /** LlmInspection attempts */
+            attempts?: (muster.v1.ILlmAttempt[]|null);
+
+            /** LlmInspection provider */
+            provider?: (string|null);
+
+            /** LlmInspection models */
+            models?: (string[]|null);
+
+            /** LlmInspection preview */
+            preview?: (string[]|null);
+
+            /** LlmInspection tested */
+            tested?: (boolean|null);
+
+            /** LlmInspection usage */
+            usage?: (muster.v1.ILlmUsageDay[]|null);
+        }
+
+        /** Represents a LlmInspection. */
+        class LlmInspection implements ILlmInspection {
+
+            /**
+             * Constructs a new LlmInspection.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmInspection);
+
+            /** LlmInspection devices. */
+            public devices: muster.v1.ILlmDeviceOption[];
+
+            /** LlmInspection attempts. */
+            public attempts: muster.v1.ILlmAttempt[];
+
+            /** LlmInspection provider. */
+            public provider: string;
+
+            /** LlmInspection models. */
+            public models: string[];
+
+            /** LlmInspection preview. */
+            public preview: string[];
+
+            /** LlmInspection tested. */
+            public tested: boolean;
+
+            /** LlmInspection usage. */
+            public usage: muster.v1.ILlmUsageDay[];
+
+            /**
+             * Creates a new LlmInspection instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmInspection instance
+             */
+            public static create(properties?: muster.v1.ILlmInspection): muster.v1.LlmInspection;
+
+            /**
+             * Encodes the specified LlmInspection message. Does not implicitly {@link muster.v1.LlmInspection.verify|verify} messages.
+             * @param message LlmInspection message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmInspection, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmInspection message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmInspection
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmInspection;
+
+            /**
+             * Gets the default type url for LlmInspection
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a LlmUsageDay. */
+        interface ILlmUsageDay {
+
+            /** LlmUsageDay date */
+            date?: (string|null);
+
+            /** LlmUsageDay requests */
+            requests?: (number|Long|null);
+
+            /** LlmUsageDay attempts */
+            attempts?: (number|Long|null);
+
+            /** LlmUsageDay input */
+            input?: (number|Long|null);
+
+            /** LlmUsageDay output */
+            output?: (number|Long|null);
+
+            /** LlmUsageDay unreported */
+            unreported?: (number|Long|null);
+        }
+
+        /** Represents a LlmUsageDay. */
+        class LlmUsageDay implements ILlmUsageDay {
+
+            /**
+             * Constructs a new LlmUsageDay.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ILlmUsageDay);
+
+            /** LlmUsageDay date. */
+            public date: string;
+
+            /** LlmUsageDay requests. */
+            public requests: (number|Long);
+
+            /** LlmUsageDay attempts. */
+            public attempts: (number|Long);
+
+            /** LlmUsageDay input. */
+            public input: (number|Long);
+
+            /** LlmUsageDay output. */
+            public output: (number|Long);
+
+            /** LlmUsageDay unreported. */
+            public unreported: (number|Long);
+
+            /**
+             * Creates a new LlmUsageDay instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns LlmUsageDay instance
+             */
+            public static create(properties?: muster.v1.ILlmUsageDay): muster.v1.LlmUsageDay;
+
+            /**
+             * Encodes the specified LlmUsageDay message. Does not implicitly {@link muster.v1.LlmUsageDay.verify|verify} messages.
+             * @param message LlmUsageDay message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ILlmUsageDay, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a LlmUsageDay message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns LlmUsageDay
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.LlmUsageDay;
+
+            /**
+             * Gets the default type url for LlmUsageDay
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -19856,6 +20460,9 @@ export namespace muster {
 
             /** LlmConfig ttsGateway */
             ttsGateway?: (string|null);
+
+            /** LlmConfig routes */
+            routes?: (muster.v1.ILlmRoute[]|null);
         }
 
         /** Represents a LlmConfig. */
@@ -19905,6 +20512,9 @@ export namespace muster {
 
             /** LlmConfig ttsGateway. */
             public ttsGateway: string;
+
+            /** LlmConfig routes. */
+            public routes: muster.v1.ILlmRoute[];
 
             /**
              * Creates a new LlmConfig instance using the specified properties.
@@ -20135,7 +20745,11 @@ export namespace muster {
                 TRANSLATE_TO_CHINESE = 7,
                 SERVICES = 8,
                 TRANSLATE_TO_ENGLISH = 9,
-                TRANSLATE_DRAFT_TO_CHINESE = 10
+                TRANSLATE_DRAFT_TO_CHINESE = 10,
+                SAVE_ROUTES = 11,
+                DISCOVER_MODELS = 12,
+                TEST_ROUTE = 13,
+                CLEAR_DIAGNOSTICS = 14
             }
         }
 
@@ -20212,6 +20826,9 @@ export namespace muster {
         /** Properties of a LlmReply. */
         interface ILlmReply {
 
+            /** LlmReply inspection */
+            inspection?: (muster.v1.ILlmInspection|null);
+
             /** LlmReply services */
             services?: (muster.v1.ILlmServices|null);
 
@@ -20233,6 +20850,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.v1.ILlmReply);
+
+            /** LlmReply inspection. */
+            public inspection?: (muster.v1.ILlmInspection|null);
 
             /** LlmReply services. */
             public services?: (muster.v1.ILlmServices|null);
@@ -37771,6 +38391,15 @@ export namespace muster {
 
             /** GatewaySettings voice */
             voice?: (muster.v1.IVoiceInputRequest|null);
+
+            /** GatewaySettings discover */
+            discover?: (string|null);
+
+            /** GatewaySettings testRoute */
+            testRoute?: (string|null);
+
+            /** GatewaySettings clearDiagnostics */
+            clearDiagnostics?: (boolean|null);
         }
 
         /** Represents a GatewaySettings. */
@@ -37793,6 +38422,15 @@ export namespace muster {
 
             /** GatewaySettings voice. */
             public voice?: (muster.v1.IVoiceInputRequest|null);
+
+            /** GatewaySettings discover. */
+            public discover: string;
+
+            /** GatewaySettings testRoute. */
+            public testRoute: string;
+
+            /** GatewaySettings clearDiagnostics. */
+            public clearDiagnostics: boolean;
 
             /**
              * Creates a new GatewaySettings instance using the specified properties.
@@ -37830,6 +38468,9 @@ export namespace muster {
         /** Properties of a GatewayView. */
         interface IGatewayView {
 
+            /** GatewayView inspection */
+            inspection?: (muster.v1.ILlmInspection|null);
+
             /** GatewayView config */
             config?: (muster.v1.ILlmConfig|null);
 
@@ -37851,6 +38492,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.app.IGatewayView);
+
+            /** GatewayView inspection. */
+            public inspection?: (muster.v1.ILlmInspection|null);
 
             /** GatewayView config. */
             public config?: (muster.v1.ILlmConfig|null);

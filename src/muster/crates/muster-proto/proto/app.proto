@@ -2362,8 +2362,12 @@ message GatewaySettings {
   bool clear = 3;
   // Local intent only. Never forwarded to the LLM endpoint or another host.
   muster.v1.VoiceInputRequest voice = 4;
+  string discover = 5; // saved provider ID
+  string test_route = 6; // saved route ID
+  bool clear_diagnostics = 7;
 }
 message GatewayView {
+  muster.v1.LlmInspection inspection = 5;
   muster.v1.LlmConfig config = 1;
   bool busy = 2;
   string error = 3;

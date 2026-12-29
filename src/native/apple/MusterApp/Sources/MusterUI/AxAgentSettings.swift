@@ -139,9 +139,9 @@ struct AxAgentSettings: View {
     var body: some View {
         Section {
             if gateways.supported && gateways.hasConfig && loaded {
-                GatewayRoute(gateways: config.gateways, gateway: $config.axGateway,
+                GatewayRoute(gateways: config.gateways, routes: config.routes, gateway: $config.axGateway,
                              model: $config.axModel, fallback: status.supported ? "Custom endpoint" : "Default")
-                if !config.axGateway.isEmpty {
+                if !config.axGateway.isEmpty && !config.routes.contains(where: { $0.id == config.axGateway }) {
                     Toggle("Use x-api-key for AX", isOn: $config.axApiKeyHeader)
                 }
                 if config.axGateway != gateways.config.axGateway {

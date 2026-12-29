@@ -10,7 +10,7 @@ namespace Muster.Windows;
 // projected and sends the whole copy back with the revision it came from; the
 // host checks, stores and re-issues it. An API key is write-only: typed here,
 // sent with one save and forgotten, whatever that save's outcome.
-internal sealed class LlmApiDialog : Form
+internal sealed partial class LlmApiDialog : Form
 {
     sealed record Choice(string Id, string Label)
     {
@@ -97,7 +97,8 @@ internal sealed class LlmApiDialog : Form
         key.UseSystemPasswordChar = true;
         url.PlaceholderText = "https://example.com/v1"; // i18n: example URL
         tabs.TabPages.AddRange([Page(L.T("llm_gateways"), GatewayPage()), Page(L.T("llm_services"), ServicePage(ax)),
-            Page(L.T("llm_glossary"), GlossaryPage())]);
+            Page(L.T("llm_glossary"), GlossaryPage()), Page(L.T("llm_routes"), GroupsPage()),
+            Page(L.T("llm_inspect"), InspectionPage())]);
         var buttons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, WrapContents = false, Margin = Padding.Empty };
         buttons.Controls.AddRange([working, reload, clear, save, close]);
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
@@ -180,6 +181,28 @@ internal sealed class LlmApiDialog : Form
             fields.Controls.Add(Caption(box.AccessibleName!), 0, fields.RowCount++);
             fields.Controls.Add(box, 0, fields.RowCount++);
         }
+        fields.AutoScroll = true;
+        fields.Controls.Add(noKey, 0, fields.RowCount++);
+        fields.Controls.Add(apiHeader, 0, fields.RowCount++);
+        fields.Controls.Add(discover, 0, fields.RowCount++);
+        noKey.CheckedChanged += (_, _) =>
+        {
+            if (rendering || Selected is not {} g) return;
+            g.Keyless = noKey.Checked;
+            if (g.Keyless) { keys.Remove(g.Id); g.ApiKeyHeader = false; }
+            ShowGateway();
+            ShowState();
+        };
+        apiHeader.CheckedChanged += (_, _) =>
+        {
+            if (!rendering && Selected is {} g) { g.ApiKeyHeader = apiHeader.Checked; ShowState(); }
+        };
+        discover.Click += (_, _) =>
+        {
+            if (Selected is not {} g || Edits || Stale) return;
+            send(new() { GatewaySettings = new() { Discover = g.Id } });
+            tabs.SelectedIndex = tabs.TabPages.Count - 1;
+        };
         remove.Margin = new Padding(3, 12, 3, 3);
         fields.Controls.Add(remove, 0, fields.RowCount++);
         for (int row = 0; row < fields.RowCount; row++) fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -329,6 +352,7 @@ internal sealed class LlmApiDialog : Form
     {
         view = next ?? new();
         sending = false;
+        ShowInspection();
         if (pending)
         {
             // A view from before the request can still arrive, with the last
@@ -369,6 +393,7 @@ internal sealed class LlmApiDialog : Form
         }
         finally { rendering = false; }
         ShowGateway();
+        ShowGroups();
     }
 
     static string Title(LlmGateway gateway) => string.IsNullOrWhiteSpace(gateway.Name) ? L.T("llm_gateway_unnamed") : gateway.Name;
@@ -388,7 +413,9 @@ internal sealed class LlmApiDialog : Form
             {
                 string id = route.Gateway(draft);
                 var offered = choices.Prepend(new("", L.T("llm_default")));
-                if (id.Length > 0 && choices.All(choice => choice.Id != id))
+                if (route.Name is "Translation" or "Ax")
+                    offered = offered.Concat(draft.Routes.Select(group => new Choice(group.Id, GroupName(group))));
+                if (id.Length > 0 && offered.All(choice => choice.Id != id))
                     offered = offered.Append(new(id, L.F("llm_gateway_removed", removed.GetValueOrDefault(id, id))));
                 var items = offered.ToArray();
                 Fill(picker.Items, items);
@@ -424,7 +451,12 @@ internal sealed class LlmApiDialog : Form
             key.Text = gateway == null ? "" : keys.GetValueOrDefault(gateway.Id, "");
             key.PlaceholderText = gateway == null ? "" : loaded?.Gateways.Any(known => known.Id == gateway.Id) == true
                 ? L.T("llm_key_keep") : L.T("voice_key_required");
-            name.Enabled = url.Enabled = key.Enabled = remove.Enabled = gateway != null;
+            name.Enabled = url.Enabled = remove.Enabled = gateway != null;
+            key.Enabled = apiHeader.Enabled = gateway != null && !gateway.Keyless;
+            noKey.Enabled = gateway != null;
+            noKey.Checked = gateway?.Keyless == true;
+            apiHeader.Checked = gateway?.ApiKeyHeader == true;
+            discover.Enabled = gateway != null && !Edits && !Stale;
         }
         finally { rendering = false; }
     }
@@ -432,6 +464,8 @@ internal sealed class LlmApiDialog : Form
     void ShowState()
     {
         if (Edits) saved = false;
+        discover.Enabled = Selected != null && !Edits && !Stale;
+        testGroup.Enabled = Group != null && !Edits && !Stale;
         bool busy = view.Busy || sending, idle = !busy && view.Supported;
         // Disabling a focused control moves the focus on; it comes back with
         // the answer unless the person has moved it since.
@@ -471,7 +505,7 @@ internal sealed class LlmApiDialog : Form
         foreach (var route in Routes(ax))
         {
             string id = route.Gateway(config);
-            string gateway = id.Length == 0 ? L.T("llm_default") : config.Gateways.FirstOrDefault(g => g.Id == id)?.Name ?? id;
+            string gateway = id.Length == 0 ? L.T("llm_default") : config.Gateways.FirstOrDefault(g => g.Id == id)?.Name ?? config.Routes.FirstOrDefault(g => g.Id == id)?.Name ?? id;
             lines.Add(route.Label + "    " + string.Join(" · ", new[] { gateway, id.Length == 0 ? "" : route.Model(config) }
                 .Where(part => part.Length > 0)));
         }

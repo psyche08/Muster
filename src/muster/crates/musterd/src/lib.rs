@@ -330,6 +330,7 @@ struct VnetStartup {
 
 pub struct Daemon {
     translation_cache: llm::Cache,
+    model_gateway: llm::gateway::Engine,
     desktop_slot: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "macos")]
     desktop_idle: desktop_session::host::IdleHost,
@@ -675,6 +676,7 @@ impl Daemon {
             scheduler,
             dispatch,
             translation_cache: Default::default(),
+            model_gateway: Default::default(),
             multica: multica::Manager::new(&config.dir),
             config,
             store,

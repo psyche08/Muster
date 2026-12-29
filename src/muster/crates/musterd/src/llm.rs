@@ -49,15 +49,19 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
             || g.name.len() > 100
             || g.name.chars().any(char::is_control)
             || !names.insert(g.name.to_lowercase())
-            || g.base_url.trim().is_empty()
         {
             return Err(invalid());
         }
-        let ax = Config {
-            base_url: g.base_url.trim().into(),
-            ..Default::default()
-        };
-        g.base_url = ax.endpoint()?.as_str().trim_end_matches('/').into();
+        plan::normalize_provider(g)?;
+    }
+    plan::routes(&mut c, &mut ids, &mut names)?;
+    for (id, model) in [
+        (&c.ax_gateway, &mut c.ax_model),
+        (&c.translation_gateway, &mut c.translation_model),
+    ] {
+        if model.trim().is_empty() && c.routes.iter().any(|r| &r.id == id) {
+            *model = id.clone();
+        }
     }
     for model in [
         &mut c.ax_model,
@@ -77,11 +81,18 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
         if id.is_empty() {
             continue;
         }
+        if plan::selected(&c, id).is_some() {
+            continue;
+        }
         let gateway = c
             .gateways
             .iter()
             .find(|g| g.id == *id)
             .ok_or_else(invalid)?;
+        // Device-bound and keyless endpoints require a managed route.
+        if gateway.device.is_some() || gateway.keyless || gateway.api_key_header {
+            return Err(invalid());
+        }
         if speech && gateway.base_url == DEEPSEEK {
             if id == &c.tts_gateway && !matches!(c.voice.as_str(), "" | "stella" | "tide") {
                 return Err(invalid());
@@ -109,6 +120,7 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
 /// roots and all the credentials. Only the public configuration crosses the
 /// RPC boundary.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Settings {
     #[serde(default)]
     cache_key: Option<[u8; 32]>,
@@ -116,7 +128,44 @@ struct Settings {
     keys: HashMap<String, String>,
 }
 
+// A routed record has no top-level config/keys. A pre-route daemon
+// therefore cannot deserialize it as a legacy direct connection.
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Stored {
+    V2 { gateway_v2: Settings },
+    Direct(Settings),
+}
+
 impl Settings {
+    fn encode(&self) -> Result<String, Error> {
+        if plan::managed(&self.config) {
+            serde_json::to_string(
+                &[("gateway_v2", self)]
+                    .into_iter()
+                    .collect::<std::collections::BTreeMap<_, _>>(),
+            )
+        } else {
+            serde_json::to_string(self)
+        }
+        .map_err(|_| invalid())
+    }
+    fn decode(text: &str) -> Result<Self, Error> {
+        let (mut saved, routed) = match serde_json::from_str(text).map_err(|_| invalid())? {
+            Stored::Direct(s) => (s, false),
+            Stored::V2 { gateway_v2: s } => (s, true),
+        };
+        if plan::managed(&saved.config) != routed {
+            return Err(invalid());
+        }
+        saved.config = normalize(saved.config)?;
+        for provider in &saved.config.gateways {
+            if !provider.keyless {
+                saved.route(&provider.id)?;
+            }
+        }
+        Ok(saved)
+    }
     fn route(&self, id: &str) -> Result<(&str, &str), Error> {
         let g = self
             .config
@@ -143,6 +192,12 @@ impl Settings {
         let mut config = normalize(config)?;
         let mut keys = HashMap::new();
         for g in &config.gateways {
+            if g.keyless {
+                if supplied.get(&g.id).is_some_and(|k| !k.trim().is_empty()) {
+                    return Err(credential());
+                }
+                continue;
+            }
             let key = match supplied
                 .get(&g.id)
                 .map(|s| s.trim())
@@ -152,7 +207,17 @@ impl Settings {
                 Some(_) => return Err(credential()),
                 None => {
                     let (root, k) = self.route(&g.id).map_err(|_| credential())?;
-                    if root != g.base_url {
+                    let old = self
+                        .config
+                        .gateways
+                        .iter()
+                        .find(|old| old.id == g.id)
+                        .ok_or_else(credential)?;
+                    if root != g.base_url
+                        || g.device != old.device
+                        || old.api_key_header != g.api_key_header
+                        || old.keyless
+                    {
                         return Err(credential());
                     }
                     k
@@ -168,9 +233,26 @@ impl Settings {
         })
     }
 
+    // A glossary or voice change must not end an unrelated AX run.
+    fn ax_changed(&self, next: &Self) -> Result<bool, Error> {
+        let old = plan::selected(&self.config, &self.config.ax_gateway);
+        let new = plan::selected(&next.config, &next.config.ax_gateway);
+        match (old, new) {
+            (None, None) => Ok(self.ax()? != next.ax()?),
+            (Some(old), Some(new)) => Ok(old != new
+                || self.config.ax_model != next.config.ax_model
+                || old.members.iter().any(|m| {
+                    self.config.gateways.iter().find(|p| p.id == m.gateway)
+                        != next.config.gateways.iter().find(|p| p.id == m.gateway)
+                        || self.keys.get(&m.gateway) != next.keys.get(&m.gateway)
+                })),
+            _ => Ok(true),
+        }
+    }
+
     fn ax(&self) -> Result<Option<(Config, String)>, Error> {
         let c = &self.config;
-        if c.ax_gateway.is_empty() {
+        if c.ax_gateway.is_empty() || plan::selected(c, &c.ax_gateway).is_some() {
             return Ok(None);
         }
         let (root, key) = self.route(&c.ax_gateway)?;
@@ -219,9 +301,7 @@ async fn read(dir: &Path) -> Result<Settings, Error> {
         let Some(value) = load(&dir)? else {
             return Ok(Settings::default());
         };
-        let mut saved: Settings = serde_json::from_str(&value).map_err(|_| invalid())?;
-        saved.config = normalize(saved.config)?;
-        Ok(saved)
+        Settings::decode(&value)
     })
     .await
     .map_err(|_| storage())?
@@ -251,29 +331,90 @@ fn write(_: &Path, _: Option<&str>) -> Result<(), Error> {
     Err(storage())
 }
 
-/// Caller holds ax_agent.settings until the session is minted.
-pub(super) async fn ax(dir: &Path) -> Result<Option<(Config, String)>, Error> {
-    read(dir).await?.ax()
+fn network(daemon: &Daemon) -> std::sync::Weak<muster_net::vnet::Vnet> {
+    daemon
+        .vnet()
+        .as_ref()
+        .map(Arc::downgrade)
+        .unwrap_or_default()
+}
+
+// Caller holds ax_agent.settings until the new lease is registered.
+pub(super) async fn ax(
+    daemon: &Daemon,
+) -> Result<Option<(String, crate::ax_gateway::Destination)>, Error> {
+    let settings = Arc::new(read(&daemon.config.dir).await?);
+    let c = &settings.config;
+    if plan::selected(c, &c.ax_gateway).is_some() {
+        let session = daemon.model_gateway.session(
+            settings.clone(),
+            network(daemon),
+            &c.ax_gateway,
+            &c.ax_model,
+        )?;
+        return Ok(Some((
+            c.ax_model.clone(),
+            crate::ax_gateway::Destination::Managed(
+                session.for_ax(),
+                muster_llm::wire::Protocol::Messages,
+            ),
+        )));
+    }
+    settings
+        .ax()?
+        .map(|(config, key)| crate::ax_gateway::direct(config, key))
+        .transpose()
+}
+
+fn replacement(current: &Settings, r: LlmRequest) -> Result<Settings, Error> {
+    let routed = r.action() == Action::SaveRoutes;
+    let next = *r.config.ok_or_else(invalid)?;
+    if !routed && (plan::managed(&current.config) || plan::managed(&next)) {
+        return Err(changed());
+    }
+    current.updated(next, &r.keys)
 }
 
 async fn change(daemon: Arc<Daemon>, r: LlmRequest, clear: bool) -> Result<LlmConfig, Error> {
     let _guard = daemon.ax_agent.settings.lock().await;
-    let (config, encoded) = if clear {
-        daemon.ax_agent.gateway.end_all();
-        (LlmConfig::default(), None)
+    let (config, encoded, end) = if clear {
+        (LlmConfig::default(), None, true)
     } else {
         let current = read(&daemon.config.dir).await?;
-        let next = current.updated(*r.config.ok_or_else(invalid)?, &r.keys)?;
-        if current.ax()? != next.ax()? {
-            daemon.ax_agent.gateway.end_all();
+        let next = replacement(&current, r)?;
+        let end = current.ax_changed(&next)?;
+        for g in &next.config.gateways {
+            if let Some(d) = &g.device {
+                let known = current
+                    .config
+                    .gateways
+                    .iter()
+                    .any(|old| old.id == g.id && old.device == g.device);
+                if !known && !transport::available(&network(&daemon), d) {
+                    return Err(invalid());
+                }
+            } else if let Ok(url) = url::Url::parse(&g.base_url)
+                && (url.host_str() == Some("localhost") || !plan::external(g))
+                && daemon
+                    .ax_agent
+                    .gateway
+                    .owns(url.port_or_known_default())
+                    .await
+            {
+                return Err(invalid());
+            }
         }
-        let encoded = serde_json::to_string(&next).map_err(|_| invalid())?;
-        (next.config, Some(encoded))
+        let encoded = next.encode()?;
+        (next.config, Some(encoded), end)
     };
     let dir = daemon.config.dir.clone();
     tokio::task::spawn_blocking(move || write(&dir, encoded.as_deref()))
         .await
         .map_err(|_| storage())??;
+    daemon.model_gateway.invalidate(clear);
+    if end {
+        daemon.ax_agent.gateway.end_all();
+    }
     Ok(config)
 }
 
@@ -306,6 +447,9 @@ fn services(config: &LlmConfig) -> LlmReply {
 }
 
 mod cache;
+pub(crate) mod gateway;
+mod plan;
+mod transport;
 pub(super) use cache::Cache;
 
 pub(super) async fn request(
@@ -314,16 +458,17 @@ pub(super) async fn request(
     caller: String,
 ) -> Result<LlmReply, Error> {
     let action = Action::try_from(r.action).map_err(|_| invalid())?;
-    if matches!(action, Action::Save | Action::Clear) {
+    if matches!(action, Action::Save | Action::SaveRoutes | Action::Clear) {
         let config = tokio::spawn(change(daemon.clone(), r, action == Action::Clear))
             .await
             .map_err(|_| failed())??;
         return Ok(LlmReply {
+            inspection: Some(Box::new(daemon.model_gateway.inspect(daemon, &config))),
             config: Some(Box::new(config)),
             ..Default::default()
         });
     }
-    let settings = {
+    let (settings, session, cancel) = {
         let _guard = daemon.ax_agent.settings.lock().await;
         let mut settings = read(&daemon.config.dir).await?;
         // Upgrade an existing record only on actual translation use.
@@ -334,7 +479,7 @@ pub(super) async fn request(
             && cache::eligible(&r)
         {
             settings.cache_key = Some(rand::random());
-            let encoded = serde_json::to_string(&settings).map_err(|_| invalid())?;
+            let encoded = settings.encode()?;
             let dir = daemon.config.dir.clone();
             if !matches!(
                 tokio::task::spawn_blocking(move || write(&dir, Some(&encoded))).await,
@@ -343,16 +488,83 @@ pub(super) async fn request(
                 settings.cache_key = None;
             }
         }
-        settings
+        let settings = Arc::new(settings);
+        let c = &settings.config;
+        let session = if action == Action::TestRoute {
+            Some(daemon.model_gateway.session(
+                settings.clone(),
+                network(daemon),
+                &r.text,
+                &r.text,
+            )?)
+        } else if matches!(
+            action,
+            Action::Translate
+                | Action::TranslateDraft
+                | Action::TranslateToChinese
+                | Action::TranslateDraftToChinese
+                | Action::TranslateToEnglish
+        ) && plan::selected(c, &c.translation_gateway).is_some()
+        {
+            Some(daemon.model_gateway.session(
+                settings.clone(),
+                network(daemon),
+                &c.translation_gateway,
+                &c.translation_model,
+            )?)
+        } else {
+            None
+        };
+        (settings, session, daemon.model_gateway.cancellation())
     };
     if action == Action::Services {
         return Ok(services(&settings.config));
     }
-    if action == Action::Get {
+    if matches!(
+        action,
+        Action::Get | Action::DiscoverModels | Action::TestRoute | Action::ClearDiagnostics
+    ) {
+        let mut models = vec![];
+        if action == Action::ClearDiagnostics {
+            daemon.model_gateway.clear_diagnostics();
+        }
+        if matches!(action, Action::DiscoverModels | Action::TestRoute) {
+            if r.revision.is_empty() || settings.config.revision != r.revision {
+                return Err(changed());
+            }
+            tokio::select! {biased;
+                _=cancel.cancelled()=>return Err(changed()),
+                result=tokio::time::timeout(std::time::Duration::from_secs(120),async {
+                    if let Some(session)=session {
+                        session.probe().await
+                    }else{
+                        models=gateway::discover(&settings,&network(daemon),&r.text).await?;
+                        Ok(())
+                    }
+                })=>result.map_err(|_|failed())??,
+            }
+        }
+        let mut inspection = daemon.model_gateway.inspect(daemon, &settings.config);
+        inspection.tested = action == Action::TestRoute;
+        if action == Action::DiscoverModels {
+            inspection.models = models;
+            inspection.provider = r.text;
+        }
         return Ok(LlmReply {
-            config: Some(Box::new(settings.config)),
+            inspection: Some(Box::new(inspection)),
+            config: Some(Box::new(settings.config.clone())),
             ..Default::default()
         });
+    }
+    // A retry may switch members. Never share a cached translation between
+    // different actual models behind a logical alias.
+    if let Some(session) = session {
+        return tokio::time::timeout(
+            std::time::Duration::from_secs(600),
+            run_with(&settings, r, Some(&session)),
+        )
+        .await
+        .map_err(|_| failed())?;
     }
     if cache::eligible(&r)
         && r.revision == settings.config.revision
@@ -437,21 +649,33 @@ fn synthesis(
 }
 
 async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
+    run_with(settings, r, None).await
+}
+
+async fn run_with(
+    settings: &Settings,
+    r: LlmRequest,
+    session: Option<&gateway::Session>,
+) -> Result<LlmReply, Error> {
     let c = &settings.config;
     if c.revision.is_empty() || r.revision != c.revision {
         return Err(changed());
     }
     let action = r.action();
-    let (root, key) = settings.route(match action {
-        Action::Translate
-        | Action::TranslateDraft
-        | Action::TranslateToChinese
-        | Action::TranslateDraftToChinese
-        | Action::TranslateToEnglish => &c.translation_gateway,
-        Action::Speak => &c.tts_gateway,
-        Action::Transcribe => &c.asr_gateway,
-        _ => return Err(invalid()),
-    })?;
+    let (root, key) = if session.is_some() {
+        ("", "")
+    } else {
+        settings.route(match action {
+            Action::Translate
+            | Action::TranslateDraft
+            | Action::TranslateToChinese
+            | Action::TranslateDraftToChinese
+            | Action::TranslateToEnglish => &c.translation_gateway,
+            Action::Speak => &c.tts_gateway,
+            Action::Transcribe => &c.asr_gateway,
+            _ => return Err(invalid()),
+        })?
+    };
     let mut reply = LlmReply::default();
     if action == Action::Transcribe && (root == DEEPSEEK || !c.asr_model.is_empty()) {
         let config = recognition(root, &c.asr_model);
@@ -474,7 +698,7 @@ async fn run(settings: &Settings, r: LlmRequest) -> Result<LlmReply, Error> {
             | Action::TranslateDraftToChinese
             | Action::TranslateToEnglish
     ) {
-        reply.text = translation::translate(c, &r, root, key).await?;
+        reply.text = translation::translate(c, &r, root, key, session).await?;
     } else {
         return Err(invalid());
     }
@@ -551,6 +775,7 @@ mod tests {
                     id: id.into(),
                     name: id.into(),
                     base_url: format!("{base}/{id}/v1/"),
+                    ..Default::default()
                 })
                 .collect(),
             ax_gateway: "ax".into(),

@@ -347,7 +347,13 @@ pub(super) fn configure(
     }
     let voice = edit
         .as_mut()
-        .filter(|e| !e.clear && e.config.is_some())
+        .filter(|e| {
+            !e.clear
+                && !e.clear_diagnostics
+                && e.config.is_some()
+                && e.discover.is_empty()
+                && e.test_route.is_empty()
+        })
         .and_then(|e| e.voice.take())
         .filter(|r| r.action == v1::voice_input_request::Action::Save as i32);
     let view = &mut state.translation.view;
@@ -362,11 +368,55 @@ pub(super) fn configure(
     }
     view.supported = true;
     view.error.clear();
-    let edited = edit.is_some();
+    let edited = edit.as_ref().is_some_and(|e| {
+        (e.config.is_some() || e.clear)
+            && !e.clear_diagnostics
+            && e.discover.is_empty()
+            && e.test_route.is_empty()
+    });
+    let managed = |c: &v1::LlmConfig| {
+        !c.routes.is_empty()
+            || c.gateways
+                .iter()
+                .any(|g| g.device.is_some() || g.keyless || g.api_key_header)
+    };
     let request = match edit {
         None => LlmRequest::default(),
+        Some(e) if e.clear_diagnostics => LlmRequest {
+            action: Action::ClearDiagnostics as i32,
+            ..Default::default()
+        },
+        Some(e) if !edited && e.discover.is_empty() && e.test_route.is_empty() => {
+            LlmRequest::default()
+        }
+        Some(e) if !edited => LlmRequest {
+            action: if e.discover.is_empty() {
+                Action::TestRoute
+            } else {
+                Action::DiscoverModels
+            } as i32,
+            text: if e.discover.is_empty() {
+                e.test_route
+            } else {
+                e.discover
+            },
+            revision: view
+                .config
+                .as_ref()
+                .map(|c| c.revision.clone())
+                .unwrap_or_default(),
+            ..Default::default()
+        },
         Some(e) => LlmRequest {
-            action: if e.clear { Action::Clear } else { Action::Save } as i32,
+            action: if e.clear {
+                Action::Clear
+            } else if e.config.as_deref().is_some_and(managed)
+                || view.config.as_deref().is_some_and(managed)
+            {
+                Action::SaveRoutes
+            } else {
+                Action::Save
+            } as i32,
             keys: e.keys,
             config: e.config,
             ..Default::default()
@@ -1003,6 +1053,7 @@ pub(super) fn finish(state: &mut State, ctx: &Ctx, job: Job, result: ResultReply
                         runtime.playing = None;
                         runtime.revision += 1;
                     }
+                    runtime.view.inspection = reply.inspection;
                     runtime.view.config = reply.config;
                     if let Some((session, message)) = term {
                         state.toast(t!(voice::TERM_ADDED), false);

@@ -235,6 +235,13 @@ replaces".
   kept in English inside Chinese text. `scripts/check-i18n.py` checks the
   catalogs. (was 0412)
 
+### Model groups in Agent
+
+The local Mac form edits ordered model groups alongside providers. It
+offers devices from the host projection, with port and prefix inputs.
+Only the daemon probes saved members and selects a model. A discovery
+or diagnostics refresh does not send draft keys. See [ADR 0033](0033-model-gateway.md).
+
 ## Alternatives
 
 - **Move the daemon out of the bundle** to keep it off the Dock. Rejected:
@@ -317,6 +324,9 @@ replaces".
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-29. Keep the route editor with the existing local service
+  settings. Verify saved selections and provider removal in the Swift tests.
 
 - 2026-12-27. Group translation controls in Agent so engine, language
   and display choices are available together, including on an embedded

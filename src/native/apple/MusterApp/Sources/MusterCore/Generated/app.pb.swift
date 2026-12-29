@@ -10015,6 +10015,23 @@ public nonisolated struct Muster_App_GatewaySettings: @unchecked Sendable {
   /// Clears the value of `voice`. Subsequent reads from it will return its default value.
   public mutating func clearVoice() {_uniqueStorage()._voice = nil}
 
+  /// saved provider ID
+  public var discover: String {
+    get {_storage._discover}
+    set {_uniqueStorage()._discover = newValue}
+  }
+
+  /// saved route ID
+  public var testRoute: String {
+    get {_storage._testRoute}
+    set {_uniqueStorage()._testRoute = newValue}
+  }
+
+  public var clearDiagnostics_p: Bool {
+    get {_storage._clearDiagnostics_p}
+    set {_uniqueStorage()._clearDiagnostics_p = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10022,31 +10039,49 @@ public nonisolated struct Muster_App_GatewaySettings: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-public nonisolated struct Muster_App_GatewayView: Sendable {
+public nonisolated struct Muster_App_GatewayView: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var inspection: Muster_V1_LlmInspection {
+    get {_storage._inspection ?? Muster_V1_LlmInspection()}
+    set {_uniqueStorage()._inspection = newValue}
+  }
+  /// Returns true if `inspection` has been explicitly set.
+  public var hasInspection: Bool {_storage._inspection != nil}
+  /// Clears the value of `inspection`. Subsequent reads from it will return its default value.
+  public mutating func clearInspection() {_uniqueStorage()._inspection = nil}
+
   public var config: Muster_V1_LlmConfig {
-    get {_config ?? Muster_V1_LlmConfig()}
-    set {_config = newValue}
+    get {_storage._config ?? Muster_V1_LlmConfig()}
+    set {_uniqueStorage()._config = newValue}
   }
   /// Returns true if `config` has been explicitly set.
-  public var hasConfig: Bool {self._config != nil}
+  public var hasConfig: Bool {_storage._config != nil}
   /// Clears the value of `config`. Subsequent reads from it will return its default value.
-  public mutating func clearConfig() {self._config = nil}
+  public mutating func clearConfig() {_uniqueStorage()._config = nil}
 
-  public var busy: Bool = false
+  public var busy: Bool {
+    get {_storage._busy}
+    set {_uniqueStorage()._busy = newValue}
+  }
 
-  public var error: String = String()
+  public var error: String {
+    get {_storage._error}
+    set {_uniqueStorage()._error = newValue}
+  }
 
-  public var supported: Bool = false
+  public var supported: Bool {
+    get {_storage._supported}
+    set {_uniqueStorage()._supported = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _config: Muster_V1_LlmConfig? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Muster_App_TranslationAction: Sendable {
@@ -24885,13 +24920,16 @@ nonisolated extension Muster_App_SetWorkDisplay: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GatewaySettings"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}config\0\u{1}keys\0\u{1}clear\0\u{1}voice\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}config\0\u{1}keys\0\u{1}clear\0\u{1}voice\0\u{1}discover\0\u{3}test_route\0\u{3}clear_diagnostics\0")
 
   fileprivate class _StorageClass {
     var _config: Muster_V1_LlmConfig? = nil
     var _keys: Dictionary<String,String> = [:]
     var _clear: Bool = false
     var _voice: Muster_V1_VoiceInputRequest? = nil
+    var _discover: String = String()
+    var _testRoute: String = String()
+    var _clearDiagnostics_p: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -24906,6 +24944,9 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
       _keys = source._keys
       _clear = source._clear
       _voice = source._voice
+      _discover = source._discover
+      _testRoute = source._testRoute
+      _clearDiagnostics_p = source._clearDiagnostics_p
     }
   }
 
@@ -24928,6 +24969,9 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
         case 2: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &_storage._keys) }()
         case 3: try { try decoder.decodeSingularBoolField(value: &_storage._clear) }()
         case 4: try { try decoder.decodeSingularMessageField(value: &_storage._voice) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._discover) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._testRoute) }()
+        case 7: try { try decoder.decodeSingularBoolField(value: &_storage._clearDiagnostics_p) }()
         default: break
         }
       }
@@ -24952,6 +24996,15 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
       try { if let v = _storage._voice {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
       } }()
+      if !_storage._discover.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._discover, fieldNumber: 5)
+      }
+      if !_storage._testRoute.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._testRoute, fieldNumber: 6)
+      }
+      if _storage._clearDiagnostics_p != false {
+        try visitor.visitSingularBoolField(value: _storage._clearDiagnostics_p, fieldNumber: 7)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -24965,6 +25018,9 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
         if _storage._keys != rhs_storage._keys {return false}
         if _storage._clear != rhs_storage._clear {return false}
         if _storage._voice != rhs_storage._voice {return false}
+        if _storage._discover != rhs_storage._discover {return false}
+        if _storage._testRoute != rhs_storage._testRoute {return false}
+        if _storage._clearDiagnostics_p != rhs_storage._clearDiagnostics_p {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -24976,48 +25032,97 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Muster_App_GatewayView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GatewayView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}config\0\u{1}busy\0\u{1}error\0\u{1}supported\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}config\0\u{1}busy\0\u{1}error\0\u{1}supported\0\u{1}inspection\0")
+
+  fileprivate class _StorageClass {
+    var _inspection: Muster_V1_LlmInspection? = nil
+    var _config: Muster_V1_LlmConfig? = nil
+    var _busy: Bool = false
+    var _error: String = String()
+    var _supported: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _inspection = source._inspection
+      _config = source._config
+      _busy = source._busy
+      _error = source._error
+      _supported = source._supported
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._config) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self.busy) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.error) }()
-      case 4: try { try decoder.decodeSingularBoolField(value: &self.supported) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._config) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._busy) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._error) }()
+        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._supported) }()
+        case 5: try { try decoder.decodeSingularMessageField(value: &_storage._inspection) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._config {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    if self.busy != false {
-      try visitor.visitSingularBoolField(value: self.busy, fieldNumber: 2)
-    }
-    if !self.error.isEmpty {
-      try visitor.visitSingularStringField(value: self.error, fieldNumber: 3)
-    }
-    if self.supported != false {
-      try visitor.visitSingularBoolField(value: self.supported, fieldNumber: 4)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._config {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      if _storage._busy != false {
+        try visitor.visitSingularBoolField(value: _storage._busy, fieldNumber: 2)
+      }
+      if !_storage._error.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._error, fieldNumber: 3)
+      }
+      if _storage._supported != false {
+        try visitor.visitSingularBoolField(value: _storage._supported, fieldNumber: 4)
+      }
+      try { if let v = _storage._inspection {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_GatewayView, rhs: Muster_App_GatewayView) -> Bool {
-    if lhs._config != rhs._config {return false}
-    if lhs.busy != rhs.busy {return false}
-    if lhs.error != rhs.error {return false}
-    if lhs.supported != rhs.supported {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._inspection != rhs_storage._inspection {return false}
+        if _storage._config != rhs_storage._config {return false}
+        if _storage._busy != rhs_storage._busy {return false}
+        if _storage._error != rhs_storage._error {return false}
+        if _storage._supported != rhs_storage._supported {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

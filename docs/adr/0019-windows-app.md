@@ -293,6 +293,13 @@ replaces".
   text is in `Strings.resx` and `Strings.zh-Hans.resx`, shown with `L.T`
   and `L.F`; the choice is `HKCU\Software\Muster\Desktop\Language`.
 
+### Model groups in LLM API
+
+The editor includes routes and read-only diagnostic tabs. Translation can
+select an ordered model group. Speech still uses individual gateways.
+Windows offers HTTPS and loopback. Device connections require a verified
+interface binding. See [ADR 0033](0033-model-gateway.md).
+
 ## Alternatives
 
 - **Launch Chrome's extensions page from the app.** Replaced by copying the
@@ -397,6 +404,9 @@ replaces".
 | [0545](archive/0545-windows-conversation-paint.md) | Paint the Windows session list and conversation after layout | In force: §6 (merged from main as an amendment, 2026-12-18) |
 
 ## Amendments
+
+- 2026-12-29. Expose ordered groups without adding a Windows routing
+  implementation. Check the WindowsAgentCatalog gateway form tests.
 
 - 2026-12-27 — Support minimized Claude Chat and stale UIA editors.
   Verify a single matching turn from each paired viewer and check the

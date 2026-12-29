@@ -13,11 +13,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::llm::gateway::{Answer, Session as RouteSession};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, combinators::BoxBody};
 use hyper::body::{Body, Frame, Incoming};
 use hyper::{Request, Response, StatusCode};
 use muster_agent::ax_agent::{self as rules, Auth};
+use muster_llm::wire::Protocol;
+use serde_json::{Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 
 /// Live sessions at most; opening one more ends the one used least
@@ -37,12 +40,43 @@ pub(crate) struct Upstream {
     pub key: String,
 }
 
+pub(crate) enum Destination {
+    Direct(Upstream),
+    Managed(RouteSession, Protocol),
+}
+impl From<Upstream> for Destination {
+    fn from(u: Upstream) -> Self {
+        Self::Direct(u)
+    }
+}
+pub(crate) fn direct(
+    config: rules::Config,
+    key: String,
+) -> Result<(String, Destination), crate::Error> {
+    let endpoint = config.endpoint()?;
+    Ok((
+        config.model,
+        Upstream {
+            endpoint,
+            auth: config.auth,
+            key,
+        }
+        .into(),
+    ))
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Destination::Managed(route, _) = self.upstream.as_ref() {
+            route.cancel();
+        }
+    }
+}
 struct Session {
     token: String,
     expires: SystemTime,
     /// When a request last named it, or when it was opened.
     used: Instant,
-    upstream: Arc<Upstream>,
+    upstream: Arc<Destination>,
 }
 
 type Sessions = Arc<Mutex<Vec<Session>>>;
@@ -56,9 +90,15 @@ pub(crate) struct Gateway {
 }
 
 impl Gateway {
+    pub(crate) async fn owns(&self, port: Option<u16>) -> bool {
+        port.is_some() && *self.port.lock().await == port
+    }
     /// A new session for `upstream`: the gateway's root URL, the token and
     /// when it expires (Unix seconds).
-    pub(crate) async fn open(&self, upstream: Upstream) -> Result<(String, String, i64), String> {
+    pub(crate) async fn open(
+        &self,
+        upstream: impl Into<Destination>,
+    ) -> Result<(String, String, i64), String> {
         let port = {
             let mut port = self.port.lock().await;
             match *port {
@@ -70,6 +110,16 @@ impl Gateway {
                 }
             }
         };
+        let upstream = upstream.into();
+        if let Destination::Managed(route, _) = &upstream {
+            let expiry = route.expiration();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _=expiry.cancelled()=>{},
+                    _=tokio::time::sleep(rules::SESSION_TTL)=>expiry.cancel(),
+                }
+            });
+        }
         let token = format!("muster-ax-{}", hex::encode(rand::random::<[u8; 32]>()));
         let expires = SystemTime::now() + rules::SESSION_TTL;
         {
@@ -142,7 +192,7 @@ async fn start(sessions: Sessions) -> Result<u16, String> {
             tokio::spawn(async move {
                 let service = hyper::service::service_fn(move |request| {
                     let sessions = sessions.clone();
-                    async move { Ok::<_, Infallible>(serve(&sessions, request).await) }
+                    async move { Ok::<_, Infallible>(serve(&sessions, port, request).await) }
                 });
                 let _ = hyper::server::conn::http1::Builder::new()
                     .serve_connection(hyper_util::rt::TokioIo::new(stream), service)
@@ -176,7 +226,7 @@ fn refuse(status: StatusCode, kind: &str, message: &str) -> Reply {
 }
 
 /// The session `request` names, if it is live.
-fn session(sessions: &Sessions, request: &Request<Incoming>) -> Option<Arc<Upstream>> {
+fn session(sessions: &Sessions, request: &Request<Incoming>) -> Option<Arc<Destination>> {
     let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
     let token = rules::gateway_token(header("x-api-key"), header("authorization"))?;
     let now = SystemTime::now();
@@ -192,7 +242,118 @@ fn session(sessions: &Sessions, request: &Request<Incoming>) -> Option<Arc<Upstr
     found
 }
 
-async fn serve(sessions: &Sessions, request: Request<Incoming>) -> Reply {
+fn document(value: Value) -> Reply {
+    Response::builder()
+        .header("content-type", "application/json")
+        .body(
+            Full::new(Bytes::from(value.to_string()))
+                .map_err(|never| match never {})
+                .boxed(),
+        )
+        .unwrap()
+}
+async fn managed(
+    route: &RouteSession,
+    protocol: Protocol,
+    port: u16,
+    request: Request<Incoming>,
+) -> Reply {
+    let deny = || {
+        refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "invalid lease request",
+        )
+    }; // i18n: protocol
+    let unsupported = || {
+        refuse(
+            StatusCode::NOT_FOUND,
+            "not_found_error",
+            "unsupported capability",
+        )
+    }; // i18n: protocol
+    if ["authorization", "x-api-key"]
+        .iter()
+        .map(|name| request.headers().get_all(*name).iter().count())
+        .sum::<usize>()
+        != 1
+    {
+        return deny();
+    }
+    let uri = request.uri();
+    if request.headers().get("host").and_then(|h| h.to_str().ok())
+        != Some(format!("127.0.0.1:{port}").as_str())
+        || request.headers().get_all("host").iter().count() != 1
+        || request.headers().contains_key("upgrade")
+        || uri.authority().is_some()
+        || uri
+            .query()
+            .is_some_and(|q| protocol != Protocol::Messages || q != "beta=true")
+        || route.expiration().is_cancelled()
+    {
+        return deny();
+    }
+    if request.method() == "GET" && uri.path() == "/v1/models" {
+        return document(json!({"object":"list","data":[{"id":route.alias,"object":"model"}]}));
+    }
+    let count = protocol == Protocol::Messages && uri.path() == "/v1/messages/count_tokens";
+    if request.method() != "POST" || (!count && uri.path() != protocol.path()) {
+        return unsupported();
+    }
+    // Bound aggregate incoming bodies, even before parsing and queuing.
+    // Reserve the maximum for a chunked request without Content-Length.
+    static BUFFER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(64 * 1024 * 1024);
+    let reserve = request
+        .body()
+        .size_hint()
+        .exact()
+        .unwrap_or(MAX_REQUEST as u64);
+    if reserve > MAX_REQUEST as u64 {
+        return deny();
+    }
+    let Ok(_body_budget) = BUFFER.try_acquire_many(reserve.max(4096) as u32) else {
+        return refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limit_error",
+            "gateway busy",
+        ); // i18n: protocol
+    };
+    let Ok(Ok(data)) = tokio::time::timeout(
+        Duration::from_secs(30),
+        Limited::new(request.into_body(), MAX_REQUEST).collect(),
+    )
+    .await
+    else {
+        return deny();
+    };
+    let Ok(body) = serde_json::from_slice::<Value>(&data.to_bytes()) else {
+        return deny();
+    };
+    if body["model"].as_str() != Some(&route.alias)
+        || body["stream"].as_bool().is_none() && !body["stream"].is_null()
+    {
+        return deny();
+    }
+    if count {
+        return route
+            .count(body)
+            .await
+            .map(document)
+            .unwrap_or_else(|_| unsupported());
+    }
+    match route.send(protocol, body).await {
+        Ok(Answer::Json(value)) => document(value),
+        Ok(Answer::Events(rx)) => Response::builder()
+            .header("content-type", "text/event-stream")
+            .header("cache-control", "no-store")
+            .body(Channel(rx).boxed())
+            .unwrap(),
+        Err(crate::Error::Invalid(_)) => deny(),
+        Err(_) => refuse(StatusCode::BAD_GATEWAY, "api_error", "model unavailable"), // i18n: protocol
+    }
+}
+
+async fn serve(sessions: &Sessions, port: u16, request: Request<Incoming>) -> Reply {
     // i18n: protocol error for the Agent SDK, not shown in Muster
     if request.headers().contains_key("origin") {
         return refuse(
@@ -208,6 +369,12 @@ async fn serve(sessions: &Sessions, request: Request<Incoming>) -> Reply {
             "authentication_error",
             "no live Muster AX agent session; run `muster ax session` again",
         );
+    };
+    let upstream = match upstream.as_ref() {
+        Destination::Direct(u) => u,
+        Destination::Managed(route, protocol) => {
+            return managed(route, *protocol, port, request).await;
+        }
     };
     let path = request.uri().path().to_owned();
     let method = request.method().clone();

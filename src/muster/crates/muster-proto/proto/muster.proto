@@ -2758,6 +2758,67 @@ message LlmGateway {
   string id = 1;
   string name = 2;
   string base_url = 3;
+  LlmDeviceTarget device = 4; // mutually exclusive with a URL
+  bool api_key_header = 5; // managed routes only
+  bool keyless = 6; // explicit loopback model server
+}
+message LlmDeviceTarget {
+  string network = 1;
+  string device = 2;
+  uint32 port = 3;
+  string prefix = 4;
+}
+message LlmMember {
+  string gateway = 1;
+  string model = 2;
+  string protocol = 3; // chat, messages, responses
+  bool tools = 4;
+  bool images = 5;
+  bool reasoning_content = 6;
+}
+message LlmRoute {
+  string id = 1;
+  string name = 2;
+  repeated LlmMember members = 3;
+  bool allow_external = 4;
+  uint32 first_content_seconds = 5;
+}
+message LlmDeviceOption {
+  string network = 1;
+  string device = 2;
+  string label = 3;
+}
+message LlmAttempt {
+  string route = 1;
+  string provider = 2;
+  string model = 3;
+  string result = 4;
+  uint64 elapsed_ms = 5;
+  uint64 first_content_ms = 6;
+  optional uint64 input = 7;
+  optional uint64 output = 8;
+  optional uint64 cached = 9;
+  string protocol = 10;
+  uint64 request_id = 11;
+  uint64 first_byte_ms = 12;
+  uint64 queued_ms = 13;
+}
+message LlmInspection {
+  repeated LlmDeviceOption devices = 1;
+  repeated LlmAttempt attempts = 2;
+  string provider = 3;
+  repeated string models = 4;
+  repeated string preview = 5;
+  bool tested = 6;
+  repeated LlmUsageDay usage = 7; // UTC, current host process only
+}
+message LlmUsageDay {
+  string date = 1;
+  uint64 requests = 2;
+  uint64 attempts = 3;
+  uint64 input = 4;
+  uint64 output = 5;
+  uint64 unreported = 6;
 }
 message LlmConfig {
   repeated LlmGateway gateways = 1;
@@ -2773,6 +2834,7 @@ message LlmConfig {
   string translation_gateway = 11;
   string asr_gateway = 12;
   string tts_gateway = 13;
+  repeated LlmRoute routes = 14; // named alternatives for translation and AX only
 }
 message TranslationPair {
   string source = 1;
@@ -2791,6 +2853,11 @@ message LlmRequest {
     // Explicit direction and review requirements. Older hosts must refuse.
     TRANSLATE_TO_ENGLISH = 9;
     TRANSLATE_DRAFT_TO_CHINESE = 10;
+    // Local only. Separate writes prevent older hosts ignoring routing fields.
+    SAVE_ROUTES = 11;
+    DISCOVER_MODELS = 12;
+    TEST_ROUTE = 13;
+    CLEAR_DIAGNOSTICS = 14;
   }
   Action action = 1;
   LlmConfig config = 2;
@@ -2813,6 +2880,7 @@ message LlmServices {
   bool tts = 4;
 }
 message LlmReply {
+  LlmInspection inspection = 5; // local settings and probe only
   LlmServices services = 4;
   LlmConfig config = 1;
   string text = 2;

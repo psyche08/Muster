@@ -42,6 +42,12 @@ else `/Applications/Muster.app/Contents/Helpers/muster`.
 
 ## Setup
 
+For a [managed model route](../../docs/MODEL_GATEWAY.md), select a group
+under Agent with a tool-capable Messages or Chat member. Use its saved
+logical model. Passing a different model to the lease is refused. Image
+recovery also needs a member configured for images. All existing app and
+operation restrictions still apply.
+
 To use a named gateway, open Settings → Agent → API gateways,
 add a root and key, then choose the gateway and model for AX agent.
 Choose the x-api-key option for an Anthropic key, or leave it off for

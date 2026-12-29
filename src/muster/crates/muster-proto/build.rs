@@ -17,6 +17,20 @@ fn main() {
     config.boxed(".muster.v1.LlmReply.config");
     config.boxed(".muster.app.GatewaySettings.config");
     config.boxed(".muster.app.GatewayView.config");
+    config.boxed(".muster.v1.LlmReply.inspection");
+    config.boxed(".muster.app.GatewayView.inspection");
+    // Preserve the exact legacy settings representation for ordinary profiles.
+    for (field, test) in [
+        ("LlmConfig.routes", "Vec::is_empty"),
+        ("LlmGateway.device", "Option::is_none"),
+        ("LlmGateway.api_key_header", "std::ops::Not::not"),
+        ("LlmGateway.keyless", "std::ops::Not::not"),
+    ] {
+        config.field_attribute(
+            format!(".muster.v1.{field}"),
+            format!(r#"#[serde(skip_serializing_if = "{test}")]"#),
+        );
+    }
     config.type_attribute(".", "#[derive(serde::Serialize, serde::Deserialize)]");
     config.message_attribute(".", "#[serde(default, deny_unknown_fields)]");
     config.enum_attribute(".", "#[serde(rename_all = \"snake_case\")]");

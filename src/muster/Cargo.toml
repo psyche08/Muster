@@ -17,6 +17,7 @@ members = [
     "crates/muster-rpc",
     "crates/muster-terminal",
     "crates/muster-agent",
+    "crates/muster-llm",
     "crates/muster-acp",
     "crates/muster-browser",
     "crates/muster-web",

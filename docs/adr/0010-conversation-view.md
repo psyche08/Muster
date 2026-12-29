@@ -291,6 +291,12 @@ every save until the owner clears it. After a refused save the Windows
 editor reads the settings once more, so an older revision cannot block every
 later save; it keeps an edited draft and asks for a reload. The Apple form
 would replace the edits, so it reads them when it is opened again.
+Translation may select an ordered Chat group under [ADR 0033](0033-model-gateway.md).
+The group alias is local. Review uses the successful generating member.
+Bypass persistent cache for groups so failover cannot mix translations.
+Only group members may use the dedicated paired-device transport.
+Direct speech, direct translation and native translation retain their contracts.
+
 For speech only, the normalized official DeepSeek API root selects
 model-free ASR and TTS tools. Use multipart file input and WAV output,
 with stella or tide selected on the host. Custom roots keep the OpenAI
@@ -617,6 +623,9 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-29. Permit host-owned translation groups while keeping glossary,
+  literal protection and review. Verify the host and app-core translation suites.
 
 - 2026-12-27. Ask again for the steps whose load a new watch cancelled (§2).
   Their group showed that it was loading until the conversation was opened
