@@ -40,7 +40,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
     readonly Dictionary<ByteString, Size> sizes = new();
     readonly List<int> offsets = [];
     int firstPicture, endPicture;
-    bool loading, updating, scheduled;
+    bool loading, updating, scheduled, jumpingToPictures;
     int layoutWidth;
 
     public HistoryTranscript() : base(L.T("chat_conversation_history"))
@@ -86,6 +86,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         projectedToggles ??= [];
         bool same = origin == scope;
         bool samePictures = same && images.SequenceEqual(pictures);
+        if (!samePictures) jumpingToPictures = false;
         if (samePictures && blocks.SequenceEqual(projected) && links.SequenceEqual(projectedLinks)
             && speakers.SetEquals(speakerLines) && styles.SequenceEqual(projectedStyles)
             && toggles.SequenceEqual(projectedToggles))
@@ -196,6 +197,11 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
 
     protected override void WndProc(ref Message m)
     {
+        // A new scroll, key or mouse action supersedes a pending image jump.
+        if (!updating && jumpingToPictures &&
+            (m.Msg is 0x020A or 0x00B6 or 0x0100 or 0x0201 ||
+             m.Msg == 0x0115 && (m.WParam & 0xffff) != 7))
+            jumpingToPictures = false;
         if (m.Msg == 0x0020 && !updating && ShowHand(ref m)) return; // WM_SETCURSOR
         TrackPress(ref m);
         const int Paint = 0x000F, EraseBackground = 0x0014, Print = 0x0317, PrintClient = 0x0318;
@@ -224,6 +230,16 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         if (m.Msg is 0x000F or 0x0115 or 0x020A or 0x00B6 or 0x00B7) ScheduleViewport();
     }
 
+    // RichEdit can bring the preserved selection back into view while it
+    // replaces image placeholders. Keep the jump through that one decode,
+    // even if the queued viewport update first sees the old selection.
+    public void JumpToEnd()
+    {
+        jumpingToPictures = images.Count != 0;
+        TranscriptViewport.End(this);
+        if (jumpingToPictures) UpdateViewport();
+    }
+
     void ScheduleViewport()
     {
         if (scheduled || updating || !IsHandleCreated || IsDisposed || images is not { Count: > 0 }) return;
@@ -234,6 +250,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
     void UpdateViewport()
     {
         if (updating || IsDisposed || offsets.Count == 0 || !IsHandleCreated) return;
+        if (jumpingToPictures && JumpToLatest.CanScrollDown(this)) TranscriptViewport.End(this);
         int top = GetCharIndexFromPosition(new Point(6, 4));
         int bottom = GetCharIndexFromPosition(new Point(Math.Max(6, ClientSize.Width - 8), Math.Max(4, ClientSize.Height - 6)));
         int start = offsets.FindIndex(offset => offset >= top);
@@ -242,7 +259,11 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
         if (end < 0) end = offsets.Count;
         start = Math.Max(0, start - 1);
         end = Math.Min(offsets.Count, end + 1);
-        if (start == firstPicture && end == endPicture) return;
+        if (start == firstPicture && end == endPicture)
+        {
+            if (!loading) jumpingToPictures = false;
+            return;
+        }
         firstPicture = start;
         endPicture = end;
         wanted = images.GetRange(start, end - start).Select(p => p.Bytes).ToHashSet();
@@ -486,6 +507,7 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             // RichEdit computes the new scroll range when redraw resumes.
             // Restore before the queued paint is processed.
             viewport?.Restore(this, BlockOffsets, latestPage);
+            if (jumpingToPictures) TranscriptViewport.End(this);
             if (IsHandleCreated) held = TranscriptViewport.TopEdge(this);
         }
         finally { updating = false; }
