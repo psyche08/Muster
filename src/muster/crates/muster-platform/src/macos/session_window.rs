@@ -17,6 +17,23 @@ fn holds_sessions(window: &Element) -> bool {
         )
 }
 
+// Full-screen Electron windows can vanish from AXWindows, AXMainWindow
+// and AXFocusedWindow simultaneously. Use only live, same-process window
+// handles. No Space switch, activation, title match, or synthetic window.
+fn additional_windows(app: &Element) -> Vec<Element> {
+    let Some(pid) = app.pid() else {
+        return Vec::new();
+    };
+    let focused = app
+        .element("AXFocusedUIElement")
+        .and_then(|e| e.element("AXWindow"));
+    app.children()
+        .into_iter()
+        .chain(focused)
+        .filter(|w| w != app && w.pid() == Some(pid) && w.role() == "AXWindow")
+        .collect()
+}
+
 /// Whether `root` is the only window of `app` that can hold a session,
 /// minimised ones counted: read-only, and false when the windows cannot
 /// be read. The focused and the main window count even where `AXWindows`
@@ -30,6 +47,12 @@ pub(super) fn sole(app: &Element, root: &Element) -> bool {
         .into_iter()
         .chain(app.element("AXFocusedWindow"))
         .chain(app.element("AXMainWindow"))
+        .chain(
+            muster_agent::ax_recovery::sending()
+                .then(|| additional_windows(app))
+                .into_iter()
+                .flatten(),
+        )
     {
         if holds_sessions(&window) && !windows.contains(&window) {
             windows.push(window);
@@ -68,6 +91,16 @@ fn read_window(
     // Electron can temporarily return the application itself for all three
     // window attributes. That is an empty frame, not an open dialog.
     windows.retain(|window| window != app);
+    if windows.is_empty() && inspection.is_none() && muster_agent::ax_recovery::sending() {
+        let mut extra = additional_windows(app);
+        extra.dedup();
+        if extra.len() == 1
+            && holds_sessions(&extra[0])
+            && extra[0].bool("AXMinimized") == Some(false)
+        {
+            windows = extra;
+        }
+    }
     let eligible = holds_sessions;
     let selected = if let Some((target, pid)) = inspection {
         let resolves = |url: &str| cli_session_from_url(url).as_deref() == Some(&*target.session);

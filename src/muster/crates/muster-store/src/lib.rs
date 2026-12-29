@@ -54,6 +54,14 @@ CREATE TABLE IF NOT EXISTS ops (
     created   INTEGER NOT NULL,
     updated   INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS native_send_checks (
+    op_id TEXT PRIMARY KEY REFERENCES ops(op_id) ON DELETE CASCADE,
+    session TEXT UNIQUE NOT NULL,
+    position BLOB NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS native_send_check_finished AFTER UPDATE OF status ON ops
+WHEN NEW.kind='agent.send' AND NEW.status IN ('applied','rejected','user_confirmed')
+BEGIN DELETE FROM native_send_checks WHERE op_id=NEW.op_id; END;
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
     value BLOB NOT NULL
@@ -317,6 +325,51 @@ pub struct Ledger<'a> {
 }
 
 impl Ledger<'_> {
+    /// No request content. A checkpoint belongs to exactly one pending
+    /// send and stays latched across a restart until settled or released.
+    pub fn arm_send(
+        &self,
+        op: &str,
+        hash: &[u8; 32],
+        session: &str,
+        position: &[u8],
+    ) -> Result<()> {
+        let db = self.store.conn.lock().unwrap();
+        if db.execute("INSERT INTO native_send_checks(op_id,session,position) SELECT op_id,?3,?4 FROM ops WHERE op_id=?1 AND body_hash=?2 AND kind='agent.send' AND status='pending'",params![op,hash.as_slice(),session,position])? != 1 {
+            return Err(Error::Other("Native send checkpoint binding changed".into()))
+        }
+        Ok(())
+    }
+    pub fn pending_send(&self, session: &str) -> Result<Option<String>> {
+        let db = self.store.conn.lock().unwrap();
+        Ok(db
+            .query_row(
+                "SELECT op_id FROM native_send_checks WHERE session=?1",
+                [session],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+    pub fn release_send(&self, session: &str, op: &str) -> Result<bool> {
+        let db = self.store.conn.lock().unwrap();
+        Ok(db.execute(
+            "DELETE FROM native_send_checks WHERE session=?1 AND op_id=?2",
+            params![session, op],
+        )? == 1)
+    }
+    pub fn restarted_send(
+        &self,
+        op: &str,
+        hash: &[u8; 32],
+        session: &str,
+    ) -> Result<Option<Vec<u8>>> {
+        let db = self.store.conn.lock().unwrap();
+        Ok(db.query_row("SELECT position FROM native_send_checks JOIN ops USING(op_id) WHERE op_id=?1 AND body_hash=?2 AND session=?3 AND status='unknown' AND kind='agent.send'",params![op,hash.as_slice(),session],|row|row.get(0)).optional()?)
+    }
+    pub fn confirm_restarted_send(&self, op: &str, hash: &[u8; 32], session: &str) -> Result<bool> {
+        let db = self.store.conn.lock().unwrap();
+        Ok(db.execute("UPDATE ops SET status='applied',updated=?4,result=?5 WHERE op_id=?1 AND body_hash=?2 AND status='unknown' AND kind='agent.send' AND EXISTS(SELECT 1 FROM native_send_checks WHERE session=?3 AND op_id=?1)",params![op,hash.as_slice(),session,now(),session.as_bytes()])?==1)
+    }
     pub fn body_hash(body: &[u8]) -> [u8; 32] {
         Sha256::digest(body).into()
     }
@@ -824,5 +877,46 @@ mod tests {
         );
         drop(store);
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn native_send_check_survives_restart_without_allowing_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ledger.db");
+    let hash = Ledger::body_hash(b"one");
+    for op in ["delivered", "released"] {
+        let store = Store::open(&path).unwrap();
+        let ledger = store.ledger();
+        ledger.begin(op, "agent.send", b"one").unwrap();
+        assert!(ledger.arm_send(op, &[0; 32], "qa", b"mark").is_err());
+        ledger.arm_send(op, &hash, "qa", b"mark").unwrap();
+        assert!(ledger.restarted_send(op, &hash, "qa").unwrap().is_none());
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        let ledger = store.ledger();
+        assert!(matches!(
+            ledger.begin(op, "agent.send", b"one").unwrap(),
+            Begin::Unknown
+        ));
+        assert_eq!(ledger.pending_send("qa").unwrap().as_deref(), Some(op));
+        assert!(ledger.restarted_send(op, &hash, "other").unwrap().is_none());
+        assert_eq!(
+            ledger.restarted_send(op, &hash, "qa").unwrap().unwrap(),
+            b"mark"
+        );
+        assert!(!ledger.confirm_restarted_send(op, &[0; 32], "qa").unwrap());
+        if op == "released" {
+            assert!(ledger.release_send("qa", op).unwrap());
+        }
+        assert_eq!(
+            ledger.confirm_restarted_send(op, &hash, "qa").unwrap(),
+            op == "delivered"
+        );
+        assert!(ledger.pending_send("qa").unwrap().is_none());
+        assert!(!matches!(
+            ledger.begin(op, "agent.send", b"one").unwrap(),
+            Begin::Fresh
+        ));
     }
 }

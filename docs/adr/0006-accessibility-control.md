@@ -101,6 +101,11 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   `Ready`. `native_scan::merge_windows` counts on-screen and off-screen
   windows so that windows on another Space or in full screen read as
   `OnOtherSpace`, not as no window (was 0343, 0414).
+- **Off-screen send surfaces.** If the standard window inventory is
+  empty, inspect the application's direct children and the focused
+  element's window. Require one same-process session window with a
+  positive non-minimized reading. Preserve the original window binding
+  and count hidden windows when checking uniqueness. Never change Spaces.
 - **Readiness.** An empty or missing web area gets one readiness step:
   reassert `AXManualAccessibility` and `AXEnhancedUserInterface`, nudge a
   hit test, and look again after 100 ms and 250 ms (was 0343).
@@ -223,6 +228,13 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   must be quiet for 250 ms within 3 s, else the operation stops with
   nothing written ("The app is being used locally"). Idle compaction needs
   1 s of quiet within 30 s (was 0115).
+- **Quiet route handoff.** During an uncovered Mac send, only the exact
+  addressed provider may take the foreground in response to its one URL
+  event. Require a quiet outgoing console, unchanged action counters, the
+  same process and sole focused window, and fresh foreground admission.
+  A third owner or a reverse transition stops the write. Before editing,
+  isolated pointer motion can request a fresh destination read after
+  250 ms of quiet within 3 s. Never repeat the route or the submit.
 - **Motion during editor focus.** On an uncovered macOS Codex or Claude
   send, a successful first focus may coincide with unbuttoned mouse motion.
   Before any edit, discard that read and allow a new input generation only
@@ -535,6 +547,8 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 | [0528](archive/0528-one-key-sender-and-a-measured-process-route.md) | One key sender for desktop apps, with a measured process route | In force: §4, §5 |
 
 ## Amendments
+
+- 2026-12-29 — Recover omitted off-screen windows and distinguish a quiet provider transition from user input. Verify one-way ownership, fresh evidence and rejection on competing input.
 
 - 2026-12-29: Separate workspace and AX window notifications from worker
   polling to avoid repeated idle captures. Test coalescing, overflow,

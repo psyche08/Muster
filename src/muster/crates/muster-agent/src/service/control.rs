@@ -185,6 +185,20 @@ impl AgentService {
             .map_err(|err| Error::Unavailable(err.to_string().into()))
     }
 
+    /// A restarted host only reads the registered provider source. The
+    /// caller verifies the original ledger binding before and after this I/O.
+    pub async fn verify_send_checkpoint(&self, id: &str, text: String, data: Vec<u8>) -> bool {
+        let Some(d) = self.inner.lock().unwrap().catalog.get(id).cloned() else {
+            return false;
+        };
+        tokio::task::spawn_blocking(move || {
+            crate::native_send::composer_text(&text, false)
+                .is_ok_and(|t| crate::receipt::verify_checkpoint(&data, &d, &t))
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     /// Existing controller only: no navigation, unlock, CLI fallback or send.
     pub async fn lookup_send(&self, id: &str, operation: &str) -> Result<bool, Error> {
         #[cfg(any(windows, target_os = "macos"))]

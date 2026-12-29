@@ -42,13 +42,18 @@ and eight before submission, plus a separate receipt check. Other
 operations keep the single turn and background rate limits. The external
 AX add-on still cannot drive provider apps.
 
-Share five seconds of model wait across the operation. Reserve at least
+Share seven seconds of model wait across the operation. Reserve at least
 the last two seconds of a known console grant for controller work.
 The model can only select a read offered for this stage. On timeout,
 exhausted wait budget or a transient transport or upstream server failure,
 use the stage's local read after rechecking admission. A refusal, invalid
 reply or unavailable configuration ends advice. Keep each turn serialized
 across blocking workers and log the stage, attempt and timing.
+
+If the renderer refresh itself fails after dispatch, still inspect the
+destination under the same checks. A destination or receipt turn can use
+up to 1.25 s within the shared budget. Verification retains its own
+read-only turn when the model budget is spent.
 
 A dispatched navigation permits observation of the destination only.
 A failed focus, clear or draft write may have taken effect. Require
@@ -109,6 +114,8 @@ one dispatch. Check creation, session operations and gateway outcomes
 separately on a paired installation.
 
 ## Amendments
+
+- 2026-12-29 — Keep verifying through a failed refresh and allow more model latency. Verify exhausted budgets, authorization loss and no replay with paused time.
 
 - 2026-12-27. Keep one optional capture opportunity across all recovery
   turns. Repeating capture after a timeout could expose more window

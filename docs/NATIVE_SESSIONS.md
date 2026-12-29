@@ -44,6 +44,14 @@ is never retried. The order in which the executor tries a visible session,
 an exact route and the sidebar is in
 [AGENT_CONTROL_DESIGN.md](AGENT_CONTROL_DESIGN.md).
 
+- **Quiet route handoff.** During an uncovered Mac send, only the exact
+  addressed provider may take the foreground in response to its one URL
+  event. Require a quiet outgoing console, unchanged action counters, the
+  same process and sole focused window, and fresh foreground admission.
+  A third owner or a reverse transition stops the write. Before editing,
+  isolated pointer motion can request a fresh destination read after
+  250 ms of quiet within 3 s. Never repeat the route or the submit.
+
 Codex titles come from Shared Rust's scan of the app's catalog. A viewer
 may replace only a generic placeholder title. Two sessions with the same
 name stay ambiguous.

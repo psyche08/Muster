@@ -21,6 +21,8 @@ pub fn execution<F: Future>(
     STARTED.scope(at, task)
 }
 
+/// Save a pre-submit provider position, scoped to the current ledger row.
+pub type Checkpoint = Arc<dyn Fn(&str, &[u8]) -> Result<(), crate::Error> + Send + Sync>;
 /// Persists provider evidence for exactly the operation captured by the caller.
 /// It must be idempotent: a receipt can race the synchronous completion path.
 pub type Confirmation = Arc<dyn Fn() -> Result<(), crate::Error> + Send + Sync>;
@@ -43,6 +45,7 @@ struct DeliveryState {
     attempted: bool,
     /// The ledger operation this delivery belongs to, for diagnostics.
     operation: Option<String>,
+    checkpoint: Option<Checkpoint>,
     confirmation: Option<Confirmation>,
     chat_confirmation: Option<ChatConfirmation>,
     receipt_budget: Option<std::time::Duration>,
@@ -69,6 +72,16 @@ impl Delivery {
     }
     pub fn confirmation(&self) -> Option<Confirmation> {
         self.0.lock().unwrap().confirmation.clone()
+    }
+    pub fn set_checkpoint(&self, persist: Checkpoint) {
+        self.0.lock().unwrap().checkpoint = Some(persist);
+    }
+    pub(crate) fn checkpoint(&self, text: &str, data: &[u8]) -> Result<(), crate::Error> {
+        let persist = self.0.lock().unwrap().checkpoint.clone();
+        if let Some(save) = persist {
+            save(text, data)?;
+        }
+        Ok(())
     }
     pub fn set_chat_confirmation(&self, confirm: ChatConfirmation) {
         self.0.lock().unwrap().chat_confirmation = Some(confirm);
@@ -97,6 +110,7 @@ impl Delivery {
     pub fn set_operation(&self, operation: &str) {
         let mut state = self.0.lock().unwrap();
         state.operation = Some(operation.to_owned());
+        state.checkpoint = None;
         state.confirmation = None;
         state.chat_confirmation = None;
     }
@@ -322,14 +336,14 @@ pub struct FocusInput {
     pub actions: u64,
 }
 
-/// Only an empty editor before the first edit may use this path. Discard
-/// the stale read, never replay focus. A new generation is valid only with
-/// fresh proof of the same empty, focused editor and live delivery.
+/// Only before editing. Discard the stale read and never repeat the
+/// action. The caller must prove the same destination after navigation,
+/// or the same empty, focused editor after focus.
 pub async fn settle_focus_motion<T, F>(
     before: FocusInput,
     input: impl Fn() -> FocusInput,
     generation: impl Fn() -> u64,
-    prove_empty: impl FnOnce(u64) -> F,
+    prove: impl FnOnce(u64) -> F,
 ) -> Result<(T, u64), crate::Error>
 where
     F: Future<Output = Result<T, crate::Error>>,
@@ -360,7 +374,7 @@ where
             break (gen_before, sample);
         }
     };
-    let proof = prove_empty(stable).await?;
+    let proof = prove(stable).await?;
     if generation() != stable || admitted()? != quiet_sample {
         return Err(focus_conflict());
     }

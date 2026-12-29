@@ -345,7 +345,7 @@ pub fn target_input_idle(pids: &[u32]) -> Duration {
     )
 }
 
-fn focused_window(covered_project: Option<u32>) -> Option<Element> {
+pub(super) fn focused_window(covered_project: Option<u32>) -> Option<Element> {
     match Element::system_wide().element_result("AXFocusedApplication") {
         Ok(app) => app.element("AXFocusedWindow"),
         // kAXErrorCannotComplete or kAXErrorNoValue under the display cover.
@@ -429,7 +429,14 @@ pub(super) async fn quiet_covered_project(pid: u32) -> Result<QuietWindow, muste
     quiet_window(pid, Some(pid)).await
 }
 
-async fn quiet_window(
+/// Reprove a quiet automatic handoff without waiting inside a provider queue.
+pub(super) fn quiet_foreground_now(pid: u32) -> Result<QuietWindow, muster_agent::Error> {
+    let watch = window_watch(pid, None)?;
+    watch.check()?;
+    Ok(watch)
+}
+
+fn window_watch(
     expected_pid: u32,
     covered_project: Option<u32>,
 ) -> Result<QuietWindow, muster_agent::Error> {
@@ -445,6 +452,13 @@ async fn quiet_window(
         window,
         clock: Mutex::new(local_input::WindowQuiet::new(first, idle)),
     };
+    Ok(watch)
+}
+async fn quiet_window(
+    expected_pid: u32,
+    covered_project: Option<u32>,
+) -> Result<QuietWindow, muster_agent::Error> {
+    let watch = window_watch(expected_pid, covered_project)?;
     let deadline =
         muster_agent::control_guard::execution_started() + muster_agent::idle_compact::QUIET_WAIT;
     loop {

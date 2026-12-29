@@ -43,9 +43,9 @@ impl Awaited {
 
     /// How long, and how often, the receipt is looked for. A new session
     /// gets the scheduler's read-only window (ADR 0004).
-    fn wait(&self, claude: bool) -> (Duration, Duration) {
+    fn wait(&self, desktop: bool) -> (Duration, Duration) {
         match self {
-            Awaited::Send(_) if claude => (Duration::from_secs(30), Duration::from_millis(500)),
+            Awaited::Send(_) if desktop => (Duration::from_secs(30), Duration::from_millis(500)),
             Awaited::Send(_) => (Duration::from_secs(18), Duration::from_millis(100)),
             Awaited::Create { .. } => (crate::scheduler::AFTER_RECEIPT, Duration::from_millis(500)),
         }
@@ -140,8 +140,8 @@ impl ReceiptWait {
                     Awaited::Create { .. } => "Creation receipt access revoked".into(),
                 }));
             }
-            let claude = matches!(&permission, muster_core::Permission::Agent { provider: Some(p), .. } if p == "claude");
-            let (budget, interval) = self.awaited.wait(claude);
+            let desktop = matches!(&permission, muster_core::Permission::Agent { provider: Some(p), .. } if matches!(p.as_str(),"claude"|"codex"));
+            let (budget, interval) = self.awaited.wait(desktop);
             let ledger = daemon.store().ledger();
             let mut confirmed = ledger.confirmed_result(op_id, kind, &self.hash)?;
             // The UI observer can be asleep or detached. Poll the existing
@@ -149,7 +149,7 @@ impl ReceiptWait {
             // Only the hash-bound ledger row can complete this request.
             #[cfg(any(windows, target_os = "macos"))]
             if confirmed.is_none()
-                && claude
+                && desktop
                 && let Awaited::Send(send) = &self.awaited
                 && let Some(agent) = daemon.agent()
                 && matches!(
