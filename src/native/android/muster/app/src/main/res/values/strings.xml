@@ -195,12 +195,11 @@
     <string name="new_session_absolute_folder">Absolute folder on %1$s</string>
     <string name="new_session_browse_folders">Browse folders on %1$s</string>
     <string name="new_session_places">Recent, projects and environments</string>
-    <string name="new_session_catboss_model">CatBoss model ID</string>
     <string name="new_session_model_default">Model (provider default)</string>
     <string name="new_session_choose_model">Choose a model</string>
     <string name="new_session_provider_default">Provider default</string>
-    <string name="new_session_use_catboss">Use the CatBoss gateway</string>
-    <string name="new_session_catboss_hint">The session runs through the CatBoss gateway on that device with this model.</string>
+    <string name="new_session_use_gateway">Use the Muster gateway</string>
+    <string name="new_session_gateway_hint">The session runs through the Muster gateway on that device with this model.</string>
     <string name="new_session_model_hint">Leave empty for the provider\'s own default. The list shows models this provider offered before.</string>
     <string name="new_session_first_message">First message</string>
     <string name="new_session_unlocked">Unlock the Mac before creating this session. The app must be ready to receive the first message.</string>

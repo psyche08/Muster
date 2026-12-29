@@ -374,6 +374,11 @@ pub(super) fn configure(
             && e.discover.is_empty()
             && e.test_route.is_empty()
     });
+    let cli_routes = |c: &v1::LlmConfig| {
+        c.routes
+            .iter()
+            .any(|r| r.codex || r.claude || r.remote_cli || r.multica || r.paused)
+    };
     let managed = |c: &v1::LlmConfig| {
         !c.routes.is_empty()
             || c.gateways
@@ -410,6 +415,10 @@ pub(super) fn configure(
         Some(e) => LlmRequest {
             action: if e.clear {
                 Action::Clear
+            } else if e.config.as_deref().is_some_and(cli_routes)
+                || view.config.as_deref().is_some_and(cli_routes)
+            {
+                Action::SaveCliRoutes
             } else if e.config.as_deref().is_some_and(managed)
                 || view.config.as_deref().is_some_and(managed)
             {

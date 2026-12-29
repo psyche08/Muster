@@ -229,3 +229,10 @@ selectable, wrapping text field with a vertical scroll bar
   account at the same time.
 - Desktop chat control needs an unlocked interactive session and depends
   on the provider apps' UI Automation tree.
+
+### Managed CLI selection
+
+Windows owners enable CLI consumers per group and inspect local retirement counts.
+The shared Rust core validates host choices and rejects stale handles.
+Personal CLI models and managed selections are mutually exclusive.
+See [model gateway](MODEL_GATEWAY.md).

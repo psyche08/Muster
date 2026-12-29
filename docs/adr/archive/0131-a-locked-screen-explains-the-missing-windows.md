@@ -51,7 +51,7 @@ correct, and `ax-dump` prints Finder's window as the first child:
 
 ```
 AXApplication title="Finder"
-  AXWindow/AXStandardWindow title="Meituan" id="FinderWindow"
+  AXWindow/AXStandardWindow title="Example" id="FinderWindow"
 ```
 
 So a locked session reproduces every part of the original report — the empty

@@ -191,12 +191,11 @@
     <string name="new_session_absolute_folder">%1$s 上的文件夹绝对路径</string>
     <string name="new_session_browse_folders">浏览 %1$s 上的文件夹</string>
     <string name="new_session_places">最近、项目和环境</string>
-    <string name="new_session_catboss_model">CatBoss 模型 ID</string>
     <string name="new_session_model_default">模型（提供方默认）</string>
     <string name="new_session_choose_model">选择模型</string>
     <string name="new_session_provider_default">提供方默认</string>
-    <string name="new_session_use_catboss">使用 CatBoss 网关</string>
-    <string name="new_session_catboss_hint">会话将通过该设备上的 CatBoss 网关使用此模型运行。</string>
+    <string name="new_session_use_gateway">使用 Muster 网关</string>
+    <string name="new_session_gateway_hint">会话将通过该设备上的 Muster 网关使用此模型运行。</string>
     <string name="new_session_model_hint">留空则使用提供方的默认模型。列表显示该提供方以前提供过的模型。</string>
     <string name="new_session_first_message">第一条消息</string>
     <string name="new_session_unlocked">请先解锁目标 Mac，并确保应用可以接收首条消息。</string>

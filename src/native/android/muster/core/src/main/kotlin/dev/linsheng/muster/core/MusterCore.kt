@@ -274,11 +274,11 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
         send(intent { newSessionSelect = newSessionSelect { deviceId = device; this.provider = provider } })
     fun newSessionBrowse(device: String, path: String) =
         send(intent { newSessionBrowse = newSessionBrowse { deviceId = device; this.path = path } })
-    fun createSession(device: String, provider: String, directory: String, model: String, prompt: String, catboss: Boolean) =
+    fun createSession(device: String, provider: String, directory: String, model: String, prompt: String, gateway: String) =
         send(intent {
             newSessionCreate = newSessionCreate {
                 deviceId = device; this.provider = provider; this.directory = directory
-                this.model = model; this.prompt = prompt; this.catboss = catboss
+                this.model = model; this.prompt = prompt; this.gatewayHandle = gateway
             }
         })
     /** Settings › Voice input (ADR 0010): get, save, test or clear the key. */

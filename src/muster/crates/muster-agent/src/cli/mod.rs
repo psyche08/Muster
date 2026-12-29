@@ -44,6 +44,9 @@ pub struct Source {
     events: broadcast::Sender<Event>,
 }
 impl Source {
+    pub fn runtime(&self) -> &NativeRuntime {
+        &self.runtime
+    }
     pub fn running_turns(&self) -> usize {
         self.runtime.running_turns()
     }
@@ -113,6 +116,10 @@ impl Source {
     }
     pub fn session(&self, id: &str) -> Option<AgentSession> {
         self.entries.lock().unwrap().get(id).map(|e| e.info.clone())
+    }
+    pub fn managed_binding(&self, key: &str) -> Option<(String, runtime::gateway::Binding)> {
+        let id = self.entries.lock().unwrap().get(key)?.remote.clone();
+        self.runtime.managed_binding(&id)
     }
     pub fn session_provider(&self, id: &str) -> Option<String> {
         self.entries

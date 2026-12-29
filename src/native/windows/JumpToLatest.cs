@@ -93,7 +93,8 @@ internal sealed class JumpToLatest : Button
 
     void ScrollToEnd()
     {
-        if (reader is { IsHandleCreated: true })
-            TranscriptViewport.End(reader);
+        if (reader is not { IsHandleCreated: true }) return;
+        if (reader is HistoryTranscript history) history.JumpToEnd();
+        else TranscriptViewport.End(reader);
     }
 }

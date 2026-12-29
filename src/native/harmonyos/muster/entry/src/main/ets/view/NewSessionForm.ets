@@ -24,7 +24,7 @@ export struct NewSessionForm {
   @Local directory: string = '';
   @Local model: string = '';
   @Local prompt: string = '';
-  @Local catboss: boolean = false;
+  @Local gateway: string = '';
   /** The folder browser instead of the form. */
   @Local browsing: boolean = false;
 
@@ -46,7 +46,7 @@ export struct NewSessionForm {
     if (provider === undefined || this.form().creating === true) return false;
     if (this.directory.trim() === '') return false;
     if (provider.needsPrompt === true && this.prompt.trim() === '') return false;
-    return !this.catboss || this.model.trim() !== '';
+    return this.gateway === '' || (this.form().gateways ?? []).some((g: pb.v1.IGatewayOption): boolean => g.handle === this.gateway);
   }
 
   // Opening the form starts on the device the Agents screen shows, or on a
@@ -63,9 +63,9 @@ export struct NewSessionForm {
     }
   }
 
-  /** CatBoss is a CLI gateway: it goes off when Rust's provider is not a CLI. */
+  /** The route is CLI-only: it goes off when Rust's provider is not a CLI. */
   @Monitor('agents')
-  formChanged(): void { if (this.catboss && !this.isCli()) this.catboss = false; }
+  formChanged(): void { if (this.gateway && !this.isCli()) this.gateway = ''; }
 
   private browse(path: string): void {
     this.core.send({ newSessionBrowse: { deviceId: this.form().deviceId ?? '', path: path } });
@@ -79,8 +79,21 @@ export struct NewSessionForm {
   private create(): void {
     this.core.send({ newSessionCreate: {
       deviceId: this.form().deviceId ?? '', provider: this.form().provider ?? '', directory: this.directory.trim(),
-      model: this.model.trim(), prompt: this.prompt, catboss: this.isCli() && this.catboss } });
+      model: this.gateway ? '' : this.model.trim(), prompt: this.prompt, gatewayHandle: this.gateway } });
     this.close();
+  }
+
+  private routeTitle(): ResourceStr {
+    const current = (this.form().gateways ?? []).find((g: pb.v1.IGatewayOption): boolean => g.handle === this.gateway);
+    return current?.name ?? $r('app.string.new_session_use_gateway');
+  }
+
+  private routeMenu(): MenuElement[] {
+    const items: MenuElement[] = [{ value: $r('app.string.new_session_provider_default'), action: (): void => { this.gateway = ''; } }];
+    for (const g of this.form().gateways ?? []) {
+      items.push({ value: (g.name ?? '') + (g.external ? ' · HTTPS' : ' · LAN / VNet'), action: (): void => { this.gateway = g.handle ?? ''; } });
+    }
+    return items;
   }
 
   private modelMenu(): MenuElement[] {
@@ -129,7 +142,7 @@ export struct NewSessionForm {
               if (this.devices()[index]?.deviceId !== this.form().deviceId) {
                 this.directory = '';
                 this.model = '';
-                this.catboss = false;
+                this.gateway = '';
               }
               this.core.send({ newSessionSelect: { deviceId: this.devices()[index]?.deviceId ?? '' } });
             })
@@ -144,7 +157,7 @@ export struct NewSessionForm {
               if (this.providers()[index]?.id !== this.form().provider) {
                 this.directory = '';
                 this.model = '';
-                this.catboss = false;
+                this.gateway = '';
               }
               this.core.send({ newSessionSelect: { deviceId: this.form().deviceId ?? '',
                 provider: this.providers()[index]?.id ?? '' } });
@@ -177,25 +190,22 @@ export struct NewSessionForm {
             Row({ space: 8 }) {
               Column() {
                 MusterTextInput({ text: this.model,
-                  placeholder: this.catboss ? $r('app.string.new_session_catboss_model') : $r('app.string.new_session_model_placeholder'),
+                  placeholder: $r('app.string.new_session_model_placeholder'),
                   onChange: (value: string): void => { this.model = value; } })
               }.layoutWeight(1)
-              if ((this.form().models ?? []).length > 0 && !this.catboss) {
+              if ((this.form().models ?? []).length > 0 && !this.gateway) {
                 Button({ type: ButtonType.Normal }) {
                   SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(16).fontColor([$r('sys.color.font_primary')])
                 }
                 .width(44).height(44).padding(0).borderRadius(10).backgroundColor($r('sys.color.comp_background_tertiary'))
                 .accessibilityText($r('app.string.new_session_choose_model')).bindMenu(this.modelMenu())
               }
-            }.width('100%')
+            }.width('100%').enabled(!this.gateway)
             if (this.isCli()) {
-              Row() {
-                Text($r('app.string.new_session_use_catboss')).fontSize(14).layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: this.catboss })
-                  .onChange((on: boolean): void => { this.catboss = on; })
-              }.width('100%')
+              Button(this.routeTitle()).bindMenu(this.routeMenu())
+              if (this.form().gatewayError) { Text(this.form().gatewayError ?? '') }
             }
-            this.footnote(this.catboss ? $r('app.string.new_session_catboss_note') : $r('app.string.new_session_model_note'))
+            this.footnote(this.gateway ? $r('app.string.new_session_gateway_note') : $r('app.string.new_session_model_note'))
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
         if (this.provider()?.needsPrompt === true) {

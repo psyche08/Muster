@@ -349,7 +349,8 @@ impl Daemon {
             services.push(muster_proto::TERMINAL_RUN_HISTORY.to_string());
             if self.agent().is_some_and(|a| a.cli_source().is_ok()) {
                 services.push("agent.orca.v1".to_string());
-                services.push(muster_proto::CLI_CATBOSS.to_string());
+                #[cfg(any(target_os = "macos", windows))]
+                services.push(muster_proto::CLI_GATEWAY.to_string());
                 services.push(muster_proto::CLI_MODEL_OPTIONS.to_string());
                 services.push(muster_proto::CLI_CREATE_MODEL.to_string());
                 services.extend(

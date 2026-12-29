@@ -16,7 +16,7 @@ struct NewSessionSheet: View {
     @State private var model = ""
     @State private var effort = ""
     @State private var prompt = ""
-    @State private var catboss = false
+    @State private var gatewayHandle = ""
     @State private var autoTranslation: Bool?
     @State private var browsing = false
     @State private var restored = false
@@ -30,7 +30,7 @@ struct NewSessionSheet: View {
         guard let provider, !form.creating, !form.autoTranslation.busy else { return false }
         let folder = directory.trimmingCharacters(in: .whitespaces)
         let typed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !folder.isEmpty && (!provider.needsPrompt || !typed.isEmpty) && (!catboss || !model.isEmpty)
+        return !folder.isEmpty && (!provider.needsPrompt || !typed.isEmpty) && (gatewayHandle.isEmpty || form.gateways.contains { $0.handle == gatewayHandle })
     }
 
     private var modelInput: Binding<String> {
@@ -157,12 +157,12 @@ struct NewSessionSheet: View {
                 if !form.fixedTarget {
                     Section {
                         HStack {
-                            TextField(form.selectsOrcaAgent ? "Orca Agent ID" : catboss ? "CatBoss model ID" : "Model (provider default)", text: modelInput)
+                            TextField(form.selectsOrcaAgent ? "Orca Agent ID" : "Model (provider default)", text: modelInput)
                                 .autocorrectionDisabled()
                                 #if os(iOS)
                                 .textInputAutocapitalization(.never)
                                 #endif
-                            if !form.models.isEmpty && !catboss {
+                            if !form.models.isEmpty && gatewayHandle.isEmpty {
                                 Menu {
                                     Button("Provider default") { modelInput.wrappedValue = "" }
                                     ForEach(form.models, id: \.self) { name in Button(name) { modelInput.wrappedValue = name } }
@@ -174,6 +174,7 @@ struct NewSessionSheet: View {
                                 .accessibilityLabel(form.selectsOrcaAgent ? "Choose an Orca agent" : "Choose a model")
                             }
                         }
+                        .disabled(!gatewayHandle.isEmpty)
                         if !form.efforts.isEmpty {
                             Picker("Effort", selection: $effort) {
                                 Text("Provider default").tag("")
@@ -189,15 +190,23 @@ struct NewSessionSheet: View {
                             }
                         }
                         if isCLI {
-                            Toggle("Use the CatBoss gateway", isOn: $catboss)
+                            Picker("Muster gateway", selection: $gatewayHandle) {
+                                Text("Personal account").tag("")
+                                ForEach(form.gateways, id: \.handle) { option in
+                                    Text(verbatim: option.name + (option.external ? " · HTTPS" : " · LAN / VNet")).tag(option.handle)
+                                }
+                            }.accessibilityIdentifier("new-session-gateway")
+                            if !form.gatewayError.isEmpty {
+                                Text(verbatim: form.gatewayError).font(.footnote)
+                            }
                         }
                     } header: {
                         Text(form.selectsOrcaAgent ? "Orca Agent" : "Model")
                     } footer: {
                         Text(form.selectsOrcaAgent
                              ? "Enter an installed agent ID, such as dsh, or leave blank for the Orca default. The Mac checks availability before creating the chat."
-                             : catboss
-                             ? "The session runs through the CatBoss gateway on that device with this model."
+                             : !gatewayHandle.isEmpty
+                             ? "This session uses the selected route and a private CLI profile."
                              : "Leave empty for the provider's own default. The list shows models this provider offered before.")
                     }
                 }
@@ -244,8 +253,8 @@ struct NewSessionSheet: View {
                     Button("Create") {
                         core.createSession(device: form.deviceID, provider: form.provider,
                                            directory: directory.trimmingCharacters(in: .whitespaces),
-                                           model: model.trimmingCharacters(in: .whitespaces),
-                                           effort: effort, prompt: prompt, catboss: isCLI && catboss,
+                                           model: gatewayHandle.isEmpty ? model.trimmingCharacters(in: .whitespaces) : "",
+                                           effort: effort, prompt: prompt, gatewayHandle: gatewayHandle,
                                            autoTranslation: form.autoTranslation.available ? (autoTranslation ?? form.autoTranslation.enabled) : nil)
                         dismiss()
                     }.disabled(!ready)
@@ -267,7 +276,7 @@ struct NewSessionSheet: View {
             }
             .onChange(of: [form.deviceID, form.provider]) { _, _ in
                 search = ""
-                catboss = false
+                gatewayHandle = ""
                 browsing = false
                 defer { restoringTarget = false }
                 if restoringTarget, draft?.deviceID == form.deviceID, draft?.provider == form.provider { return }

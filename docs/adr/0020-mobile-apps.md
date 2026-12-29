@@ -32,6 +32,10 @@ replaces".
 
 ## Decision
 
+Phone controllers choose only from the selected host’s approved CLI groups.
+The shared Rust core validates host choices and rejects stale handles.
+Personal CLI models and managed selections are mutually exclusive.
+
 ### 1. Thin shells over the embedded core
 
 - Each shell implements the contract in
@@ -266,6 +270,8 @@ here because the phone exposed them; they belong with
 | [0461](archive/0461-phone-actions-on-side-chats-question-pagers-and-access-cards.md) | Phone actions on side chats, question pagers and access cards | In force: §8 (misfiled; belongs with ADR 0006) |
 
 ## Amendments
+
+- 2026-12-29. Use shared managed selections to prevent account fallback. Verify form state and platform build checks. Hardware acceptance remains separate.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.

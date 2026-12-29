@@ -145,6 +145,7 @@ internal static class HistoryImageTests
         jump.PerformClick();
         Check(requests == 1 && history.SelectionLength == 4, "Image jump changed the selection");
         WaitForPixels(false);
+        Check(history.SelectionStart == 0 && history.SelectionLength == 4, "Thumbnail load changed the selection");
         jump.UpdateAvailability();
         Check(!jump.Visible, "Jump still visible at last image");
         Scroll(history.Handle, 0x00B6, 0, -10000);

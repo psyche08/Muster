@@ -1020,11 +1020,11 @@
     <value>浏览 {0} 上的文件夹</value>
     <comment>{0} is a device name</comment>
   </data>
-  <data name="new_session_catboss_help" xml:space="preserve">
-    <value>会话将通过那台设备上的 CatBoss 网关，以这个模型运行。</value>
+  <data name="new_session_gateway_help" xml:space="preserve">
+    <value>会话将通过那台设备上的 Muster 网关，以这个模型运行。</value>
   </data>
-  <data name="new_session_catboss_model" xml:space="preserve">
-    <value>CatBoss 模型 ID</value>
+  <data name="new_session_gateway_model" xml:space="preserve">
+    <value>选择路由</value>
   </data>
   <data name="new_session_choose" xml:space="preserve">
     <value>选择</value>
@@ -1136,8 +1136,8 @@
     <value>上一级：{0}</value>
     <comment>{0} is the parent folder name</comment>
   </data>
-  <data name="new_session_use_catboss" xml:space="preserve">
-    <value>使用 CatBoss 网关</value>
+  <data name="new_session_use_gateway" xml:space="preserve">
+    <value>使用 Muster 网关</value>
   </data>
   <data name="new_session_use_folder" xml:space="preserve">
     <value>使用此文件夹</value>
@@ -2241,5 +2241,26 @@
   </data>
   <data name="llm_day" xml:space="preserve">
     <value>UTC · 请求数 / 尝试数 · 输入 / 输出 · 用量缺报次数</value>
+  </data>
+  <data name="llm_useCodex" xml:space="preserve">
+    <value>允许 Codex CLI</value>
+  </data>
+  <data name="llm_useClaude" xml:space="preserve">
+    <value>允许 Claude CLI</value>
+  </data>
+  <data name="llm_useRemoteCli" xml:space="preserve">
+    <value>已授权配对设备</value>
+  </data>
+  <data name="llm_useMultica" xml:space="preserve">
+    <value>Multica 任务</value>
+  </data>
+  <data name="llm_usePaused" xml:space="preserve">
+    <value>暂停新绑定</value>
+  </data>
+  <data name="llm_retired" xml:space="preserve">
+    <value>托管会话 {0}，已停用的会话 {1}、任务绑定 {2}、地址 {3}、路由 {4}</value>
+  </data>
+  <data name="llm_route_impact" xml:space="preserve">
+    <value>删除路由或成员可能会中断正在使用它的会话和任务。如需保留现有任务，请暂停新建绑定。</value>
   </data>
 </root>

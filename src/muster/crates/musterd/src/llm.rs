@@ -90,7 +90,11 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
             .find(|g| g.id == *id)
             .ok_or_else(invalid)?;
         // Device-bound and keyless endpoints require a managed route.
-        if gateway.device.is_some() || gateway.keyless || gateway.api_key_header {
+        if gateway.device.is_some()
+            || gateway.keyless
+            || gateway.api_key_header
+            || plan::bridge(gateway)
+        {
             return Err(invalid());
         }
         if speech && gateway.base_url == DEEPSEEK {
@@ -122,6 +126,8 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    prior: HashMap<String, muster_proto::v1::LlmRoute>,
     #[serde(default)]
     cache_key: Option<[u8; 32]>,
     config: LlmConfig,
@@ -160,10 +166,11 @@ impl Settings {
         }
         saved.config = normalize(saved.config)?;
         for provider in &saved.config.gateways {
-            if !provider.keyless {
+            if !provider.keyless && !retired(&provider.base_url) {
                 saved.route(&provider.id)?;
             }
         }
+        managed::validate_prior(&saved)?;
         Ok(saved)
     }
     fn route(&self, id: &str) -> Result<(&str, &str), Error> {
@@ -173,6 +180,9 @@ impl Settings {
             .iter()
             .find(|g| g.id == id)
             .ok_or_else(invalid)?;
+        if retired(&g.base_url) {
+            return Err(invalid());
+        }
         let key = self
             .keys
             .get(id)
@@ -227,6 +237,7 @@ impl Settings {
         }
         config.revision = hex::encode(rand::random::<[u8; 16]>());
         Ok(Self {
+            prior: managed::preserve(self, &config)?,
             config,
             keys,
             cache_key: Some(rand::random()),
@@ -367,8 +378,17 @@ pub(super) async fn ax(
 }
 
 fn replacement(current: &Settings, r: LlmRequest) -> Result<Settings, Error> {
-    let routed = r.action() == Action::SaveRoutes;
+    let cli = r.action() == Action::SaveCliRoutes;
+    let routed = cli || r.action() == Action::SaveRoutes;
     let next = *r.config.ok_or_else(invalid)?;
+    let using_cli = |c: &LlmConfig| {
+        c.routes
+            .iter()
+            .any(|r| r.codex || r.claude || r.remote_cli || r.multica || r.paused)
+    };
+    if !cli && (using_cli(&current.config) || using_cli(&next)) {
+        return Err(changed());
+    }
     if !routed && (plan::managed(&current.config) || plan::managed(&next)) {
         return Err(changed());
     }
@@ -377,13 +397,36 @@ fn replacement(current: &Settings, r: LlmRequest) -> Result<Settings, Error> {
 
 async fn change(daemon: Arc<Daemon>, r: LlmRequest, clear: bool) -> Result<LlmConfig, Error> {
     let _guard = daemon.ax_agent.settings.lock().await;
-    let (config, encoded, end) = if clear {
-        (LlmConfig::default(), None, true)
+    let mut rotated = Vec::new();
+    let (updated, encoded, end) = if clear {
+        (Settings::default(), None, true)
     } else {
         let current = read(&daemon.config.dir).await?;
         let next = replacement(&current, r)?;
         let end = current.ax_changed(&next)?;
+        rotated.extend(
+            current
+                .keys
+                .iter()
+                .filter(|(id, k)| next.keys.get(*id) != Some(*k))
+                .map(|(id, _)| id.clone()),
+        );
         for g in &next.config.gateways {
+            if retired(&g.base_url)
+                || (url::Url::parse(&g.base_url)
+                    .is_ok_and(|u| u.host_str() == Some("localhost") || !plan::external(g))
+                    && daemon
+                        .cli_gateway
+                        .gateway
+                        .owns(
+                            url::Url::parse(&g.base_url)
+                                .ok()
+                                .and_then(|u| u.port_or_known_default()),
+                        )
+                        .await)
+            {
+                return Err(invalid());
+            }
             if let Some(d) = &g.device {
                 let known = current
                     .config
@@ -405,12 +448,14 @@ async fn change(daemon: Arc<Daemon>, r: LlmRequest, clear: bool) -> Result<LlmCo
             }
         }
         let encoded = next.encode()?;
-        (next.config, Some(encoded), end)
+        (next, Some(encoded), end)
     };
     let dir = daemon.config.dir.clone();
     tokio::task::spawn_blocking(move || write(&dir, encoded.as_deref()))
         .await
         .map_err(|_| storage())??;
+    daemon.cli_gateway.update(&updated, &rotated);
+    let config = updated.config;
     daemon.model_gateway.invalidate(clear);
     if end {
         daemon.ax_agent.gateway.end_all();
@@ -448,6 +493,25 @@ fn services(config: &LlmConfig) -> LlmReply {
 
 mod cache;
 pub(crate) mod gateway;
+pub(crate) mod managed;
+
+pub(crate) fn retired(base: &str) -> bool {
+    url::Url::parse(base).is_ok_and(|u| {
+        u.port() == Some(3425)
+            && match u.host() {
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+                Some(url::Host::Ipv6(ip)) => {
+                    ip.is_loopback()
+                        || ip.is_unspecified()
+                        || ip.to_ipv4_mapped().is_some_and(|v| v.is_loopback())
+                }
+                _ => u
+                    .host_str()
+                    .is_some_and(|s| s.trim_end_matches('.') == "localhost"),
+            }
+    })
+}
+
 mod plan;
 mod transport;
 pub(super) use cache::Cache;
@@ -458,7 +522,10 @@ pub(super) async fn request(
     caller: String,
 ) -> Result<LlmReply, Error> {
     let action = Action::try_from(r.action).map_err(|_| invalid())?;
-    if matches!(action, Action::Save | Action::SaveRoutes | Action::Clear) {
+    if matches!(
+        action,
+        Action::Save | Action::SaveRoutes | Action::SaveCliRoutes | Action::Clear
+    ) {
         let config = tokio::spawn(change(daemon.clone(), r, action == Action::Clear))
             .await
             .map_err(|_| failed())??;

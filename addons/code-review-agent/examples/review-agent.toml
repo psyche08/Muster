@@ -8,10 +8,10 @@ state_dir = "~/.code-review-agent"   # the reviewers' homes (claude/, codex/), d
 #          from `claude setup-token`); runs count against the plan's usage
 #          limits. Personal use only.
 # gateway: Claude and Codex both go through a model gateway of yours (for
-#          example a local CatBoss); no Claude or OpenAI sign-in.
+#          example a local service); no Claude or OpenAI sign-in.
 mode = "api_key"
 api_key_env = "REVIEW_AGENT_ANTHROPIC_API_KEY"   # the variable that holds the key; never put the key here
-# gateway_url = "http://127.0.0.1:3425"          # gateway mode: its base URL, without /v1
+# gateway_url = "http://127.0.0.1:8080"          # gateway mode: its base URL, without /v1
 # gateway_key_env = "REVIEW_AGENT_GATEWAY_KEY"   # gateway mode: its key, if it wants one
 # gateway_key_command = ["security", "find-generic-password", "-s", "review-agent-gateway", "-w"]
 
@@ -147,5 +147,5 @@ timeout_s = 3600
 # close_prs = ["12:00", "18:00", "22:00"]
 # After close_prs: the model that picks the closed PRs' Claude desktop sessions
 # to archive. It runs on the Codex SDK, not on Claude; "" only lists them.
-# archive_model = "catpaw-cli/gemini-4-neon"
+# archive_model = "example/review-large"
 # tidy_memory = ["2026-12-25 00:00"]

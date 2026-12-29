@@ -35,6 +35,10 @@ opt-in switch and its session environment field remain.
 
 ## Decision
 
+Use host-issued versions for managed CLI tasks. A guest cannot supply a
+managed pin. Revalidate authorization, program and scope on each launch.
+Keep retired task destinations unavailable even when a new route exists.
+
 ### 1. Shared Rust owns Multica
 
 - The management state machine lives in `musterd::multica`: install and
@@ -167,7 +171,7 @@ opt-in switch and its session environment field remain.
 - Each provider has a route (`muster_agent::native_runtime::RouteKind`):
   `auto` (the default: the desktop app when installed, else the native CLI),
   `desktop`, `cli`, `orca` (Codex only: the standalone `codex` Orca would run),
-  `catboss` (the CLI through the local CatBoss gateway with a model id) and
+  `muster_gateway` (the CLI through the host model gateway with a route version) and
   `custom` (a chosen executable). Routes are stored in `multica.json` as
   `routes.<provider>` and changed only by ROUTE, which is refused before
   Multica is installed or adopted. `MulticaStatus.routes` projects every
@@ -179,14 +183,14 @@ opt-in switch and its session environment field remain.
   to another. A stored kind the daemon does not know is unavailable too.
   (was 0374)
 - Pins are never re-routed. `desktop` resumes only while the app is
-  installed; a CLI pin keeps its path; a CatBoss pin is a JSON record that
+  installed; a CLI pin keeps its path; a Muster gateway pin is a JSON record that
   older daemons refuse as unreadable. Pins live in the host-only store
   (`multica-pins/<task key>`). A legacy pin from the data root is verified
   against the program rule and today's choices, copied once and not read
   again. (was 0374)
-- The CatBoss route runs the CLI with a private per-task profile
-  (`multica-catboss/<task key>`) and clears personal provider credentials. The
-  CatBoss CLI itself is [ADR 0008](0008-native-cli-sessions.md). A Codex launch
+- The managed route runs the CLI with a private per-task profile
+  (`multica-gateway/<task key>`) and clears personal provider credentials. The
+  managed CLI itself is [ADR 0008](0008-native-cli-sessions.md). A Codex launch
   with no arguments runs `app-server` on the CLI routes. (was 0374)
 
 ### 6. What the host trusts stays out of the container's reach
@@ -195,7 +199,7 @@ opt-in switch and its session environment field remain.
   credential, lives beside `multica.json`: `multica-bin/multica` (the host
   CLI), `multica-credentials/` (task launchers), `multica-installer/`
   (the downloaded installer, removed after it runs), `multica-sessions/<task>/`
-  (desktop session bindings), `multica-pins/` and `multica-catboss/`. Each is a
+  (desktop session bindings), `multica-pins/` and `multica-gateway/`. Each is a
   0700 directory owned by the daemon user. A link, a foreign owner, or a place
   inside a container-writable root is refused before anything is created.
   (was 0374, 0379)
@@ -381,8 +385,6 @@ opt-in switch and its session environment field remain.
   (`codex_terminal_frames_never_turn_failure_or_cancellation_into_a_final_answer`);
   `muster-app-core/tests/multica_install.rs`;
   `src/muster/deploy/multica/tests/test_runtime_command.py`.
-- The `catboss_live_*` tests in `routes.rs` and `bridge.rs` need a running
-  CatBoss gateway.
 - Open: a real scheduler task end to end through each route on an installed
   Mac, a locked-Mac run under each grant path, reboot and app-upgrade
   recovery, and Mac-to-Mac and iPhone-to-Mac sharing on real devices.
@@ -422,5 +424,4 @@ opt-in switch and its session environment field remain.
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-29. Pin the authorized host route to prevent implicit reassignment. Verify private pins, guest rejection and CLI forwarding.

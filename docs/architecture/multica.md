@@ -160,7 +160,7 @@ Each provider has a route (`RouteKind`), stored in `multica.json` as
 | `desktop` | The subscription desktop app |
 | `cli` | The native CLI that `program::resolve` finds |
 | `orca` | Codex only: the standalone native `codex` Orca would run, offered while Orca is installed |
-| `catboss` | The native CLI through the local CatBoss gateway with a model id, in a private profile `multica-catboss/<task key>`; personal provider credentials are cleared ([NATIVE_CLI.md](../NATIVE_CLI.md)) |
+| `muster_gateway` | The native CLI through the host model gateway with a route version, in a private profile `multica-gateway/<task key>`; personal provider credentials are cleared ([NATIVE_CLI.md](../NATIVE_CLI.md)) |
 | `custom` | A chosen absolute native executable |
 
 Every program a route runs or a pin names must be an absolute native Mach-O or
@@ -171,7 +171,7 @@ with no arguments runs `app-server` on the CLI routes. `MulticaStatus.routes`
 projects each provider's stored route, every choice with its availability, and
 what a new task would use; Settings shows it as "Runtime routing".
 
-Pins are never re-routed. A pin lives in `multica-pins/<task key>`. A CatBoss
+Pins are never re-routed. A pin lives in `multica-pins/<task key>`. A Muster gateway
 pin is a JSON record that older daemons refuse as unreadable. A pin an older
 daemon left at `<data root>/.runtime-sessions/<task key>/destination` is
 verified against today's rules, copied once and not read again.
@@ -188,7 +188,7 @@ lives beside `multica.json` in the daemon's state directory:
 | `multica-installer/install.sh` | The downloaded installer, removed after it runs |
 | `multica-sessions/<task>/` | One desktop task's session bindings |
 | `multica-pins/<task key>` | One task's pinned destination |
-| `multica-catboss/<task key>/` | One CatBoss task's private CLI profile |
+| `multica-gateway/<task key>/` | One Muster gateway task's private CLI profile |
 | `multica-trusted-dispatch.json` | The owner's trusted-dispatch enrollment, when present |
 
 Each directory is mode 0700 and owned by the daemon user. A link, a foreign
@@ -367,7 +367,15 @@ The daemon validation record of that era is
   `muster-app-core/tests/multica_install.rs` install progress and reconnect.
 - `src/muster/deploy/multica/tests/test_runtime_command.py` drives the wrapper
   with a fake `socat`.
-- The `catboss_live_*` tests need a running CatBoss gateway.
 - Not covered by tests: a real container and installer, terminal login, a
   real scheduler task through each route, reboot and app-upgrade recovery, and
   sharing between real devices.
+
+### Managed CLI destination
+
+The owner selects an enabled route version per CLI. The host-only JSON pin
+holds the program, the muster_gateway discriminator and the version, whose
+prefix is the logical model. The task key selects a private profile. An
+unknown or retired route, an old gateway pin or a gateway pin supplied by
+the guest is unavailable. A resumed task rechecks the executable and gets
+a fresh scoped lease. See [model migration](../MODEL_GATEWAY.md).

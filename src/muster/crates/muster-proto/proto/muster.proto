@@ -164,6 +164,8 @@ message Request {
     LockedUseRenewRequest locked_use_renew = 60;
     LockedUseExtendRequest locked_use_extend = 61;
     NetworkRefreshRequest network_refresh = 62;
+    GatewayOptionsRequest gateway_options = 354;
+    GatewayCliCreateRequest gateway_cli_create = 355;
     OrcaCreateRequest orca_create = 63;
     AgentSideQuestionRequest agent_side_question = 151;
     AgentCompleteRequest agent_complete = 64;
@@ -232,6 +234,24 @@ message Request {
 }
 
 // An independent bundled CLI adapter; this never creates a desktop AX session.
+message GatewayOptionsRequest { string agent = 1; }
+message GatewayOption {
+  string handle = 1;
+  string name = 2;
+  bool external = 3;
+  string version = 4;
+  bool images = 5;
+}
+message GatewayOptions { repeated GatewayOption choices = 1; }
+message GatewayCliCreateRequest {
+  string agent = 1;
+  string directory = 2;
+  string op_id = 3;
+  string handle = 4;
+  string version = 5;
+  string permission_mode = 6;
+  string worktree = 7;
+}
 message OrcaCreateRequest {
   string op_id = 1;
   string directory = 2;
@@ -262,11 +282,11 @@ message OrcaCreateRequest {
   // own permission rules and settings apply. Written under Claude's own
   // config lock, leaving every other entry as it was.
   bool trust = 7;
-  // Optional model ID for the host-local gateway; requires CLI_CATBOSS support.
-  string catboss_model = 8;
+  // Reject legacy gateway creation, never reinterpret it as a personal session.
+  string retired_model = 8;
   // The CLI's own model for the new session, as the CLI names it (an alias
   // or an ID); empty keeps the CLI's default. Kept with the session like a
-  // model chosen later (ADR 0010); not with catboss_model. A host without
+  // model chosen later (ADR 0010); not with retired_model. A host without
   // CLI_CREATE_MODEL ignores it (ADR 0020).
   string model = 9;
 }
@@ -382,6 +402,7 @@ message Response {
     AxReply ax = 350;
     AxAgentStatus ax_agent = 351;
     LlmReply llm = 353;
+    GatewayOptions gateway_options = 354;
   }
 }
 
@@ -2065,7 +2086,7 @@ message AgentChatOptions {
   repeated AgentChatOption efforts = 3; // empty when the effort cannot be set through Accessibility
   string effort = 4;                    // the current effort as the app states it
   string note = 5;                      // why efforts cannot be set, when so
-  // The model is fixed for this session (a CatBoss CLI session, ADR 0008):
+  // The model is fixed for this session (a managed CLI session, ADR 0008):
   // `models` names it, selected, and a choice is refused (ADR 0010).
   bool model_fixed = 6;
   DisplayText note_text = 20;
@@ -2214,11 +2235,11 @@ message MulticaRequest {
 // How new Multica tasks for one provider reach a runtime on this Mac (ADR 0014).
 message MulticaRoute {
   // AUTO is the desktop-first policy of ADR 0014. ORCA is Codex only.
-  enum Kind { AUTO = 0; DESKTOP = 1; CLI = 2; ORCA = 3; CATBOSS = 4; CUSTOM = 5; }
+  enum Kind { AUTO = 0; DESKTOP = 1; CLI = 2; ORCA = 3; reserved 4; CUSTOM = 5; MUSTER_GATEWAY = 6; }
   string provider = 1;
   Kind kind = 2;
-  // CATBOSS only: a model ID from the local gateway's catalog.
-  string catboss_model = 3;
+  reserved 3;
+  string gateway_version = 5;
   // CUSTOM only: an absolute path to a native executable.
   string custom_path = 4;
 }
@@ -2238,6 +2259,7 @@ message MulticaRouteStatus {
   string title = 2;
   MulticaRoute route = 3;
   repeated MulticaRouteChoice choices = 4;
+  repeated GatewayOption gateways = 7;
   // What a new task would use now; tasks already started keep their own.
   string effective = 5;
   // Why the stored route cannot take new tasks now; empty when it can.
@@ -2493,10 +2515,10 @@ message AxAgentRequest {
   optional bool allowlist_enabled = 11;
   optional bool recovery_images = 12;
 }
-// A local Anthropic-compatible gateway running on this Mac: CatBoss or
+// A local Anthropic-compatible gateway running on this Mac:
 // Magpie, found through the gateway.json file it writes while it serves.
 message AxAgentGateway {
-  string name = 1;     // catboss | magpie
+  string name = 1;     // magpie
   string label = 2;    // its product name, as shown
   string base_url = 3; // http://127.0.0.1:<port>
 }
@@ -2782,6 +2804,11 @@ message LlmRoute {
   repeated LlmMember members = 3;
   bool allow_external = 4;
   uint32 first_content_seconds = 5;
+  bool codex = 6;
+  bool claude = 7;
+  bool remote_cli = 8;
+  bool multica = 9;
+  bool paused = 10; // suspend new bindings only
 }
 message LlmDeviceOption {
   string network = 1;
@@ -2810,6 +2837,11 @@ message LlmInspection {
   repeated string models = 4;
   repeated string preview = 5;
   bool tested = 6;
+  uint32 retired_sessions = 8;
+  uint32 retired_pins = 9;
+  uint32 retired_endpoints = 10;
+  uint32 retired_routes = 11;
+  uint32 managed_sessions = 12;
   repeated LlmUsageDay usage = 7; // UTC, current host process only
 }
 message LlmUsageDay {
@@ -2834,7 +2866,7 @@ message LlmConfig {
   string translation_gateway = 11;
   string asr_gateway = 12;
   string tts_gateway = 13;
-  repeated LlmRoute routes = 14; // named alternatives for translation and AX only
+  repeated LlmRoute routes = 14; // named alternatives for translation, AX and explicitly enabled CLI clients
 }
 message TranslationPair {
   string source = 1;
@@ -2858,6 +2890,7 @@ message LlmRequest {
     DISCOVER_MODELS = 12;
     TEST_ROUTE = 13;
     CLEAR_DIAGNOSTICS = 14;
+    SAVE_CLI_ROUTES = 15;
   }
   Action action = 1;
   LlmConfig config = 2;

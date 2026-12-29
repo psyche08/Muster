@@ -83,7 +83,7 @@ pub(super) fn route_kind(kind: Kind) -> RouteKind {
         Kind::Desktop => RouteKind::Desktop,
         Kind::Cli => RouteKind::Cli,
         Kind::Orca => RouteKind::Orca,
-        Kind::Catboss => RouteKind::Catboss,
+        Kind::MusterGateway => RouteKind::MusterGateway,
         Kind::Custom => RouteKind::Custom,
     }
 }
@@ -94,7 +94,7 @@ fn proto_kind(kind: RouteKind) -> Kind {
         RouteKind::Desktop => Kind::Desktop,
         RouteKind::Cli => Kind::Cli,
         RouteKind::Orca => Kind::Orca,
-        RouteKind::Catboss => Kind::Catboss,
+        RouteKind::MusterGateway => Kind::MusterGateway,
         RouteKind::Custom => Kind::Custom,
     }
 }
@@ -119,7 +119,7 @@ fn describe(destination: &Destination, label: &str) -> Text {
         Destination::Cli(program) => display!(multica_daemon::ROUTE_CLI, path = program.display()),
         Destination::Gateway { program, model } => display!(
             multica_daemon::ROUTE_GATEWAY,
-            model = model,
+            model = model.split_once('.').map_or(model.as_str(), |p| p.0),
             path = program.display()
         ),
         Destination::Unavailable => display!(multica_daemon::ROUTE_UNAVAILABLE),
@@ -219,27 +219,15 @@ fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRoute
             (available, detail),
         ));
     }
-    // CatBoss needs the native CLI and a valid gateway port, the same rule
-    // validation and new tasks apply.
-    let catboss = match inventory.catboss() {
-        Err(None) => (false, missing_cli()),
-        Err(Some(port)) => (false, Text::plain(port)),
-        Ok((cli, port)) => match program(Some(cli), &roots, missing_cli()) {
-            (true, cli) => (
-                true,
-                display!(
-                    multica_daemon::CATBOSS_DETAIL,
-                    port = port,
-                    path = cli.english
-                ),
-            ),
-            refused => refused,
-        },
-    };
+    let gateway = program(
+        inventory.native_cli().map(|p| p.as_path()),
+        &roots,
+        missing_cli(),
+    );
     choices.push(choice(
-        RouteKind::Catboss,
-        display!(multica_daemon::CHOICE_CATBOSS),
-        catboss,
+        RouteKind::MusterGateway,
+        display!(multica_daemon::CHOICE_GATEWAY),
+        gateway,
     ));
     choices.push(choice(
         RouteKind::Custom,
@@ -301,9 +289,10 @@ fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRoute
         route: Some(v1::MulticaRoute {
             provider: provider.into(),
             kind: proto_kind(route.kind) as i32,
-            catboss_model: route.catboss_model,
+            gateway_version: route.gateway_version,
             custom_path: route.custom_path.to_string_lossy().into_owned(),
         }),
+        gateways: Vec::new(),
         choices,
         effective,
         message,
@@ -349,7 +338,6 @@ mod tests {
             desktop,
             cli: cli.map(Path::to_path_buf),
             orca: orca.map(Path::to_path_buf),
-            catboss_port: Ok(3425),
         }
     }
 
@@ -393,11 +381,11 @@ mod tests {
                 (Kind::Desktop, true),
                 (Kind::Cli, true),
                 (Kind::Orca, true),
-                (Kind::Catboss, true),
+                (Kind::MusterGateway, true),
                 (Kind::Custom, true),
             ]
         );
-        // Claude never offers Orca, and a missing CLI disables CLI and CatBoss.
+        // Claude never offers Orca, and a missing CLI disables CLI and Muster.
         let claude = status("claude", &c, &host(Some(false), None, None));
         assert_eq!(
             kinds(&claude),
@@ -405,7 +393,7 @@ mod tests {
                 (Kind::Auto, true),
                 (Kind::Desktop, false),
                 (Kind::Cli, false),
-                (Kind::Catboss, false),
+                (Kind::MusterGateway, false),
                 (Kind::Custom, true),
             ]
         );
@@ -420,37 +408,28 @@ mod tests {
         c.set_route(
             "codex",
             &Route {
-                kind: RouteKind::Catboss,
-                catboss_model: "example/coding".into(),
+                kind: RouteKind::MusterGateway,
+                gateway_version: "example/coding".into(),
                 ..Default::default()
             },
         );
-        let mut installed = host(Some(true), Some(&f.cli), None);
+        let installed = host(Some(true), Some(&f.cli), None);
         let codex = status("codex", &c, &installed);
         let route = codex.route.as_ref().unwrap();
-        assert_eq!(route.kind, Kind::Catboss as i32);
-        assert_eq!(route.catboss_model, "example/coding");
+        assert_eq!(route.kind, Kind::MusterGateway as i32);
+        assert_eq!(route.gateway_version, "example/coding");
         assert_eq!(
             codex.effective,
-            format!("CatBoss model example/coding · CLI: {}", f.cli.display())
+            format!("Muster model example/coding · CLI: {}", f.cli.display())
         );
         assert!(codex.message.is_empty());
         // Orca was not found and is not the stored choice: it is hidden.
         assert!(!kinds(&codex).iter().any(|(kind, _)| *kind == Kind::Orca));
 
-        // An invalid gateway port makes CatBoss unavailable, with the reason.
-        installed.catboss_port = Err("fixture port".into());
-        let bad_port = status("codex", &c, &installed);
-        assert!(kinds(&bad_port).contains(&(Kind::Catboss, false)));
-        assert_eq!(detail(&bad_port, Kind::Catboss), "fixture port");
-        assert_eq!(bad_port.effective, "Unavailable");
-        assert!(bad_port.message.contains("fixture port"), "{bad_port:?}");
-        installed.catboss_port = Ok(3425);
-
-        // A script CLI is never used, by CatBoss or by the CLI route.
+        // A script CLI is never used, by Muster or by the CLI route.
         let script = status("codex", &c, &host(Some(true), Some(&f.script), None));
         assert!(kinds(&script).contains(&(Kind::Cli, false)));
-        assert!(kinds(&script).contains(&(Kind::Catboss, false)));
+        assert!(kinds(&script).contains(&(Kind::MusterGateway, false)));
         assert_eq!(script.effective, "Unavailable");
         assert!(
             script.message.contains(&missing_cli().english),
@@ -484,80 +463,6 @@ mod tests {
         assert!(claude.message.contains("not recognized"));
     }
 
-    /// ADR 0014, live: on a Mac with the CatBoss gateway and native CLIs, the
-    /// inventory the daemon builds offers CatBoss for both providers, a
-    /// CatBoss route is accepted, and it is the effective route. Run with
-    /// `MUSTER_LIVE_CATBOSS=1 cargo test -p musterd catboss_live -- --ignored`.
-    #[test]
-    #[ignore = "requires the CatBoss gateway and native CLIs on this Mac"]
-    fn catboss_live_inventory_offers_and_resolves_the_gateway_route() {
-        if std::env::var("MUSTER_LIVE_CATBOSS").as_deref() != Ok("1") {
-            eprintln!("MUSTER_LIVE_CATBOSS is not 1; skipping the live CatBoss check");
-            return;
-        }
-        let data = tempfile::tempdir().unwrap();
-        let mut c = Config {
-            data_dir: data.path().to_string_lossy().into_owned(),
-            managed: true,
-            ..Default::default()
-        };
-        let models = [
-            ("codex", "codex/gpt-5.6-luna"),
-            ("claude", "claude/claude-haiku-5-5"),
-        ];
-        for (provider, model) in models {
-            let route = Route {
-                kind: RouteKind::Catboss,
-                catboss_model: model.into(),
-                ..Default::default()
-            };
-            let stored =
-                native_runtime::validate_route(provider, route.clone(), &inventory(provider))
-                    .unwrap_or_else(|e| panic!("{provider}: CatBoss route refused: {e}"));
-            assert_eq!(stored, route);
-            c.set_route(provider, &stored);
-        }
-        let roots = mounted_roots(&c);
-        // The projection Settings reads, built the way the daemon builds it.
-        let shown = statuses(&c);
-        assert_eq!(shown.len(), models.len());
-        for ((provider, model), status) in models.into_iter().zip(&shown) {
-            assert_eq!(status.provider, provider);
-            let inventory = inventory(provider);
-            let (program, port) = inventory
-                .catboss()
-                .unwrap_or_else(|e| panic!("{provider}: CatBoss unavailable: {e:?}"));
-            assert!(
-                kinds(status).contains(&(Kind::Catboss, true)),
-                "{provider}: {status:?}"
-            );
-            let detail = detail(status, Kind::Catboss);
-            assert!(detail.contains(&format!("127.0.0.1:{port}")), "{detail}");
-            assert!(detail.contains(&program.display().to_string()), "{detail}");
-            let route = status.route.as_ref().unwrap();
-            assert_eq!(
-                (route.kind, route.catboss_model.as_str()),
-                (Kind::Catboss as i32, model)
-            );
-            assert_eq!(
-                status.effective,
-                format!("CatBoss model {model} · CLI: {}", program.display())
-            );
-            assert!(status.message.is_empty(), "{status:?}");
-            assert_eq!(
-                resolve(&c.route(provider).unwrap(), &inventory, &roots).unwrap(),
-                Destination::Gateway {
-                    program: program.to_path_buf(),
-                    model: model.into(),
-                }
-            );
-            eprintln!(
-                "{provider}: CatBoss available; effective {}",
-                status.effective
-            );
-        }
-    }
-
     #[test]
     fn programs_the_container_can_write_are_never_offered_or_run() {
         use std::os::unix::fs::symlink;
@@ -587,7 +492,7 @@ mod tests {
         let writable = host(Some(false), Some(&inside), Some(&workspace));
         let codex = status("codex", &c, &writable);
         assert_eq!(codex.effective, "Unavailable");
-        for kind in [Kind::Cli, Kind::Orca, Kind::Catboss] {
+        for kind in [Kind::Cli, Kind::Orca, Kind::MusterGateway] {
             assert!(kinds(&codex).contains(&(kind, false)), "{kind:?}");
             assert!(
                 detail(&codex, kind).contains("container can write"),

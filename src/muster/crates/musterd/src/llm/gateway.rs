@@ -106,6 +106,27 @@ impl Engine {
     }
     pub(super) fn inspect(&self, daemon: &Daemon, c: &super::LlmConfig) -> LlmInspection {
         let mut result = LlmInspection::default();
+        if let Some(s) = daemon.agent().and_then(|a| a.cli_source().ok()) {
+            (result.retired_sessions, result.managed_sessions) = s.runtime().route_counts();
+        }
+        (result.retired_routes, result.retired_pins) = daemon.multica.retired_counts();
+        result.retired_endpoints = c
+            .gateways
+            .iter()
+            .filter(|g| super::retired(&g.base_url))
+            .count() as u32
+            + u32::from(crate::ax_agent::stored(daemon).is_ok_and(|s| super::retired(&s.base_url)));
+        result.retired_routes += c
+            .routes
+            .iter()
+            .filter(|r| {
+                r.members.iter().any(|m| {
+                    c.gateways
+                        .iter()
+                        .any(|g| g.id == m.gateway && super::retired(&g.base_url))
+                })
+            })
+            .count() as u32;
         #[cfg(target_os = "macos")]
         {
             let s = daemon.network_status();
@@ -147,7 +168,9 @@ impl Engine {
                     } else {
                         "ready"
                     };
-                    let scope = if plan::external(provider) {
+                    let scope = if plan::bridge(provider) {
+                        "external bridge"
+                    } else if plan::external(provider) {
                         "HTTPS"
                     } else if provider.device.is_some() {
                         "VNet"
@@ -180,11 +203,13 @@ impl Engine {
             alias: alias.into(),
             vnet,
             stop: generation.cancel.child_token(),
+            controller: None,
             generation,
             recent: self.recent.clone(),
             capacity: self.capacity.clone(),
             queue: self.queue.clone(),
             affinity: Default::default(),
+            durable: None,
             serial: Arc::new(Semaphore::new(1)),
         })
     }
@@ -194,6 +219,7 @@ impl Engine {
 pub(crate) struct Session {
     settings: Arc<Settings>,
     route: LlmRoute,
+    controller: Option<(Weak<Daemon>, String, String)>,
     pub(crate) alias: String,
     vnet: Weak<Vnet>,
     stop: CancellationToken,
@@ -202,6 +228,7 @@ pub(crate) struct Session {
     queue: Arc<Semaphore>,
     recent: Arc<Mutex<History>>,
     affinity: Arc<Mutex<Option<usize>>>,
+    durable: Option<super::managed::Affinity>,
     serial: Arc<Semaphore>,
 }
 
@@ -295,6 +322,36 @@ impl Session {
         self
     }
 
+    pub(super) fn restore(&mut self, store: super::managed::Affinity) -> Result<(), Error> {
+        let prior = store.load()?;
+        if prior.is_some_and(|i| i >= self.route.members.len()) {
+            return Err(invalid());
+        }
+        *self.affinity.lock().unwrap() = prior;
+        self.durable = Some(store);
+        Ok(())
+    }
+    pub(super) fn for_cli(mut self, d: Weak<Daemon>, agent: String, caller: String) -> Self {
+        self.controller = Some((d, agent, caller));
+        self.stop = CancellationToken::new();
+        self
+    }
+    pub(crate) fn authorized(&self) -> bool {
+        if self.stop.is_cancelled() {
+            return false;
+        }
+        let ok = self
+            .controller
+            .as_ref()
+            .is_none_or(|(weak, agent, caller)| {
+                weak.upgrade()
+                    .is_some_and(|d| crate::handler::gateway_authorized(&d, agent, caller))
+            });
+        if !ok {
+            self.cancel();
+        }
+        ok
+    }
     pub(crate) fn cancel(&self) {
         self.stop.cancel();
     }
@@ -443,6 +500,11 @@ impl Session {
                     continue;
                 }
                 Ok(reply) => {
+                    if let Some(store) = &self.durable
+                        && preferred != Some(index)
+                    {
+                        store.remember(index).await?;
+                    }
                     *self.affinity.lock().unwrap() = Some(index);
                     record.item.first_content_ms = ms(record.start);
                     match reply {

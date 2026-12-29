@@ -239,10 +239,10 @@ async def test_a_failed_reviewer_leaves_the_round_to_the_others(tmp_path):
 def test_reviewer_names_and_threads():
     from review_agent.config import CodexConfig, reviewer_names
     from review_agent.panel import _prefixes, decode_threads, encode_threads
-    names = reviewer_names(CodexConfig(models=("catpaw-cli/gemini-4-neon", "catpaw-cli/glm-5.4",
-                                               "catpaw-cli/kimi-k3")))
-    assert names == {"gemini": "catpaw-cli/gemini-4-neon", "glm": "catpaw-cli/glm-5.4",
-                     "kimi": "catpaw-cli/kimi-k3"}
+    names = reviewer_names(CodexConfig(models=("example/gemini-4-neon", "example/glm-5.4",
+                                               "example/kimi-k3")))
+    assert names == {"gemini": "example/gemini-4-neon", "glm": "example/glm-5.4",
+                     "kimi": "example/kimi-k3"}
     assert reviewer_names(CodexConfig(model="m")) == {"codex": "m"}
     assert list(reviewer_names(CodexConfig(models=("a/gpt-5", "b/gpt-6")))) == ["gpt-5", "gpt-6"]
     assert _prefixes(["claude", "gemini", "glm", "kimi"]) == {"claude": "C", "gemini": "G", "glm": "GLM",

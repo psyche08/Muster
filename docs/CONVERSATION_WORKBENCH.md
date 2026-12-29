@@ -793,3 +793,10 @@ so SwiftUI row comparison does not traverse unrelated session arrays.
   existing coding sessions. Device installation, provider receipt, physical
   mobile UI and OTA verification are separate release gates; compilation
   alone does not establish them.
+
+### Managed CLI selection
+
+The local settings editor preserves CLI policy with a distinct save action. Translation and speech choices remain independent.
+The shared Rust core validates host choices and rejects stale handles.
+Personal CLI models and managed selections are mutually exclusive.
+See [model gateway](MODEL_GATEWAY.md).

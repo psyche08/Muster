@@ -769,25 +769,52 @@ async fn options_that_do_not_apply_are_refused_before_anything_is_made() {
     source.shutdown();
 }
 
+use muster_agent::cli::runtime::gateway;
+struct FixtureIssuer;
+#[async_trait::async_trait]
+impl gateway::Broker for FixtureIssuer {
+    async fn acquire(
+        &self,
+        _: &str,
+        b: &gateway::Binding,
+        home: PathBuf,
+    ) -> Result<gateway::Launch, muster_agent::Error> {
+        gateway::Launch::new(
+            home,
+            b.alias().into(),
+            "http://127.0.0.1:1234".into(),
+            "fixture-token".into(),
+            Default::default(),
+            |_| {},
+        )
+    }
+}
+
 #[tokio::test]
-async fn catboss_children_keep_their_profiles_and_model_after_restart() {
+async fn managed_children_keep_their_profiles_and_model_after_restart() {
     for agent in ["codex", "claude"] {
         let journal = tempfile::tempdir().unwrap();
         let cwd = tempfile::tempdir().unwrap();
         let directory = cwd.path().to_str().unwrap();
         let options = CreateOptions {
-            catboss_model: "example/coding".into(),
+            binding: Some(gateway::Binding {
+                version: "example/coding.1".into(),
+                caller: "local".into(),
+            }),
             ..Default::default()
         };
-        let env = HashMap::from([
-            ("OPENAI_API_KEY".into(), "fixture".into()),
-            ("CLAUDE_CODE_OAUTH_TOKEN".into(), "fixture".into()),
-        ]);
+        let env = HashMap::new();
         let mut id = String::new();
         let mut profile = PathBuf::new();
         for resume in [false, true] {
             let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
             let (events, _) = tokio::sync::broadcast::channel(64);
+            assert!(
+                runtime
+                    .broker
+                    .set(std::sync::Arc::new(FixtureIssuer))
+                    .is_ok()
+            );
             let source = Source::new(runtime, events);
             if resume {
                 source.discover().await.unwrap();
@@ -822,7 +849,7 @@ async fn catboss_children_keep_their_profiles_and_model_after_restart() {
             let home = PathBuf::from(observed["profile"].as_str().unwrap());
             assert!(
                 home.is_dir()
-                    && home.starts_with(journal.path().canonicalize().unwrap().join("catboss"))
+                    && home.starts_with(journal.path().canonicalize().unwrap().join("gateway"))
             );
             if resume {
                 assert_eq!(profile, home);
@@ -842,7 +869,7 @@ async fn catboss_children_keep_their_profiles_and_model_after_restart() {
                 assert!(argv.iter().any(|s| s == "--bare"));
                 assert!(
                     argv.windows(2)
-                        .any(|s| s[0] == "--model" && s[1] == options.catboss_model)
+                        .any(|s| s[0] == "--model" && s[1] == "example/coding")
                 );
             } else {
                 assert!(argv.iter().any(|s| {
@@ -857,8 +884,8 @@ async fn catboss_children_keep_their_profiles_and_model_after_restart() {
                     "thread/start"
                 };
                 let frame = frames.iter().find(|f| f["method"] == method).unwrap();
-                assert_eq!(frame["params"]["modelProvider"], "catboss");
-                assert_eq!(frame["params"]["model"], options.catboss_model);
+                assert_eq!(frame["params"]["modelProvider"], "muster");
+                assert_eq!(frame["params"]["model"], "example/coding");
             }
             source.shutdown();
             drop(source);
@@ -990,17 +1017,20 @@ async fn cli_model_and_effort_are_chosen_journaled_and_applied() {
     }
 }
 
-/// A CatBoss session's model is fixed at creation (ADR 0008): it is shown
+/// A managed session's model is fixed at creation (ADR 0008): it is shown
 /// read-only and a choice is refused without starting the child.
 #[tokio::test]
-async fn a_catboss_sessions_model_is_shown_fixed() {
+async fn a_managed_sessions_model_is_shown_fixed() {
     let journal = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
     let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
     let (events, _) = tokio::sync::broadcast::channel(64);
     let source = Source::new(runtime, events);
     let options = CreateOptions {
-        catboss_model: "example/coding".into(),
+        binding: Some(gateway::Binding {
+            version: "example/coding.1".into(),
+            caller: "local".into(),
+        }),
         ..Default::default()
     };
     let id = source
@@ -1434,4 +1464,97 @@ async fn claude_stdio_handoff_delivers_each_explicit_decision_once() {
         }
         source.shutdown();
     }
+}
+
+#[tokio::test]
+async fn old_journal_is_readable_but_never_runs_and_managed_rows_are_hidden_from_old_loaders() {
+    let root = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let dir = cwd.path().to_str().unwrap();
+    let open = || {
+        let runtime = NativeRuntime::with_programs(root.path(), programs()).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(32);
+        Source::new(runtime, events)
+    };
+    let source = open();
+    let retired = source
+        .create(dir, "codex", "old", &HashMap::new())
+        .await
+        .unwrap();
+    let mut options = CreateOptions {
+        binding: Some(gateway::Binding {
+            version: "alias.1".into(),
+            caller: "local".into(),
+        }),
+        ..Default::default()
+    };
+    let managed = source
+        .create_with(dir, "codex", "new", &HashMap::new(), &options)
+        .await
+        .unwrap();
+    assert!(
+        source
+            .create_with(
+                dir,
+                "codex",
+                "other",
+                &HashMap::from([("OPENAI_API_KEY".into(), "fake".into())]),
+                &options
+            )
+            .await
+            .is_err()
+    );
+    // No child has been launched. Drop the exclusive writer synchronously.
+    drop(source);
+    let db = rusqlite::Connection::open(root.path().join("sessions.db")).unwrap();
+    let rows: i64 = db
+        .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+    db.execute(
+        "UPDATE sessions SET data=json_set(data,'$.catboss_model','retired')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let source = open();
+    source.discover().await.unwrap();
+    assert_eq!(source.runtime().route_counts(), (1, 1));
+    assert!(
+        source
+            .session(&retired)
+            .unwrap()
+            .title
+            .contains("read-only")
+    );
+    assert!(
+        source
+            .operation(&retired, "blocked", Action::Send("test".into()))
+            .await
+            .is_err()
+    );
+    assert!(!cwd.path().join("provider-requests.jsonl").exists());
+    assert_eq!(
+        managed,
+        source
+            .create_with(dir, "codex", "new", &HashMap::new(), &options)
+            .await
+            .unwrap()
+    );
+    options.binding.as_mut().unwrap().caller = "other".into();
+    assert!(
+        source
+            .create_with(dir, "codex", "new", &HashMap::new(), &options)
+            .await
+            .is_err()
+    );
+    options.binding.as_mut().unwrap().caller = "local".into();
+    options.binding.as_mut().unwrap().version = "alias.2".into();
+    assert!(
+        source
+            .create_with(dir, "codex", "new", &HashMap::new(), &options)
+            .await
+            .is_err()
+    );
+    source.shutdown();
 }

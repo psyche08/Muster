@@ -88,20 +88,9 @@ restores a session's cost when it is resumed, so the agent keeps each
 session's last total (`review-agent-session-costs.json` in the Claude home)
 and charges a resumed turn only the difference.
 
-The ledger's figures are the SDK's own estimates. Anthropic's API has no
-endpoint for an organization's credit balance. The Usage and Cost
-Analytics API reports spend, not the balance, and needs an Admin API key,
-which an individual Console account cannot create. With
-`auth.mode = "gateway"` and a gateway that reads the balance (CatBoss's
-`/v1/catboss/quotas` lists it as the `anthropic` entry of kind `balance`),
-set `budget.source = "gateway"`. The ledger then counts what was spent as
-`monthly_usd` minus that balance, plus what it recorded after the balance
-was read, and falls back to its own estimates when the gateway gives no
-reading. `review-agent budget` names the balance it used:
-
-```text
-💳 2026-12-01 → 2027-01-01: $72.81 of $200.00 used, $127.19 left (gateway); calibrated to the gateway's balance $127.19 at 2026-12-22 16:19 +0800
-```
+The budget uses local metering only. For previous gateway quota configurations,
+set `budget.source = "ledger"` and reconcile the remaining budget before resuming.
+Review costs incurred elsewhere are outside this ledger.
 
 The credits are spent before purchased credits; when they run out, further
 use is billed to purchased credits if you have any. Pro and Enterprise plans
@@ -116,13 +105,13 @@ This is for your own use only: Anthropic does not allow offering claude.ai
 login to other people's products built on the SDK.
 
 `auth.mode = "gateway"` sends both reviewers through a model gateway of your
-own, for example CatBoss on this computer at `http://127.0.0.1:3425`, and
+own, for example a service on this computer at `http://127.0.0.1:8080`, and
 needs no Claude or OpenAI sign-in:
 
 ```toml
 [auth]
 mode = "gateway"
-gateway_url = "http://127.0.0.1:3425"          # without /v1
+gateway_url = "http://127.0.0.1:8080"          # without /v1
 # gateway_key_env = "REVIEW_AGENT_GATEWAY_KEY" # only if the gateway wants a key
 
 [model]
@@ -593,9 +582,9 @@ unit of your own, such as the quota a gateway counts. Tell the engine how
 with `[meters]` rules, one per model glob; the first that matches applies:
 
 ```toml
-# Codex reviewers on the gateway's catpaw-cli models: their own quota,
+# Illustrative quota for models under the example/ prefix,
 # about 1,700 units per priced USD, kept out of the monthly budget.
-[meters."catpaw-cli/*"]
+[meters."example/*"]
 input_usd_per_mtok = 1.0
 cached_input_usd_per_mtok = 0.1
 output_usd_per_mtok = 4.0
@@ -1014,7 +1003,7 @@ the proposal PR is the approval, and its content is the `repo` source.
 ```toml
 [schedule]
 close_prs = ["12:00", "18:00", "22:00"]     # every day, local time
-archive_model = "catpaw-cli/gemini-4-neon"  # after close_prs; "" only lists the sessions
+archive_model = "example/review-large"  # after close_prs; "" only lists the sessions
 tidy_memory = ["2026-12-25 00:00"]          # once; "HH:MM" repeats daily
 ```
 

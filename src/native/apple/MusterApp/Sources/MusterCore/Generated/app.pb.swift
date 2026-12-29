@@ -2777,7 +2777,11 @@ public nonisolated struct Muster_App_OrcaCreate: Sendable {
 
   public var agent: String = String()
 
-  public var catbossModel: String = String()
+  public var retiredModel: String = String()
+
+  public var gatewayHandle: String = String()
+
+  public var gatewayVersion: String = String()
 
   /// the CLI's own model; empty keeps its default (ADR 0020)
   public var model: String = String()
@@ -3098,6 +3102,16 @@ public nonisolated struct Muster_App_NewSessionView: @unchecked Sendable {
     set {_uniqueStorage()._modelChoices = newValue}
   }
 
+  public var gateways: [Muster_V1_GatewayOption] {
+    get {_storage._gateways}
+    set {_uniqueStorage()._gateways = newValue}
+  }
+
+  public var gatewayError: String {
+    get {_storage._gatewayError}
+    set {_uniqueStorage()._gatewayError = newValue}
+  }
+
   /// choices when keeping the current model
   public var efforts: [String] {
     get {_storage._efforts}
@@ -3175,8 +3189,9 @@ public nonisolated struct Muster_App_NewSessionCreate: Sendable {
   /// keep empty to use the provider default
   public var effort: String = String()
 
-  /// CLI only: `model` is a CatBoss gateway model ID (ADR 0008)
-  public var catboss: Bool = false
+  public var retiredGateway: Bool = false
+
+  public var gatewayHandle: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -13210,7 +13225,7 @@ nonisolated extension Muster_App_RemoteType: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".OrcaCreate"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}directory\0\u{1}agent\0\u{3}catboss_model\0\u{1}model\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}directory\0\u{1}agent\0\u{3}retired_model\0\u{1}model\0\u{3}gateway_handle\0\u{3}gateway_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13221,8 +13236,10 @@ nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobu
       case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.directory) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.agent) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.catbossModel) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.retiredModel) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.model) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.gatewayHandle) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.gatewayVersion) }()
       default: break
       }
     }
@@ -13238,11 +13255,17 @@ nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobu
     if !self.agent.isEmpty {
       try visitor.visitSingularStringField(value: self.agent, fieldNumber: 3)
     }
-    if !self.catbossModel.isEmpty {
-      try visitor.visitSingularStringField(value: self.catbossModel, fieldNumber: 4)
+    if !self.retiredModel.isEmpty {
+      try visitor.visitSingularStringField(value: self.retiredModel, fieldNumber: 4)
     }
     if !self.model.isEmpty {
       try visitor.visitSingularStringField(value: self.model, fieldNumber: 5)
+    }
+    if !self.gatewayHandle.isEmpty {
+      try visitor.visitSingularStringField(value: self.gatewayHandle, fieldNumber: 6)
+    }
+    if !self.gatewayVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.gatewayVersion, fieldNumber: 7)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13251,7 +13274,9 @@ nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobu
     if lhs.deviceID != rhs.deviceID {return false}
     if lhs.directory != rhs.directory {return false}
     if lhs.agent != rhs.agent {return false}
-    if lhs.catbossModel != rhs.catbossModel {return false}
+    if lhs.retiredModel != rhs.retiredModel {return false}
+    if lhs.gatewayHandle != rhs.gatewayHandle {return false}
+    if lhs.gatewayVersion != rhs.gatewayVersion {return false}
     if lhs.model != rhs.model {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
@@ -13628,7 +13653,7 @@ nonisolated extension Muster_App_TranslationPreferences.ExcludedLanguage: SwiftP
 
 nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NewSessionView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{3}device_id\0\u{1}provider\0\u{1}places\0\u{1}models\0\u{3}can_browse\0\u{1}browser\0\u{1}creating\0\u{3}selects_orca_agent\0\u{3}fixed_target\0\u{3}requires_unlocked\0\u{3}place_kind\0\u{3}places_loading\0\u{3}places_error\0\u{3}model_choices\0\u{1}efforts\0\u{3}auto_translation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{3}device_id\0\u{1}provider\0\u{1}places\0\u{1}models\0\u{3}can_browse\0\u{1}browser\0\u{1}creating\0\u{3}selects_orca_agent\0\u{3}fixed_target\0\u{3}requires_unlocked\0\u{3}place_kind\0\u{3}places_loading\0\u{3}places_error\0\u{3}model_choices\0\u{1}efforts\0\u{3}auto_translation\0\u{3}gateway_error\0\u{1}gateways\0")
 
   fileprivate class _StorageClass {
     var _autoTranslation: Muster_App_AutoTranslation? = nil
@@ -13646,6 +13671,8 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
     var _fixedTarget: Bool = false
     var _requiresUnlocked: Bool = false
     var _modelChoices: [Muster_V1_CreationModel] = []
+    var _gateways: [Muster_V1_GatewayOption] = []
+    var _gatewayError: String = String()
     var _efforts: [String] = []
     var _selectsOrcaAgent: Bool = false
 
@@ -13673,6 +13700,8 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
       _fixedTarget = source._fixedTarget
       _requiresUnlocked = source._requiresUnlocked
       _modelChoices = source._modelChoices
+      _gateways = source._gateways
+      _gatewayError = source._gatewayError
       _efforts = source._efforts
       _selectsOrcaAgent = source._selectsOrcaAgent
     }
@@ -13710,6 +13739,8 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
         case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._modelChoices) }()
         case 16: try { try decoder.decodeRepeatedStringField(value: &_storage._efforts) }()
         case 17: try { try decoder.decodeSingularMessageField(value: &_storage._autoTranslation) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._gatewayError) }()
+        case 19: try { try decoder.decodeRepeatedMessageField(value: &_storage._gateways) }()
         default: break
         }
       }
@@ -13773,6 +13804,12 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
       try { if let v = _storage._autoTranslation {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
       } }()
+      if !_storage._gatewayError.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._gatewayError, fieldNumber: 18)
+      }
+      if !_storage._gateways.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._gateways, fieldNumber: 19)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13797,6 +13834,8 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
         if _storage._fixedTarget != rhs_storage._fixedTarget {return false}
         if _storage._requiresUnlocked != rhs_storage._requiresUnlocked {return false}
         if _storage._modelChoices != rhs_storage._modelChoices {return false}
+        if _storage._gateways != rhs_storage._gateways {return false}
+        if _storage._gatewayError != rhs_storage._gatewayError {return false}
         if _storage._efforts != rhs_storage._efforts {return false}
         if _storage._selectsOrcaAgent != rhs_storage._selectsOrcaAgent {return false}
         return true
@@ -13880,7 +13919,7 @@ nonisolated extension Muster_App_NewSessionBrowse: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Muster_App_NewSessionCreate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NewSessionCreate"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}provider\0\u{1}directory\0\u{1}model\0\u{1}prompt\0\u{1}catboss\0\u{1}effort\0\u{3}auto_translation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}provider\0\u{1}directory\0\u{1}model\0\u{1}prompt\0\u{3}retired_gateway\0\u{1}effort\0\u{3}auto_translation\0\u{3}gateway_handle\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13893,9 +13932,10 @@ nonisolated extension Muster_App_NewSessionCreate: SwiftProtobuf.Message, SwiftP
       case 3: try { try decoder.decodeSingularStringField(value: &self.directory) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.model) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.prompt) }()
-      case 6: try { try decoder.decodeSingularBoolField(value: &self.catboss) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.retiredGateway) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.effort) }()
       case 8: try { try decoder.decodeSingularBoolField(value: &self._autoTranslation) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.gatewayHandle) }()
       default: break
       }
     }
@@ -13921,8 +13961,8 @@ nonisolated extension Muster_App_NewSessionCreate: SwiftProtobuf.Message, SwiftP
     if !self.prompt.isEmpty {
       try visitor.visitSingularStringField(value: self.prompt, fieldNumber: 5)
     }
-    if self.catboss != false {
-      try visitor.visitSingularBoolField(value: self.catboss, fieldNumber: 6)
+    if self.retiredGateway != false {
+      try visitor.visitSingularBoolField(value: self.retiredGateway, fieldNumber: 6)
     }
     if !self.effort.isEmpty {
       try visitor.visitSingularStringField(value: self.effort, fieldNumber: 7)
@@ -13930,6 +13970,9 @@ nonisolated extension Muster_App_NewSessionCreate: SwiftProtobuf.Message, SwiftP
     try { if let v = self._autoTranslation {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 8)
     } }()
+    if !self.gatewayHandle.isEmpty {
+      try visitor.visitSingularStringField(value: self.gatewayHandle, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13941,7 +13984,8 @@ nonisolated extension Muster_App_NewSessionCreate: SwiftProtobuf.Message, SwiftP
     if lhs.model != rhs.model {return false}
     if lhs.prompt != rhs.prompt {return false}
     if lhs.effort != rhs.effort {return false}
-    if lhs.catboss != rhs.catboss {return false}
+    if lhs.retiredGateway != rhs.retiredGateway {return false}
+    if lhs.gatewayHandle != rhs.gatewayHandle {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

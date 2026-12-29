@@ -25,10 +25,20 @@ pub(super) fn external(g: &LlmGateway) -> bool {
     })
 }
 
+// This loopback hop can send data outside the host. Reserve the prefix
+// independently of the adapter's port, including a trailing API version.
+pub(super) fn bridge(g: &LlmGateway) -> bool {
+    g.device.is_none()
+        && url::Url::parse(&g.base_url).is_ok_and(|u| {
+            u.host_str() == Some("127.0.0.1")
+                && matches!(u.path(), "/muster-provider" | "/muster-provider/v1")
+        })
+}
+
 pub(super) fn candidate(g: &LlmGateway, m: &LlmMember) -> Result<Candidate, Error> {
     Ok(Candidate {
         wire: protocol(&m.protocol)?,
-        external: external(g),
+        external: external(g) || bridge(g),
         tools: m.tools,
         images: m.images,
     })
@@ -80,7 +90,9 @@ pub(super) fn normalize_provider(g: &mut LlmGateway) -> Result<(), Error> {
             ..Default::default()
         };
         g.base_url = ax.endpoint()?.as_str().trim_end_matches('/').into();
-        if g.keyless && (g.api_key_header || external(g)) {
+        if (g.keyless && (g.api_key_header || external(g)))
+            || (bridge(g) && (g.keyless || g.api_key_header))
+        {
             return Err(invalid());
         }
     }
@@ -125,9 +137,15 @@ pub(super) fn routes(
                 .ok_or_else(invalid)?;
             let cap = candidate(g, m)?;
             m.model = muster_agent::ax_agent::checked_model(&m.model)?;
-            if m.model.is_empty()
+            if (route.codex || route.claude)
+                && (!m.tools
+                    || route.id.starts_with('-')
+                    || route.codex && !matches!(m.protocol.as_str(), "chat" | "responses")
+                    || route.claude && !matches!(m.protocol.as_str(), "chat" | "messages"))
+                || m.model.is_empty()
                 || !seen.insert((&m.gateway, &m.model))
-                || cap.external && (!route.allow_external || !g.base_url.starts_with("https://"))
+                || cap.external && !route.allow_external
+                || external(g) && !g.base_url.starts_with("https://")
             {
                 return Err(invalid());
             }

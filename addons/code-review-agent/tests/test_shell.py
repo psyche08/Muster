@@ -92,5 +92,8 @@ def _running(pid: int) -> bool:
     except ProcessLookupError:
         return False
     # A zombie of an exited child of ours does not count.
+    if sys.platform == "darwin":
+        state = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True).stdout.strip()
+        return bool(state) and not state.startswith("Z")
     with open(f"/proc/{pid}/stat") as fh:
         return fh.read().split(") ")[-1][0] != "Z"

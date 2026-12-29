@@ -145,8 +145,13 @@ private struct MulticaRouteRow: View {
                 Text(selected.detail)
                     .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
             }
-            if draft.kind == .catboss {
-                TextField("CatBoss 模型 ID", text: $draft.catbossModel)
+            if draft.kind == .musterGateway {
+                Picker("Muster gateway", selection: $draft.gatewayVersion) {
+                    Text("Choose a route").tag("")
+                    ForEach(status.gateways, id: \.version) { item in
+                        Text(verbatim: item.name + (item.external ? " · HTTPS" : " · LAN / VNet")).tag(item.version)
+                    }
+                }
                     .accessibilityIdentifier("multica-route-\(status.provider)-model")
             }
             if draft.kind == .custom {

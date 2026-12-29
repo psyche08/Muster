@@ -25,3 +25,30 @@ fn unknown_gateway_operation_cannot_create_a_personal_session() {
     create.encode_length_delimited(&mut bytes).unwrap();
     assert!(v1::Request::decode(bytes.as_slice()).unwrap().req.is_none());
 }
+
+#[test]
+fn managed_creation_never_reaches_a_personal_only_decoder() {
+    #[derive(Clone, PartialEq, Message)]
+    struct Legacy {
+        #[prost(message, optional, tag = "63")]
+        personal: Option<v1::OrcaCreateRequest>,
+    }
+    let request = v1::Request {
+        req: Some(v1::request::Req::GatewayCliCreate(
+            v1::GatewayCliCreateRequest {
+                directory: "/example".into(),
+                agent: "codex".into(),
+                op_id: "example".into(),
+                handle: "selection".into(),
+                version: "group.version".into(),
+                ..Default::default()
+            },
+        )),
+    };
+    let old = Legacy::decode(request.encode_to_vec().as_slice()).unwrap();
+    assert!(old.personal.is_none());
+    // Field 8 from an old sender remains visible for explicit rejection.
+    let retired = v1::OrcaCreateRequest::decode(&[0x42, 0x03, b'o', b'l', b'd'][..]).unwrap();
+    assert_eq!(retired.retired_model, "old");
+    assert!(v1::multica_route::Kind::try_from(4).is_err());
+}

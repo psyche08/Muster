@@ -195,8 +195,8 @@ async def test_review_turn_is_read_only_with_the_kit(tmp_path, repos, codex):
 
 
 async def test_a_resumed_thread_is_metered_for_its_new_turn_only(tmp_path, repos, codex):
-    cfg = make_config(tmp_path, repos, codex={"model": "catpaw-cli/kimi-k3"},
-                      meters={"catpaw-cli/*": {"input_usd_per_mtok": 1.0, "output_usd_per_mtok": 4.0,
+    cfg = make_config(tmp_path, repos, codex={"model": "example/kimi-k3"},
+                      meters={"example/*": {"input_usd_per_mtok": 1.0, "output_usd_per_mtok": 4.0,
                                                "unit": "额度", "per_usd": 1000, "budget": False}})
     # The thread had used 900k in / 90k out before; this turn's two requests
     # add 100k + 50k in and 10k + 5k out.
@@ -209,7 +209,7 @@ async def test_a_resumed_thread_is_metered_for_its_new_turn_only(tmp_path, repos
     result = await CodexRunner(cfg).run(request(tmp_path, resume="thread-9", stage="challenge",
                                                 output_schema=CHALLENGE_SCHEMA))
     [use] = result.uses
-    assert (use["model"], use["input_tokens"], use["output_tokens"]) == ("catpaw-cli/kimi-k3", 150_000, 15_000)
+    assert (use["model"], use["input_tokens"], use["output_tokens"]) == ("example/kimi-k3", 150_000, 15_000)
     assert use["usd"] == pytest.approx(0.15 + 0.06) and use["units"] == pytest.approx(210)
     assert result.cost_usd == 0.0  # paid from the gateway's quota, not the budget
 
@@ -235,7 +235,7 @@ async def test_failed_turn_and_bad_answer_are_errors(tmp_path, repos, codex):
 
 
 async def test_small_slips_are_patched_without_another_turn(tmp_path, repos, codex):
-    # catpaw-cli/gemini-4-neon on 2026-12-21: no "project", "description" for
+    # No "project", "description" for
     # "detail", and later no "suggestion".
     off = ({k: v for k, v in GOOD_FINDING.items() if k not in ("project", "detail", "suggestion", "evidence")}
            | {"description": "d", "line": "3", "confidence": "high"})
@@ -329,14 +329,14 @@ async def test_runner_passes_the_review_home(tmp_path, repos, codex):
 
 async def test_gateway_gets_its_own_model_provider(tmp_path, repos, codex, monkeypatch):
     monkeypatch.delenv("GW_KEY", raising=False)
-    gateway = {"mode": "gateway", "gateway_url": "http://127.0.0.1:3425", "gateway_key_env": "GW_KEY"}
+    gateway = {"mode": "gateway", "gateway_url": "http://127.0.0.1:8080", "gateway_key_env": "GW_KEY"}
     sdk = codex([message(review([])), completed()])
     cfg = make_config(tmp_path, repos, auth=gateway, codex={"model": "openai/gpt-test"})
     await CodexRunner(cfg).run(request(tmp_path))
     (_, config), (_, start), _ = sdk.calls
     assert config["config_overrides"] == (*CONFIG_OVERRIDES, 'model_provider="review_gateway"',
                                           'model_providers.review_gateway.name="Review gateway"',
-                                          'model_providers.review_gateway.base_url="http://127.0.0.1:3425/v1"',
+                                          'model_providers.review_gateway.base_url="http://127.0.0.1:8080/v1"',
                                           'model_providers.review_gateway.wire_api="responses"')
     assert config["env"] == {"CODEX_HOME": str(cfg.state_dir / "codex")} and start["model"] == "openai/gpt-test"
 
@@ -383,7 +383,6 @@ def test_claude_login_uses_the_review_home(tmp_path, repos, capfd, monkeypatch):
 
 
 async def test_a_review_where_verdicts_were_asked_for_is_not_taken_as_an_empty_answer(tmp_path, repos, codex):
-    # catpaw-cli/deepseek-v4.1-flash on 2026-12-24.
     from review_agent.prompts import CHALLENGE_SCHEMA
     verdicts = {"verdicts": [{"id": "C1", "evidence": "a.py:3", "citations": [
         {"file": "a.py", "line": 3, "quote": "x = 1", "base": False}], "verdict": "refuted"}]}

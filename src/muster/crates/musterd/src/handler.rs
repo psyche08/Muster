@@ -149,7 +149,9 @@ fn access_for(req: &Req) -> Access {
         | Req::TerminalClose(_) => Access::Need(Permission::Terminal { control: true }),
         // Listings name no session: every provider the caller holds, filtered
         // per session in `dispatch`.
-        Req::OrcaCreate(r) => muster_core::apps::native_cli_request(&r.agent)
+        Req::GatewayOptions(v1::GatewayOptionsRequest{agent}) |
+        Req::GatewayCliCreate(v1::GatewayCliCreateRequest{agent,..}) |
+        Req::OrcaCreate(v1::OrcaCreateRequest{agent,..}) => muster_core::apps::native_cli_request(agent)
             .map(|cli| Access::Need(Permission::Agent {
                 provider: Some(cli.provider.into()),
                 control: true,
@@ -398,6 +400,20 @@ impl Handler for MusterHandler {
             let access = access_for(&request);
             if let Err(error) = authorize_request(&daemon, &ctx, &request, &access) {
                 return fail(error);
+            }
+            if matches!(ctx.principal, Principal::Remote(_))
+                && matches!(access, Access::AgentSession { control: true })
+                && let Ok((id, _)) = session_provider(&daemon, &request)
+                && let Some((agent, binding)) = daemon
+                    .agent()
+                    .and_then(|a| a.cli_source().ok())
+                    .and_then(|s| s.managed_binding(&id))
+                && !crate::llm::managed::remote_control(&daemon, &agent, binding, &caller_key(&ctx))
+                    .await
+            {
+                return fail(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::GATEWAY_SETTINGS
+                )));
             }
             if let Req::AgentSend(send) = &request
                 && let Some(agent) = daemon.agent()
@@ -1558,6 +1574,35 @@ fn caller_key(ctx: &Context) -> String {
     }
 }
 
+pub(crate) fn gateway_authorized(d: &Daemon, agent: &str, caller: &str) -> bool {
+    if matches!(caller, "local" | "multica") {
+        return true;
+    }
+    let Ok(peer) = DeviceId::from_hex(caller) else {
+        return false;
+    };
+    let Some(cli) = muster_core::apps::native_cli_for_agent(agent) else {
+        return false;
+    };
+    let target = crate::desk::target(d, d.platform().locked());
+    let roster = d.roster().read().unwrap();
+    let state = roster.state();
+    state
+        .active(&peer)
+        .is_some_and(|m| !m.record.kind.controlled_only())
+        && authorize(
+            state,
+            &peer,
+            &Permission::Agent {
+                provider: Some(cli.provider.into()),
+                control: true,
+            },
+            &d.policy().read().unwrap(),
+            &target,
+        )
+        .is_allow()
+}
+
 async fn report_prepare(
     daemon: &Arc<Daemon>,
     ctx: &Context,
@@ -2668,7 +2713,72 @@ async fn dispatch(
         }
         // Local owner only, like the scheduler (ADR 0004).
         Req::AgentDispatch(r) => crate::dispatch::call(daemon, r).await?,
+        Req::GatewayOptions(r) => {
+            let cli = muster_core::apps::native_cli_request(&r.agent).ok_or_else(|| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::UNSUPPORTED_NATIVE_CLI_PROVIDER
+                ))
+            })?;
+            agent_of(daemon)?.cli_source()?;
+            Resp::GatewayOptions(
+                crate::llm::managed::options(daemon, cli.agent, &caller_key(ctx)).await?,
+            )
+        }
+        Req::GatewayCliCreate(mut r) => {
+            use muster_proto::Message as _;
+            let cli = muster_core::apps::native_cli_request(&r.agent).ok_or_else(|| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::UNSUPPORTED_NATIVE_CLI_PROVIDER
+                ))
+            })?;
+            if r.op_id.is_empty() {
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::CLI_CREATION_REQUIRES_OPERATION_ID
+                )));
+            }
+            let source = agent_of(daemon)?.cli_source()?.clone();
+            let caller = caller_key(ctx);
+            r.agent = cli.agent.into();
+            // Re-listing may issue a new handle for the same immutable version.
+            let handle = std::mem::replace(&mut r.handle, caller.clone());
+            let body = r.encode_to_vec();
+            ledgered(
+                daemon,
+                &r.op_id,
+                "gateway.create",
+                cli.provider,
+                false,
+                &body,
+                async {
+                    let binding =
+                        crate::llm::managed::bind(daemon, cli.agent, &caller, &handle, &r.version)
+                            .await?;
+                    let options = muster_agent::cli::runtime::CreateOptions {
+                        permission_mode: r.permission_mode.clone(),
+                        worktree: r.worktree.clone(),
+                        binding: Some(binding),
+                        ..Default::default()
+                    };
+                    source
+                        .create_with(
+                            &r.directory,
+                            cli.agent,
+                            &r.op_id,
+                            &Default::default(),
+                            &options,
+                        )
+                        .await
+                        .map_err(Error::from)
+                },
+            )
+            .await?
+        }
         Req::OrcaCreate(mut r) => {
+            if !r.retired_model.is_empty() {
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::GATEWAY_SETTINGS
+                )));
+            }
             use muster_proto::Message as _;
             let cli = muster_core::apps::native_cli_request(&r.agent).ok_or_else(|| {
                 Error::Invalid(muster_agent::display!(
@@ -2695,7 +2805,7 @@ async fn dispatch(
                         permission_mode: r.permission_mode.clone(),
                         worktree: r.worktree.clone(),
                         trust: r.trust,
-                        catboss_model: r.catboss_model.clone(),
+                        binding: None,
                         model: r.model.clone(),
                     };
                     source
@@ -5480,6 +5590,7 @@ mod setup_permission_tests {
             request(Action::Clear),
             request(Action::Save),
             request(Action::SaveRoutes),
+            request(Action::SaveCliRoutes),
             request(Action::DiscoverModels),
             request(Action::TestRoute),
             request(Action::ClearDiagnostics),

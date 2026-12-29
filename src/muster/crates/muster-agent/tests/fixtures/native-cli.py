@@ -56,11 +56,11 @@ if claude and '--resume' in sys.argv:
     note({'resume': sys.argv[sys.argv.index('--resume') + 1]})
 note({'env': {k: v for k, v in os.environ.items() if k.startswith('MUSTER_TEST_')}, 'argv': sys.argv[1:], 'path': os.environ.get('PATH'),
       'pid': os.getpid()})
-if '--bare' in sys.argv or 'model_provider="catboss"' in sys.argv:
+if '--bare' in sys.argv or 'model_provider="muster"' in sys.argv:
     note({'profile': os.environ.get('CLAUDE_CONFIG_DIR' if claude else 'CODEX_HOME'),
           'has_oauth': 'CLAUDE_CODE_OAUTH_TOKEN' in os.environ,
           'has_openai_key': 'OPENAI_API_KEY' in os.environ,
-          'gateway_key': os.environ.get('ANTHROPIC_API_KEY') == 'catboss-muster',
+          'gateway_key': os.environ.get('ANTHROPIC_API_KEY') == 'fixture-token',
           'base': os.environ.get('ANTHROPIC_BASE_URL') if claude else None})
 if claude and '--resume' in sys.argv and not transcript.exists():
     emit({'type':'result','subtype':'error_during_execution','is_error':True,'num_turns':0,

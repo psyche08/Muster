@@ -27,6 +27,10 @@ replaces". Each add-on's README is its fact document.
 
 ## Decision
 
+AX discovers only Magpie and refuses the retired loopback endpoint.
+Code review meters the local ledger only. Refuse a retired quota source
+until the owner reconciles the budget and selects ledger explicitly.
+
 ### 1. Add-ons live beside Muster
 
 - An add-on is a directory under `addons/` with its own package, lock file
@@ -217,8 +221,7 @@ replaces". Each add-on's README is its fact document.
   itself. A final `/v1` path segment is taken off when the URL is saved, and
   when a URL stored with one is read, so `https://host/v1` and
   `https://host` are the same root. (amended 2026-12-19)
-- A local gateway is found by the file it writes while it serves:
-  `~/.config/catboss/gateway.json` for CatBoss, then
+- Standalone discovery only considers
   `~/.config/magpie/gateway.json` for Magpie. A file counts while its `pid`
   is alive and its `addr` is reachable over loopback (a loopback address, or
   every address, then reached on 127.0.0.1 or ::1). Readable settings list
@@ -526,6 +529,8 @@ setting. The decisions:
 | [0534](archive/0534-an-ax-agent-addon-with-background-ax-commands.md) | An AX agent addon, driving owner-chosen apps through background `muster ax` commands | In force: §4–§6; its amendment of the Accessibility control rule is carried in ADR 0006 |
 
 ## Amendments
+
+- 2026-12-29. Removed retired discovery and quota dependencies to avoid background calls. Verify AX fixtures and both Python add-on suites.
 
 - 2026-12-29. Route AX model calls through a restricted lease so provider
   credentials remain in musterd. Verify the loopback and installed CLI tests.

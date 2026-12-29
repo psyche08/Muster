@@ -110,7 +110,7 @@ pub(super) fn apply_result(
 }
 
 /// Fills in an AX agent that was never set up from a gateway running on
-/// this Mac, CatBoss before Magpie (ADR 0024 §5), once per run.
+/// this Mac, Magpie (ADR 0024 §5), once per run.
 pub(super) fn fill_from_gateway(state: &mut State, ctx: &Ctx) {
     if let Some(fill) = gateway_fill(state) {
         request(state, ctx, fill);
@@ -131,7 +131,12 @@ fn gateway_fill(state: &mut State) -> Option<v1::AxAgentRequest> {
     if state.embedded || state.ax_agent_gateway_asked || !unset {
         return None;
     }
-    let gateway = status.gateways.first()?.name.clone();
+    let gateway = status
+        .gateways
+        .iter()
+        .find(|g| g.name == "magpie")?
+        .name
+        .clone();
     state.ax_agent_gateway_asked = true;
     Some(v1::AxAgentRequest {
         action: Action::UseGateway as i32,
@@ -165,7 +170,7 @@ mod tests {
             auth: Some("bearer".into()),
             api_key: "sk-test".into(),
             session_token: "token".into(),
-            gateway: "catboss".into(),
+            gateway: "magpie".into(),
             if_unset: true,
             allowlist_enabled: Some(true),
             recovery_images: Some(true),
@@ -209,7 +214,7 @@ mod tests {
             gateway_fill(&mut state),
             Some(v1::AxAgentRequest {
                 action: Action::UseGateway as i32,
-                gateway: "catboss".into(),
+                gateway: "magpie".into(),
                 if_unset: true,
                 ..Default::default()
             })

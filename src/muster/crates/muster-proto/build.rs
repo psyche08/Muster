@@ -21,6 +21,11 @@ fn main() {
     config.boxed(".muster.app.GatewayView.inspection");
     // Preserve the exact legacy settings representation for ordinary profiles.
     for (field, test) in [
+        ("LlmRoute.codex", "std::ops::Not::not"),
+        ("LlmRoute.claude", "std::ops::Not::not"),
+        ("LlmRoute.remote_cli", "std::ops::Not::not"),
+        ("LlmRoute.multica", "std::ops::Not::not"),
+        ("LlmRoute.paused", "std::ops::Not::not"),
         ("LlmConfig.routes", "Vec::is_empty"),
         ("LlmGateway.device", "Option::is_none"),
         ("LlmGateway.api_key_header", "std::ops::Not::not"),

@@ -98,8 +98,8 @@ impl NativeRuntime {
         let Ok(s) = self.session(id) else {
             return;
         };
-        // Not on the CatBoss route until it is checked there.
-        if turn.is_empty() || !s.catboss_model.is_empty() || !self.is_watched(id) {
+        // Managed sessions never use personal suggestions.
+        if turn.is_empty() || !s.fixed().is_empty() || !self.is_watched(id) {
             return;
         }
         let Some(runtime) = self.owner.upgrade() else {

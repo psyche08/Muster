@@ -5409,6 +5409,7 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
                 name: "Example".into(),
                 efforts: vec!["Extended".into()],
             }],
+            ..Default::default()
         }),
     );
     let form = new_session::view(&state);

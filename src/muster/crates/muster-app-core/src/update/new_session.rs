@@ -23,6 +23,8 @@ pub struct NewSessionState {
     pub places_error: String,
     pub places: Vec<app::NewSessionPlace>,
     pub choices: Vec<v1::CreationModel>,
+    pub gateways: Vec<v1::GatewayOption>,
+    pub gateway_error: String,
     /// Model names each (device, provider) offered when a session's options
     /// were read, as suggestions for the next session there.
     pub models: HashMap<(String, String), Vec<String>>,
@@ -235,6 +237,8 @@ fn recent(provider: &str, mut sessions: Vec<v1::AgentSession>) -> Vec<app::NewSe
 pub(crate) struct SessionPlaces {
     pub places: Vec<app::NewSessionPlace>,
     pub choices: Vec<v1::CreationModel>,
+    pub gateways: Vec<v1::GatewayOption>,
+    pub gateway_error: String,
 }
 
 async fn fetch_places(client: &Client, selected: &str) -> Result<SessionPlaces, Error> {
@@ -253,6 +257,8 @@ async fn fetch_places(client: &Client, selected: &str) -> Result<SessionPlaces, 
         };
         return Ok(SessionPlaces {
             places: registered(selected, list.places),
+            gateways: Vec::new(),
+            gateway_error: String::new(),
             choices: if selected == "codex" {
                 list.creation_models
             } else {
@@ -411,6 +417,16 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
         } else {
             Vec::new()
         },
+        gateways: if current {
+            state.new_session.gateways.clone()
+        } else {
+            Vec::new()
+        },
+        gateway_error: if current {
+            state.new_session.gateway_error.clone()
+        } else {
+            String::new()
+        },
         efforts: default_efforts(&provider, &device_id, state),
         models: models(state, &device_id, &provider),
         can_browse: !device_id.is_empty() && can_browse(state, &device_id),
@@ -447,6 +463,8 @@ pub(super) fn select(state: &mut State, ctx: &Ctx, s: app::NewSessionSelect) {
     form.places_seq += 1;
     form.places.clear();
     form.choices.clear();
+    form.gateways.clear();
+    form.gateway_error.clear();
     form.places_error.clear();
     form.places_loading = load;
     if !load {
@@ -458,7 +476,38 @@ pub(super) fn select(state: &mut State, ctx: &Ctx, s: app::NewSessionSelect) {
     spawn(ctx, async move {
         let result = async {
             let client = backend.client_for(&device, &self_id).await?;
-            fetch_places(&client, &provider).await
+            if let Some(cli) = muster_core::apps::native_cli(&provider) {
+                let mut data = fetch_places(&client, &provider).await.unwrap_or_default();
+                let options = async {
+                    let Resp::DeviceInfo(info) =
+                        unary(&client, Req::DeviceInfo(v1::DeviceInfoRequest {})).await?
+                    else {
+                        return Err(unexpected());
+                    };
+                    if !info.services.iter().any(|s| s == muster_proto::CLI_GATEWAY) {
+                        return Err(Error::Unavailable(t!(cli::UPDATE_FOR_GATEWAY).into()));
+                    }
+                    let Resp::GatewayOptions(o) = unary(
+                        &client,
+                        Req::GatewayOptions(v1::GatewayOptionsRequest {
+                            agent: cli.agent.into(),
+                        }),
+                    )
+                    .await?
+                    else {
+                        return Err(unexpected());
+                    };
+                    Ok(o.choices)
+                }
+                .await;
+                match options {
+                    Ok(list) => data.gateways = list,
+                    Err(e) => data.gateway_error = e.shown(),
+                }
+                Ok(data)
+            } else {
+                fetch_places(&client, &provider).await
+            }
         }
         .await;
         Msg::NewSessionPlaces { seq, result }
@@ -475,6 +524,8 @@ pub(super) fn refreshed(state: &mut State, seq: u64, result: Result<SessionPlace
         Ok(data) => {
             form.places = data.places;
             form.choices = data.choices;
+            form.gateways = data.gateways;
+            form.gateway_error = data.gateway_error;
         }
         Err(error) => form.places_error = error.shown(),
     }
@@ -595,6 +646,22 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
         state.toast(t!(new_session::CHOOSE_DEVICE_PROVIDER), true);
         return;
     };
+    let mut gateway_version = String::new();
+    if c.retired_gateway || !c.gateway_handle.is_empty() {
+        let Some(choice) = state.new_session.gateways.iter().find(|g| {
+            !c.retired_gateway
+                && !g.handle.is_empty()
+                && g.handle == c.gateway_handle
+                && c.device_id == state.new_session.device_id
+                && c.provider == state.new_session.provider
+                && c.model.is_empty()
+                && provider.kind != "app"
+        }) else {
+            state.toast(t!(cli::UPDATE_FOR_GATEWAY), true);
+            return;
+        };
+        gateway_version = choice.version.clone();
+    }
     state.new_session.device_id = c.device_id.clone();
     state.new_session.provider = c.provider.clone();
     let directory = c.directory.trim().to_owned();
@@ -623,11 +690,6 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
             },
         );
     } else {
-        let (catboss_model, model) = if c.catboss {
-            (model, String::new())
-        } else {
-            (String::new(), model)
-        };
         cli::create(
             state,
             ctx,
@@ -635,7 +697,9 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
                 device_id: c.device_id,
                 directory,
                 agent: c.provider,
-                catboss_model,
+                retired_model: String::new(),
+                gateway_handle: c.gateway_handle,
+                gateway_version,
                 model,
             },
             c.auto_translation,

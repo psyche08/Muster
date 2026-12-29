@@ -458,8 +458,7 @@ class DesktopAgentRunner:
                            uses=self._uses(mirror))
 
 
-# CatBoss's answer once the key's own spend cap is reached. That cap can be
-# reached while the balance the budget is calibrated against still has money.
+# A provider may impose an independent spend cap.
 SPEND_CAP = "spend cap reached"
 
 

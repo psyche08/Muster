@@ -11,6 +11,11 @@ internal sealed partial class LlmApiDialog
         DropDownStyle = editable ? ComboBoxStyle.DropDown : ComboBoxStyle.DropDownList
     };
 
+    readonly CheckBox useCodex = Option("llm_useCodex", L.T("llm_useCodex"));
+    readonly CheckBox useClaude = Option("llm_useClaude", L.T("llm_useClaude"));
+    readonly CheckBox useRemoteCli = Option("llm_useRemoteCli", L.T("llm_useRemoteCli"));
+    readonly CheckBox useMultica = Option("llm_useMultica", L.T("llm_useMultica"));
+    readonly CheckBox usePaused = Option("llm_usePaused", L.T("llm_usePaused"));
     readonly CheckBox noKey = Option("llm_keyless", L.T("llm_keyless")), apiHeader = Option("llm_api_header", L.T("llm_api_header")),
         external = Option("llm_external", L.T("llm_external")), tools = Option("llm_tools", L.T("llm_tools")), images = Option("llm_images", L.T("llm_images")),
         reasoning = Option("llm_reasoning", L.T("llm_reasoning"));
@@ -71,6 +76,9 @@ internal sealed partial class LlmApiDialog
             ShowGroups();
         }), testGroup);
         Row(Caption(L.T("llm_route_name")), groupName, external);
+        Row(useCodex, useClaude, useRemoteCli);
+        Row(useMultica, usePaused);
+        Row(new Label { Text = L.T("llm_route_impact"), AutoSize = true, MaximumSize = new Size(440, 0) });
         // WinForms supplies a separate edit control inside the stepper.
         foreach (var editor in deadline.Controls.OfType<TextBoxBase>())
             editor.AccessibleName = deadline.AccessibleName;
@@ -101,6 +109,11 @@ internal sealed partial class LlmApiDialog
         };
         Edited(groupName, () => { if (Group is {} g) { g.Name = groupName.Text; ShowNames(); } });
         groupName.Leave += (_, _) => { if (!rendering) ShowGroups(groups.SelectedIndex, members.SelectedIndex); };
+        useCodex.CheckedChanged += (_, _) => { if (!rendering && Group is {} g) { g.Codex = useCodex.Checked; ShowState(); } };
+        useClaude.CheckedChanged += (_, _) => { if (!rendering && Group is {} g) { g.Claude = useClaude.Checked; ShowState(); } };
+        useRemoteCli.CheckedChanged += (_, _) => { if (!rendering && Group is {} g) { g.RemoteCli = useRemoteCli.Checked; ShowState(); } };
+        useMultica.CheckedChanged += (_, _) => { if (!rendering && Group is {} g) { g.Multica = useMultica.Checked; ShowState(); } };
+        usePaused.CheckedChanged += (_, _) => { if (!rendering && Group is {} g) { g.Paused = usePaused.Checked; ShowState(); } };
         external.CheckedChanged += (_, _) => { if (!rendering && Group is {} g) { g.AllowExternal = external.Checked; ShowState(); } };
         deadline.ValueChanged += (_, _) => { if (!rendering && Group is {} g) { g.FirstContentSeconds = (uint)deadline.Value; ShowState(); } };
         void Change(Action<LlmMember> edit)
@@ -146,6 +159,11 @@ internal sealed partial class LlmApiDialog
             var g = Group;
             groupName.Enabled = external.Enabled = deadline.Enabled = g != null;
             groupName.Text = g?.Name ?? "";
+            useCodex.Enabled = g != null; useCodex.Checked = g?.Codex == true;
+            useClaude.Enabled = g != null; useClaude.Checked = g?.Claude == true;
+            useRemoteCli.Enabled = g != null; useRemoteCli.Checked = g?.RemoteCli == true;
+            useMultica.Enabled = g != null; useMultica.Checked = g?.Multica == true;
+            usePaused.Enabled = g != null; usePaused.Checked = g?.Paused == true;
             external.Checked = g?.AllowExternal == true;
             deadline.Value = Math.Clamp(g?.FirstContentSeconds ?? 120, 1u, 300u);
             Choose(members, g?.Members.Cast<object>().ToArray() ?? [], index);
@@ -198,6 +216,7 @@ internal sealed partial class LlmApiDialog
         var lines = new List<string>();
         if (view.Inspection is {} data)
         {
+            lines.Add(L.F("llm_retired", data.ManagedSessions, data.RetiredSessions, data.RetiredPins, data.RetiredEndpoints, data.RetiredRoutes));
             if (data.Tested) lines.Add(L.T("llm_passed"));
             lines.AddRange(data.Models);
             if (data.Usage.Count > 0) lines.Add(L.T("llm_day"));

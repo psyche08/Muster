@@ -37,10 +37,13 @@ pub(super) fn create(
             else {
                 return Err(unexpected());
             };
-            if !input.catboss_model.is_empty()
-                && !info.services.iter().any(|s| s == muster_proto::CLI_CATBOSS)
+            if !input.retired_model.is_empty()
+                || input.gateway_handle.is_empty() != input.gateway_version.is_empty()
+                || !input.gateway_handle.is_empty() && !input.model.is_empty()
+                || !input.gateway_handle.is_empty()
+                    && !info.services.iter().any(|s| s == muster_proto::CLI_GATEWAY)
             {
-                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_CATBOSS).into()));
+                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_GATEWAY).into()));
             }
             if !input.model.is_empty()
                 && !info
@@ -57,22 +60,25 @@ pub(super) fn create(
                     t!(cli::UPDATE_FOR_SESSION_MANAGER).into(),
                 ));
             }
-            let Resp::OpResult(op) = unary(
-                &client,
+            let request = if !input.gateway_handle.is_empty() {
+                Req::GatewayCliCreate(v1::GatewayCliCreateRequest {
+                    agent: cli.agent.into(),
+                    op_id,
+                    directory: input.directory,
+                    handle: input.gateway_handle,
+                    version: input.gateway_version,
+                    ..Default::default()
+                })
+            } else {
                 Req::OrcaCreate(v1::OrcaCreateRequest {
                     op_id,
                     directory: input.directory,
                     agent: if specific { cli.provider } else { cli.agent }.into(),
-                    // A session opened from the UI has no external task
-                    // behind it, so there is no per-task environment to pass.
-                    env: Default::default(),
-                    catboss_model: input.catboss_model,
                     model: input.model,
                     ..Default::default()
-                }),
-            )
-            .await?
-            else {
+                })
+            };
+            let Resp::OpResult(op) = unary(&client, request).await? else {
                 return Err(unexpected());
             };
             if !matches!(

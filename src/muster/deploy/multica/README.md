@@ -75,11 +75,11 @@ Apple `container` runtime and provisions both sides:
   starts, so anonymous connections cannot share a task's session key. Task
   credentials are created per task by `muster-acp` and revoked when the turn
   ends; a daemon restart revokes launchers left behind by a previous run.
-  Task launchers, session bindings, task pins and CatBoss profiles also live in
+  Task launchers, session bindings, task pins and Muster gateway profiles also live in
   host-only directories beside `multica.json` (`multica-credentials/`,
-  `multica-sessions/`, `multica-pins/`, `multica-catboss/`), mode `0700`.
+  `multica-sessions/`, `multica-pins/`, `multica-gateway/`), mode `0700`.
 - Routes: Settings → Runtime routing chooses, per provider, where new tasks run
-  (automatic, desktop app, CLI, Orca's `codex`, CatBoss, or a chosen native
+  (automatic, desktop app, CLI, Orca's `codex`, Muster gateway, or a chosen native
   executable). A task keeps the destination it started with.
 
 An existing container is adopted without changing it: Muster reads its id,

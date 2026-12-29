@@ -58,8 +58,8 @@ same = true
 note = "Only the colon differs: Chinese takes the full-width one."
 
 [route_gateway]
-en = "CatBoss model {model} · CLI: {path}"
-zh-Hans = "CatBoss 模型 {model} · CLI：{path}"
+en = "Muster model {model} · CLI: {path}"
+zh-Hans = "Muster 模型 {model} · CLI：{path}"
 
 [route_unavailable]
 en = "Unavailable"
@@ -90,9 +90,9 @@ zh-Hans = "{label} CLI（本机登录的账号）"
 en = "Orca's codex CLI"
 zh-Hans = "Orca 的 codex CLI"
 
-[choice_catboss]
-en = "CatBoss gateway"
-zh-Hans = "CatBoss 网关"
+[choice_gateway]
+en = "Muster gateway"
+zh-Hans = "Muster 网关"
 
 [choice_custom]
 en = "Custom executable"
@@ -129,10 +129,6 @@ zh-Hans = "Orca 未安装，或没有找到独立的原生 codex"
 [orca_codex]
 en = "{path} (Orca bundles no codex; this is the standalone codex its terminals run)"
 zh-Hans = "{path}（Orca 未内置 codex，这是它的 terminal 会运行的独立 codex）"
-
-[catboss_detail]
-en = "Through the gateway at 127.0.0.1:{port} on this Mac, with its own CLI configuration; CLI: {path}"
-zh-Hans = "经本机 127.0.0.1:{port} 网关，使用独立的 CLI 配置；CLI：{path}"
 
 [custom_detail]
 en = "The absolute path of a native executable on this Mac: not a script or Node wrapper, and not inside the Multica data directory or a workspace"

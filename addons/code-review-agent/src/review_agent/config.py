@@ -56,7 +56,7 @@ class AuthConfig:
     # `claude setup-token`), so runs draw from the plan's usage limits.
     # "gateway": both reviewers go through a model gateway of yours at
     # gateway_url (Anthropic Messages for Claude, OpenAI Responses at /v1 for
-    # Codex), for example a local CatBoss; no Claude or OpenAI sign-in.
+    # Codex), for example a local service; no Claude or OpenAI sign-in.
     mode: str = "api_key"
     api_key_env: str = "ANTHROPIC_API_KEY"
     # Optional argv that prints the key, used when api_key_env is unset; for
@@ -94,8 +94,7 @@ class BudgetConfig:
     per_round_usd: float = 5.0
     reserve_usd: float = 0.0
     min_round_usd: float = 0.5
-    # ledger: the engine's own cost estimates. gateway: calibrated against
-    # the Anthropic balance the model gateway reads (auth.mode = "gateway").
+    # Only local metering is supported.
     source: str = "ledger"
 
 
@@ -310,7 +309,7 @@ class IntegrationConfig:
 
 @dataclass(frozen=True)
 class MeterConfig:
-    # [meters."<model glob>"], such as [meters."catpaw-cli/*"]: how a task's
+    # [meters."<model glob>"], such as [meters."example/*"]: how a task's
     # use of the matching models is priced and shown. The first rule whose
     # glob matches the model applies (see meter.py).
     # USD per million tokens. All 0: Claude keeps its own reported cost.
@@ -388,7 +387,7 @@ class ScheduleConfig:
     # Close the reviews of merged and declined PRs and remove their checkouts.
     close_prs: tuple[str, ...] = ()
     # The model that then decides which desktop sessions of closed PRs to
-    # archive, such as "catpaw-cli/gemini-4-neon". It runs on the Codex SDK
+    # archive, such as "example/review-large". It runs on the Codex SDK
     # like codex.models, never on Claude. Muster archives them in the Claude
     # app. Empty: they are only listed in closed-sessions.json.
     archive_model: str = ""
@@ -463,17 +462,25 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if auth.mode not in AUTH_MODES:
         raise ConfigError(f"auth.mode must be one of {AUTH_MODES}")
     if auth.mode == "gateway" and not re.match(r"^https?://[^/\s]+(/\S*)?$", auth.gateway_url):
-        raise ConfigError("auth.mode gateway needs auth.gateway_url, such as \"http://127.0.0.1:3425\"")
+        raise ConfigError("auth.mode gateway needs auth.gateway_url, such as \"http://127.0.0.1:8080\"")
+
+    if auth.mode == "gateway":
+        from urllib.parse import urlsplit
+
+        try:
+            target = urlsplit(auth.gateway_url)
+            if target.port == 3425 and (target.hostname or "").rstrip(".") in ("127.0.0.1", "localhost", "::1"):
+                raise ConfigError("Retired local gateway. Configure a new gateway_url before resuming")
+        except ValueError as error:
+            raise ConfigError("Invalid or retired gateway_url") from error
 
     model = _build(ModelConfig, section("model"), "model")
     if model.effort not in EFFORTS:
         raise ConfigError(f"model.effort must be one of {EFFORTS}")
 
     budget = _build(BudgetConfig, section("budget"), "budget")
-    if budget.source not in ("ledger", "gateway"):
-        raise ConfigError("budget.source must be ledger or gateway")
-    if budget.source == "gateway" and auth.mode != "gateway":
-        raise ConfigError("budget.source = \"gateway\" needs auth.mode = \"gateway\"")
+    if budget.source != "ledger":
+        raise ConfigError("Use budget.source = ledger and verify the remaining local budget before resuming")
     if not 1 <= budget.cycle_anchor_day <= 28:
         raise ConfigError("budget.cycle_anchor_day must be between 1 and 28")
     if budget.monthly_usd <= 0 or budget.per_round_usd < 0:

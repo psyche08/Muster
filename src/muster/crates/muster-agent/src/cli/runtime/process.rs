@@ -124,7 +124,7 @@ impl Process {
         session: String,
         path: Option<&std::ffi::OsStr>,
         env: &[(String, String)],
-        gateway: Option<&catboss::Launch>,
+        gateway: Option<&Arc<gateway::Launch>>,
     ) -> Result<Arc<Self>, Error> {
         let mut cmd = tokio::process::Command::new(program);
         cmd.args(args)
@@ -188,6 +188,7 @@ impl Process {
             reaped,
         });
         let weak = Arc::downgrade(&process);
+        let lease = gateway.cloned();
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout);
             loop {
@@ -204,6 +205,7 @@ impl Process {
                 tokio::select! {
                     biased;
                     _ = stopped.changed() => break,
+                    _ = async { match &lease { Some(g) => g.revoked().await, None => std::future::pending().await } } => break,
                     result = read => {
                         if !matches!(result, Ok(n) if n > 0 && n <= 8 * 1024 * 1024) { break; }
                         let Ok(frame) = serde_json::from_str::<Value>(&line) else { break; };
