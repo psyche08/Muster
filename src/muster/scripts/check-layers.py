@@ -46,6 +46,7 @@ ALLOWED = {
     # device key, so it reads identities from the foundation.
     "muster-logs": {"muster-core"},
     # Services (the integration layer): Agent Halo, terminals, the browser host.
+    "muster-llm": set(),  # Model wire adapters and routing, ADR 0033.
     "muster-agent": {"muster-proto", "muster-core", "muster-i18n"},  # Keyed daemon text (ADR 0018).
     "muster-terminal": {"muster-proto", "muster-core"},
     "muster-browser": {"muster-local", "muster-paths"},
