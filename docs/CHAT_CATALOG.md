@@ -167,7 +167,11 @@ needs a watch on that session or an unfiltered message subscriber to
 continue polling. A catalog watch, an unrelated watch and an attached
 controller alone leave its stamp unconsumed until the next request or
 subscription. Discovery and provider receipts continue independently.
-Queue events likewise follow the receiving sessions. Explicit queue
+The owned CLI runtime reuses the item summary only on its own exclusive
+SQLite connection while the total change counter is unchanged. Session
+fields, title overrides and Claude bindings are projected again. An
+unchanged CLI discovery or identical watched snapshot sends no redundant
+catalog event. Queue events likewise follow the receiving sessions. Explicit queue
 reads continue to query the source on demand.
 
 The client keeps `view-cache-v1`: normalized records scoped by network,

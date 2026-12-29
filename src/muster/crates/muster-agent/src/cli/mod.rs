@@ -38,7 +38,9 @@ struct Entry {
 pub struct Source {
     runtime: Arc<NativeRuntime>,
     entries: Mutex<HashMap<String, Entry>>,
-    serial: tokio::sync::Mutex<()>,
+    // A changed transcript binding affects the grouped list even if
+    // neither row's display fields changed.
+    serial: tokio::sync::Mutex<HashMap<String, String>>,
     events: broadcast::Sender<Event>,
 }
 impl Source {
@@ -52,7 +54,7 @@ impl Source {
         Arc::new(Self {
             runtime,
             entries: Mutex::new(HashMap::new()),
-            serial: tokio::sync::Mutex::new(()),
+            serial: Default::default(),
             events,
         })
     }
@@ -159,19 +161,26 @@ impl Source {
         &self,
         claude_titles: Option<&HashMap<String, String>>,
     ) -> Result<(), Error> {
-        let _guard = self.serial.lock().await;
+        let mut bindings = self.serial.lock().await;
         let found = self
             .runtime
             .catalog(claude_titles)
             .inspect_err(|_| self.offline())?;
+        let current = self.runtime.claude_bindings();
+        let mut changed = *bindings != current;
+        *bindings = current;
         let mut entries = self.entries.lock().unwrap();
         for (remote, info) in found {
-            let entry = entries.entry(info.id.clone()).or_insert_with(|| Entry {
-                remote,
-                info: info.clone(),
-                messages: Vec::new(),
-                pending: Vec::new(),
+            let entry = entries.entry(info.id.clone()).or_insert_with(|| {
+                changed = true;
+                Entry {
+                    remote,
+                    info: info.clone(),
+                    messages: Vec::new(),
+                    pending: Vec::new(),
+                }
             });
+            let before = (!changed).then(|| entry.info.clone());
             // A create also discovers rows before it has a provider catalog.
             if claude_titles.is_some() {
                 entry.info.title = info.title;
@@ -189,9 +198,12 @@ impl Source {
             entry.info.process_endable = info.process_endable;
             entry.info.read_only = false;
             entry.info.transcript_notice.clear();
+            changed |= before.is_some_and(|old| old != entry.info);
         }
         drop(entries);
-        let _ = self.events.send(Event::ListChanged);
+        if changed {
+            let _ = self.events.send(Event::ListChanged);
+        }
         Ok(())
     }
     fn offline(&self) {
@@ -221,7 +233,7 @@ impl Source {
         let (messages, pending) = render::project(id, &items)?;
         let mut next = Entry {
             remote: entry.remote,
-            info: entry.info,
+            info: entry.info.clone(),
             messages,
             pending,
         };
@@ -267,6 +279,12 @@ impl Source {
         } else {
             Default::default()
         };
+        if entry.info == next.info
+            && entry.messages == next.messages
+            && entry.pending == next.pending
+        {
+            return Ok(());
+        }
         let old_messages = entry.messages;
         let old_pending = entry.pending;
         self.entries.lock().unwrap().insert(id.into(), next.clone());
