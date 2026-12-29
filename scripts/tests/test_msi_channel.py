@@ -121,6 +121,18 @@ class MsiAuthoringTests(unittest.TestCase):
         self.assertEqual(desktop.build_number(history, 0, 0), 375)
         self.assertEqual(desktop.build_number(history, 0, 1), 376)
 
+    def test_261228_skips_private_mac_validation_builds(self):
+        history = [desktop.PRE_26_12_28, desktop.PRE_STABLE_26_12_27, desktop.PRE_26_12_27]
+        self.assertEqual(desktop.product_number(history, 0, 0), '26.12.27')
+        self.assertEqual(desktop.build_number(history, 0, 0), 383)
+        self.assertEqual(desktop.product_number(history, 0, 1), '26.12.28')
+        self.assertEqual(desktop.build_number(history, 0, 1), 398)
+        history.insert(0, 'integration')
+        self.assertEqual(desktop.product_number(history, 0, 0), '26.12.28')
+        self.assertEqual(desktop.build_number(history, 0, 0), 398)
+        self.assertEqual(desktop.build_number(history, 0, 1), 399)
+        self.assertEqual(build.installer_version('26.12.28', 398), '26.12.398')
+
     def test_builds_after_the_local_197_release(self):
         self.assertEqual(desktop.build_number(['tag', desktop.PRE_197], 196, 0), 335)
         main = [desktop.INTEGRATION_197, desktop.PRE_197]
