@@ -80,12 +80,23 @@ Running sessions with demand, pending approvals and receipt checks stay
 on the fast path. A provider already cooling down skips background input
 sampling for model recovery. Explicit actions bypass these timers.
 
-**Mac process discovery.** The first pass runs immediately. Later
-three-second ticks may skip one pass when no session or unfiltered
-transcript watch, recent read, running worker or pending worker approval
-needs discovery. Refresh before the next tick would expire ten-second
-runtime evidence. A skipped tick does not delay an explicit action or
-change the observation schedule of an attached controller.
+**Mac process discovery.** Subscribe to workspace launch, exit, activation
+and unhide notifications before the initial inventory. Observe window
+creation and focus changes per launch, plus main-window, destruction, title
+and selection notifications where supported. Coalesce for 250 ms, limiting
+OS event batches to one per second. Recheck candidate executable paths and
+launch times. A first watch without a controller or a native detach wakes
+discovery separately. Reconcile at startup, every 60 seconds and on event
+overflow. A busy queue, failed attachment or missing observer gets another
+opportunity on the three-second tick. An empty event gets one follow-up.
+No callback reads conversation content or authorizes an operation.
+
+The runtime tick independently rebuilds the signed worker lineage from
+current children of known desktop processes and refreshes Claude worker
+evidence. Fall back to enumeration on a failed child query. Skip at most
+one tick without transcript demand, a recent read or active worker, and
+never when another tick would expire ten-second evidence. Explicit sends,
+receipts, attached observers and AX recovery do not wait for discovery.
 
 **Captures.** A walk produces a capture under a plan built from the profile
 (`ax_engine::plan`). Decisions are made only on a complete capture of at

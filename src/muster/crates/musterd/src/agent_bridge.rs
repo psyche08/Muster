@@ -14,7 +14,7 @@ use muster_platform::Platform;
 use muster_platform::macos::native_app::Resolver;
 
 #[cfg(target_os = "macos")]
-const SCAN: Duration = Duration::from_secs(3);
+mod discovery;
 
 /// Sessions shown in a desktop app (Claude Code in Claude, Codex in ChatGPT)
 /// get an Accessibility controller (macOS only).
@@ -37,27 +37,79 @@ pub(crate) async fn native_apps(
         .iter()
         .map(|profile| resolver(profile, &agent))
         .collect();
+    use discovery::{Schedule, Wake};
+    use muster_platform::macos::{native_discovery, procs};
+    // Subscribe before inventory so changes during registration survive.
+    let mut events = native_discovery::subscribe();
+    let mut schedule = Schedule::new();
+    let mut candidates = vec![Vec::new(); profiles.len()];
+    let mut observers = HashMap::<u32, native_discovery::Observer>::new();
+    let mut retry = std::collections::HashSet::new();
     let mut can_skip = false;
-    let mut scan = tokio::time::interval(SCAN);
-    scan.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // One aggregate on the first reconciliation, without paths, PIDs or
+    // session identifiers. Per-window traces are diagnostic-level only.
+    let mut inventories = 0u64;
+    let mut window_checks = 0u64;
+    let mut event_batches = 0u64;
     loop {
-        // The first tick is immediate: warm visible sessions at daemon startup.
-        scan.tick().await;
-        // Keep the timer running so a new watch restores normal cadence.
-        // Attached controllers and explicit operations run independently.
-        if can_skip && !agent.needs_native_discovery() {
-            can_skip = false;
-            continue;
+        let wake = schedule
+            .next(&mut events, agent.discovery_requested())
+            .await;
+        let mut runtime_files = None;
+        let mut dirty = std::collections::HashSet::new();
+        let mut all = false;
+        let runtime_tick = matches!(wake, Wake::Tick);
+        match wake {
+            Wake::Inventory => {
+                if inventories == 1 {
+                    log::info!(
+                        "native discovery first interval: observers={} event_batches={event_batches} window_checks={window_checks}",
+                        observers.len()
+                    );
+                }
+                inventories += 1;
+                let (groups, files) = discovery_processes(&profiles).await;
+                candidates = groups;
+                runtime_files = Some(files);
+                all = true;
+            }
+            Wake::Changed(pids) => {
+                event_batches += 1;
+                for pid in &pids {
+                    for (profile, group) in profiles.iter().zip(&mut candidates) {
+                        if still_candidate(profile, *pid) {
+                            if !group.contains(pid) {
+                                group.push(*pid);
+                            }
+                        } else {
+                            group.retain(|p| p != pid);
+                        }
+                    }
+                }
+                dirty = pids;
+            }
+            Wake::Demand => all = true,
+            Wake::Tick => {
+                dirty = std::mem::take(&mut retry);
+                if can_skip && !agent.needs_native_discovery() {
+                    can_skip = false;
+                } else {
+                    let roots = candidates.iter().flatten().copied().collect::<Vec<_>>();
+                    runtime_files = Some(procs::runtime_files(&roots).await);
+                }
+            }
         }
-        can_skip = true;
-        let (candidates, files) = discovery_processes(&profiles).await;
-        let observer = agent.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let claude = muster_platform::macos::procs::claude_runtime_sessions();
-            observer.observe_runtime(files, claude);
-        })
-        .await;
+        if let Some(files) = runtime_files {
+            can_skip = true;
+            let observer = agent.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let claude = muster_platform::macos::procs::claude_runtime_sessions();
+                observer.observe_runtime(files, claude);
+            })
+            .await;
+        }
         if !muster_platform::macos::ax::trusted() {
+            observers.clear();
             if !warned {
                 log::warn!(
                     "Accessibility not granted to musterd: desktop agent apps stay view-only \
@@ -67,22 +119,59 @@ pub(crate) async fn native_apps(
             }
             continue;
         }
+        all |= warned;
         warned = false;
-        for ((profile, resolver), pids) in profiles.iter().zip(&resolvers).zip(candidates) {
-            if queues.busy(profile.app.provider) {
-                continue;
-            }
+        observers.retain(|pid, handle| {
+            candidates.iter().any(|group| group.contains(pid)) && handle.current(*pid)
+        });
+        retry.retain(|pid| candidates.iter().any(|group| group.contains(pid)));
+        for ((profile, resolver), pids) in profiles.iter().zip(&resolvers).zip(&candidates) {
             // The app's main process by executable path (pgrep does not
             // list it); the controller verifies its signature.
-            for pid in pids {
+            for &pid in pids {
+                if !all && !dirty.contains(&pid) && observers.contains_key(&pid) {
+                    continue;
+                }
+                if queues.busy(profile.app.provider) {
+                    retry.insert(pid);
+                    continue;
+                }
                 if !still_candidate(profile, pid) {
                     continue;
                 }
+                if let std::collections::hash_map::Entry::Vacant(entry) = observers.entry(pid) {
+                    // Registration can involve IPC. Do not block a runtime thread.
+                    if let Ok(Some(observer)) = tokio::task::spawn_blocking(move || {
+                        native_discovery::Observer::install(pid)
+                    })
+                    .await
+                    {
+                        entry.insert(observer);
+                    }
+                    // A launch or tab replacement can precede its accessible content.
+                    retry.insert(pid);
+                }
+                if queues.busy(profile.app.provider) || !still_candidate(profile, pid) {
+                    retry.insert(pid);
+                    continue;
+                }
+                log::debug!(
+                    "native discovery window check provider={} observed={}",
+                    profile.provider(),
+                    observers.contains_key(&pid)
+                );
                 // A single discovery returns one batch of visible sessions.
                 // Missing rows share its inventory refresh, never a negative
                 // cache across observations or an explicit recovery request.
                 let mut rescanned = false;
-                for session in discover(profile, pid, resolver) {
+                window_checks += 1;
+                let shown = discover(profile, pid, resolver);
+                // A window notification may arrive before its web area or
+                // session URL. Give an empty event one delayed follow-up.
+                if shown.is_empty() && !all && dirty.contains(&pid) && !runtime_tick {
+                    retry.insert(pid);
+                }
+                for session in shown {
                     // A CLI in an Orca terminal is driven through Orca
                     // (ADR 0011), also while the desktop app shows it.
                     if agent.retains_native_controller(&session)
@@ -97,6 +186,7 @@ pub(crate) async fn native_apps(
                             rescanned = true;
                         }
                         if !agent.has_session(&session) {
+                            retry.insert(pid);
                             continue;
                         }
                     }
@@ -138,6 +228,7 @@ pub(crate) async fn native_apps(
                             }
                         }
                         Err(error) => {
+                            retry.insert(pid);
                             let text = error.to_string();
                             if last_error.get(&session) != Some(&text) {
                                 log::warn!("AX attach {}: {text}", &session[..8]);

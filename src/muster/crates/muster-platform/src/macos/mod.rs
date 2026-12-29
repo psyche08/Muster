@@ -27,6 +27,7 @@ pub mod monitors_client;
 pub mod monitors_helper;
 pub mod native_app;
 pub mod native_chat;
+pub mod native_discovery;
 pub mod nethelper;
 pub mod netif;
 pub mod notice;

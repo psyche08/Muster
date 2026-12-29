@@ -111,6 +111,83 @@ fn each_path(mut visit: impl FnMut(u32, &[u8])) {
     }
 }
 
+/// Between inventories, ask the kernel only about children of the known
+/// desktop launch. The PID list itself grants no authority. Rebuild the
+/// parent/path evidence and run the same signed-ancestry check every time.
+pub async fn runtime_files(
+    roots: &[u32],
+) -> Vec<(
+    muster_agent::controller::ProcessIdentity,
+    std::path::PathBuf,
+)> {
+    let relay = own_relay();
+    let rows = worker_tree(roots, relay.as_deref())
+        .unwrap_or_else(|| matching_processes(&[], relay.as_deref()).1);
+    codex_runtime_files(&rows, relay.as_deref()).await
+}
+
+fn children(parent: u32) -> Option<Vec<u32>> {
+    // sys/proc_info.h. proc_listpids returns bytes, unlike proc_listallpids.
+    const PROC_PPID_ONLY: u32 = 6;
+    let mut pids = vec![0u32; 64];
+    loop {
+        let bytes = std::mem::size_of_val(&pids[..]);
+        // SAFETY: pids is writable for bytes, and the kernel writes pid_t values.
+        let n = unsafe {
+            libc::proc_listpids(
+                PROC_PPID_ONLY,
+                parent,
+                pids.as_mut_ptr().cast(),
+                bytes as i32,
+            )
+        };
+        if n < 0 || n as usize % std::mem::size_of::<u32>() != 0 {
+            return None;
+        }
+        if (n as usize) < bytes {
+            pids.truncate(n as usize / std::mem::size_of::<u32>());
+            return Some(pids);
+        }
+        if pids.len() >= 4096 {
+            return None;
+        }
+        pids.resize(pids.len() * 2, 0);
+    }
+}
+
+fn worker_tree(roots: &[u32], relay: Option<&Path>) -> Option<Vec<Row>> {
+    let mut pending = roots.iter().map(|&pid| (pid, 0)).collect::<Vec<_>>();
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::new();
+    while let Some((pid, depth)) = pending.pop() {
+        if pid == 0 || !seen.insert(pid) {
+            continue;
+        }
+        if seen.len() > 1024 {
+            return None;
+        }
+        let Some(path) = executable(pid) else {
+            continue;
+        };
+        let path = path.to_str()?;
+        if depth == 0 {
+            if !path.ends_with("/ChatGPT.app/Contents/MacOS/ChatGPT") {
+                continue;
+            }
+        } else if chatgpt_contents(path).is_none() && relay != Some(Path::new(path)) {
+            continue;
+        }
+        let Some((_, parent)) = super::codesign::process_info(pid).ok()? else {
+            continue;
+        };
+        rows.push((pid, parent, path.to_owned()));
+        if depth <= MAX_LAUNCHERS && !path.ends_with("/codex") {
+            pending.extend(children(pid)?.into_iter().map(|child| (child, depth + 1)));
+        }
+    }
+    Some(rows)
+}
+
 /// Observe files held by the signed Codex desktop's own worker. This does not
 /// invoke a provider CLI or confer an Accessibility controller.
 pub(super) async fn codex_runtime_files(
@@ -457,6 +534,47 @@ mod bundle_tests {
         );
         assert!(!executables_named(name).is_empty());
         assert!(executables_named("no-process-is-named-this").is_empty());
+    }
+
+    #[test]
+    fn scoped_process_listing_finds_this_child_and_rejects_unrelated_roots() {
+        let pid = std::process::id();
+        let (_, parent) = super::super::codesign::process_info(pid).unwrap().unwrap();
+        assert!(children(parent).unwrap().contains(&pid));
+        assert!(worker_tree(&[pid, pid], None).unwrap().is_empty());
+        assert!(worker_tree(&[], None).unwrap().is_empty());
+    }
+
+    #[test]
+    #[ignore = "Requires a running desktop application; inspects process metadata only"]
+    fn live_scoped_worker_tree_matches_the_complete_snapshot() {
+        let relay = own_relay();
+        let full = || {
+            matching_processes(
+                &[Some("ChatGPT.app/Contents/MacOS/ChatGPT")],
+                relay.as_deref(),
+            )
+        };
+        let (roots, rows) = full();
+        assert!(!roots[0].is_empty());
+        let scoped = || worker_tree(&roots[0], relay.as_deref()).unwrap();
+        let workers = |rows: &[Row]| desktop_codex_workers(rows, relay.as_deref(), |_, _| true);
+        let expected = workers(&rows);
+        assert_eq!(workers(&scoped()), expected);
+        let start = std::time::Instant::now();
+        for _ in 0..15 {
+            assert_eq!(workers(&full().1), expected);
+        }
+        let previous = start.elapsed();
+        let start = std::time::Instant::now();
+        for _ in 0..15 {
+            assert_eq!(workers(&scoped()), expected);
+        }
+        eprintln!(
+            "workers={} full={previous:?} scoped={:?}",
+            expected.len(),
+            start.elapsed()
+        );
     }
 
     #[test]

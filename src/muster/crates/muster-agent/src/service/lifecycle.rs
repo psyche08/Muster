@@ -89,6 +89,8 @@ impl AgentService {
             controller_events: ctl_tx,
             cloud,
             cloud_wake: tokio::sync::Notify::new(),
+            #[cfg(target_os = "macos")]
+            discovery_wake: tokio::sync::Notify::new(),
             sources: Default::default(),
             scan_lock: Default::default(),
             metadata_lock: Default::default(),
@@ -163,13 +165,15 @@ impl AgentService {
     }
 
     pub fn watch_session(self: &Arc<Self>, session: &str) -> SessionWatch {
-        *self
-            .inner
-            .lock()
-            .unwrap()
-            .watching
-            .entry(session.to_owned())
-            .or_default() += 1;
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let count = inner.watching.entry(session.to_owned()).or_default();
+            *count += 1;
+            #[cfg(target_os = "macos")]
+            if *count == 1 && !inner.controllers.contains_key(session) {
+                self.discovery_wake.notify_one();
+            }
+        }
         self.cloud_wake.notify_one();
         // A suggestion for the turn that ended before anyone watched.
         self.want_prediction(session);
@@ -177,6 +181,12 @@ impl AgentService {
             service: self.clone(),
             session: session.to_owned(),
         }
+    }
+
+    /// A permit survives a simultaneous OS event or an in-flight discovery.
+    #[cfg(target_os = "macos")]
+    pub async fn discovery_requested(&self) {
+        self.discovery_wake.notified().await;
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {

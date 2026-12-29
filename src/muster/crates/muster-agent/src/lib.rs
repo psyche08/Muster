@@ -357,6 +357,8 @@ pub struct AgentService {
     cloud: Vec<Arc<cloud::Source>>,
     /// Wakes the cloud loop after a send or a newly opened session watch.
     cloud_wake: tokio::sync::Notify,
+    #[cfg(target_os = "macos")]
+    discovery_wake: tokio::sync::Notify,
     /// The catalog scans' rows, and what the drivers keep between scans.
     sources: Arc<Mutex<discovery::Sources>>,
     scan_lock: tokio::sync::Mutex<()>,
