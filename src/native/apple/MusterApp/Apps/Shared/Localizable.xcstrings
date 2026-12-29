@@ -12692,18 +12692,18 @@
         }
       }
     },
-    "从 linsheng.dev 获取签名更新" : {
+    "从更新站点获取签名更新" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Get signed updates from linsheng.dev"
+            "value" : "Get signed updates from the update site"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从 linsheng.dev 获取签名更新"
+            "value" : "从更新站点获取签名更新"
           }
         }
       }

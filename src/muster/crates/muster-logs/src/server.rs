@@ -1,7 +1,7 @@
 //! The collector: `POST /v1/logs`, `POST /v1/reports` ([`reports`], ADR
 //! 0022), `GET /healthz` and, on loopback only, the GitHub App setup pages
 //! ([`setup`], ADR 0022), behind nginx as
-//! `muster-logs-cdn.linsheng.dev` (ADR 0022) or on its own TLS listener.
+//! `MUSTER_LOG_HOST` (ADR 0022) or on its own TLS listener.
 //! Each upload is verified (signature, digest, limits,
 //! clock), ranges already held are dropped, and every new chunk's gzip
 //! member is appended to its stream's file for the day:

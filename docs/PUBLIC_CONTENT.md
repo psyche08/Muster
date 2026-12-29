@@ -11,8 +11,7 @@ acceptance limits remain historical. This cleanup is not a new acceptance run.
 ## Intentionally public compatibility inputs
 
 The existing `dev.linsheng.*` identifiers, Apple signing team `89LGY6BD53`,
-GitHub project `psyche08/Muster`, and public `linsheng.dev` download/relay URLs
-remain. They are visible in shipped products and required by existing identity,
+and GitHub project `psyche08/Muster` remain. They are visible in shipped products and required by existing identity,
 update, entitlement or trust contracts. Public verification keys and source/
 artifact hashes and public notarization request IDs also remain. Product Vnet
 subnets and generic container bridge defaults are retained as protocol examples. This is an explicit boundary of this cleanup, not
@@ -28,7 +27,13 @@ is the SSH destination (including account or an SSH config alias),
 `MUSTER_RELEASE_SSH_PORT` its port, and `MUSTER_RELEASE_ROOT` the existing web root.
 `MUSTER_APPLE_CREDENTIALS_FILE` names a local environment file containing signing
 API configuration. These names are documentation inputs, not an automatic loader.
-Existing public download URLs and desktop/iOS directory separation stay unchanged.
+Use [private service settings](DESKTOP_UPDATES.md#private-service-hosts) for
+download, installation, relay and collector hosts. Keep them outside the
+repository, including in historical notes, sample commands and tests. Render
+deployment templates outside the checkout. Signed builds and rendered files
+necessarily contain their configured network destinations. Source the private
+settings before running the public content check to scan for these names.
+The desktop and iOS directories remain separate.
 Do not invent a new production destination from an example.
 
 Website source templates omit personal contact information. Before deploying

@@ -1,4 +1,4 @@
-# ADR 0229: The log collector sits behind nginx as muster-logs.linsheng.dev:8443
+# ADR 0229: The log collector sits behind nginx as legacy-logs.example.org:8443
 
 - Date: 2026-11-17
 - Status: Superseded by [ADR 0022](../0022-diagnostics.md) on 2026-12-18 (was: Superseded by [ADR 0394](0394-log-collector-on-v-behind-cloudflare.md); never deployed)
@@ -11,14 +11,14 @@
 ## Context
 
 ADR 0228 put the log collector on its own public port,
-`https://muster.linsheng.dev:9444/v1/logs`, with the relay's certificate.
+`https://relay.example.org:9444/v1/logs`, with the relay's certificate.
 That port did not exist yet. Opening it meant three things: a router mapping,
 a host firewall rule, and reachability from every client network.
 
 The private tunnel spec records how this host is reached:
 
 - Public 443 and 80 serve the router's management UI.
-- Public 8443 maps to this host's 443, where nginx serves linsheng.dev (the
+- Public 8443 maps to this host's 443, where nginx serves ota.example.org (the
   download site) and ntfy by server name.
 - Each new external port is a new reachability dependency for clients behind
   NAT-only gateways. Multiplexing by SNI over an already proven port avoids
@@ -28,16 +28,16 @@ The 8443 path already carries the download site that every desktop reaches,
 and nginx there already chooses servers by name.
 
 The owner asked to put the collector on 8443 under its own name,
-`muster-logs.linsheng.dev`, instead.
+`legacy-logs.example.org`, instead.
 
 ## Decision
 
 - **Default URL.** Release builds send to
-  `https://muster-logs.linsheng.dev:8443/v1/logs`
+  `https://legacy-logs.example.org:8443/v1/logs`
   (`muster_logs::wire::DEFAULT_URL`). Everything else in ADR 0228 stays as
   it was: the signed envelope, device-side redaction, cursors, the schedule,
   storage, limits and the off switches.
-- **nginx terminates TLS.** A new nginx server for `muster-logs.linsheng.dev`
+- **nginx terminates TLS.** A new nginx server for `legacy-logs.example.org`
   (`deploy/logs/nginx-muster-logs.conf`):
   - listens on the host's 443 beside the existing sites and serves its own
     certificate for that name;
@@ -73,7 +73,7 @@ The owner asked to put the collector on 8443 under its own name,
 - **SNI passthrough to the collector's own TLS.** nginx would need a `stream`
   listener on the same 443 as its `http` servers. The spec records that this
   passes `nginx -t` but fails at runtime.
-- **A path under linsheng.dev** (`https://linsheng.dev:8443/muster/logs`).
+- **A path under ota.example.org** (`https://ota.example.org:8443/muster/logs`).
   This would reuse the site's certificate and DNS name. But it mixes an
   ingest API into the download site's server and its cache headers, and the
   ingest cannot be moved later without moving the site. A name of its own
@@ -87,7 +87,7 @@ The owner asked to put the collector on 8443 under its own name,
 - Nothing new listens publicly. The collector depends on nginx and on the
   public 8443 mapping, as the download site already does.
 - Manual prerequisites, all on the operator's side:
-  - a DNS record for `muster-logs.linsheng.dev` pointing at the 8443 public
+  - a DNS record for `legacy-logs.example.org` pointing at the 8443 public
     address;
   - a certificate covering that name;
   - installing the nginx server block and reloading nginx.
@@ -111,7 +111,7 @@ Source and tests (macOS arm64, debug):
 
 Not done:
 
-- the DNS record and certificate for `muster-logs.linsheng.dev`;
+- the DNS record and certificate for `legacy-logs.example.org`;
 - the nginx server block on the host, and `nginx -t`;
 - the collector installation;
 - an upload from a released desktop through 8443.

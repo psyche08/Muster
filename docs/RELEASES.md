@@ -169,7 +169,7 @@ artifact digests and notarization submission IDs.
   [PR #553](https://github.com/psyche08/Muster/pull/553).
 - **Published.** [GitHub](https://github.com/psyche08/Muster/releases/tag/v26.12.13)
   carries the Apple silicon portable without default rules, the host
-  sources and checksums. The [site](https://linsheng.dev:8443/muster/)
+  sources and checksums. The download site
   carries the Mac build with the site policy, full update, signed feed,
   host sources and registered-device iOS OTA. Other platforms kept their
   previous downloads.
@@ -208,7 +208,7 @@ artifact digests and notarization submission IDs.
   lookups. They are outside the tagged binaries.
 - **Published.** [GitHub](https://github.com/psyche08/Muster/releases/tag/v1.9.7)
   carries the Mac portable without a default policy, host sources and
-  checksums. The [site](https://linsheng.dev:8443/muster/) carries the
+  checksums. The download site carries the
   policy build, its full update, signed feed, host sources and iOS OTA for
   five registered devices. Other platforms retained their versions.
 - **Verified.**

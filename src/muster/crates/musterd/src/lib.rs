@@ -2085,18 +2085,18 @@ mod relay_text_tests {
     #[tokio::test]
     async fn a_remembered_websocket_relay_becomes_the_secure_relay_on_its_host() {
         for text in [
-            "wss://muster.linsheng.dev",
-            "wss://muster.linsheng.dev/",
-            "wss://muster.linsheng.dev:443/relay",
+            "wss://relay.example.org",
+            "wss://relay.example.org/",
+            "wss://relay.example.org:443/relay",
         ] {
             assert!(
-                matches!(parse_relay(Some(text)).await, RelayConfig::Secure(a) if a == "muster.linsheng.dev:9443"),
+                matches!(parse_relay(Some(text)).await, RelayConfig::Secure(a) if a == "relay.example.org:9443"),
                 "{text}"
             );
         }
         assert!(matches!(
-            parse_relay(Some("muster.linsheng.dev:9443")).await,
-            RelayConfig::Secure(a) if a == "muster.linsheng.dev:9443"
+            parse_relay(Some("relay.example.org:9443")).await,
+            RelayConfig::Secure(a) if a == "relay.example.org:9443"
         ));
         assert!(matches!(
             parse_relay(Some("127.0.0.1:9443")).await,

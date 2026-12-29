@@ -19,7 +19,7 @@ use velopack::{
     *,
 };
 
-const BASE: &str = "https://linsheng.dev:8443/muster/desktop/";
+const OTA_HOST: &str = env!("MUSTER_OTA_HOST");
 const PACKAGE_ID: &str = "Muster";
 const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
 const PUBLIC_KEY: &str = include_str!("release-public.pem");
@@ -363,21 +363,24 @@ async fn request(name: &str) -> Result<reqwest::Response, Error> {
     if !safe_name(name) {
         return Err(Error::Other(t!(desktop_update::INVALID_FILE_NAME)));
     }
-    let addresses = muster_net::doh::resolve("linsheng.dev", 8443)
+    if OTA_HOST.is_empty() {
+        return Err(Error::Other(t!(desktop_update::INVALID_CHANNEL)));
+    }
+    let addresses = muster_net::doh::resolve(OTA_HOST, 8443)
         .await
         .map_err(net_error)?;
     let client = reqwest::Client::builder()
         .no_proxy()
         .https_only(true)
         .dns_resolver(std::sync::Arc::new(NoSystemDns))
-        .resolve_to_addrs("linsheng.dev", &addresses)
+        .resolve_to_addrs(OTA_HOST, &addresses)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(300))
         .build()
         .map_err(net_error)?;
     let response = client
-        .get(format!("{BASE}{name}"))
+        .get(format!("https://{OTA_HOST}:8443/muster/desktop/{name}"))
         .send()
         .await
         .map_err(net_error)?;

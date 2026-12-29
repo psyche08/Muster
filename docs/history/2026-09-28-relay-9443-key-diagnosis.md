@@ -2,7 +2,7 @@
 
 > Privacy note: operational identities in this record are anonymized examples; see [public content policy](../PUBLIC_CONTENT.md). Technical outcomes and acceptance limits are unchanged.
 
-The user confirmed that `muster.linsheng.dev` **only exposes public port 9443**. The earlier assessment that an unreachable public port 443 was
+The user confirmed that `relay.example.org` **only exposes public port 9443**. The earlier assessment that an unreachable public port 443 was
 a deployment failure is withdrawn. This inspection did not require opening port 443 and did not modify the server, router, proxy, or keys.
 All times below are Asia/Shanghai.
 
@@ -43,17 +43,17 @@ requires sudo, and current passwordless privileges are insufficient. No capture 
 UDP relay registration uses a device-signed challenge and does not terminate domain TLS at the relay; forwarded QUIC
 connections use end-to-end device identity authentication. Changing nginx's domain certificate cannot repair this UDP keepalive path.
 
-The server's internal nginx WSS configuration uses `/etc/letsencrypt/live/linsheng.dev/fullchain.pem`,
+The server's internal nginx WSS configuration uses `/etc/letsencrypt/live/ota.example.org/fullchain.pem`,
 forwarding to `127.0.0.1:9444`. Local SNI/domain validation passed and WSS Upgrade returned 101:
 
-- Issuer: Let's Encrypt YR2; SANs: `*.linsheng.dev`, `linsheng.dev`.
+- Issuer: Let's Encrypt YR2; SANs: `*.ota.example.org`, `ota.example.org`.
 - Valid from 2026-08-27 05:17:02 UTC to 2026-11-25 05:17:01 UTC.
 - SHA-256 `61:AC:CA:BC:E9:AE:1D:6B:3A:BC:AE:0C:2A:FA:1B:5B:1B:38:6E:B3:FB:65:51:1C:7F:20:A3:9C:6C:43:79:4B`.
 
 This internal WSS result does not establish that WSS is publicly exposed. After connecting to public TCP 9443, the TLS handshake was closed,
 and a plaintext WebSocket Upgrade also received an empty reply. No certificate was obtained from that port, so public
-`wss://muster.linsheng.dev:9443` cannot be claimed to be configured or available. TCP and UDP are separate entry points, and the current
-client configuration `muster.linsheng.dev:9443` explicitly uses UDP.
+`wss://relay.example.org:9443` cannot be claimed to be configured or available. TCP and UDP are separate entry points, and the current
+client configuration `relay.example.org:9443` explicitly uses UDP.
 
 ## Fix Validation and Delivery Boundaries
 

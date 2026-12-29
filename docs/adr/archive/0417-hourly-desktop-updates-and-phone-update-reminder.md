@@ -32,7 +32,7 @@ with no idle wait.
 
 Phones cannot replace their own app. No phone shell checked for a newer
 version. iOS is distributed through the registered-device OTA page
-(`https://linsheng.dev:8443/muster/ios/`) and through TestFlight, whose
+(`https://ota.example.org:8443/muster/ios/`) and through TestFlight, whose
 versions the app cannot query. Android and HarmonyOS have no release channel
 yet: they are installed from development builds. The owner chose: on iOS,
 remind from the OTA page and not for TestFlight installations; on Android and
@@ -80,7 +80,7 @@ ADR 0360 exists. The owner asked for that work in a separate session.
   - The embedded core checks at launch and on each return to the foreground
     (phones stay in memory for days), at most once an hour; the last check
     time persists in `app-update.json` in the core's directory.
-  - It reads `https://linsheng.dev:8443/muster/<ios|android|harmonyos>/version.json`
+  - It reads `https://ota.example.org:8443/muster/<ios|android|harmonyos>/version.json`
     (`{"build": 190, "version": "1.6.2"}`) over DoH and verified HTTPS, with
     no system DNS, proxy or redirect, 4 KiB at most, like the desktop feed.
   - A published `build` greater than this app's build (the number in the
@@ -89,7 +89,7 @@ ADR 0360 exists. The owner asked for that work in a separate session.
     day**. The day is recorded when the dialog is shown, so killing the app
     under the dialog does not bring it back that day.
   - "Update" emits `OpenUrl` for the platform's fixed page
-    (`https://linsheng.dev:8443/muster/<platform>/`); "Later" closes it. The
+    (`https://ota.example.org:8443/muster/<platform>/`); "Later" closes it. The
     URL is compiled in; nothing in the version file chooses where to go, so
     the file is unsigned. The worst a forged file can do is show the reminder.
   - **TestFlight**: the shell reports `install_source = "testflight"` in its

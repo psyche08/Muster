@@ -10,13 +10,13 @@ records that the raw UDP keepalive failure at the time was unrelated to nginx's 
 
 ## New Target: Domain Certificates for Both TCP and UDP on 9443
 
-The user subsequently explicitly required `muster.linsheng.dev:9443` to provide both TCP and UDP, selecting between them based on network conditions. The target protocol is:
+The user subsequently explicitly required `relay.example.org:9443` to provide both TCP and UDP, selecting between them based on network conditions. The target protocol is:
 
 | Layer | Requirement |
 |---|---|
 | TCP 9443 | TLS 1.3, ALPN `muster-relay/1`, with u32 big-endian length-prefixed Relay frames inside the encrypted channel |
 | UDP 9443 | QUIC / TLS 1.3, the same ALPN, and Relay frames carried in QUIC DATAGRAMs |
-| Public server identity | Both endpoints load the same Let's Encrypt fullchain / key covering `muster.linsheng.dev`; clients verify the hostname, validity period, and trusted chain |
+| Public server identity | Both endpoints load the same Let's Encrypt fullchain / key covering `relay.example.org`; clients verify the hostname, validity period, and trusted chain |
 | Device identity | The inner PeerLink continues to use hardware device keys, the roster, and local authorization; domain certificates grant no membership permissions |
 | Resolution and routing | Shared Rust centralizes DoH; each path independently connects, registers, maintains keepalives, and measures RTT; a 3-second total deadline covers connection, registration, and the first full-frame probe; a healthy standby takes over immediately; failed paths are probed in the background with backoff; after recovery, RTT-based selection uses hysteresis |
 | Writes and fallback | Path changes must not replay Agent input or other business writes; no automatic fallback to raw UDP, plaintext ws, legacy WSS, or connections without certificate verification |
@@ -75,7 +75,7 @@ test physical-phone requests and desktop replies separately.
 - Mac-C's system resolver returned `198.18.2.71`; Muster's DoH returned
   `203.0.113.10` and `2001:db8::10`.
   DoH was deployed on all three Macs and the iPhone; real-address resolution and relay registration were observed on each.
-  Mac-C was restored from a temporary fixed IPv4 address to the `muster.linsheng.dev:9443` configuration.
+  Mac-C was restored from a temporary fixed IPv4 address to the `relay.example.org:9443` configuration.
 - All three Macs timed out during TLS when connecting directly to `203.0.113.10:443`; TLS 1.2 controls also timed out.
   On the server, access to `127.0.0.1:443` with hostname verification retained and a correct WebSocket handshake returned 101.
   Ordinary HTTP/HEAD returned 502 because the WebSocket upstream did not accept those requests; that alone does not establish an nginx failure.
@@ -95,9 +95,9 @@ test physical-phone requests and desktop replies separately.
 The commands below target the protocol and tools in use at the time. The new protocol requires matching updated probes; old probe results must not be recorded as TLS / QUIC dual-transport acceptance. Run in `src/muster`:
 
 ```sh
-cargo run -p muster-net --example doh_probe -- muster.linsheng.dev
-cargo run -p muster-net --example relay_probe -- muster.linsheng.dev
-cargo run -p muster-net --example relay_probe -- muster.linsheng.dev --node
+cargo run -p muster-net --example doh_probe -- relay.example.org
+cargo run -p muster-net --example relay_probe -- relay.example.org
+cargo run -p muster-net --example relay_probe -- relay.example.org --node
 ```
 
 `relay_probe` generates only temporary in-memory keys and creates diagnostic relay registrations that expire naturally. It joins no

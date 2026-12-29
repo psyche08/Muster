@@ -58,7 +58,7 @@ fixtures only. PeerLink hardware identity and authorization remain independent.
 cd src/muster
 cargo test --workspace                       # everything that runs on Linux
 cargo run -p muster-relay -- --listen 0.0.0.0:9443 --cert /path/fullchain.pem --key /path/privkey.pem
-cargo run -p musterd -- --relay muster.linsheng.dev:9443 --name mac-a   # state: musterd::paths (macOS: ~/Library/Application Support/Muster)
+cargo run -p musterd -- --relay relay.example.org:9443 --name mac-a   # state: musterd::paths (macOS: ~/Library/Application Support/Muster)
 cargo run -p muster-cli -- create home        # then: invite, pending, approve <device>, status
 cargo run -p muster-cli -- --target <device> agents
 ```

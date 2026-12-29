@@ -59,7 +59,8 @@ async fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let host = std::env::args()
         .nth(1)
-        .unwrap_or_else(|| "muster.linsheng.dev:9443".into());
+        .or_else(|| std::env::var("MUSTER_RELAY_HOST").ok())
+        .ok_or_else(|| anyhow::anyhow!("supply a relay host or set MUSTER_RELAY_HOST"))?;
     let authority = if host.contains(':') {
         host
     } else {

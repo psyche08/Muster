@@ -53,6 +53,7 @@ local.properties
 
 # Local environment and signing API secrets (tracked examples remain tracked)
 .env
+service-hosts.env
 .env.*
 !.env.example
 !.env.sample

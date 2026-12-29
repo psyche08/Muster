@@ -29,10 +29,13 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Same host and release root as the desktop feed.
-const OTA_HOST: &str = "linsheng.dev";
+const OTA_HOST: &str = env!("MUSTER_OTA_HOST");
 const OTA_PORT: u16 = 8443;
 const IOS_VERSION_PATH: &str = "/muster/ios/version.json";
-const IOS_PAGE: &str = "https://linsheng.dev:8443/muster/ios/";
+#[cfg(not(test))]
+const IOS_PAGE: &str = concat!("https://", env!("MUSTER_OTA_HOST"), ":8443/muster/ios/");
+#[cfg(test)]
+const IOS_PAGE: &str = "https://ota.example.org:8443/muster/ios/";
 const GITHUB_API_HOST: &str = "api.github.com";
 const GITHUB_REPO: &str = "psyche08/Muster";
 const RELEASES_PATH: &str = "/repos/psyche08/Muster/releases";
@@ -54,7 +57,10 @@ const RECORD: &str = "app-update.json";
 /// the update site on the standard HTTPS port, since the installer wants the
 /// manifest, the package and the icon on one host named in the manifest, and
 /// a GitHub asset URL redirects to another host.
-const HARMONYOS_SITE_HOST: &str = "www.linsheng.dev";
+#[cfg(not(test))]
+const HARMONYOS_SITE_HOST: &str = env!("MUSTER_HARMONYOS_HOST");
+#[cfg(test)]
+const HARMONYOS_SITE_HOST: &str = "install.example.org";
 const HARMONYOS_SITE_DIR: &str = "/muster/harmonyos/";
 const HARMONYOS_BUNDLE: &str = "dev.linsheng.muster";
 /// The installer's own limit for a manifest.
@@ -607,7 +613,10 @@ pub async fn fetch(platform: Platform, own_version: Option<[u64; 3]>) -> Result<
             })
             .await?;
             // The site is asked only about a version this phone lacks.
-            if platform != Platform::HarmonyOs || !release.is_newer_than(None, own_version) {
+            if platform != Platform::HarmonyOs
+                || HARMONYOS_SITE_HOST.is_empty()
+                || !release.is_newer_than(None, own_version)
+            {
                 return Ok(release);
             }
             Ok(with_installer(release, |path| async move {
@@ -644,6 +653,9 @@ where
 }
 
 async fn get(host: &str, port: u16, path: &str, limit: usize) -> Result<Vec<u8>, String> {
+    if host.is_empty() {
+        return Err("MUSTER_OTA_HOST".into());
+    }
     let addresses = muster_net::doh::resolve(host, port)
         .await
         .map_err(|e| e.to_string())?;
@@ -1011,7 +1023,7 @@ mod tests {
                 .answer(Action::Open)
                 .map(|open| open.url)
                 .as_deref(),
-            Some("https://linsheng.dev:8443/muster/ios/")
+            Some(IOS_PAGE)
         );
         // A choice without a dialog opens nothing.
         assert_eq!(restarted.answer(Action::Open), None);
@@ -1155,7 +1167,7 @@ mod tests {
                 "https://{HARMONYOS_SITE_HOST}{}",
                 harmonyos_manifest_path("1.9.3")
             )),
-            "store://enterprise/manifest?url=https%3A%2F%2Fwww.linsheng.dev%2Fmuster%2Fharmonyos%2FMuster-1.9.3-harmonyos.json5"
+            "store://enterprise/manifest?url=https%3A%2F%2Finstall.example.org%2Fmuster%2Fharmonyos%2FMuster-1.9.3-harmonyos.json5"
         );
         // What encodeURIComponent leaves alone, and what it encodes.
         assert_eq!(
@@ -1211,13 +1223,13 @@ mod tests {
         assert_eq!(
             release.install.as_deref(),
             Some(
-                "store://enterprise/manifest?url=https%3A%2F%2Fwww.linsheng.dev%2Fmuster%2Fharmonyos%2FMuster-1.9.3-harmonyos.json5"
+                "store://enterprise/manifest?url=https%3A%2F%2Finstall.example.org%2Fmuster%2Fharmonyos%2FMuster-1.9.3-harmonyos.json5"
             )
         );
         assert_eq!(release.page, github("1.9.3").page);
         // Missing, or for another version: the release page alone.
         let missing = with_installer(github("1.9.3"), |_| async {
-            Err::<Vec<u8>, _>("www.linsheng.dev returned 404 Not Found".to_string())
+            Err::<Vec<u8>, _>("install.example.org returned 404 Not Found".to_string())
         })
         .await;
         assert_eq!(missing, github("1.9.3"));

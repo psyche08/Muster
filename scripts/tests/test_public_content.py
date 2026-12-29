@@ -14,7 +14,7 @@ spec.loader.exec_module(module)
 class PublicContentTests(unittest.TestCase):
     def test_examples_and_product_identity_are_allowed(self):
         text = '/Users/developer/project operator@example.invalid git@github.com icon_16x16@2x.png'
-        text += ' dev.linsheng.muster 89LGY6BD53 https://linsheng.dev:8443/muster/'
+        text += ' dev.linsheng.muster 89LGY6BD53 https://ota.example.org:8443/muster/'
         self.assertEqual(list(module.findings(text)), [])
 
     def test_a_reserved_name_covers_everything_under_it(self):

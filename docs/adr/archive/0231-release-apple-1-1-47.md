@@ -57,7 +57,7 @@ External beta submission follows the operator's choice for this build
 
 ## Consequences
 
-- Release builds upload redacted logs to `muster-logs.linsheng.dev:8443`
+- Release builds upload redacted logs to `legacy-logs.example.org:8443`
   (ADR 0228, 0229). On 2026-11-19 that name did not answer from two of the
   owner's Macs. Until it does, desktops retry hourly and lose nothing.
   ADR 0228 lists the manual prerequisites before a release ships with

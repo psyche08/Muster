@@ -24,7 +24,7 @@ pub struct Invite {
     pub network_name: String,
     pub admin_id: DeviceId,
     pub admin_key: PublicKey,
-    /// Relay the joiner should use to reach the admin, e.g. "muster.linsheng.dev:9443".
+    /// Relay the joiner should use to reach the admin, e.g. "relay.example.org:9443".
     pub relay: String,
     pub secret: [u8; 16],
     pub expires_unix: u64,

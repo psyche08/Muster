@@ -107,7 +107,7 @@ fixed and content-addressed IPA, versions, no-store headers and matching hashes:
 - iOS IPA: `ac8c4f437f507af489007243352bc916ba7785690ae04b23ae97cd107ea347a2`
 
 The iOS registered-device profile covers three devices and expires 2027-09-30.
-OTA is <https://linsheng.dev:8443/muster/>. No signed update feed, TestFlight
+OTA is <https://ota.example.org:8443/muster/>. No signed update feed, TestFlight
 build or Xcode Cloud run was published; hosted Actions remains disabled.
 
 At the end of this isolated release run, Mac-A had installed

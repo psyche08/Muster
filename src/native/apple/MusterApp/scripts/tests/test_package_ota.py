@@ -1,3 +1,4 @@
+from unittest.mock import patch
 import importlib.util
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,13 +14,14 @@ AT = datetime(2026, 10, 3, 15, 50, 3, tzinfo=timezone.utc)
 
 
 def page(mac_version=None, **downloads):
-    return ota.render_page(INFO, PROFILE, 'https://linsheng.dev:8443/muster/ios', AT,
+    return ota.render_page(INFO, PROFILE, 'https://ota.example.org:8443/muster/ios', AT,
                            'manifest-abc.plist', 'Muster-abc.ipa', mac_version, **downloads)
 
 
+@patch.dict("os.environ", MUSTER_HARMONYOS_HOST="install.example.org")
 class PageTests(unittest.TestCase):
     def test_additional_downloads_use_the_product_version_and_are_opt_in(self):
-        root = 'https://linsheng.dev:8443/muster/'
+        root = 'https://ota.example.org:8443/muster/'
         win = root + 'desktop/Muster-1.0.36-x64.msi'
         apk = root + 'android/Muster-1.0.36-android.apk'
         for windows in (False, True):
@@ -35,7 +37,7 @@ class PageTests(unittest.TestCase):
                 self.assertIn('itms-services:', html)
 
     def test_linux_and_harmonyos_are_independent(self):
-        root = 'https://linsheng.dev:8443/muster/'
+        root = 'https://ota.example.org:8443/muster/'
         for linux in (False, True):
             for harmonyos in (False, True):
                 html = page(linux=linux, harmonyos=harmonyos)
@@ -43,7 +45,7 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(root + 'desktop/SHA256SUMS' in html, linux)
                 self.assertEqual(root + 'harmonyos/Muster-1.0.36-harmonyos.hap' in html, harmonyos)
                 self.assertEqual(root + 'harmonyos/SHA256SUMS' in html, harmonyos)
-                install = ('store://enterprise/manifest?url=https%3A%2F%2Fwww.linsheng.dev'
+                install = ('store://enterprise/manifest?url=https%3A%2F%2Finstall.example.org'
                            '%2Fmuster%2Fharmonyos%2FMuster-1.0.36-harmonyos.json5')
                 self.assertEqual(f'href="{install}"' in html, harmonyos)
                 self.assertEqual('store://enterprise/' in html, harmonyos)
@@ -62,9 +64,9 @@ class PageTests(unittest.TestCase):
         links = [unescape(x) for x in re.findall(r'href="([^"]+)"', page('1.0.40'))]
         install = next(x for x in links if x.startswith('itms-services:'))
         self.assertEqual(parse_qs(urlparse(install).query)['url'],
-                         ['https://linsheng.dev:8443/muster/ios/manifest.plist?build=26'])
-        self.assertIn('https://linsheng.dev:8443/muster/ios/Muster.ipa?build=26', links)
-        self.assertIn('https://linsheng.dev:8443/muster/desktop/Muster-osx-arm64-Portable.zip?version=1.0.40', links)
+                         ['https://ota.example.org:8443/muster/ios/manifest.plist?build=26'])
+        self.assertIn('https://ota.example.org:8443/muster/ios/Muster.ipa?build=26', links)
+        self.assertIn('https://ota.example.org:8443/muster/desktop/Muster-osx-arm64-Portable.zip?version=1.0.40', links)
         self.assertNotIn('manifest-abc.plist', page())
         self.assertNotIn('Muster-abc.ipa', page())
         self.assertNotIn('TestFlight', page())
@@ -77,8 +79,8 @@ class PageTests(unittest.TestCase):
         installs = [parse_qs(urlparse(x).query)['url'][0]
                     for x in links if x.startswith('itms-services:')]
         self.assertEqual(installs, [
-            'https://linsheng.dev:8443/muster/ios/manifest.plist?build=26',
-            'https://linsheng.dev:8443/muster/ios/install-abc.plist'])
+            'https://ota.example.org:8443/muster/ios/manifest.plist?build=26',
+            'https://ota.example.org:8443/muster/ios/install-abc.plist'])
         self.assertIn('重新安装 1.0.36（26）', page())
 
     def test_without_a_mac_version_the_mac_card_is_unchanged(self):

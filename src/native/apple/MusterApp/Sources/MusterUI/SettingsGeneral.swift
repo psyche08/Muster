@@ -156,7 +156,7 @@ func updateStatusText(_ status: String) -> String {
     case "installing": String(localized: "正在安装并重启…")
     case "current": String(localized: "已是最新版本")
     case "error": String(localized: "更新未完成，可重试")
-    default: String(localized: "从 linsheng.dev 获取签名更新")
+    default: String(localized: "从更新站点获取签名更新")
     }
 }
 

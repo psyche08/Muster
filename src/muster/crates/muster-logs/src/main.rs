@@ -1,5 +1,4 @@
-//! muster-logs: the log collector (ADR 0022), behind nginx and Cloudflare as
-//! muster-logs-cdn.linsheng.dev (ADR 0022).
+//! muster-logs: the log collector (ADR 0022), behind nginx and Cloudflare.
 //!
 //!   muster-logs serve --plain --root /var/lib/muster-logs   (127.0.0.1:9180, behind nginx)
 //!   muster-logs serve --listen 0.0.0.0:9444 --cert fullchain.pem --key privkey.pem --root …

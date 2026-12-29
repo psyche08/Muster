@@ -70,7 +70,7 @@ Muster is published in two places. Both serve the same versions; see
   the Mac package (`Muster-<version>-macos-arm64.zip`) and a `SHA256SUMS`
   file, and, when published for that version, the Android APK, the
   HarmonyOS HAP and the Windows MSI. Each release lists what it carries.
-- **The download page, <https://linsheng.dev:8443/muster/>**, offers the
+- **The download page supplied by your operator**, offers the
   Mac package, the iPhone and iPad installation for registered devices and,
   for coordinated releases, the Windows MSI and Android APK.
 

@@ -247,9 +247,12 @@ mod apple {
         #[tokio::test]
         #[ignore = "live interface-scoped system DNS"]
         async fn live_physical_dns() {
-            let addresses = super::super::resolve("muster.linsheng.dev", 9443)
-                .await
-                .unwrap();
+            let addresses = super::super::resolve(
+                &std::env::var("MUSTER_RELAY_HOST").expect("set MUSTER_RELAY_HOST"),
+                9443,
+            )
+            .await
+            .unwrap();
             assert!(!addresses.is_empty());
             eprintln!("physical DNS addresses: {addresses:?}");
         }

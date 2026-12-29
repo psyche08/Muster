@@ -99,7 +99,7 @@ $M check entry/build/default/outputs/default/entry-default-signed.hap "$OUT/Must
 
 - `write` reads the bundle name, version code, version name and API levels
   from the HAP's `module.json`. It hashes the HAP and points every URL at
-  `https://www.linsheng.dev/muster/harmonyos/`. It stages the HAP under its
+  `https://${MUSTER_HARMONYOS_HOST}/muster/harmonyos/`. It stages the HAP under its
   release name and the app icon beside the unsigned manifest.
 - Huawei's signing tool is `manifest-sign-tool-1.0.0.jar`, from the
   `arkin-internal-testing/internal-testing` repository on Gitee. It needs
@@ -199,7 +199,7 @@ debug HAP:
   key and signs its link certificate through the native bridge (key backend
   `platform`). Two startup crashes were fixed on the way: the protobuf module
   import and the V1 `AppStorage` holding the V2 model.
-- Network: setting `muster.linsheng.dev:9443` registered with the production
+- Network: setting `${MUSTER_RELAY_HOST}:9443` registered with the production
   relay over TLS; creating a network made the emulator its admin; invites
   are issued as text.
 - UI: Chat / Agents / Terminals switcher, device tabs, network menu, Network

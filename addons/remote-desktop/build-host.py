@@ -1,5 +1,6 @@
 """Compile the downstream macOS capture engine for the enclosing Muster bundle."""
 import argparse
+import runpy
 import configparser
 import hashlib
 import os
@@ -32,7 +33,11 @@ PREBUILT = ("third-party", "FFmpeg", "AMF", "Thirdparty")
 # The macOS source archive is published beside the packages, not in the app.
 # The app carries a notice naming it, its digest and where to download it.
 SOURCES_RELEASES = "https://github.com/psyche08/Muster/releases"
-SOURCES_SITE = "https://linsheng.dev:8443/muster/desktop/"
+# The corresponding source archive places the script next to its helper.
+HOSTS = ROOT / "service_hosts.py"
+if not HOSTS.exists():
+    HOSTS = ROOT.parents[1] / "scripts/service_hosts.py"
+host = runpy.run_path(str(HOSTS))["host"]
 
 
 def corresponding_source(parts):
@@ -42,6 +47,8 @@ def corresponding_source(parts):
 
 
 def sources_notice(name, sha256, size):
+    site = host("MUSTER_OTA_HOST", required=False)
+    mirror = f" or from\nhttps://{site}:8443/muster/desktop/{name}" if site else ""
     return (
         "Muster's remote desktop engines are separate programs under the GNU General\n"
         "Public License, version 3: Contents/MacOS/muster-stream-host (downstream\n"
@@ -51,8 +58,7 @@ def sources_notice(name, sha256, size):
         "dependency archives this build used, is published separately:\n\n"
         f"  File:    {name}\n  SHA-256: {sha256}\n  Size:    {size} bytes\n\n"
         "Download it at no charge from the GitHub release that carries this Muster\n"
-        f"package ({SOURCES_RELEASES}) or from\n"
-        f"{SOURCES_SITE}{name}\n"
+        f"package ({SOURCES_RELEASES}){mirror}\n"
     )
 
 
@@ -269,7 +275,7 @@ def build(cache, executable, sources, identity):
         library = line.strip().split(" (compatibility", 1)[0]
         if not library.startswith(("/usr/lib/", "/System/Library/")):
             raise ValueError("Capture host requires an external runtime library: " + library)
-    cache_key = src.name + "-" + digest(Path(__file__))[:20] + "-" + arch
+    cache_key = src.name + "-" + digest(Path(__file__))[:20] + "-" + digest(HOSTS)[:12] + "-" + arch
     viewer_sources = [ROOT / "build-apple-viewer.py", ROOT / "CMakeLists.txt", ROOT / "viewer/apple.c"]
     viewer_core = ROOT / "vendor/moonlight-pc/moonlight-common-c/moonlight-common-c"
     viewer_sources.extend(sorted(p for p in viewer_core.rglob("*") if p.is_file()))
@@ -299,6 +305,7 @@ def build(cache, executable, sources, identity):
                 for name in ("moonlight_loopback.c", "sunshine_bootstrap.cpp"):
                     tar.add(ROOT / "tests" / name, "remote-desktop/tests/" + name)
                 tar.add(ROOT / "build-host.py", "remote-desktop/build-host.py")
+                tar.add(HOSTS, "remote-desktop/service_hosts.py")
                 tar.add(ROOT / "sunshine-submodules.txt", "remote-desktop/sunshine-submodules.txt")
                 for name, tree in deps.items():
                     tar.add(tree, "dependencies/" + name, filter=keep)

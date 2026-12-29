@@ -1,6 +1,6 @@
 # Deploying muster-relay
 
-The production endpoint is **muster.linsheng.dev:9443**, on both TCP and UDP.
+The production endpoint is **${MUSTER_RELAY_HOST}:9443**, on both TCP and UDP.
 The relay itself terminates TLS 1.3 on TCP and QUIC/TLS 1.3 on UDP, with the
 same Let's Encrypt full chain and matching private key. Both use ALPN
 `muster-relay/1`. TCP carries a four-byte big-endian length plus one relay
@@ -33,13 +33,13 @@ There is no automatic fallback to unauthenticated TLS or plaintext UDP.
 Only TCP/UDP 9443 needs to be publicly reachable. Since 80/443 are not
 provided, obtain and renew the Let's Encrypt certificate with **DNS-01**
 using the operator's DNS provider. The certificate must contain
-`muster.linsheng.dev` (or a matching wildcard) in its SAN. Certificate
+`${MUSTER_RELAY_HOST}` (or a matching wildcard) in its SAN. Certificate
 issuance/provider credentials are managed separately from this installer.
 
 ```sh
 cargo build --release -p muster-relay
-sudo CERT_DIR=/etc/letsencrypt/live/muster.linsheng.dev \
-  deploy/relay/install.sh muster.linsheng.dev
+sudo CERT_DIR=/etc/letsencrypt/live/${MUSTER_RELAY_HOST} \
+  deploy/relay/install.sh ${MUSTER_RELAY_HOST}
 ```
 
 Before installation, inspect existing listeners and the external port mapping.
@@ -51,9 +51,9 @@ would conflict with it. If the public forwarding maps to the host's ingress
 address `192.0.2.42`, explicitly bind the new relay there on both transports:
 
 ```sh
-sudo CERT_DIR=/etc/letsencrypt/live/muster.linsheng.dev \
+sudo CERT_DIR=/etc/letsencrypt/live/${MUSTER_RELAY_HOST} \
   RELAY_LISTEN=192.0.2.42:9443 \
-  deploy/relay/install.sh muster.linsheng.dev
+  deploy/relay/install.sh ${MUSTER_RELAY_HOST}
 ```
 
 Use the ingress IP confirmed on the actual host; the address above is an
@@ -78,11 +78,11 @@ restarts. Existing nginx/coturn hooks are left in place.
 
 For an already installed relay, add or update just this hook without reinstalling
 the service, copying keys, or restarting it. For the wildcard certificate used
-on `linsheng.dev`, run:
+on `${MUSTER_OTA_HOST}`, run:
 
 ```sh
 sudo deploy/relay/install-certbot-hook.sh \
-  muster.linsheng.dev /etc/letsencrypt/live/linsheng.dev
+  ${MUSTER_RELAY_HOST} /etc/letsencrypt/live/${MUSTER_OTA_HOST}
 ```
 
 The second argument must be Certbot's exact absolute lineage path, without a
@@ -110,8 +110,8 @@ network-loss failover, from actual clients.
 For public data-plane verification without existing device keys or pairing state:
 
 ```sh
-cargo run -p muster-net --example relay_probe -- muster.linsheng.dev:9443 --require-both
-cargo run -p muster-net --example relay_transfer_probe -- muster.linsheng.dev:9443
+cargo run -p muster-net --example relay_probe -- ${MUSTER_RELAY_HOST}:9443 --require-both
+cargo run -p muster-net --example relay_transfer_probe -- ${MUSTER_RELAY_HOST}:9443
 ```
 
 The first probe verifies both carrier registrations. The second creates two

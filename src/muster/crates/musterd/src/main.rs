@@ -74,7 +74,7 @@ struct Args {
     #[arg(long)]
     loopback: bool,
     /// Upload new log lines, redacted, once an hour to this collector
-    /// (ADR 0022). Release builds default to muster-logs-cdn.linsheng.dev; debug
+    /// (ADR 0022). Release builds use the configured collector; debug
     /// builds upload only when given one. $MUSTER_LOG_UPLOAD sets it too
     /// ("off" turns it off).
     #[arg(long)]
@@ -367,7 +367,7 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     config.report_url = match std::env::var("MUSTER_REPORT_URL") {
         Ok(url) if matches!(url.trim(), "off" | "0" | "false" | "no") => None,
         Ok(url) if !url.trim().is_empty() => Some(url.trim().to_string()),
-        _ => (!cfg!(debug_assertions)).then(|| muster_logs::report::DEFAULT_URL.to_string()),
+        _ => muster_logs::report::default_url().filter(|_| !cfg!(debug_assertions)),
     };
     // Keyboard-and-mouse sharing with the macOS input adapter (ADR 0017); a
     // daemon on another system, or one that does not listen, ignores it.
@@ -431,7 +431,7 @@ fn log_upload_url(
         return None;
     }
     flag.or(env)
-        .or_else(|| release.then(|| muster_logs::wire::DEFAULT_URL.to_string()))
+        .or_else(|| muster_logs::wire::default_url().filter(|_| release))
 }
 
 /// The level to say the log is quieter than INFO at, when it is and still
@@ -464,7 +464,7 @@ mod upload_tests {
 
     #[test]
     fn release_builds_upload_unless_told_not_to() {
-        let url = Some(muster_logs::wire::DEFAULT_URL.to_string());
+        let url = muster_logs::wire::default_url();
         assert_eq!(log_upload_url(None, false, None, true), url);
         assert_eq!(log_upload_url(None, false, None, false), None);
         assert_eq!(log_upload_url(None, true, None, true), None);

@@ -163,7 +163,7 @@ v2:
     direct:
       enabled: true
       listen: "0.0.0.0:7445"
-      stun: ["muster.linsheng.dev:7444"]
+      stun: ["relay.example.org:7444"]
       status_file: /var/lib/muster/paths.json
     peers:
       - spki: …

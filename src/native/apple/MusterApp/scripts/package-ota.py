@@ -3,6 +3,7 @@
 Does not upload files, modify the signed App, or expand provisioning rights.
 """
 import argparse
+import runpy
 import re
 from datetime import datetime, timezone
 import hashlib
@@ -15,6 +16,9 @@ import subprocess
 import tempfile
 import zipfile
 from urllib.parse import quote, urlparse, urljoin
+
+
+host = runpy.run_path(str(Path(__file__).resolve().parents[5] / "scripts/service_hosts.py"))["host"]
 
 
 def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_version=None,
@@ -71,7 +75,7 @@ def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_
 </section>'''
         if harmonyos:
             harmony_url = html.escape(urljoin(base + "/", "../harmonyos/"), quote=True)
-            manifest = f"https://www.linsheng.dev/muster/harmonyos/Muster-{version}-harmonyos.json5"
+            manifest = f"https://{host('MUSTER_HARMONYOS_HOST')}/muster/harmonyos/Muster-{version}-harmonyos.json5"
             harmony_install = "store://enterprise/manifest?url=" + quote(manifest, safe="")
             extra += f'''<section class="card" aria-labelledby="harmonyos-title">
 <div class="card-top"><h2 id="harmonyos-title">鸿蒙 HarmonyOS</h2><span class="tag">ARM64</span></div>
@@ -192,8 +196,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("base_url", nargs="?", default="https://linsheng.dev:8443/muster/ios/",
-                        help="HTTPS directory (default: the fixed Muster iOS release URL)")
+    parser.add_argument("base_url", nargs="?",
+                        help="HTTPS directory (default: MUSTER_OTA_HOST on port 8443)")
     parser.add_argument("--mac-version", help="the Mac download's version, shown on the page (e.g. 1.0.36 or 1.7.0-beta1)")
     parser.add_argument("--windows", action="store_true", help="link the matching Windows x64 MSI and bootstrap")
     parser.add_argument("--android", action="store_true", help="link the matching release-signed Android APK")
@@ -206,6 +210,13 @@ def main():
         parser.error("--mac-version must look like 1.0.36 or 1.7.0-beta1")
     if args.published_at and args.published_at.tzinfo is None:
         parser.error("--published-at needs a time zone, e.g. 2026-10-03T15:50:03+00:00")
+    try:
+        if not args.base_url:
+            args.base_url = f"https://{host('MUSTER_OTA_HOST')}:8443/muster/ios/"
+        if args.harmonyos:
+            host("MUSTER_HARMONYOS_HOST")
+    except ValueError as error:
+        parser.error(str(error))
     url = urlparse(args.base_url)
     if url.scheme != "https" or not url.netloc or url.query or url.fragment or url.username:
         parser.error("base_url must be a plain HTTPS directory URL")

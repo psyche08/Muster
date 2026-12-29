@@ -1,15 +1,19 @@
 # Deploying muster-logs
 
+Use the same private `MUSTER_LOG_HOST` for the release build and the Nginx
+template. Render it with [the deployment helper](../../../../docs/DESKTOP_UPDATES.md#private-service-hosts).
+`MUSTER_LOG_ORIGIN` denotes the operator's separate origin server.
+
 `muster-logs` is the collector for desktop log uploads
 ([ADR 0022](../../../../docs/adr/0022-diagnostics.md)) and for
 problem reports (ADR 0022, [below](#problem-reports)).
 Release builds of musterd send to
-**`https://muster-logs-cdn.linsheng.dev/v1/logs`**, once an hour
+**`https://${MUSTER_LOG_HOST}/v1/logs`**, once an hour
 ([ADR 0022](../../../../docs/adr/0022-diagnostics.md)).
-The collector runs on `v.linsheng.dev`, and Cloudflare proxies the name.
+The collector runs on `${MUSTER_LOG_ORIGIN}`, and Cloudflare proxies the name.
 
 ```text
-device ──TLS──▶ Cloudflare edge ──TLS (Full strict)──▶ v.linsheng.dev:443
+device ──TLS──▶ Cloudflare edge ──TLS (Full strict)──▶ ${MUSTER_LOG_ORIGIN}:443
    IPv4: nginx stream (ssl_preread) ─▶ 127.0.0.1:8443 ─┐
    IPv6: [::]:443 ─────────────────────────────────────┤ nginx http, SNI muster-logs-cdn
                                                        └─ http ─▶ 127.0.0.1:9180 muster-logs serve --plain
@@ -64,7 +68,7 @@ key, not membership of that network.
 
 Prerequisites, by hand:
 
-1. In Cloudflare, a CNAME `muster-logs-cdn` → `v.linsheng.dev`. Leave it
+1. In Cloudflare, a CNAME for `${MUSTER_LOG_HOST}` → `${MUSTER_LOG_ORIGIN}`. Leave it
    **DNS only** until the origin answers, then turn on **Proxied**. The
    zone's SSL mode is Full (strict), so the origin needs a valid certificate.
 2. On v, a certificate from the webroot. nginx serves
@@ -76,7 +80,7 @@ Prerequisites, by hand:
    ```
 
    ```bash
-   sudo certbot certonly --non-interactive --webroot -w /var/www/acme -d muster-logs-cdn.linsheng.dev --deploy-hook "systemctl reload nginx"
+   sudo certbot certonly --non-interactive --webroot -w /var/www/acme -d ${MUSTER_LOG_HOST} --deploy-hook "systemctl reload nginx"
    ```
 
 v has one vCPU and 1 GiB of memory, too little for a Rust build. Cross-build
@@ -107,7 +111,7 @@ The installer:
    operator's edits are kept) and the systemd unit;
 3. restarts the service and waits for `http://127.0.0.1:9180/healthz`.
 
-It does not touch nginx. Copy `nginx-muster-logs.conf` to
+It does not touch nginx. Copy the rendered `nginx-muster-logs.conf` to
 `/etc/nginx/conf.d/muster-logs-cdn.conf` and reload:
 
 ```bash
@@ -159,7 +163,7 @@ again the next hour.
 A problem report is what an owner chooses to send from a desktop: a title, a
 description, and up to 16 files (the tails of its logs and the sessions they
 picked). The device redacts every file and signs the report with the device
-key. musterd posts it to `https://muster-logs-cdn.linsheng.dev/v1/reports`
+key. musterd posts it to `https://${MUSTER_LOG_HOST}/v1/reports`
 (`application/x-muster-report`).
 
 The collector files each report as an issue in the owner's **private** GitHub
@@ -353,7 +357,7 @@ IPAddressAllow=localhost
 - On the host, without filing anything:
 
   ```bash
-  curl -sS -X POST https://muster-logs-cdn.linsheng.dev/v1/reports
+  curl -sS -X POST https://${MUSTER_LOG_HOST}/v1/reports
   ```
 
   `not a muster upload of this kind` (400) means reports are configured;
@@ -369,7 +373,7 @@ IPAddressAllow=localhost
 ## Check
 
 ```bash
-curl -sS https://muster-logs-cdn.linsheng.dev/healthz
+curl -sS https://${MUSTER_LOG_HOST}/healthz
 ```
 
 ```bash
