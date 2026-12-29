@@ -32,7 +32,7 @@ installed on that Mac; APNs does not need it.
 Then, from this workspace on the Mac:
 
 ```sh
-deploy/apns/upload-key.sh ../../keys/apns_20260929.p12 linsheng.dev
+deploy/apns/upload-key.sh ../../keys/apns_20260929.p12 ${MUSTER_OTA_HOST}
 ```
 
 It asks for the `.p12` password once, splits the export into the PEM pair

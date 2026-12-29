@@ -1,3 +1,4 @@
+from unittest.mock import patch
 import importlib.util
 from pathlib import Path
 import tarfile
@@ -38,13 +39,14 @@ class HostSourcesTest(unittest.TestCase):
         self.assertEqual(files, ["dependencies/build-deps/CMakeLists.txt",
                                  "dependencies/build-deps/third-party/FFmpeg/AMF/amf/public/include/core/Factory.h"])
 
+    @patch.dict("os.environ", MUSTER_OTA_HOST="ota.example.org")
     def test_notice_names_archive_digest_and_locations(self):
         notice = host.sources_notice("Muster-Host-Sources-macos-arm64-0123456789abcdef.tar.gz", "ab" * 32, 42)
         self.assertIn("  File:    Muster-Host-Sources-macos-arm64-0123456789abcdef.tar.gz\n", notice)
         self.assertIn("  SHA-256: " + "ab" * 32 + "\n", notice)
         self.assertIn("  Size:    42 bytes\n", notice)
         self.assertIn(host.SOURCES_RELEASES, notice)
-        self.assertIn(host.SOURCES_SITE + "Muster-Host-Sources-macos-arm64-0123456789abcdef.tar.gz", notice)
+        self.assertIn("https://ota.example.org:8443/muster/desktop/" + "Muster-Host-Sources-macos-arm64-0123456789abcdef.tar.gz", notice)
 
 
 if __name__ == "__main__":

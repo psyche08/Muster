@@ -168,8 +168,10 @@ Code: `crates/musterd/src/retired.rs`.
 
 Release desktops send their log increments to the collector once an hour.
 Phones never upload. Debug builds upload only with `--log-upload-url <URL>`
-or `MUSTER_LOG_UPLOAD=<URL>`. Every release build has uploads on; only the
-owner's switches below turn them off. So before a release first ships with a
+or `MUSTER_LOG_UPLOAD=<URL>`. Release builds use the private
+`MUSTER_LOG_HOST` build setting for both logs and reports. Without it there
+is no default destination. Explicit URLs and owner opt-outs still apply.
+Before a release first ships with a
 new collector URL, the collector must be installed and answering there, and
 the privacy page (`deploy/public/privacy.html`) must describe the upload.
 
@@ -261,7 +263,7 @@ from Settings, or from the iOS conversation menu with that session chosen.
 Shared Rust owns the report flow (`ReportAction`, `ReportView`): the devices
 that take reports, the chosen device's sessions, the steps and stale answers.
 A desktop advertises `device.reports.v1` when it has a report URL. Release
-builds use the production collector; `MUSTER_REPORT_URL` overrides it and
+builds use the configured collector when present. `MUSTER_REPORT_URL` overrides it and
 `off` turns reports off; debug builds and embedded daemons have none. Code:
 `crates/musterd/src/report.rs`.
 

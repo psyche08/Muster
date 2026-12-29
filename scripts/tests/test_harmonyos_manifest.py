@@ -1,3 +1,4 @@
+from unittest.mock import patch
 import contextlib
 import importlib.util
 import io
@@ -41,6 +42,7 @@ def sign(out, version='1.9.3', edit=None):
     return signed
 
 
+@patch.dict("os.environ", MUSTER_HARMONYOS_HOST="install.example.org")
 class HarmonyOsManifestTests(unittest.TestCase):
     def test_api_levels_are_spelled_as_huawei_documents_them(self):
         self.assertEqual(m.api_version(50000012), '5.0.0(12)')
@@ -57,14 +59,14 @@ class HarmonyOsManifestTests(unittest.TestCase):
         self.assertEqual(app['versionCode'], 58)
         self.assertEqual(app['minAPIVersion'], '6.0.0(20)')
         self.assertEqual(app['targetAPIVersion'], '26.0.0')
-        self.assertEqual(app['deployDomain'], 'www.linsheng.dev')
+        self.assertEqual(app['deployDomain'], 'install.example.org')
         module = app['modules'][0]
         self.assertEqual(module['deviceTypes'], ['phone', 'tablet'])
         self.assertEqual(module['packageUrl'],
-                         'https://www.linsheng.dev/muster/harmonyos/Muster-1.9.3-harmonyos.hap')
+                         'https://install.example.org/muster/harmonyos/Muster-1.9.3-harmonyos.hap')
         self.assertRegex(module['packageHash'], r'^[0-9a-f]{64}$')
         for url in [module['packageUrl'], *app['icons'].values()]:
-            self.assertRegex(url, r'^https://www\.linsheng\.dev/[^?:#]*\.(hap|png)$')
+            self.assertRegex(url, r'^https://install\.example\.org/[^?:#]*\.(hap|png)$')
 
     def test_write_then_sign_then_check(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -143,7 +145,7 @@ class HarmonyOsManifestTests(unittest.TestCase):
 
     def test_constants_match_the_reminder_and_the_app(self):
         source = (ROOT / 'src/muster/crates/muster-app-core/src/app_update.rs').read_text()
-        self.assertIn(f'const HARMONYOS_SITE_HOST: &str = "{m.SITE_HOST}";', source)
+        self.assertIn('const HARMONYOS_SITE_HOST: &str = env!("MUSTER_HARMONYOS_HOST");', source)
         self.assertIn(f'const HARMONYOS_SITE_DIR: &str = "{m.SITE_DIR}";', source)
         self.assertIn(f'const HARMONYOS_BUNDLE: &str = "{m.BUNDLE}";', source)
         self.assertIn('"{HARMONYOS_SITE_DIR}Muster-{version}-harmonyos.json5"', source)

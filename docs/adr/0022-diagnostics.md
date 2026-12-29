@@ -138,8 +138,8 @@ replaces".
   `muster-logs` (`collect`, `redact`, `wire`, `upload`) is linked into
   musterd without the server feature; `musterd::log_upload` supplies the log
   files, the state file and a fresh identity for each upload. (was 0228)
-- Release builds have uploads on; no build setting turns them off, only
-  the owner's switches below. Before a
+- Release builds with `MUSTER_LOG_HOST` set at build time default to uploads.
+  Without it there is no implicit log or report destination. Owner switches still apply. Before a
   release first ships with a collector URL, three things are done by hand:
   the collector is installed, it answers at that URL from the owner's own
   networks, and the published privacy page describes what is uploaded, how
@@ -219,7 +219,7 @@ replaces".
   posts it to `/v1/reports` and returns the issue URL. A report is filed
   once. (was 0391)
 - A desktop with a report URL advertises `device.reports.v1`. Release builds
-  use the production collector. `MUSTER_REPORT_URL` overrides it, and `off`
+  use the configured collector when present. `MUSTER_REPORT_URL` overrides it, and `off`
   turns reports off. Debug builds and embedded daemons have none. (was 0391)
 - The collector verifies a report like an upload, refuses duplicate or
   reserved file names, and limits reports to 3 an hour and 20 per UTC day per
@@ -356,6 +356,13 @@ by [docs/RELEASES.md](../RELEASES.md), is the source of the release
 prerequisites in §5.
 
 ## Amendments
+
+### 2026-12-29 — Private service hosts
+
+Supply one private collector host at build time for logs and reports.
+Unconfigured builds have no implicit destination. Preserve explicit
+runtime URLs, upload opt-outs and the existing wire paths. Check both
+configured and missing-host routing in unit tests.
 
 - 2026-12-26. Separated catalog, provisional page and Codex reader timings so that device reconnection, database work and accounting delays can be distinguished in the logs. Verified with the shared loading tests and local replay.
 

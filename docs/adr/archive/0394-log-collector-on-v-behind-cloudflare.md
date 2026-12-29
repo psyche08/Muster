@@ -1,4 +1,4 @@
-# ADR 0394: Run the log collector on v.linsheng.dev behind Cloudflare
+# ADR 0394: Run the log collector on origin.example.org behind Cloudflare
 
 - Date: 2026-12-07
 - Status: Superseded by [ADR 0022](../0022-diagnostics.md) on 2026-12-18 (was: Accepted; collector deployed on v and checked through Cloudflare, reports filed as a GitHub App (ADR 0395), desktop release pending)
@@ -9,17 +9,17 @@
 ## Context
 
 ADR 0229 put the collector behind the home host's nginx as
-`muster-logs.linsheng.dev:8443`. It was never deployed there: a `POST` to
+`legacy-logs.example.org:8443`. It was never deployed there: a `POST` to
 that URL gets nginx's own 404. Problem reports (ADR 0391) need a running
 collector, and the owner chose two things:
 
-- Run it on `v.linsheng.dev`, a VPS: Ubuntu 24.04, x86_64, one vCPU, 1 GiB.
+- Run it on `origin.example.org`, a VPS: Ubuntu 24.04, x86_64, one vCPU, 1 GiB.
   It already runs nginx, with a `stream` block on 443 that routes by SNI.
 - Reach it through its own Cloudflare-proxied name, as `emrickw-cdn` is.
 
 ## Decision
 
-- **Name.** `muster-logs-cdn.linsheng.dev` is a CNAME to `v.linsheng.dev`,
+- **Name.** `logs.example.org` is a CNAME to `origin.example.org`,
   proxied by Cloudflare. The zone's SSL mode is Full (strict), so the
   origin holds a Let's Encrypt certificate for the name:
   - certbot issues it with `--webroot -w /var/www/acme`;
@@ -34,7 +34,7 @@ collector, and the owner chose two things:
     on `127.0.0.1:9180`, unchanged from ADR 0229. `install.sh` and the
     systemd unit are unchanged.
 - **Clients.** `wire::DEFAULT_URL` and `report::DEFAULT_URL` become
-  `https://muster-logs-cdn.linsheng.dev/v1/logs` and `…/v1/reports`, on 443.
+  `https://logs.example.org/v1/logs` and `…/v1/reports`, on 443.
   Desktops already installed keep the old URL until they update. That URL
   never had a collector, so nothing that worked stops working.
 - **Client address.** nginx sets `X-Real-IP` from `CF-Connecting-IP`, and

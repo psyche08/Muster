@@ -24,6 +24,7 @@ release: the reminder asks for a version's manifest once the release carries
 its uploaded HAP.
 """
 import argparse
+import runpy
 import codecs
 import hashlib
 import json
@@ -38,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[4]
 # The same values as in `muster-app-core/src/app_update.rs`. The installer
 # wants the manifest, package and icons on the one host the manifest names,
 # with no port and no query.
-SITE_HOST = 'www.linsheng.dev'
+host = runpy.run_path(str(ROOT / 'scripts/service_hosts.py'))['host']
 SITE_DIR = '/muster/harmonyos/'
 BUNDLE = 'dev.linsheng.muster'
 LABEL = 'Muster'
@@ -98,14 +99,15 @@ def manifest(hap):
     devices = [d for d in module.get('deviceTypes', []) if d in DEVICE_TYPES]
     if not devices:
         raise SystemExit(f'{hap}: no device type the installer knows')
-    base = f'https://{SITE_HOST}{SITE_DIR}'
+    site = host('MUSTER_HARMONYOS_HOST')
+    base = f'https://{site}{SITE_DIR}'
     return {
         'bundleName': app['bundleName'],
         'bundleType': 'app',
         'versionCode': app['versionCode'],
         'versionName': version,
         'label': LABEL,
-        'deployDomain': SITE_HOST,
+        'deployDomain': site,
         'icons': {'normal': base + ICON, 'large': base + ICON},
         'minAPIVersion': api_version(app['minAPIVersion']),
         'targetAPIVersion': api_version(app['targetAPIVersion']),
@@ -200,7 +202,7 @@ def check(hap, signed):
     if sha256(out / names['hap']) != sha256(hap):
         raise SystemExit(f'{out / names["hap"]} is not {hap}')
     print(f'{signed}: signed manifest for {BUNDLE} {app["versionName"]} ({app["versionCode"]})')
-    print(f'mirror to https://{SITE_HOST}{SITE_DIR} in this order, the manifest last,')
+    print(f'mirror to https://{host("MUSTER_HARMONYOS_HOST")}{SITE_DIR} in this order, the manifest last,')
     print('before attaching the HAP with publish-github.py --publish:')
     for f in files:
         print(f'  {f}')

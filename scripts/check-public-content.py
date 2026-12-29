@@ -5,6 +5,7 @@ No network, history rewrite or credential validation. Never print matched values
 See docs/PUBLIC_CONTENT.md for coverage and intentionally public product identity.
 """
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -18,10 +19,26 @@ RESERVED = ("example.com", "example.org", "example.net", "example.invalid")
 RULES = {
     "private-key": re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----"),
     "access-token": re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{50,}|mul_[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:ant-api\d+-|proj-)?[A-Za-z0-9_-]{32,}|xox[baprs]-[A-Za-z0-9-]{20,})\b"),
-    "personal-ssh-destination": re.compile(r"\b[\w.-]+@(?:[\w.-]+\.)?linsheng\.dev\b"),
     "internal-document-reference": re.compile(r"\bcollabpage/\d+"),
     "corporate-domain": re.compile(r"\b(?:[\w-]+\.)*(?:sankuai|meituan)\.com\b", re.I),
 }
+
+
+def private_hosts():
+    names = ("MUSTER_OTA_HOST", "MUSTER_HARMONYOS_HOST", "MUSTER_LOG_HOST",
+             "MUSTER_RELAY_HOST", "MUSTER_LOG_ORIGIN", "MUSTER_SUPPORT_HOST")
+    hosts = {value.lower() for name in names if (value := os.environ.get(name))}
+    if hosts:
+        # Match the configured suffix even inside an encoded installer URL.
+        return re.compile(r"(?:" + "|".join(re.escape(h) for h in sorted(hosts))
+                          + r")(?![a-z0-9-])", re.I)
+    return None
+
+
+if private := private_hosts():
+    RULES["private-service-host"] = private
+
+
 VENDOR_PREFIX = "addons/remote-desktop/vendor/"
 VENDOR_PUBLIC_LINES = {
     ("moonlight-pc/app/SDL_GameControllerDB/LICENSE", "contact-email"):

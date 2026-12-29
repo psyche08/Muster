@@ -25,7 +25,7 @@ class PruneTests(unittest.TestCase):
         digest = hashlib.sha256(data).hexdigest()
         self.name = f'Muster-{digest}.ipa'
         (self.ios / self.name).write_bytes(data)
-        manifest = {'items': [{'assets': [{'kind': 'software-package', 'url': 'https://linsheng.dev:8443/muster/ios/' + self.name}], 'metadata': {'bundle-version': '30'}}]}
+        manifest = {'items': [{'assets': [{'kind': 'software-package', 'url': 'https://ota.example.org:8443/muster/ios/' + self.name}], 'metadata': {'bundle-version': '30'}}]}
         (self.ios / 'manifest.plist').write_bytes(plistlib.dumps(manifest))
         (self.ios / f'manifest-{digest}.plist').write_bytes(plistlib.dumps(manifest))
         (self.ios / f'install-{digest}.plist').write_bytes(plistlib.dumps(manifest))

@@ -357,11 +357,13 @@ mod tests {
 
     #[test]
     fn only_https_leaves_the_machine() {
-        assert!(check_url(wire::DEFAULT_URL).is_ok());
+        if let Some(url) = wire::default_url() {
+            assert!(check_url(&url).is_ok());
+        }
         assert!(check_url("http://127.0.0.1:9180/v1/logs").is_ok());
         assert!(check_url("http://[::1]:9180/v1/logs").is_ok());
         assert!(check_url("http://localhost:9180/v1/logs").is_ok());
-        assert!(check_url("http://muster.linsheng.dev/v1/logs").is_err());
+        assert!(check_url("http://relay.example.org/v1/logs").is_err());
         assert!(check_url("http://10.0.0.1/v1/logs").is_err());
         assert!(check_url("ftp://localhost/").is_err());
         assert!(check_url("not a url").is_err());

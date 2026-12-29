@@ -19,7 +19,7 @@ mattered have rotated away.
 
 The requirement is an automatic upload with five properties:
 
-1. The collector runs on `muster.linsheng.dev`, the relay host.
+1. The collector runs on `relay.example.org`, the relay host.
 2. A device sends once an hour.
 3. The collector keeps logs grouped by network.
 4. Logs are redacted.
@@ -174,11 +174,11 @@ The collector checks, before it keeps anything:
 ### Endpoint and transport
 
 > Superseded by [ADR 0229](0229-log-collector-behind-nginx-on-8443.md):
-> devices send to `https://muster-logs.linsheng.dev:8443/v1/logs`, and nginx
+> devices send to `https://legacy-logs.example.org:8443/v1/logs`, and nginx
 > passes uploads to the collector on loopback. The text below records the
 > original decision.
 
-Devices send to `https://muster.linsheng.dev:9444/v1/logs`. The collector is
+Devices send to `https://relay.example.org:9444/v1/logs`. The collector is
 its own process beside the relay, on TCP 9444, because the relay's port does
 not speak HTTP and the relay stays dumb.
 
@@ -301,7 +301,7 @@ Source and tests (macOS arm64, debug):
 
 Not done in this change:
 
-- the collector build and installation on `muster.linsheng.dev`;
+- the collector build and installation on `relay.example.org`;
 - the TCP 9444 port mapping;
 - publication of the privacy page;
 - an upload from a released desktop build to the production collector.

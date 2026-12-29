@@ -68,7 +68,7 @@ nothing on the phone installs it. Huawei's documentation, read on
   string, and whether the installer follows redirects is undocumented. The
   update site's usual origin is on port 8443, which `deployDomain` cannot
   name. The same site is also served on the standard port at
-  `www.linsheng.dev`, which already mirrors the HAP.
+  `install.example.org`, which already mirrors the HAP.
 
 ## Decision
 
@@ -85,12 +85,12 @@ nothing on the phone installs it. Huawei's documentation, read on
    every release, so updating the app brings no second dialog that day.
 2. **The HarmonyOS installer link.** On HarmonyOS, once the GitHub check
    finds a release newer than the app, Shared Rust asks the update site for
-   `https://www.linsheng.dev/muster/harmonyos/Muster-<x.y.z>-harmonyos.json5`.
+   `https://install.example.org/muster/harmonyos/Muster-<x.y.z>-harmonyos.json5`.
    The request uses DoH and verified HTTPS, with no system DNS, proxy or
    redirect, and reads at most 1 MiB.
    - The manifest is used if it is JSON (after an optional UTF-8 byte order
      mark) and names `dev.linsheng.muster`, that version and
-     `www.linsheng.dev`, and carries a non-empty `sign`.
+     `install.example.org`, and carries a non-empty `sign`.
      The release then carries the installer link. The core does not verify
      the signature or hash; the installer does.
    - The dialog then reads "Muster {version} is available. Download and
@@ -235,7 +235,7 @@ nothing on the phone installs it. Huawei's documentation, read on
     not 26. The ArkTS change (wait for `openLink` and report its outcome)
     follows the scan branch beside it, but no compiler has checked it.
 - **Live checks (2026-12-18).**
-  - `HEAD https://www.linsheng.dev/muster/harmonyos/Muster-1.9.2-harmonyos.hap`
+  - `HEAD https://install.example.org/muster/harmonyos/Muster-1.9.2-harmonyos.hap`
     returned `200` with `content-length: 70070023` and
     `accept-ranges: bytes`.
   - A `Range: bytes=0-99` request returned `206` with 100 bytes.

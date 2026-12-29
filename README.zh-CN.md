@@ -60,7 +60,7 @@ Muster 在两个地方发布，两处提供相同的版本；详见
 - **[GitHub Releases](https://github.com/psyche08/Muster/releases)** 提供 Mac 安装包
   （`Muster-<version>-macos-arm64.zip`）和 `SHA256SUMS` 文件；该版本发布了的话，
   还有 Android APK、鸿蒙 HAP 和 Windows MSI。每个 Release 都列出了它包含的文件。
-- **下载页 <https://linsheng.dev:8443/muster/>** 提供 Mac 安装包、面向已登记设备的
+- **运营方提供的下载页** 提供 Mac 安装包、面向已登记设备的
   iPhone 和 iPad 安装，以及（协同发布时的）Windows MSI 和 Android APK。
 
 **macOS。** 从任一处下载 Mac 安装包，解压后把 `Muster.app` 移到 `/Applications`。

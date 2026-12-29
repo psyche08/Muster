@@ -2,4 +2,4 @@ Please test pairing with your own Mac, device connectivity, loading and sending 
 
 Remote features require an Apple-silicon Mac with Muster and the corresponding host application running. For failed or uncertain sends, inspect the original host conversation before retrying to avoid duplicates.
 
-Report the version/build, device, time and reproduction steps. Setup and support: https://www.linsheng.dev/muster/support.html
+Report the version/build, device, time and reproduction steps. Setup and support: https://github.com/psyche08/Muster

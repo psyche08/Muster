@@ -102,7 +102,7 @@ unchanged definition needs no password:
 | `~/Library/Logs/Muster/app.log` | the app's own log, from its shared-Rust core at info, kept to two files of 8 MiB (`app.log`, `app.log.1`; [ADR 0022](../../../../docs/adr/0022-diagnostics.md)) |
 
 The relay is set in the app (Settings › Relay) or with
-`muster relay muster.linsheng.dev:9443`; the daemon remembers it.
+`muster relay ${MUSTER_RELAY_HOST}:9443`; the daemon remembers it.
 
 Keys: the device key and the presence key are Secure Enclave keys whose
 blobs sit in the data-protection keychain, owned by the app's team and
@@ -258,7 +258,7 @@ An already signed iOS Release app can be packaged with its HTTPS OTA manifest:
 ```sh
 python3 scripts/package-ota.py \
   build/LockedUseIOS/Build/Products/Release-iphoneos/Muster.app \
-  /tmp/muster-ota-release https://linsheng.dev:8443/muster/ios/ \
+  /tmp/muster-ota-release https://${MUSTER_OTA_HOST}:8443/muster/ios/ \
   --mac-version 1.0.36
 ```
 
@@ -269,18 +269,17 @@ already published IPA, render it for that IPA's hash-named files with
 `render_page` and its original instant (`--published-at` keeps the release
 time when packaging again): a new `ditto` archive has a different hash.
 
-Use the externally reachable HTTPS origin, including its port. For linsheng.dev
-that is `https://linsheng.dev:8443`; the internal Nginx listener on 443 is not the
-public install URL. Both the manifest URL and its IPA asset URL must use 8443.
+Use the external HTTPS origin `https://${MUSTER_OTA_HOST}:8443`. The internal
+Nginx listener uses port 443. Both the manifest URL and its IPA asset URL must use 8443.
 
 The page shows the explicit Build number and a fixed release timestamp captured
 when packaging. JavaScript formats that timestamp in the visiting device's local
 timezone, including the timezone label; refreshing does not change the instant.
 
-The public release address is fixed at `https://linsheng.dev:8443/muster/ios/`
+The configured public release address is `https://${MUSTER_OTA_HOST}:8443/muster/ios/`
 (the packager default). Replace the four published files for subsequent builds;
 do not create dated release directories. Verify the page, manifest and IPA
-checksum after publishing. Include `deploy/nginx-ios.conf` in the site TLS
+checksum after publishing. Render `deploy/nginx-ios.conf` with [private service settings](../../../../docs/DESKTOP_UPDATES.md#private-service-hosts) and include the result in the site TLS
 server to preserve public port 8443 when redirecting the address without a
 trailing slash, and to revalidate cached files at the fixed URL.
 
@@ -291,9 +290,9 @@ before the manifest, checksum and page. Read back the public HTTPS files and
 verify the IPA checksum and manifest build number. Build 11 includes expanded
 Working activity and wrapped, numbered, syntax-colored tool details.
 
-Subsequent Mac releases also go through `linsheng.dev`, using the signed
+Subsequent Mac releases also go through `${MUSTER_OTA_HOST}`, using the signed
 desktop feed at `${MUSTER_RELEASE_ROOT}/desktop/` (public URL
-`https://linsheng.dev:8443/muster/desktop/`). Follow
+`https://${MUSTER_OTA_HOST}:8443/muster/desktop/`). Follow
 [`DESKTOP_UPDATES.md`](../../../../docs/DESKTOP_UPDATES.md) for packaging and
 feed signatures; uploading an App alone does not update that feed.
 

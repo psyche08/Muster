@@ -617,7 +617,7 @@
     <value>The update did not finish. You can try again</value>
   </data>
   <data name="desktop_update_status_idle" xml:space="preserve">
-    <value>Signed updates from linsheng.dev</value>
+    <value>Signed updates from the update site</value>
   </data>
   <data name="desktop_update_status_installing" xml:space="preserve">
     <value>Installing and restarting…</value>

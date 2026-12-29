@@ -425,7 +425,7 @@ mod tests {
         for line in [
             "[2026-09-25T14:04:23Z INFO  musterd::network] approved iPhone (958afe55) with {AgentView}",
             "[2026-09-25T13:46:33Z INFO  muster_platform::signer] new Secure Enclave identity GUEP-X6MF-6FUR-UXBK",
-            "relay muster.linsheng.dev:9443 via quic, rtt 23 ms, version 1.1.46 (136)",
+            "relay relay.example.org:9443 via quic, rtt 23 ms, version 1.1.46 (136)",
             "device 3508fbf9a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c registered",
             "token bucket refilled; tokens 4",
         ] {

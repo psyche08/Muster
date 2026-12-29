@@ -12,6 +12,36 @@ update the other. Android and HarmonyOS packages are attached to the GitHub
 release, and phones only remind (see
 [Phone update reminder](#phone-update-reminder)).
 
+## Private service hosts
+
+Export these DNS names from private build settings before running Cargo, Xcode
+or packaging scripts. They must contain only the host name. Keep the same
+settings for every part of a release, including the Windows service.
+A new host requires a rebuild. Never place credentials in these values.
+
+| Variable | Purpose |
+| --- | --- |
+| `MUSTER_OTA_HOST` | Signed desktop feed, corresponding source mirror and iOS OTA under `/muster/` on HTTPS port 8443 |
+| `MUSTER_HARMONYOS_HOST` | HarmonyOS signed manifest and assets on HTTPS port 443 |
+| `MUSTER_SUPPORT_HOST` | Website links to support and privacy pages on HTTPS port 443 |
+| `MUSTER_LOG_HOST` | Configured release log and report collector on HTTPS port 443 |
+| `MUSTER_RELAY_HOST` | Optional default for relay probes and the fake desktop at runtime |
+
+For example, source a private file containing shell exports with
+`. "$HOME/.config/muster-release/service-hosts.env"`. Use protected build
+variables for other builders. SSH release settings are independent.
+Desktop and iOS checks without an OTA host stop before DNS. Without an
+installer host HarmonyOS keeps the GitHub release link. The iOS packager
+requires an explicit HTTPS base URL or an OTA host. HarmonyOS packaging
+requires its installer host. Unconfigured builds have no default collector.
+
+Render the Nginx snippets, website templates and any legacy OTA fixtures
+before staging. For example, run
+`python3 scripts/service_hosts.py deploy/public/download.html "$STAGING/download.html"`.
+The output must be a new file outside the checkout. Substitution leaves Nginx
+variables, encoded installer links and unrelated content intact. Support and
+privacy pages use the configured support host.
+
 ## Permissions
 
 The core remembers observed missing permissions during this app lifetime. A
@@ -39,7 +69,7 @@ but stopped iTerm2 remains a distinct observation.
   unattended lease with `BUSY` until they end. A deferred update is retried
   every minute. A locked screen does not block it. An unattended install that
   fails after stopping the service waits for the next check.
-- Fixed source: `https://linsheng.dev:8443/muster/desktop/`.
+- Source fixed at build time: `https://${MUSTER_OTA_HOST}:8443/muster/desktop/`.
 - Separate `osx-arm64`, `osx-x64`, `win-arm64`, `win-x64` channels.
 - Windows MSI installations use `msi.win-x64.json` and its `.sig`.
   The signed JSON binds the upgrade family, strictly newer three-part
@@ -117,7 +147,7 @@ once per published version and local calendar day: a version published
 later the same day gets its own reminder. TestFlight installations never
 remind.
 
-- **iOS** reads `https://linsheng.dev:8443/muster/ios/version.json`:
+- **iOS** reads `https://${MUSTER_OTA_HOST}:8443/muster/ios/version.json`:
 
   ```json
   {"build": 190, "version": "1.6.2"}
@@ -150,7 +180,7 @@ remind.
   designated-device release (formerly internal testing) has the system
   download, verify and install it from a signed manifest instead.
   - Once a newer release is found, the app asks for
-    `https://www.linsheng.dev/muster/harmonyos/Muster-<x.y.z>-harmonyos.json5`.
+    `https://${MUSTER_HARMONYOS_HOST}/muster/harmonyos/Muster-<x.y.z>-harmonyos.json5`.
     If that manifest carries a signature and names this app, version and
     host, **Update** opens
     `store://enterprise/manifest?url=<the manifest URL, encodeURIComponent-encoded>`.
@@ -547,7 +577,7 @@ portable), then
 `releases.osx-arm64.json` and its `.sig`. Verify public downloads and the feed
 signature after publishing. The separate iOS OTA directory is
 `${MUSTER_RELEASE_ROOT}/ios/`; it must not be overwritten by desktop packaging.
-The unified download page is `https://linsheng.dev:8443/muster/`. Its source is
+The unified download page is `https://${MUSTER_OTA_HOST}:8443/muster/`. Its source is
 `package-ota.py`'s generated `index.html`, which includes both the Apple-silicon
 Mac download and registered-device iOS installation. For coordinated stable
 releases, pass `--windows --android` to `package-ota.py` to include the

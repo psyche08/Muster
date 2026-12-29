@@ -24,9 +24,11 @@ pub const VERSION: u8 = 1;
 pub const CONTENT_TYPE: &str = "application/x-muster-logs";
 /// Where the collector takes uploads.
 pub const PATH: &str = "/v1/logs";
-/// The production collector: nginx on v.linsheng.dev behind Cloudflare
+/// The production collector: nginx behind Cloudflare
 /// (ADR 0022).
-pub const DEFAULT_URL: &str = "https://muster-logs-cdn.linsheng.dev/v1/logs";
+pub fn default_url() -> Option<String> {
+    crate::collector_url(env!("MUSTER_LOG_HOST"), PATH)
+}
 
 /// The longest manifest accepted.
 pub const MAX_MANIFEST: usize = 64 * 1024;

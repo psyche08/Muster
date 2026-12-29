@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install the log collector (ADR 0022): plain HTTP on 127.0.0.1:9180,
-# behind nginx on v.linsheng.dev, which serves muster-logs-cdn.linsheng.dev
+# behind nginx on the origin, which serves the configured collector host
 # to Cloudflare.
 # nginx itself is configured by hand from nginx-muster-logs.conf (README).
 set -eu

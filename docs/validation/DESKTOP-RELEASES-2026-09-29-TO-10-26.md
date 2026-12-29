@@ -33,7 +33,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
 - 106 Rust unit tests and 10 Swift rendering/ABI tests passed; Clippy passed.
   iOS UI compilation and both Release builds passed. Developer ID and iOS
   signatures verified; desktop notarization was not performed.
-- Published to the existing `linsheng.dev:8443` iOS and desktop directories via
+- Published to the existing `ota.example.org:8443` iOS and desktop directories via
   SSH port `${MUSTER_RELEASE_SSH_PORT}`. Public downloads, SHA-256, and the desktop feed signature were
   verified. Prior releases were retained for rollback.
 - Mac-C and Mac-B installed the signed 1.0.15 portable distribution downloaded
@@ -58,7 +58,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   passed; Clippy and both Release builds passed. The 390-point phone queue
   rendering was inspected. Developer ID and iOS signatures verified;
   desktop notarization was not performed.
-- Desktop 1.0.16 and iOS build 13 were published through `linsheng.dev` via
+- Desktop 1.0.16 and iOS build 13 were published through `ota.example.org` via
   SSH port `${MUSTER_RELEASE_SSH_PORT}`. Public feed signature, package hashes and iOS manifest/build
   were verified. Prior releases and installation backups were retained.
 - Mac-B and Mac-C installed the signed portable distribution downloaded
@@ -192,7 +192,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   initial test runtime-path and Swift cache-alias build errors were resolved
   through build environment settings without source changes.
 - Published desktop 1.0.21 and iOS 1.0.21 build 18 via SSH port `${MUSTER_RELEASE_SSH_PORT}` to the
-  existing linsheng.dev directories. All ten public HTTPS files were read
+  existing ota.example.org directories. All ten public HTTPS files were read
   back and matched local SHA-256 values; the desktop feed signature and the
   IPA's embedded version/build were verified. No old-program backups were
   created. Prior separately versioned desktop packages were left in place.
@@ -845,7 +845,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
 
 ## 2026-10-05: standalone 1.0.40 download page
 
-- Published `https://linsheng.dev:8443/muster/1.0.40/` at the user's request.
+- Published `https://ota.example.org:8443/muster/1.0.40/` at the user's request.
   The source page, independent `install.plist` and checksums are under
   `MusterApp/deploy/releases/1.0.40/`. The page explicitly offers iOS 1.0.40
   build 30 and macOS 1.0.40. Its unique manifest resolves the existing verified
@@ -887,7 +887,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   unverified. TestFlight availability is verified independently of the OTA
   website, whose publication had previously left TestFlight at 1.0.28/build 25.
 - **macOS and web.** The existing macOS 1.0.40 distribution and the dedicated
-  `https://linsheng.dev:8443/muster/1.0.40/` page were not republished in this
+  `https://ota.example.org:8443/muster/1.0.40/` page were not republished in this
   TestFlight-only operation. Xcode Cloud remains unconfigured.
 - **App Store Connect IPA SHA-256:**
   `483fc296b75e7e8acb5c9ccbd004fe3eb54a21c636c99c600b839b76bb23b0e9`.
@@ -1042,7 +1042,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
 - **Publication.** macOS portable ZIP and paired iOS OTA were published through
   `${MUSTER_RELEASE_HOST}:${MUSTER_RELEASE_SSH_PORT}` to the existing desktop/iOS directories. Independent
   public downloads matched their hashes and embedded versions. The unified
-  download page is <https://linsheng.dev:8443/muster/>. Only the notarized
+  download page is <https://ota.example.org:8443/muster/>. Only the notarized
   portable ZIP is offered for Mac; the signed updater feed remains unavailable
   because the existing feed signing key is unavailable.
 - **Mac installation/runtime.** M1 Max upgraded from 1.0.36; M4 Pro and M4 mini
@@ -1115,11 +1115,11 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   in the existing Internal group. External state is `READY_FOR_BETA_SUBMISSION`;
   no external beta review submission or physical iPhone installation was
   performed in this release. The unified Mac/iOS page is
-  <https://linsheng.dev:8443/muster/>.
+  <https://ota.example.org:8443/muster/>.
 - **HarmonyOS.** Version 1.0.46 (versionCode 46) signed HAP built successfully and
   passed independent HAP signature verification. Published through the same SSH
   host to `${MUSTER_RELEASE_ROOT}/harmony/`; public download hash verified. The
-  package at <https://linsheng.dev:8443/muster/harmony/> uses a registered-device
+  package at <https://ota.example.org:8443/muster/harmony/> uses a registered-device
   development profile and requires debugging installation; public hosting does
   not make it a general browser-installable package. No USB target was available,
   so physical phone installation/runtime remain pending.
@@ -2046,7 +2046,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   devices and expires on 2027-09-25. IPA SHA-256:
   `98b8b4795c871499fc2df26cc76c251cf5f8f93d95afb79c9471b7f5609815e4`.
   Publication used `${MUSTER_RELEASE_ROOT}/ios/`; the unified entry remains
-  `https://linsheng.dev:8443/muster/`. No TestFlight upload was requested.
+  `https://ota.example.org:8443/muster/`. No TestFlight upload was requested.
 - **Acceptance boundary.** This release verifies build, signing, notarization,
   public download, three-Mac installation and daemon readiness. It does not
   claim a new provider-send end-to-end run, physical-iPhone installation or
@@ -2168,7 +2168,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   `b4c74e6036ed63e34d51dc1e3c9101ef38666c46dc87276a0784fc1ce052b944`.
   iOS IPA SHA-256:
   `8f6d6c0c9cacf44c31d717d8f210d5636dafeeef5c0e2959c44277f2c60d1d96`.
-  The registered-device OTA entry remains `https://linsheng.dev:8443/muster/`.
+  The registered-device OTA entry remains `https://ota.example.org:8443/muster/`.
   No desktop update feed or TestFlight upload was made.
 - **Installation and runtime.** Mac-A, Mac-C and Mac-B all installed the
   notarized 1.0.64 (55) package through the Rust update lease. Each retained its
@@ -2538,7 +2538,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   Both were published through `${MUSTER_RELEASE_HOST}:${MUSTER_RELEASE_SSH_PORT}` to the existing desktop
   and iOS directories. Public downloads matched these hashes; manifest build 63,
   embedded version, iOS signature, and macOS notarization were independently
-  checked. OTA: <https://linsheng.dev:8443/muster/>.
+  checked. OTA: <https://ota.example.org:8443/muster/>.
 - **Mac-C installation/runtime.** Installed through the existing Rust update
   lease, without retaining an old app bundle or changing app data. The installed
   daemon SHA-256 is `a4380b403fdd2a737880bbaf8bcc415a2f5916a3a81df567efe03fb04d0754d3`.
@@ -2595,7 +2595,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   downloads independently verified version 1.0.73/build 64 and signatures:
   macOS ZIP SHA-256 `6813751499c293bbfec848555c03a82f5ee1ed6aaed9832ca4ea8472eb03c6d5`;
   iOS IPA SHA-256 `0afe18289080db36f00e71aa7bb083040646b9204b9dc01ab1a94c442673f42d`.
-  OTA: <https://linsheng.dev:8443/muster/>. The publisher's initial console summary
+  OTA: <https://ota.example.org:8443/muster/>. The publisher's initial console summary
   retained a stale build-63 label; the actual IPA, manifest and independent public
   verifier confirm build 64. The script message was corrected without republishing.
 - **Mac-C installation/runtime.** Installed with the Rust update lease, no old
@@ -2634,7 +2634,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   iOS IPA SHA-256 `c258eafb02fe74c4a7495ab13bd72aa70d0c95bb3eb6f4145c4b86190188f28c`.
   The page, fixed manifest, hash-bound install manifest and IPA report
   1.0.74 (65); mutable endpoints have no-store/no-cache headers.
-  OTA: <https://linsheng.dev:8443/muster/>. This publishes the notarized portable
+  OTA: <https://ota.example.org:8443/muster/>. This publishes the notarized portable
   download; no signed Velopack feed was published in this pass.
 - **Three-Mac installation.** Mac-A, Mac-C and Mac-B acquired the Rust update
   lease, installed the same notarized app and retained their device identities.
@@ -2693,7 +2693,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   `2d2d8b3abe86d57d7e7bed3393b2ba84e91c520e7c5a9fd774f7e2ae0fd6a242`.
   The OTA page and manifest report 1.0.76 (67), mutable URLs are no-store,
   superseded manifests resolve to build 67 and the 1.0.75 IPA returns 410.
-  OTA: <https://linsheng.dev:8443/muster/>. The portable download is notarized;
+  OTA: <https://ota.example.org:8443/muster/>. The portable download is notarized;
   no signed Velopack feed was published.
 - **Installed runtime.** Mac-A, Mac-C and Mac-B acquired update leases and
   installed the identical daemon, SHA-256
@@ -2750,7 +2750,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
   Installed daemon SHA-256:
   `b9e96d9eed92308a19f8585c36647292859eb6485dbaa4c354ac38b84d905c52`.
 - Published through `${MUSTER_RELEASE_HOST}:${MUSTER_RELEASE_SSH_PORT}` to the existing desktop/iOS
-  directories. OTA is https://linsheng.dev:8443/muster/. The three obsolete
+  directories. OTA is https://ota.example.org:8443/muster/. The three obsolete
   1.0.76 files and later the three obsolete 1.0.77 files were each deleted only
   after the user's separate explicit approval; 1.0.78 and aliases were retained.
 - Mac-A, Mac-C and Mac-B installed 1.0.78 with their identities unchanged,
@@ -2774,7 +2774,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
 
 Published the merged PR #168 corrections on both Apple platforms. All three
 Macs installed 1.0.79 through the Rust update lease; public iOS OTA build 70
-was verified at <https://linsheng.dev:8443/muster/>. Signing, notarization,
+was verified at <https://ota.example.org:8443/muster/>. Signing, notarization,
 source stamps, runtime and network results, plus untested native-send and
 physical-iPhone scope, are recorded in [ADR 0009](../adr/archive/0010-native-sidebar-metadata.md#published-and-installed-1079-2026-10-22).
 

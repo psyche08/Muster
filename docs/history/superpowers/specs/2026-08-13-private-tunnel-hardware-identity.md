@@ -460,7 +460,7 @@ Server semantics: `decide` contains `"replace": true`; **in one transaction**, r
 > `../plans/2026-08-13-relay-direct-tls-ingress.md` (historical reference; not included in this repository).
 > Summary:
 >
-> - **Machine ingress** (`muster.<domain>`, set to `muster.linsheng.dev:7443`, 1:1 DNAT to host 7443) is directly listened to and terminated by new independent service **musterd** (`muster/` module),
+> - **Machine ingress** (`muster.<domain>`, set to `relay.example.org:7443`, 1:1 DNAT to host 7443) is directly listened to and terminated by new independent service **musterd** (`muster/` module),
 >   checking the device registry in `VerifyConnection`: unregistered devices never reach even one HTTP byte of parsing.
 >   The server certificate is **private-CA-signed**, not LE, so relay still never touches an LE private-key byte.
 >   Preserve verbatim the systemd hardening premise “relay needs no certificate files,” adding `InaccessiblePaths=/etc/letsencrypt` for kernel enforcement.
@@ -824,8 +824,8 @@ stateDiagram-v2
 
 Three user decisions supersede the relay-centric model in §6/§7 (muster’s M1–M3 implementation remains in the tree until the full v2 path works):
 
-1. **Do not use self-signed/private-CA certificates as trust roots**. `muster.linsheng.dev` uses ordinary
-   Let's Encrypt TLS (already covered by `*.linsheng.dev`); every client validates the outer layer with standard WebPKI.
+1. **Do not use self-signed/private-CA certificates as trust roots**. `relay.example.org` uses ordinary
+   Let's Encrypt TLS (already covered by `*.ota.example.org`); every client validates the outer layer with standard WebPKI.
 2. **Move the authorization ledger into the agent** (`authorized_keys` model): each agent maintains
    its allowed device SPKIs; relay has no ledger, CA, or client certificates.
 3. **Make mTLS end to end**: inner mTLS between device ↔ agent (TLS 1.3 + SEP hardware keys + mutual

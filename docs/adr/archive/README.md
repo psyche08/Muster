@@ -238,7 +238,7 @@ lines and links are maintained; their text is left as written.
 | [0226](0226-task-local-scopes-are-plain-functions.md) | Task-local scopes are plain functions, not async fns | repo-process | [ADR 0001](../0001-repository-process.md) |
 | [0227](0227-system-launchagent-startup-gate-and-full-restart.md) | musterd runs from a system LaunchAgent, the app starts it before its main page, and a restart restarts every Muster process | apple-app | [ADR 0018](../0018-mac-app.md) |
 | [0228](0228-hourly-redacted-log-upload.md) | Desktops upload redacted log increments hourly, grouped by network | diagnostics | [ADR 0022](../0022-diagnostics.md) |
-| [0229](0229-log-collector-behind-nginx-on-8443.md) | The log collector sits behind nginx as muster-logs.linsheng.dev:8443 | diagnostics | [ADR 0022](../0022-diagnostics.md) |
+| [0229](0229-log-collector-behind-nginx-on-8443.md) | The log collector sits behind nginx as legacy-logs.example.org:8443 | diagnostics | [ADR 0022](../0022-diagnostics.md) |
 | [0230](0230-claude-environment-by-main-folder.md) | Pick a Claude environment by its main folder, extra folders included | native-sessions | [ADR 0007](../0007-native-desktop-sessions.md) |
 | [0231](0231-release-apple-1-1-47.md) | Publish Apple 1.1.47 (137) | release | [RELEASES.md](../../RELEASES.md) |
 | [0232](0232-windows-vnet-node.md) | Run a network-only node on Windows | windows-app | [ADR 0019](../0019-windows-app.md) |
@@ -402,7 +402,7 @@ lines and links are maintained; their text is left as written.
 | [0391](0391-problem-reports-to-a-private-repository.md) | File redacted problem reports as issues in a private repository | diagnostics | [ADR 0022](../0022-diagnostics.md) |
 | [0392](0392-mermaid-diagrams-and-raw-text.md) | Render Mermaid diagrams and offer raw message text | conversation-ui | [ADR 0010](../0010-conversation-view.md) |
 | [0393](0393-transcript-records-from-two-weeks-of-sessions.md) | Read the transcript records found in two weeks of real sessions | session-catalog | [ADR 0009](../0009-session-catalog.md) |
-| [0394](0394-log-collector-on-v-behind-cloudflare.md) | Run the log collector on v.linsheng.dev behind Cloudflare | diagnostics | [ADR 0022](../0022-diagnostics.md) |
+| [0394](0394-log-collector-on-v-behind-cloudflare.md) | Run the log collector on origin.example.org behind Cloudflare | diagnostics | [ADR 0022](../0022-diagnostics.md) |
 | [0395](0395-file-reports-as-a-github-app.md) | File problem reports as a GitHub App | diagnostics | [ADR 0022](../0022-diagnostics.md) |
 | [0396](0396-remote-debug-runner-for-ios.md) | Drive the installed iOS app remotely with an XCUITest runner | repo-process | [ADR 0001](../0001-repository-process.md) |
 | [0397](0397-windows-uac-secure-desktop.md) | Show the Windows UAC secure desktop through a SYSTEM surface helper | remote-desktop | [ADR 0016](../0016-remote-desktop.md) |

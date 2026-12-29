@@ -132,10 +132,10 @@ Constants: prefix `muster1:`, version 1, `PROOF_DOMAIN = "MUSTER-INVITE-PROOF-V1
 
 | Carrier | Public Endpoint | Wire Encapsulation |
 |---|---|---|
-| UDP / QUIC | `muster.linsheng.dev:9443/udp` | After a TLS 1.3 QUIC handshake, each QUIC DATAGRAM contains exactly one Relay frame; datagrams are not carried over QUIC streams |
-| TCP / TLS | `muster.linsheng.dev:9443/tcp` | After a TLS 1.3 handshake: `[length u32][Relay frame]`; big-endian length in `1..=MAX_FRAME`, excluding the length field; validate length before allocating |
+| UDP / QUIC | `relay.example.org:9443/udp` | After a TLS 1.3 QUIC handshake, each QUIC DATAGRAM contains exactly one Relay frame; datagrams are not carried over QUIC streams |
+| TCP / TLS | `relay.example.org:9443/tcp` | After a TLS 1.3 handshake: `[length u32][Relay frame]`; big-endian length in `1..=MAX_FRAME`, excluding the length field; validate length before allocating |
 
-- Both endpoints use ALPN `muster-relay/1`, SNI `muster.linsheng.dev`, and the same Let's Encrypt fullchain / key. Clients perform normal WebPKI trusted-root, chain, validity, and hostname verification. No outer device-client certificate is required; device possession is still proved by signed registration in §6.
+- Both endpoints use ALPN `muster-relay/1`, SNI `relay.example.org`, and the same Let's Encrypt fullchain / key. Clients perform normal WebPKI trusted-root, chain, validity, and hostname verification. No outer device-client certificate is required; device possession is still proved by signed registration in §6.
 - Strictly separate from §5.1's device-certificate verifier: domain certificates do not prove membership, and self-signed device certificates cannot authenticate a public domain. A DoH-resolved IP determines only the connection address, not SNI or the verified hostname.
 - One connection/handshake/registration/initial full-frame PROBE / PROBE_ACK attempt shares a 3-second deadline; certificate errors, ALPN errors, and timeouts fail. Never switch to raw UDP, plaintext WS, disabled certificate verification, or a silent legacy WSS fallback.
 - Do not use 0-RTT for registration or side-effecting business requests. TCP and QUIC certificate renewal must update together; renewal deployment is complete only after new handshakes succeed on both endpoints.

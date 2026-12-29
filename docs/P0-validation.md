@@ -126,7 +126,7 @@ axprobe --delay 40 --app <bundle-id> --text <marker> --send --log <path>
 
 **Procedure**
 
-1. Deploy `relay` on linsheng.dev using a new port (for example 9443), leaving existing musterd untouched.
+1. Deploy `relay` on ota.example.org using a new port (for example 9443), leaving existing musterd untouched.
 2. LAN: start `peer --tun` on mac-a and mac-c. Run `ping -c 100`, `iperf3`, `ssh 192.168.14.x`, and Screen Sharing `vnc://192.168.14.x`. Record RTT, throughput, and subjective VNC smoothness.
 3. Force Relay: use `pfctl` on mac-c to drop UDP from mac-a's LAN address. Repeat step 2, then remove the rule and confirm the **SSH session survives** switching back to direct.
 4. NAT: connect mac-c to a phone hotspot. Inspect candidates, STUN results, and first direct-packet arrival time in logs; repeat step 2.

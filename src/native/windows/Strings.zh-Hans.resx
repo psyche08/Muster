@@ -617,7 +617,7 @@
     <value>更新未完成，可重试</value>
   </data>
   <data name="desktop_update_status_idle" xml:space="preserve">
-    <value>从 linsheng.dev 获取签名更新</value>
+    <value>从更新站点获取签名更新</value>
   </data>
   <data name="desktop_update_status_installing" xml:space="preserve">
     <value>正在安装并重启…</value>

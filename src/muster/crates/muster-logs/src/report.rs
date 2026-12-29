@@ -33,7 +33,9 @@ pub const CONTENT_TYPE: &str = "application/x-muster-report";
 /// Where the collector takes reports.
 pub const PATH: &str = "/v1/reports";
 /// The production collector's report endpoint (ADR 0022).
-pub const DEFAULT_URL: &str = "https://muster-logs-cdn.linsheng.dev/v1/reports";
+pub fn default_url() -> Option<String> {
+    crate::collector_url(env!("MUSTER_LOG_HOST"), PATH)
+}
 
 /// Files in one report at most: the logs and a handful of sessions.
 pub const MAX_FILES: usize = 16;

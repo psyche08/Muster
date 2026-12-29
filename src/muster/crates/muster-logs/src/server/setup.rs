@@ -481,7 +481,7 @@ mod tests {
             assert_eq!(local_host(&request(host, None)).as_deref(), Some(host));
         }
         for host in [
-            "muster-logs-cdn.linsheng.dev",
+            "logs.example.org",
             "127.0.0.1.example.com",
             "127.0.0.1:",
             "127.0.0.1:91800",

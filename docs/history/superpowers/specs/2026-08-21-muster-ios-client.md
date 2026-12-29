@@ -45,7 +45,7 @@ A secondary risk, and **the only technical link the spike has not proved**, is a
 
 | Plane | muster rule | iOS app obligation |
 |---|---|---|
-| Rendezvous (`muster.linsheng.dev:8443`) | Blind forwarding only; holds no keys and performs no authentication | Outer layer sends only `GET /v2/connect/<user>/<device>` + standard WebPKI TLS; **no token, no client certificate**. The relay learns only that “two pipes were connected” |
+| Rendezvous (`relay.example.org:8443`) | Blind forwarding only; holds no keys and performs no authentication | Outer layer sends only `GET /v2/connect/<user>/<device>` + standard WebPKI TLS; **no token, no client certificate**. The relay learns only that “two pipes were connected” |
 | Inner mTLS | Mutual SPKI pinning; certificates are merely key containers, with no CA, chain validation, or validity-period semantics | Client pins agent SPKI and presents its own self-signed container certificate; **a pin mismatch never triggers automatic retrust** (consistent with `describeConnectError`) |
 | Authorization | Agent-owned sealed ledger (`muster-agent authorize add/remove`); revocation takes effect within ≤2s | No app “credential” bypasses the ledger. Phone admission = possession of the SEP private key **and** that SPKI being in that Mac’s ledger |
 | Ports | Agent’s `forwards:` allowlist determines reachable ports | App may request only ports present in `forwards`; requesting an absent port closes that stream (without affecting the session) |
@@ -153,7 +153,7 @@ example/mac-c  example-identity-fingerprint
 
 For a personal tool, distributing pins with the binary is a legitimate trust-distribution mechanism (equivalent to the `--pin` argument and stronger than TOFU). Add a “manually add agent” form (name + pasted pin) as a fallback.
 
-**If a fourth agent is added later**, QR becomes useful in the direction **Mac displays, phone scans** (phone has a camera; Mac has a screen). Add `--qr` to `muster-agent id`, rendering a terminal QR with `muster://agent?name=example/xxx&pin=<hex>&relay=wss://muster.linsheng.dev:8443`. This is a convenience feature after Phase 4, not a requirement.
+**If a fourth agent is added later**, QR becomes useful in the direction **Mac displays, phone scans** (phone has a camera; Mac has a screen). Add `--qr` to `muster-agent id`, rendering a terminal QR with `muster://agent?name=example/xxx&pin=<hex>&relay=wss://relay.example.org:8443`. This is a convenience feature after Phase 4, not a requirement.
 
 ### 2.2 Explicitly No TOFU
 
@@ -198,7 +198,7 @@ Fullscreen `SwiftTerm.TerminalView` (wrapped in UIViewRepresentable). Bottom acc
 
 **④ Identity / Settings**
 - Local `spki_sha256` (64 hex, large monospace) + fingerprint + **Copy** button + complete `muster-agent authorize add --spki …` command (also copyable).
-- Relay URL (editable, default `wss://muster.linsheng.dev:8443`).
+- Relay URL (editable, default `wss://relay.example.org:8443`).
 - Edit agent list: name / pin / service table.
 - **Regenerate identity** (destructive, second confirmation, explicitly warn that all three Macs need reauthorization).
 - Recent log tail (connect/disconnect/rejection/pin events) for troubleshooting.
@@ -315,7 +315,7 @@ After connecting, open a `{"v":1,"port":22}` forward stream, exec `hostname; una
 3. Deliberately alter one pin character → PIN MISMATCH, terminal, no retry.
 4. While connected, run `muster-agent authorize remove` on mac-b → app shows session disconnected **within 2 seconds**.
 
-**1d. Check an environmental risk now**: verify cellular outbound access to `muster.linsheng.dev:8443` (non-443 ports may be blocked by carriers/corporate Wi-Fi; see §8.4). This is cheap and worth discovering early.
+**1d. Check an environmental risk now**: verify cellular outbound access to `relay.example.org:8443` (non-443 ports may be blocked by carriers/corporate Wi-Fi; see §8.4). This is cheap and worth discovering early.
 
 ---
 
@@ -469,7 +469,7 @@ This is an **unnamed** unverified integration point, entangled with the only nam
 
 But spike 2’s **only probe that reached the real mac-a agent** (nginx → musterd → register link → `innerchan.AgentSession`, receiving ServerHello) used URLSession. It worked because URLSession honors `connectionProxyDictionary`, essential on this machine because Fake-IP hijacks the resolver. `NWConnection`/NIOTS **does not read system proxy settings**.
 
-**Failure scenarios**: (a) the author’s development machine can no longer run production probes, immediately losing regression validation; (b) on Wi-Fi with PAC / a corporate proxy, Safari opens `muster.linsheng.dev` but the app cannot, appearing as “muster is broken”; (c) ATS, happy-eyeballs, cellular↔Wi-Fi switching and related behavior move from inherited to reimplemented.
+**Failure scenarios**: (a) the author’s development machine can no longer run production probes, immediately losing regression validation; (b) on Wi-Fi with PAC / a corporate proxy, Safari opens `relay.example.org` but the app cannot, appearing as “muster is broken”; (c) ATS, happy-eyeballs, cellular↔Wi-Fi switching and related behavior move from inherited to reimplemented.
 
 Another **unverified** detail was glossed over: relay’s `upgrader.CheckOrigin` rejects any request containing an `Origin` header (`server.go:145`). URLSession is proven to pass; `NIOWebSocketClientUpgrader` has not been tested.
 

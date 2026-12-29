@@ -48,7 +48,7 @@ yet. Applying it needs a signed-in App Store Connect browser session.
 
 The public privacy and support pages are maintained in `deploy/public/` and
 published as `${MUSTER_RELEASE_ROOT}/{privacy,support}.html` through
-`${MUSTER_RELEASE_HOST}:${MUSTER_RELEASE_SSH_PORT}`. Apple metadata uses `https://www.linsheng.dev/muster/` (standard HTTPS).
+`${MUSTER_RELEASE_HOST}:${MUSTER_RELEASE_SSH_PORT}`. Apple metadata uses `https://${MUSTER_SUPPORT_HOST}/muster/` (standard HTTPS).
 The existing download origin at port 8443 remains available.
 The privacy text distinguishes encrypted service traffic from signed membership
 records stored in the relay mailbox; do not describe all relay data as ciphertext.

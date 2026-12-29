@@ -4,7 +4,7 @@
 # (make-fixtures.py) and a PTY terminal running fake-shell.sh.
 #
 #   fakemac.sh run [relay]       in the foreground until Ctrl-C (default relay
-#                                muster.linsheng.dev:9443)
+#                                $MUSTER_RELAY_HOST:9443)
 #   fakemac.sh muster <args>     the muster CLI against it, e.g. create test-net,
 #                                invite, pending, approve <device> --scope agents
 #   fakemac.sh clean             forget its identity, network and fixtures
@@ -33,7 +33,7 @@ case "${1:-}" in
     python3 "$here/make-fixtures.py" "$dir/fixtures"
     exec /usr/bin/env -i HOME="$dir/home" PATH=/usr/bin:/bin MUSTER_DIR="$dir/state" RUST_LOG=info \
       CLAUDE_CONFIG_DIR="$dir/fixtures/claude" CODEX_HOME="$dir/fixtures/codex" SHELL="$here/fake-shell.sh" \
-      "$bin/musterd" --relay "${2:-muster.linsheng.dev:9443}" --name FakeMac --kind desktop --no-vnet --terminal pty
+      "$bin/musterd" --relay "${2:-${MUSTER_RELAY_HOST:?set MUSTER_RELAY_HOST or supply a relay}:9443}" --name FakeMac --kind desktop --no-vnet --terminal pty
     ;;
   muster) shift; MUSTER_DIR="$dir/state" exec "$bin/muster" "$@" ;;
   clean) rm -rf "$dir" && echo "removed $dir" ;;

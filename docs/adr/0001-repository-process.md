@@ -176,8 +176,8 @@ numbers.
 
 - The tree is sanitized for publication. Examples and fixtures use synthetic
   identities, hosts, tasks and devices. Public product identifiers, the
-  repository URL, download and relay endpoints, release hashes and public
-  verification keys stay, as
+  repository URL, release hashes and public verification keys stay. Service
+  host names come from private build settings, as
   [PUBLIC_CONTENT.md](../PUBLIC_CONTENT.md) lists. Deployment access comes
   from private configuration. `python3 scripts/check-public-content.py` runs
   before committing source or documentation. (was 0022)
@@ -329,6 +329,13 @@ The release records [0050](archive/0050-paired-release-1-0-94.md),
 [docs/RELEASES.md](../RELEASES.md), are the source of §8.
 
 ## Amendments
+
+### 2026-12-29 — Private service hosts
+
+Keep service DNS names out of the source tree. Use private build settings,
+reserved example domains and rendered deployment templates. Keep stable app
+identities and trust material. The public content scan checks configured
+hosts and their subdomains without printing them.
 
 Later changes to this decision rewrite the sections above and add a dated
 entry here: what changed, why, and how it was verified.

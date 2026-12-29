@@ -55,5 +55,5 @@ All 14 public files matched staged hashes and cache headers. The live feed
 signature, page links, manifest redirection and retired package responses
 passed verification. The GitHub release tag matches the build commit and both
 asset hashes matched. Physical installation was not tested in this release.
-[Download page](https://linsheng.dev:8443/muster/) ·
+[Download page](https://ota.example.org:8443/muster/) ·
 [GitHub release](https://github.com/psyche08/Muster/releases/tag/v1.1.45)
