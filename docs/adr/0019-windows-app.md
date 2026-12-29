@@ -31,6 +31,10 @@ replaces".
 
 ## Decision
 
+Windows owners enable CLI consumers per group and inspect local retirement counts.
+The shared Rust core validates host choices and rejects stale handles.
+Personal CLI models and managed selections are mutually exclusive.
+
 ### 1. Processes, identity and startup
 
 - `Muster.exe` is a single-file WinForms app. It loads `muster_ffi.dll` and
@@ -404,6 +408,8 @@ interface binding. See [ADR 0033](0033-model-gateway.md).
 | [0545](archive/0545-windows-conversation-paint.md) | Paint the Windows session list and conversation after layout | In force: §6 (merged from main as an amendment, 2026-12-18) |
 
 ## Amendments
+
+- 2026-12-29. Use shared managed selections to prevent account fallback. Verify form state and platform build checks. Hardware acceptance remains separate.
 
 - 2026-12-29. Expose ordered groups without adding a Windows routing
   implementation. Check the WindowsAgentCatalog gateway form tests.

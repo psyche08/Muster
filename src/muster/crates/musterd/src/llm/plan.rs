@@ -125,7 +125,12 @@ pub(super) fn routes(
                 .ok_or_else(invalid)?;
             let cap = candidate(g, m)?;
             m.model = muster_agent::ax_agent::checked_model(&m.model)?;
-            if m.model.is_empty()
+            if (route.codex || route.claude)
+                && (!m.tools
+                    || route.id.starts_with('-')
+                    || route.codex && !matches!(m.protocol.as_str(), "chat" | "responses")
+                    || route.claude && !matches!(m.protocol.as_str(), "chat" | "messages"))
+                || m.model.is_empty()
                 || !seen.insert((&m.gateway, &m.model))
                 || cap.external && (!route.allow_external || !g.base_url.starts_with("https://"))
             {

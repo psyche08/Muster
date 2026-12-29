@@ -176,3 +176,10 @@ Signing materials stay outside version control. Publishing is described in
 - Android has no Remote screen.
 - Device acceptance is open for Android, HarmonyOS and the Windows form;
   Android has not booted a 16 KB-page kernel or built a release APK.
+
+### Managed CLI selection
+
+Phone controllers choose only from the selected host’s approved CLI groups.
+The shared Rust core validates host choices and rejects stale handles.
+Personal CLI models and managed selections are mutually exclusive.
+See [model gateway](MODEL_GATEWAY.md).

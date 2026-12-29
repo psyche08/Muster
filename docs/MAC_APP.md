@@ -184,3 +184,10 @@ protocol literals and logs are not translated. Run
 - The first install and template changes need an administrator password.
 - Removal is manual; see the
   [MusterApp README](../src/native/apple/MusterApp/README.md).
+
+### Managed CLI selection
+
+Mac owners enable CLI consumers per group and select an approved version for Multica tasks.
+The shared Rust core validates host choices and rejects stale handles.
+Personal CLI models and managed selections are mutually exclusive.
+See [model gateway](MODEL_GATEWAY.md).

@@ -270,8 +270,8 @@ public final class MusterCore: MusterShell {
         send(.agentCatalogAction(Muster_App_AgentCatalogAction.with { $0.kind = kind; $0.value = value }))
     }
 
-    public func createOrcaSession(device: String, directory: String, agent: String, catbossModel: String = "") {
-        send(.orcaCreate(Muster_App_OrcaCreate.with { $0.deviceID = device; $0.directory = directory; $0.agent = agent; $0.catbossModel = catbossModel }))
+    public func createOrcaSession(device: String, directory: String, agent: String) {
+        send(.orcaCreate(Muster_App_OrcaCreate.with { $0.deviceID = device; $0.directory = directory; $0.agent = agent }))
     }
     /// A new Code mode session in the provider's own desktop app on that Mac, started by its first message.
     public func createDesktopSession(device: String, provider: String, directory: String, prompt: String) {
@@ -302,10 +302,10 @@ public final class MusterCore: MusterShell {
     public func newSessionBrowse(device: String, path: String) {
         send(.newSessionBrowse(Muster_App_NewSessionBrowse.with { $0.deviceID = device; $0.path = path }))
     }
-    public func createSession(device: String, provider: String, directory: String, model: String, effort: String = "", prompt: String, catboss: Bool, autoTranslation: Bool? = nil) {
+    public func createSession(device: String, provider: String, directory: String, model: String, effort: String = "", prompt: String, gatewayHandle: String, autoTranslation: Bool? = nil) {
         send(.newSessionCreate(Muster_App_NewSessionCreate.with {
             $0.deviceID = device; $0.provider = provider; $0.directory = directory
-            $0.model = model; $0.effort = effort; $0.prompt = prompt; $0.catboss = catboss
+            $0.model = model; $0.effort = effort; $0.prompt = prompt; $0.gatewayHandle = gatewayHandle
             if let autoTranslation { $0.autoTranslation = autoTranslation }
         }))
     }

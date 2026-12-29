@@ -400,7 +400,7 @@ transcript's newest non-sidechain record is an assistant message whose
 **CLI sessions Muster runs.** Claude Code 2.1.339 prints
 `{"type":"prompt_suggestion","suggestion":…}` after a turn when started with
 `--prompt-suggestions` (which needs `--print` and stream-json). Muster passes
-the flag to every Claude CLI session it starts, except CatBoss routes, and
+the flag to every Claude CLI session it starts, except managed and retired gateway routes, and
 retries without it if the CLI refuses. While no client watches the session it
 sends the control request `set_prompt_suggestions_paused` with `paused: true`,
 and `false` when a client watches again. For Codex CLI sessions, Muster calls

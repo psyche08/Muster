@@ -32,6 +32,8 @@ replaces".
 
 ## Decision
 
+The managed profile and creation rules in §3 apply to both initial launch and restart.
+
 ### 1. Ownership and protocols
 
 - The CLI runtime (`muster-agent/src/cli/runtime`) runs inside musterd. It
@@ -88,13 +90,13 @@ replaces".
   atomically, keeping every other key's text and position. (was 0323)
 - Worktree and trust are prepared before the session row is written, so a
   failure leaves no session. (was 0323)
-- A CatBoss model ID makes the session use the local CatBoss gateway. The
-  host must advertise support first. The model is journaled. Each such
-  session gets a private CLI profile under the journal directory. Codex uses
-  a custom Responses provider; Claude uses API-key bare mode with its
-  built-in tools. The gateway receives the application identifier
-  `catboss-muster`. The host chooses the loopback port (default 3425,
-  `MUSTER_CATBOSS_PORT`). (was 0336)
+- A managed session requires GatewayCliCreate. OrcaCreate field 8 is
+  rejection-only. Keep managed rows in managed_sessions, with a shared
+  creation index and history in the same SQLite transaction. An old
+  reader cannot open one as personal. Verify provider, canonical directory,
+  worktree, permission mode, caller and immutable version when replaying.
+  A managed creation accepts no caller environment, trust or personal model.
+  Each launch gets a new child-scoped lease from [ADR 0033](0033-model-gateway.md).
 
 ### 4. The child's environment
 
@@ -199,7 +201,7 @@ replaces".
   ending, so a later send can start a second child while the first exits.
   (was 0540)
 - Bare-mode Claude sessions skip personal hooks, plugin sync and automatic
-  `CLAUDE.md` discovery. An unavailable CatBoss gateway fails the request.
+  `CLAUDE.md` discovery. An unavailable managed route fails the request.
   (was 0336)
 - Attachments are unavailable for CLI sessions. (was 0173)
 - The legacy `orca` names stay on the wire, in scopes and on disk, and must
@@ -215,7 +217,7 @@ replaces".
   `a_sessions_own_path_wins`,
   `a_claude_session_opens_in_a_trusted_worktree_in_auto_mode`,
   `options_that_do_not_apply_are_refused_before_anything_is_made`,
-  `catboss_children_keep_their_profiles_and_model_after_restart`,
+  `managed_children_keep_their_profiles_and_model_after_restart`,
   `cli_model_and_effort_are_chosen_journaled_and_applied`,
   `reading_options_never_starts_a_codex_thread`.
 - `muster-agent/src/cli/runtime/mod.rs`:
@@ -243,7 +245,7 @@ replaces".
 | [0322](archive/0322-native-cli-provider-identities.md) | Give native CLI sessions provider-specific identities | In force: §2 |
 | [0323](archive/0323-cli-session-worktree-trust-and-auto-mode.md) | Open a CLI session in a trusted worktree, with Claude in auto mode | In force: §3 |
 | [0329](archive/0329-cli-child-path.md) | Give a CLI child the user's directories on its PATH | In force: §4 |
-| [0336](archive/0336-catboss-cli-sessions.md) | Select a local CatBoss model for a native CLI session | In force: §3 |
+| [0336](archive/0336-catboss-cli-sessions.md) | Select a local CatBoss model for a native CLI session | Retired, see §3 |
 | [0369](archive/0369-native-cli-session-workspace-reads.md) | Resolve native CLI workspace reads through the owning session | In force: §4 |
 | [0410](archive/0410-cli-resume-on-continue.md) | Resume the provider conversation in every later CLI child | In force: §5; "no idle reaper" now sits beside End process (0540) |
 | [0415](archive/0415-cli-stream-format-compatibility.md) | Read every frame current Claude Code and Codex CLIs send | In force: §6 |
@@ -251,5 +253,4 @@ replaces".
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-29. Separated managed rows and retired the fixed-port launcher to protect account isolation. Verify the journal, restart and real-client fixture tests.

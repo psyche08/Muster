@@ -29,7 +29,7 @@ pub mod locked_use;
 pub mod outline;
 
 /// DeviceInfo capability for isolated host-local model routing on CLI creation.
-pub const CLI_CATBOSS: &str = "agent.cli.catboss.v1";
+pub const CLI_GATEWAY: &str = "agent.cli.gateway.v1";
 /// DeviceInfo capability for a native CLI session's model and effort
 /// choices (ADR 0010).
 pub const CLI_MODEL_OPTIONS: &str = "agent.cli.options.v1";

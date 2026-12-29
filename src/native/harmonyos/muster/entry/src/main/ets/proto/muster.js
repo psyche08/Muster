@@ -1398,6 +1398,8 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.ILockedUseRenewRequest|null} [lockedUseRenew] Request lockedUseRenew
              * @property {muster.v1.ILockedUseExtendRequest|null} [lockedUseExtend] Request lockedUseExtend
              * @property {muster.v1.INetworkRefreshRequest|null} [networkRefresh] Request networkRefresh
+             * @property {muster.v1.IGatewayOptionsRequest|null} [gatewayOptions] Request gatewayOptions
+             * @property {muster.v1.IGatewayCliCreateRequest|null} [gatewayCliCreate] Request gatewayCliCreate
              * @property {muster.v1.IOrcaCreateRequest|null} [orcaCreate] Request orcaCreate
              * @property {muster.v1.IAgentSideQuestionRequest|null} [agentSideQuestion] Request agentSideQuestion
              * @property {muster.v1.IAgentCompleteRequest|null} [agentComplete] Request agentComplete
@@ -1876,6 +1878,22 @@ export const muster = $root.muster = (() => {
             Request.prototype.networkRefresh = null;
 
             /**
+             * Request gatewayOptions.
+             * @member {muster.v1.IGatewayOptionsRequest|null|undefined} gatewayOptions
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.gatewayOptions = null;
+
+            /**
+             * Request gatewayCliCreate.
+             * @member {muster.v1.IGatewayCliCreateRequest|null|undefined} gatewayCliCreate
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.gatewayCliCreate = null;
+
+            /**
              * Request orcaCreate.
              * @member {muster.v1.IOrcaCreateRequest|null|undefined} orcaCreate
              * @memberof muster.v1.Request
@@ -2168,12 +2186,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * Request req.
-             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"llm"|"agentEndProcess"|undefined} req
+             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"gatewayOptions"|"gatewayCliCreate"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"llm"|"agentEndProcess"|undefined} req
              * @memberof muster.v1.Request
              * @instance
              */
             Object.defineProperty(Request.prototype, "req", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring", "agentHandoff", "ax", "axAgent", "llm", "agentEndProcess"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "gatewayOptions", "gatewayCliCreate", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring", "agentHandoff", "ax", "axAgent", "llm", "agentEndProcess"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -2383,6 +2401,10 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.AgentEndProcessRequest.encode(message.agentEndProcess, writer.uint32(/* id 352, wireType 2 =*/2818).fork(), q + 1).ldelim();
                 if (message.llm != null && Object.hasOwnProperty.call(message, "llm"))
                     $root.muster.v1.LlmRequest.encode(message.llm, writer.uint32(/* id 353, wireType 2 =*/2826).fork(), q + 1).ldelim();
+                if (message.gatewayOptions != null && Object.hasOwnProperty.call(message, "gatewayOptions"))
+                    $root.muster.v1.GatewayOptionsRequest.encode(message.gatewayOptions, writer.uint32(/* id 354, wireType 2 =*/2834).fork(), q + 1).ldelim();
+                if (message.gatewayCliCreate != null && Object.hasOwnProperty.call(message, "gatewayCliCreate"))
+                    $root.muster.v1.GatewayCliCreateRequest.encode(message.gatewayCliCreate, writer.uint32(/* id 355, wireType 2 =*/2842).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -2632,6 +2654,14 @@ export const muster = $root.muster = (() => {
                             message.networkRefresh = $root.muster.v1.NetworkRefreshRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 354: {
+                            message.gatewayOptions = $root.muster.v1.GatewayOptionsRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 355: {
+                            message.gatewayCliCreate = $root.muster.v1.GatewayCliCreateRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     case 63: {
                             message.orcaCreate = $root.muster.v1.OrcaCreateRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
@@ -2807,6 +2837,696 @@ export const muster = $root.muster = (() => {
             return Request;
         })();
 
+        v1.GatewayOptionsRequest = (function() {
+
+            /**
+             * Properties of a GatewayOptionsRequest.
+             * @memberof muster.v1
+             * @interface IGatewayOptionsRequest
+             * @property {string|null} [agent] GatewayOptionsRequest agent
+             */
+
+            /**
+             * Constructs a new GatewayOptionsRequest.
+             * @memberof muster.v1
+             * @classdesc Represents a GatewayOptionsRequest.
+             * @implements IGatewayOptionsRequest
+             * @constructor
+             * @param {muster.v1.IGatewayOptionsRequest=} [properties] Properties to set
+             */
+            function GatewayOptionsRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * GatewayOptionsRequest agent.
+             * @member {string} agent
+             * @memberof muster.v1.GatewayOptionsRequest
+             * @instance
+             */
+            GatewayOptionsRequest.prototype.agent = "";
+
+            /**
+             * Creates a new GatewayOptionsRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.GatewayOptionsRequest
+             * @static
+             * @param {muster.v1.IGatewayOptionsRequest=} [properties] Properties to set
+             * @returns {muster.v1.GatewayOptionsRequest} GatewayOptionsRequest instance
+             */
+            GatewayOptionsRequest.create = function create(properties) {
+                return new GatewayOptionsRequest(properties);
+            };
+
+            /**
+             * Encodes the specified GatewayOptionsRequest message. Does not implicitly {@link muster.v1.GatewayOptionsRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.GatewayOptionsRequest
+             * @static
+             * @param {muster.v1.IGatewayOptionsRequest} message GatewayOptionsRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            GatewayOptionsRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.agent != null && Object.hasOwnProperty.call(message, "agent"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.agent);
+                return writer;
+            };
+
+            /**
+             * Decodes a GatewayOptionsRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.GatewayOptionsRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.GatewayOptionsRequest} GatewayOptionsRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            GatewayOptionsRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.GatewayOptionsRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.agent = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for GatewayOptionsRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.GatewayOptionsRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            GatewayOptionsRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.GatewayOptionsRequest";
+            };
+
+            return GatewayOptionsRequest;
+        })();
+
+        v1.GatewayOption = (function() {
+
+            /**
+             * Properties of a GatewayOption.
+             * @memberof muster.v1
+             * @interface IGatewayOption
+             * @property {string|null} [handle] GatewayOption handle
+             * @property {string|null} [name] GatewayOption name
+             * @property {boolean|null} [external] GatewayOption external
+             * @property {string|null} [version] GatewayOption version
+             * @property {boolean|null} [images] GatewayOption images
+             */
+
+            /**
+             * Constructs a new GatewayOption.
+             * @memberof muster.v1
+             * @classdesc Represents a GatewayOption.
+             * @implements IGatewayOption
+             * @constructor
+             * @param {muster.v1.IGatewayOption=} [properties] Properties to set
+             */
+            function GatewayOption(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * GatewayOption handle.
+             * @member {string} handle
+             * @memberof muster.v1.GatewayOption
+             * @instance
+             */
+            GatewayOption.prototype.handle = "";
+
+            /**
+             * GatewayOption name.
+             * @member {string} name
+             * @memberof muster.v1.GatewayOption
+             * @instance
+             */
+            GatewayOption.prototype.name = "";
+
+            /**
+             * GatewayOption external.
+             * @member {boolean} external
+             * @memberof muster.v1.GatewayOption
+             * @instance
+             */
+            GatewayOption.prototype.external = false;
+
+            /**
+             * GatewayOption version.
+             * @member {string} version
+             * @memberof muster.v1.GatewayOption
+             * @instance
+             */
+            GatewayOption.prototype.version = "";
+
+            /**
+             * GatewayOption images.
+             * @member {boolean} images
+             * @memberof muster.v1.GatewayOption
+             * @instance
+             */
+            GatewayOption.prototype.images = false;
+
+            /**
+             * Creates a new GatewayOption instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.GatewayOption
+             * @static
+             * @param {muster.v1.IGatewayOption=} [properties] Properties to set
+             * @returns {muster.v1.GatewayOption} GatewayOption instance
+             */
+            GatewayOption.create = function create(properties) {
+                return new GatewayOption(properties);
+            };
+
+            /**
+             * Encodes the specified GatewayOption message. Does not implicitly {@link muster.v1.GatewayOption.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.GatewayOption
+             * @static
+             * @param {muster.v1.IGatewayOption} message GatewayOption message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            GatewayOption.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.handle != null && Object.hasOwnProperty.call(message, "handle"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.handle);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.name);
+                if (message.external != null && Object.hasOwnProperty.call(message, "external"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.external);
+                if (message.version != null && Object.hasOwnProperty.call(message, "version"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.version);
+                if (message.images != null && Object.hasOwnProperty.call(message, "images"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.images);
+                return writer;
+            };
+
+            /**
+             * Decodes a GatewayOption message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.GatewayOption
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.GatewayOption} GatewayOption
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            GatewayOption.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.GatewayOption();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.handle = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.external = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.version = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.images = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for GatewayOption
+             * @function getTypeUrl
+             * @memberof muster.v1.GatewayOption
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            GatewayOption.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.GatewayOption";
+            };
+
+            return GatewayOption;
+        })();
+
+        v1.GatewayOptions = (function() {
+
+            /**
+             * Properties of a GatewayOptions.
+             * @memberof muster.v1
+             * @interface IGatewayOptions
+             * @property {Array.<muster.v1.IGatewayOption>|null} [choices] GatewayOptions choices
+             */
+
+            /**
+             * Constructs a new GatewayOptions.
+             * @memberof muster.v1
+             * @classdesc Represents a GatewayOptions.
+             * @implements IGatewayOptions
+             * @constructor
+             * @param {muster.v1.IGatewayOptions=} [properties] Properties to set
+             */
+            function GatewayOptions(properties) {
+                this.choices = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * GatewayOptions choices.
+             * @member {Array.<muster.v1.IGatewayOption>} choices
+             * @memberof muster.v1.GatewayOptions
+             * @instance
+             */
+            GatewayOptions.prototype.choices = $util.emptyArray;
+
+            /**
+             * Creates a new GatewayOptions instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.GatewayOptions
+             * @static
+             * @param {muster.v1.IGatewayOptions=} [properties] Properties to set
+             * @returns {muster.v1.GatewayOptions} GatewayOptions instance
+             */
+            GatewayOptions.create = function create(properties) {
+                return new GatewayOptions(properties);
+            };
+
+            /**
+             * Encodes the specified GatewayOptions message. Does not implicitly {@link muster.v1.GatewayOptions.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.GatewayOptions
+             * @static
+             * @param {muster.v1.IGatewayOptions} message GatewayOptions message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            GatewayOptions.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.choices != null && message.choices.length)
+                    for (let i = 0; i < message.choices.length; ++i)
+                        $root.muster.v1.GatewayOption.encode(message.choices[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a GatewayOptions message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.GatewayOptions
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.GatewayOptions} GatewayOptions
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            GatewayOptions.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.GatewayOptions();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.choices && message.choices.length))
+                                message.choices = [];
+                            message.choices.push($root.muster.v1.GatewayOption.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for GatewayOptions
+             * @function getTypeUrl
+             * @memberof muster.v1.GatewayOptions
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            GatewayOptions.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.GatewayOptions";
+            };
+
+            return GatewayOptions;
+        })();
+
+        v1.GatewayCliCreateRequest = (function() {
+
+            /**
+             * Properties of a GatewayCliCreateRequest.
+             * @memberof muster.v1
+             * @interface IGatewayCliCreateRequest
+             * @property {string|null} [agent] GatewayCliCreateRequest agent
+             * @property {string|null} [directory] GatewayCliCreateRequest directory
+             * @property {string|null} [opId] GatewayCliCreateRequest opId
+             * @property {string|null} [handle] GatewayCliCreateRequest handle
+             * @property {string|null} [version] GatewayCliCreateRequest version
+             * @property {string|null} [permissionMode] GatewayCliCreateRequest permissionMode
+             * @property {string|null} [worktree] GatewayCliCreateRequest worktree
+             */
+
+            /**
+             * Constructs a new GatewayCliCreateRequest.
+             * @memberof muster.v1
+             * @classdesc Represents a GatewayCliCreateRequest.
+             * @implements IGatewayCliCreateRequest
+             * @constructor
+             * @param {muster.v1.IGatewayCliCreateRequest=} [properties] Properties to set
+             */
+            function GatewayCliCreateRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * GatewayCliCreateRequest agent.
+             * @member {string} agent
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @instance
+             */
+            GatewayCliCreateRequest.prototype.agent = "";
+
+            /**
+             * GatewayCliCreateRequest directory.
+             * @member {string} directory
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @instance
+             */
+            GatewayCliCreateRequest.prototype.directory = "";
+
+            /**
+             * GatewayCliCreateRequest opId.
+             * @member {string} opId
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @instance
+             */
+            GatewayCliCreateRequest.prototype.opId = "";
+
+            /**
+             * GatewayCliCreateRequest handle.
+             * @member {string} handle
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @instance
+             */
+            GatewayCliCreateRequest.prototype.handle = "";
+
+            /**
+             * GatewayCliCreateRequest version.
+             * @member {string} version
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @instance
+             */
+            GatewayCliCreateRequest.prototype.version = "";
+
+            /**
+             * GatewayCliCreateRequest permissionMode.
+             * @member {string} permissionMode
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @instance
+             */
+            GatewayCliCreateRequest.prototype.permissionMode = "";
+
+            /**
+             * GatewayCliCreateRequest worktree.
+             * @member {string} worktree
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @instance
+             */
+            GatewayCliCreateRequest.prototype.worktree = "";
+
+            /**
+             * Creates a new GatewayCliCreateRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @static
+             * @param {muster.v1.IGatewayCliCreateRequest=} [properties] Properties to set
+             * @returns {muster.v1.GatewayCliCreateRequest} GatewayCliCreateRequest instance
+             */
+            GatewayCliCreateRequest.create = function create(properties) {
+                return new GatewayCliCreateRequest(properties);
+            };
+
+            /**
+             * Encodes the specified GatewayCliCreateRequest message. Does not implicitly {@link muster.v1.GatewayCliCreateRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @static
+             * @param {muster.v1.IGatewayCliCreateRequest} message GatewayCliCreateRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            GatewayCliCreateRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.agent != null && Object.hasOwnProperty.call(message, "agent"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.agent);
+                if (message.directory != null && Object.hasOwnProperty.call(message, "directory"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.directory);
+                if (message.opId != null && Object.hasOwnProperty.call(message, "opId"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.opId);
+                if (message.handle != null && Object.hasOwnProperty.call(message, "handle"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.handle);
+                if (message.version != null && Object.hasOwnProperty.call(message, "version"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.version);
+                if (message.permissionMode != null && Object.hasOwnProperty.call(message, "permissionMode"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.permissionMode);
+                if (message.worktree != null && Object.hasOwnProperty.call(message, "worktree"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.worktree);
+                return writer;
+            };
+
+            /**
+             * Decodes a GatewayCliCreateRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.GatewayCliCreateRequest} GatewayCliCreateRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            GatewayCliCreateRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.GatewayCliCreateRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.agent = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.directory = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.opId = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.handle = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.version = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.permissionMode = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.worktree = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for GatewayCliCreateRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.GatewayCliCreateRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            GatewayCliCreateRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.GatewayCliCreateRequest";
+            };
+
+            return GatewayCliCreateRequest;
+        })();
+
         v1.OrcaCreateRequest = (function() {
 
             /**
@@ -2820,7 +3540,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [permissionMode] OrcaCreateRequest permissionMode
              * @property {string|null} [worktree] OrcaCreateRequest worktree
              * @property {boolean|null} [trust] OrcaCreateRequest trust
-             * @property {string|null} [catbossModel] OrcaCreateRequest catbossModel
+             * @property {string|null} [retiredModel] OrcaCreateRequest retiredModel
              * @property {string|null} [model] OrcaCreateRequest model
              */
 
@@ -2897,12 +3617,12 @@ export const muster = $root.muster = (() => {
             OrcaCreateRequest.prototype.trust = false;
 
             /**
-             * OrcaCreateRequest catbossModel.
-             * @member {string} catbossModel
+             * OrcaCreateRequest retiredModel.
+             * @member {string} retiredModel
              * @memberof muster.v1.OrcaCreateRequest
              * @instance
              */
-            OrcaCreateRequest.prototype.catbossModel = "";
+            OrcaCreateRequest.prototype.retiredModel = "";
 
             /**
              * OrcaCreateRequest model.
@@ -2955,8 +3675,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.worktree);
                 if (message.trust != null && Object.hasOwnProperty.call(message, "trust"))
                     writer.uint32(/* id 7, wireType 0 =*/56).bool(message.trust);
-                if (message.catbossModel != null && Object.hasOwnProperty.call(message, "catbossModel"))
-                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.catbossModel);
+                if (message.retiredModel != null && Object.hasOwnProperty.call(message, "retiredModel"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.retiredModel);
                 if (message.model != null && Object.hasOwnProperty.call(message, "model"))
                     writer.uint32(/* id 9, wireType 2 =*/74).string(message.model);
                 return writer;
@@ -3052,7 +3772,7 @@ export const muster = $root.muster = (() => {
                             break;
                         }
                     case 8: {
-                            message.catbossModel = reader.string();
+                            message.retiredModel = reader.string();
                             break;
                         }
                     case 9: {
@@ -4818,6 +5538,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IAxReply|null} [ax] Response ax
              * @property {muster.v1.IAxAgentStatus|null} [axAgent] Response axAgent
              * @property {muster.v1.ILlmReply|null} [llm] Response llm
+             * @property {muster.v1.IGatewayOptions|null} [gatewayOptions] Response gatewayOptions
              */
 
             /**
@@ -5179,17 +5900,25 @@ export const muster = $root.muster = (() => {
              */
             Response.prototype.llm = null;
 
+            /**
+             * Response gatewayOptions.
+             * @member {muster.v1.IGatewayOptions|null|undefined} gatewayOptions
+             * @memberof muster.v1.Response
+             * @instance
+             */
+            Response.prototype.gatewayOptions = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Response resp.
-             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent"|"llm"|undefined} resp
+             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent"|"llm"|"gatewayOptions"|undefined} resp
              * @memberof muster.v1.Response
              * @instance
              */
             Object.defineProperty(Response.prototype, "resp", {
-                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk", "monitors", "agentHandoff", "ax", "axAgent", "llm"]),
+                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk", "monitors", "agentHandoff", "ax", "axAgent", "llm", "gatewayOptions"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -5307,6 +6036,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.AxAgentStatus.encode(message.axAgent, writer.uint32(/* id 351, wireType 2 =*/2810).fork(), q + 1).ldelim();
                 if (message.llm != null && Object.hasOwnProperty.call(message, "llm"))
                     $root.muster.v1.LlmReply.encode(message.llm, writer.uint32(/* id 353, wireType 2 =*/2826).fork(), q + 1).ldelim();
+                if (message.gatewayOptions != null && Object.hasOwnProperty.call(message, "gatewayOptions"))
+                    $root.muster.v1.GatewayOptions.encode(message.gatewayOptions, writer.uint32(/* id 354, wireType 2 =*/2834).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -5514,6 +6245,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 353: {
                             message.llm = $root.muster.v1.LlmReply.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 354: {
+                            message.gatewayOptions = $root.muster.v1.GatewayOptions.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -40672,7 +41407,7 @@ export const muster = $root.muster = (() => {
              * @interface IMulticaRoute
              * @property {string|null} [provider] MulticaRoute provider
              * @property {muster.v1.MulticaRoute.Kind|null} [kind] MulticaRoute kind
-             * @property {string|null} [catbossModel] MulticaRoute catbossModel
+             * @property {string|null} [gatewayVersion] MulticaRoute gatewayVersion
              * @property {string|null} [customPath] MulticaRoute customPath
              */
 
@@ -40708,12 +41443,12 @@ export const muster = $root.muster = (() => {
             MulticaRoute.prototype.kind = 0;
 
             /**
-             * MulticaRoute catbossModel.
-             * @member {string} catbossModel
+             * MulticaRoute gatewayVersion.
+             * @member {string} gatewayVersion
              * @memberof muster.v1.MulticaRoute
              * @instance
              */
-            MulticaRoute.prototype.catbossModel = "";
+            MulticaRoute.prototype.gatewayVersion = "";
 
             /**
              * MulticaRoute customPath.
@@ -40755,10 +41490,10 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.provider);
                 if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
                     writer.uint32(/* id 2, wireType 0 =*/16).int32(message.kind);
-                if (message.catbossModel != null && Object.hasOwnProperty.call(message, "catbossModel"))
-                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.catbossModel);
                 if (message.customPath != null && Object.hasOwnProperty.call(message, "customPath"))
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.customPath);
+                if (message.gatewayVersion != null && Object.hasOwnProperty.call(message, "gatewayVersion"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.gatewayVersion);
                 return writer;
             };
 
@@ -40804,8 +41539,8 @@ export const muster = $root.muster = (() => {
                             message.kind = reader.int32();
                             break;
                         }
-                    case 3: {
-                            message.catbossModel = reader.string();
+                    case 5: {
+                            message.gatewayVersion = reader.string();
                             break;
                         }
                     case 4: {
@@ -40848,8 +41583,8 @@ export const muster = $root.muster = (() => {
              * @property {number} DESKTOP=1 DESKTOP value
              * @property {number} CLI=2 CLI value
              * @property {number} ORCA=3 ORCA value
-             * @property {number} CATBOSS=4 CATBOSS value
              * @property {number} CUSTOM=5 CUSTOM value
+             * @property {number} MUSTER_GATEWAY=6 MUSTER_GATEWAY value
              */
             MulticaRoute.Kind = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -40857,8 +41592,8 @@ export const muster = $root.muster = (() => {
                 values[valuesById[1] = "DESKTOP"] = 1;
                 values[valuesById[2] = "CLI"] = 2;
                 values[valuesById[3] = "ORCA"] = 3;
-                values[valuesById[4] = "CATBOSS"] = 4;
                 values[valuesById[5] = "CUSTOM"] = 5;
+                values[valuesById[6] = "MUSTER_GATEWAY"] = 6;
                 return values;
             })();
 
@@ -41084,6 +41819,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [title] MulticaRouteStatus title
              * @property {muster.v1.IMulticaRoute|null} [route] MulticaRouteStatus route
              * @property {Array.<muster.v1.IMulticaRouteChoice>|null} [choices] MulticaRouteStatus choices
+             * @property {Array.<muster.v1.IGatewayOption>|null} [gateways] MulticaRouteStatus gateways
              * @property {string|null} [effective] MulticaRouteStatus effective
              * @property {string|null} [message] MulticaRouteStatus message
              * @property {muster.v1.IDisplayText|null} [effectiveText] MulticaRouteStatus effectiveText
@@ -41100,6 +41836,7 @@ export const muster = $root.muster = (() => {
              */
             function MulticaRouteStatus(properties) {
                 this.choices = [];
+                this.gateways = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -41137,6 +41874,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             MulticaRouteStatus.prototype.choices = $util.emptyArray;
+
+            /**
+             * MulticaRouteStatus gateways.
+             * @member {Array.<muster.v1.IGatewayOption>} gateways
+             * @memberof muster.v1.MulticaRouteStatus
+             * @instance
+             */
+            MulticaRouteStatus.prototype.gateways = $util.emptyArray;
 
             /**
              * MulticaRouteStatus effective.
@@ -41211,6 +41956,9 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.effective);
                 if (message.message != null && Object.hasOwnProperty.call(message, "message"))
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.message);
+                if (message.gateways != null && message.gateways.length)
+                    for (let i = 0; i < message.gateways.length; ++i)
+                        $root.muster.v1.GatewayOption.encode(message.gateways[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
                 if (message.effectiveText != null && Object.hasOwnProperty.call(message, "effectiveText"))
                     $root.muster.v1.DisplayText.encode(message.effectiveText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
@@ -41268,6 +42016,12 @@ export const muster = $root.muster = (() => {
                             if (!(message.choices && message.choices.length))
                                 message.choices = [];
                             message.choices.push($root.muster.v1.MulticaRouteChoice.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.gateways && message.gateways.length))
+                                message.gateways = [];
+                            message.gateways.push($root.muster.v1.GatewayOption.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     case 5: {
@@ -51477,6 +52231,11 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.ILlmMember>|null} [members] LlmRoute members
              * @property {boolean|null} [allowExternal] LlmRoute allowExternal
              * @property {number|null} [firstContentSeconds] LlmRoute firstContentSeconds
+             * @property {boolean|null} [codex] LlmRoute codex
+             * @property {boolean|null} [claude] LlmRoute claude
+             * @property {boolean|null} [remoteCli] LlmRoute remoteCli
+             * @property {boolean|null} [multica] LlmRoute multica
+             * @property {boolean|null} [paused] LlmRoute paused
              */
 
             /**
@@ -51536,6 +52295,46 @@ export const muster = $root.muster = (() => {
             LlmRoute.prototype.firstContentSeconds = 0;
 
             /**
+             * LlmRoute codex.
+             * @member {boolean} codex
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.codex = false;
+
+            /**
+             * LlmRoute claude.
+             * @member {boolean} claude
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.claude = false;
+
+            /**
+             * LlmRoute remoteCli.
+             * @member {boolean} remoteCli
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.remoteCli = false;
+
+            /**
+             * LlmRoute multica.
+             * @member {boolean} multica
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.multica = false;
+
+            /**
+             * LlmRoute paused.
+             * @member {boolean} paused
+             * @memberof muster.v1.LlmRoute
+             * @instance
+             */
+            LlmRoute.prototype.paused = false;
+
+            /**
              * Creates a new LlmRoute instance using the specified properties.
              * @function create
              * @memberof muster.v1.LlmRoute
@@ -51574,6 +52373,16 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 4, wireType 0 =*/32).bool(message.allowExternal);
                 if (message.firstContentSeconds != null && Object.hasOwnProperty.call(message, "firstContentSeconds"))
                     writer.uint32(/* id 5, wireType 0 =*/40).uint32(message.firstContentSeconds);
+                if (message.codex != null && Object.hasOwnProperty.call(message, "codex"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.codex);
+                if (message.claude != null && Object.hasOwnProperty.call(message, "claude"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.claude);
+                if (message.remoteCli != null && Object.hasOwnProperty.call(message, "remoteCli"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).bool(message.remoteCli);
+                if (message.multica != null && Object.hasOwnProperty.call(message, "multica"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).bool(message.multica);
+                if (message.paused != null && Object.hasOwnProperty.call(message, "paused"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.paused);
                 return writer;
             };
 
@@ -51631,6 +52440,26 @@ export const muster = $root.muster = (() => {
                         }
                     case 5: {
                             message.firstContentSeconds = reader.uint32();
+                            break;
+                        }
+                    case 6: {
+                            message.codex = reader.bool();
+                            break;
+                        }
+                    case 7: {
+                            message.claude = reader.bool();
+                            break;
+                        }
+                    case 8: {
+                            message.remoteCli = reader.bool();
+                            break;
+                        }
+                    case 9: {
+                            message.multica = reader.bool();
+                            break;
+                        }
+                    case 10: {
+                            message.paused = reader.bool();
                             break;
                         }
                     default:
@@ -52175,6 +53004,11 @@ export const muster = $root.muster = (() => {
              * @property {Array.<string>|null} [models] LlmInspection models
              * @property {Array.<string>|null} [preview] LlmInspection preview
              * @property {boolean|null} [tested] LlmInspection tested
+             * @property {number|null} [retiredSessions] LlmInspection retiredSessions
+             * @property {number|null} [retiredPins] LlmInspection retiredPins
+             * @property {number|null} [retiredEndpoints] LlmInspection retiredEndpoints
+             * @property {number|null} [retiredRoutes] LlmInspection retiredRoutes
+             * @property {number|null} [managedSessions] LlmInspection managedSessions
              * @property {Array.<muster.v1.ILlmUsageDay>|null} [usage] LlmInspection usage
              */
 
@@ -52247,6 +53081,46 @@ export const muster = $root.muster = (() => {
             LlmInspection.prototype.tested = false;
 
             /**
+             * LlmInspection retiredSessions.
+             * @member {number} retiredSessions
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.retiredSessions = 0;
+
+            /**
+             * LlmInspection retiredPins.
+             * @member {number} retiredPins
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.retiredPins = 0;
+
+            /**
+             * LlmInspection retiredEndpoints.
+             * @member {number} retiredEndpoints
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.retiredEndpoints = 0;
+
+            /**
+             * LlmInspection retiredRoutes.
+             * @member {number} retiredRoutes
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.retiredRoutes = 0;
+
+            /**
+             * LlmInspection managedSessions.
+             * @member {number} managedSessions
+             * @memberof muster.v1.LlmInspection
+             * @instance
+             */
+            LlmInspection.prototype.managedSessions = 0;
+
+            /**
              * LlmInspection usage.
              * @member {Array.<muster.v1.ILlmUsageDay>} usage
              * @memberof muster.v1.LlmInspection
@@ -52301,6 +53175,16 @@ export const muster = $root.muster = (() => {
                 if (message.usage != null && message.usage.length)
                     for (let i = 0; i < message.usage.length; ++i)
                         $root.muster.v1.LlmUsageDay.encode(message.usage[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                if (message.retiredSessions != null && Object.hasOwnProperty.call(message, "retiredSessions"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).uint32(message.retiredSessions);
+                if (message.retiredPins != null && Object.hasOwnProperty.call(message, "retiredPins"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).uint32(message.retiredPins);
+                if (message.retiredEndpoints != null && Object.hasOwnProperty.call(message, "retiredEndpoints"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).uint32(message.retiredEndpoints);
+                if (message.retiredRoutes != null && Object.hasOwnProperty.call(message, "retiredRoutes"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).uint32(message.retiredRoutes);
+                if (message.managedSessions != null && Object.hasOwnProperty.call(message, "managedSessions"))
+                    writer.uint32(/* id 12, wireType 0 =*/96).uint32(message.managedSessions);
                 return writer;
             };
 
@@ -52368,6 +53252,26 @@ export const muster = $root.muster = (() => {
                         }
                     case 6: {
                             message.tested = reader.bool();
+                            break;
+                        }
+                    case 8: {
+                            message.retiredSessions = reader.uint32();
+                            break;
+                        }
+                    case 9: {
+                            message.retiredPins = reader.uint32();
+                            break;
+                        }
+                    case 10: {
+                            message.retiredEndpoints = reader.uint32();
+                            break;
+                        }
+                    case 11: {
+                            message.retiredRoutes = reader.uint32();
+                            break;
+                        }
+                    case 12: {
+                            message.managedSessions = reader.uint32();
                             break;
                         }
                     case 7: {
@@ -53465,6 +54369,7 @@ export const muster = $root.muster = (() => {
              * @property {number} DISCOVER_MODELS=12 DISCOVER_MODELS value
              * @property {number} TEST_ROUTE=13 TEST_ROUTE value
              * @property {number} CLEAR_DIAGNOSTICS=14 CLEAR_DIAGNOSTICS value
+             * @property {number} SAVE_CLI_ROUTES=15 SAVE_CLI_ROUTES value
              */
             LlmRequest.Action = (function() {
                 const valuesById = {}, values = Object.create(valuesById);
@@ -53483,6 +54388,7 @@ export const muster = $root.muster = (() => {
                 values[valuesById[12] = "DISCOVER_MODELS"] = 12;
                 values[valuesById[13] = "TEST_ROUTE"] = 13;
                 values[valuesById[14] = "CLEAR_DIAGNOSTICS"] = 14;
+                values[valuesById[15] = "SAVE_CLI_ROUTES"] = 15;
                 return values;
             })();
 
@@ -60641,7 +61547,9 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [deviceId] OrcaCreate deviceId
              * @property {string|null} [directory] OrcaCreate directory
              * @property {string|null} [agent] OrcaCreate agent
-             * @property {string|null} [catbossModel] OrcaCreate catbossModel
+             * @property {string|null} [retiredModel] OrcaCreate retiredModel
+             * @property {string|null} [gatewayHandle] OrcaCreate gatewayHandle
+             * @property {string|null} [gatewayVersion] OrcaCreate gatewayVersion
              * @property {string|null} [model] OrcaCreate model
              */
 
@@ -60685,12 +61593,28 @@ export const muster = $root.muster = (() => {
             OrcaCreate.prototype.agent = "";
 
             /**
-             * OrcaCreate catbossModel.
-             * @member {string} catbossModel
+             * OrcaCreate retiredModel.
+             * @member {string} retiredModel
              * @memberof muster.app.OrcaCreate
              * @instance
              */
-            OrcaCreate.prototype.catbossModel = "";
+            OrcaCreate.prototype.retiredModel = "";
+
+            /**
+             * OrcaCreate gatewayHandle.
+             * @member {string} gatewayHandle
+             * @memberof muster.app.OrcaCreate
+             * @instance
+             */
+            OrcaCreate.prototype.gatewayHandle = "";
+
+            /**
+             * OrcaCreate gatewayVersion.
+             * @member {string} gatewayVersion
+             * @memberof muster.app.OrcaCreate
+             * @instance
+             */
+            OrcaCreate.prototype.gatewayVersion = "";
 
             /**
              * OrcaCreate model.
@@ -60734,10 +61658,14 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.directory);
                 if (message.agent != null && Object.hasOwnProperty.call(message, "agent"))
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.agent);
-                if (message.catbossModel != null && Object.hasOwnProperty.call(message, "catbossModel"))
-                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.catbossModel);
+                if (message.retiredModel != null && Object.hasOwnProperty.call(message, "retiredModel"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.retiredModel);
                 if (message.model != null && Object.hasOwnProperty.call(message, "model"))
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
+                if (message.gatewayHandle != null && Object.hasOwnProperty.call(message, "gatewayHandle"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.gatewayHandle);
+                if (message.gatewayVersion != null && Object.hasOwnProperty.call(message, "gatewayVersion"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.gatewayVersion);
                 return writer;
             };
 
@@ -60788,7 +61716,15 @@ export const muster = $root.muster = (() => {
                             break;
                         }
                     case 4: {
-                            message.catbossModel = reader.string();
+                            message.retiredModel = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.gatewayHandle = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.gatewayVersion = reader.string();
                             break;
                         }
                     case 5: {
@@ -62272,6 +63208,8 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [fixedTarget] NewSessionView fixedTarget
              * @property {boolean|null} [requiresUnlocked] NewSessionView requiresUnlocked
              * @property {Array.<muster.v1.ICreationModel>|null} [modelChoices] NewSessionView modelChoices
+             * @property {Array.<muster.v1.IGatewayOption>|null} [gateways] NewSessionView gateways
+             * @property {string|null} [gatewayError] NewSessionView gatewayError
              * @property {Array.<string>|null} [efforts] NewSessionView efforts
              * @property {boolean|null} [selectsOrcaAgent] NewSessionView selectsOrcaAgent
              */
@@ -62289,6 +63227,7 @@ export const muster = $root.muster = (() => {
                 this.places = [];
                 this.models = [];
                 this.modelChoices = [];
+                this.gateways = [];
                 this.efforts = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
@@ -62417,6 +63356,22 @@ export const muster = $root.muster = (() => {
             NewSessionView.prototype.modelChoices = $util.emptyArray;
 
             /**
+             * NewSessionView gateways.
+             * @member {Array.<muster.v1.IGatewayOption>} gateways
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.gateways = $util.emptyArray;
+
+            /**
+             * NewSessionView gatewayError.
+             * @member {string} gatewayError
+             * @memberof muster.app.NewSessionView
+             * @instance
+             */
+            NewSessionView.prototype.gatewayError = "";
+
+            /**
              * NewSessionView efforts.
              * @member {Array.<string>} efforts
              * @memberof muster.app.NewSessionView
@@ -62499,6 +63454,11 @@ export const muster = $root.muster = (() => {
                         writer.uint32(/* id 16, wireType 2 =*/130).string(message.efforts[i]);
                 if (message.autoTranslation != null && Object.hasOwnProperty.call(message, "autoTranslation"))
                     $root.muster.app.AutoTranslation.encode(message.autoTranslation, writer.uint32(/* id 17, wireType 2 =*/138).fork(), q + 1).ldelim();
+                if (message.gatewayError != null && Object.hasOwnProperty.call(message, "gatewayError"))
+                    writer.uint32(/* id 18, wireType 2 =*/146).string(message.gatewayError);
+                if (message.gateways != null && message.gateways.length)
+                    for (let i = 0; i < message.gateways.length; ++i)
+                        $root.muster.v1.GatewayOption.encode(message.gateways[i], writer.uint32(/* id 19, wireType 2 =*/154).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -62602,6 +63562,16 @@ export const muster = $root.muster = (() => {
                             if (!(message.modelChoices && message.modelChoices.length))
                                 message.modelChoices = [];
                             message.modelChoices.push($root.muster.v1.CreationModel.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 19: {
+                            if (!(message.gateways && message.gateways.length))
+                                message.gateways = [];
+                            message.gateways.push($root.muster.v1.GatewayOption.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 18: {
+                            message.gatewayError = reader.string();
                             break;
                         }
                     case 16: {
@@ -62956,7 +63926,8 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [model] NewSessionCreate model
              * @property {string|null} [prompt] NewSessionCreate prompt
              * @property {string|null} [effort] NewSessionCreate effort
-             * @property {boolean|null} [catboss] NewSessionCreate catboss
+             * @property {boolean|null} [retiredGateway] NewSessionCreate retiredGateway
+             * @property {string|null} [gatewayHandle] NewSessionCreate gatewayHandle
              */
 
             /**
@@ -63031,12 +64002,20 @@ export const muster = $root.muster = (() => {
             NewSessionCreate.prototype.effort = "";
 
             /**
-             * NewSessionCreate catboss.
-             * @member {boolean} catboss
+             * NewSessionCreate retiredGateway.
+             * @member {boolean} retiredGateway
              * @memberof muster.app.NewSessionCreate
              * @instance
              */
-            NewSessionCreate.prototype.catboss = false;
+            NewSessionCreate.prototype.retiredGateway = false;
+
+            /**
+             * NewSessionCreate gatewayHandle.
+             * @member {string} gatewayHandle
+             * @memberof muster.app.NewSessionCreate
+             * @instance
+             */
+            NewSessionCreate.prototype.gatewayHandle = "";
 
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
@@ -63085,12 +64064,14 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.model);
                 if (message.prompt != null && Object.hasOwnProperty.call(message, "prompt"))
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.prompt);
-                if (message.catboss != null && Object.hasOwnProperty.call(message, "catboss"))
-                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.catboss);
+                if (message.retiredGateway != null && Object.hasOwnProperty.call(message, "retiredGateway"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.retiredGateway);
                 if (message.effort != null && Object.hasOwnProperty.call(message, "effort"))
                     writer.uint32(/* id 7, wireType 2 =*/58).string(message.effort);
                 if (message.autoTranslation != null && Object.hasOwnProperty.call(message, "autoTranslation"))
                     writer.uint32(/* id 8, wireType 0 =*/64).bool(message.autoTranslation);
+                if (message.gatewayHandle != null && Object.hasOwnProperty.call(message, "gatewayHandle"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.gatewayHandle);
                 return writer;
             };
 
@@ -63157,7 +64138,11 @@ export const muster = $root.muster = (() => {
                             break;
                         }
                     case 6: {
-                            message.catboss = reader.bool();
+                            message.retiredGateway = reader.bool();
+                            break;
+                        }
+                    case 9: {
+                            message.gatewayHandle = reader.string();
                             break;
                         }
                     default:

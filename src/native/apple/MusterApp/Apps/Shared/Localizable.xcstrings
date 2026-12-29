@@ -1,6 +1,198 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Removing a route or member can stop sessions and tasks that use it. Pause new bindings to let existing work continue." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removing a route or member can stop sessions and tasks that use it. Pause new bindings to let existing work continue."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除路由或成员可能会中断正在使用它的会话和任务。如需保留现有任务，请暂停新建绑定。"
+          }
+        }
+      }
+    },
+    "Muster gateway" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster gateway"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster 网关"
+          }
+        }
+      }
+    },
+    "Personal account" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人账号"
+          }
+        }
+      }
+    },
+    "This session uses the selected route and a private CLI profile." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This session uses the selected route and a private CLI profile."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话使用所选路由和独立的 CLI 配置。"
+          }
+        }
+      }
+    },
+    "Choose a route" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a route"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择路由"
+          }
+        }
+      }
+    },
+    "Codex CLI" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex CLI"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 Codex CLI"
+          }
+        }
+      }
+    },
+    "Claude CLI" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude CLI"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 Claude CLI"
+          }
+        }
+      }
+    },
+    "Paired CLI controllers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired CLI controllers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许已授权的配对设备使用 CLI"
+          }
+        }
+      }
+    },
+    "Multica tasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multica tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 Multica 任务使用"
+          }
+        }
+      }
+    },
+    "Pause new bindings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause new bindings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停新建绑定"
+          }
+        }
+      }
+    },
+    "Managed CLI sessions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Managed CLI sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "托管 CLI 会话"
+          }
+        }
+      }
+    },
+    "Retired sessions / pins / endpoints / routes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retired sessions / pins / endpoints / routes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停用的会话 / 任务绑定 / 地址 / 路由"
+          }
+        }
+      }
+    },
     "Clear diagnostics" : {
       "localizations" : {
         "en" : {
@@ -4036,38 +4228,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "大写锁定已开"
-          }
-        }
-      }
-    },
-    "CatBoss model ID" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CatBoss model ID"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CatBoss 模型 ID"
-          }
-        }
-      }
-    },
-    "CatBoss 模型 ID" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CatBoss model ID"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CatBoss 模型 ID"
           }
         }
       }
@@ -11334,22 +11494,6 @@
         }
       }
     },
-    "The session runs through the CatBoss gateway on that device with this model." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The session runs through the CatBoss gateway on that device with this model."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会话将通过该设备上的 CatBoss 网关使用此模型运行。"
-          }
-        }
-      }
-    },
     "Think" : {
       "localizations" : {
         "en" : {
@@ -11970,22 +12114,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用建议（Tab）"
-          }
-        }
-      }
-    },
-    "Use the CatBoss gateway" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use the CatBoss gateway"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 CatBoss 网关"
           }
         }
       }

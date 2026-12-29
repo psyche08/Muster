@@ -9,6 +9,6 @@ zh-Hans = "CLI 没有为这个模型提供推理强度选项"
 en = "Orca offers no effort choice for this model"
 zh-Hans = "Orca 没有为这个模型提供推理强度选项"
 
-[catboss_model_fixed]
-en = "A CatBoss session keeps the model chosen when it was created"
-zh-Hans = "CatBoss 会话会保留创建时选择的模型"
+[gateway_model_fixed]
+en = "A managed CLI session keeps its original route"
+zh-Hans = "托管 CLI 会话使用创建时的路由"

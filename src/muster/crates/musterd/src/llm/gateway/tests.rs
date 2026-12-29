@@ -100,6 +100,7 @@ fn owner_only_revision_and_private_members() {
     let s = settings(&["http://127.0.0.1:12345"]);
     for action in [
         Action::SaveRoutes,
+        Action::SaveCliRoutes,
         Action::DiscoverModels,
         Action::TestRoute,
     ] {

@@ -77,14 +77,9 @@ only. It does not provide a screenshot tool to this add-on.
    remain active. `muster ax allow <bundle-id>` edits the list without
    changing the switch.
 
-If CatBoss or Magpie runs on the Mac, Muster finds its local gateway and
-fills in steps 1 and 3 for you the first time the section loads with no key
-saved: the gateway's loopback root (`http://127.0.0.1:3425` by default),
-`x-api-key`, and a placeholder key, which these gateways accept while they
-hold no gateway keys of their own. If yours holds some, save one of them as
-the key. Each running gateway also gets a **Use CatBoss** or **Use Magpie**
-button that switches to it later; a key you saved for it stays. Choose
-**Test** to check the endpoint.
+Muster can use a managed route with tool support on this Mac. For a standalone
+Magpie server, **Use Magpie** fills in its local address and a placeholder key.
+Save a real key if required and choose **Test** before starting the agent.
 
 Some apps can never be added: Muster itself, the login window and security
 dialogs, System Settings, Keychain Access and Passwords, terminals, password

@@ -310,14 +310,14 @@ pub(super) fn shown(
     }
 }
 
-/// A CatBoss session's model is fixed at creation (ADR 0008).
+/// A Muster session's model is fixed at creation (ADR 0008).
 pub(super) fn fixed(session: &str, model: &str) -> AgentChatOptions {
-    let (note, note_text) = crate::display!(chat_options::CATBOSS_MODEL_FIXED).split();
+    let (note, note_text) = crate::display!(chat_options::GATEWAY_MODEL_FIXED).split();
     AgentChatOptions {
         session: session.into(),
         models: vec![AgentChatOption {
             name: model.into(),
-            detail: "CatBoss gateway".into(),
+            detail: "Muster gateway".into(),
             selected: true,
         }],
         note,

@@ -8,9 +8,9 @@ zh-Hans = "请选择受支持的 CLI 提供方"
 en = "Choose an available device, CLI agent and directory"
 zh-Hans = "请选择可用的设备、CLI agent 和目录"
 
-[update_for_catboss]
-en = "Update Muster on this device to use CatBoss CLI sessions"
-zh-Hans = "这台设备需更新 Muster 后才能使用 CatBoss CLI 会话"
+[update_for_gateway]
+en = "Update the host to use managed CLI sessions"
+zh-Hans = "请更新目标设备上的 Muster 后再使用托管 CLI 会话"
 
 [update_for_model_choice]
 en = "Update Muster on this device to choose a model when creating"

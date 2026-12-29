@@ -33,7 +33,9 @@ internal sealed class NewSessionDialog : Form
         HeaderStyle = ColumnHeaderStyle.Nonclickable, Height = 120 };
     readonly TextBox model = new() { Name = "Model", Dock = DockStyle.Fill };
     readonly Button models = new() { Name = "Models", Text = L.T("new_session_choose") + " ▾", AccessibleName = L.T("new_session_choose_model"), AutoSize = true };
-    readonly CheckBox catboss = new() { Name = "CatBoss", Text = L.T("new_session_use_catboss"), AutoSize = true };
+    readonly ComboBox routes = Picker("GatewayChoices", L.T("new_session_gateway_model"));
+    string GatewayHandle => routes.SelectedItem is Choice route ? route.Id : "";
+    readonly CheckBox gateway = new() { Name = "Gateway", Text = L.T("new_session_use_gateway"), AutoSize = true };
     readonly Label modelLabel = Caption(L.T("chat_options_model"));
     readonly Label modelHelp = Caption("");
     readonly Label effortLabel = Caption(L.T("new_session_effort"));
@@ -129,7 +131,8 @@ internal sealed class NewSessionDialog : Form
         Add(Row(model, models));
         Add(effortLabel);
         Add(effort);
-        Add(catboss);
+        Add(gateway);
+        Add(routes);
         Add(modelHelp);
         Add(translate);
         Add(translateHelp);
@@ -198,7 +201,8 @@ internal sealed class NewSessionDialog : Form
             send(new() { NewSessionSelect = new() { DeviceId = this.form.DeviceId, Provider = this.form.Provider } });
         };
         prompt.TextChanged += (_, _) => UpdateCreate();
-        catboss.CheckedChanged += (_, _) => { ShowModel(); UpdateCreate(); };
+        routes.SelectedIndexChanged += (_, _) => UpdateCreate();
+        gateway.CheckedChanged += (_, _) => { ShowModel(); UpdateCreate(); };
         models.Click += (_, _) =>
         {
             var menu = new ContextMenuStrip();
@@ -257,7 +261,7 @@ internal sealed class NewSessionDialog : Form
         d.DeviceId == draft.DeviceId && d.Providers.Any(p => p.Id == draft.Provider));
     internal bool Ready => Provider is {} chosen && !form.Creating && restoring == null && form.AutoTranslation?.Busy != true && directory.Text.Trim().Length > 0
         && (!chosen.NeedsPrompt || !string.IsNullOrWhiteSpace(prompt.Text))
-        && (!catboss.Checked || model.Text.Trim().Length > 0);
+        && (!gateway.Checked || GatewayHandle.Length > 0);
 
     void UpdateCreate() => create.Enabled = Ready;
 
@@ -265,8 +269,8 @@ internal sealed class NewSessionDialog : Form
     {
         if (!Ready) return;
         var request = new NewSessionCreate { DeviceId = form.DeviceId, Provider = form.Provider,
-            Directory = directory.Text.Trim(), Model = model.Text.Trim(), Effort = effort.SelectedItem is Choice level ? level.Id : "",
-            Prompt = prompt.Text, Catboss = IsCli && catboss.Checked };
+            Directory = directory.Text.Trim(), Model = gateway.Checked ? "" : model.Text.Trim(), Effort = effort.SelectedItem is Choice level ? level.Id : "",
+            Prompt = prompt.Text, GatewayHandle = IsCli && gateway.Checked ? GatewayHandle : "" };
         if (form.AutoTranslation is { Available: true }) request.AutoTranslation = translate.Checked;
         send(new() { NewSessionCreate = request });
         DialogResult = DialogResult.OK;
@@ -277,7 +281,7 @@ internal sealed class NewSessionDialog : Form
         directory.Clear();
         model.Clear();
         search.Clear();
-        catboss.Checked = false;
+        gateway.Checked = false;
         chosenEffort = "";
         autoTranslation = null;
         restoring = null;
@@ -302,13 +306,16 @@ internal sealed class NewSessionDialog : Form
         modelLabel.Text = model.AccessibleName = orca ? L.T("new_session_orca_agent") : L.T("chat_options_model");
         models.AccessibleName = orca ? L.T("new_session_choose_orca_agent") : L.T("new_session_choose_model");
         model.PlaceholderText = orca ? L.T("new_session_orca_agent_id")
-            : catboss.Checked ? L.T("new_session_catboss_model") : L.T("new_session_model_placeholder");
-        modelLabel.Visible = model.Visible = modelHelp.Visible = !form.FixedTarget;
-        models.Visible = !form.FixedTarget && form.Models.Count > 0 && !catboss.Checked;
+            : gateway.Checked ? L.T("new_session_gateway_model") : L.T("new_session_model_placeholder");
+        modelLabel.Visible = modelHelp.Visible = !form.FixedTarget;
+        model.Visible = !form.FixedTarget && !gateway.Checked;
+        routes.Visible = IsCli && gateway.Checked;
+        models.Visible = !form.FixedTarget && form.Models.Count > 0 && !gateway.Checked;
         string where = Device?.Name ?? L.T("new_session_the_device");
         promptHelp.Text = form.RequiresUnlocked ? L.F("new_session_unlocked", where) : L.F("new_session_prompt_help", where);
         modelHelp.Text = orca ? L.T("new_session_orca_agent_help")
-            : catboss.Checked ? L.T("new_session_catboss_help") : L.T("new_session_model_help");
+            : gateway.Checked ? L.T("new_session_gateway_help") : L.T("new_session_model_help");
+        if (IsCli && form.GatewayError.Length > 0) modelHelp.Text = form.GatewayError;
         ShowEffort();
     }
 
@@ -440,8 +447,11 @@ internal sealed class NewSessionDialog : Form
             browse.Text = L.F("new_session_browse_on", where);
             browse.Visible = form.CanBrowse;
             ShowPlaces();
-            if (!IsCli) catboss.Checked = false;
-            catboss.Visible = IsCli;
+            if (!IsCli) gateway.Checked = false;
+            gateway.Visible = IsCli;
+            var current = GatewayHandle;
+            Fill(routes, form.Gateways.Select(g => new Choice(g.Handle, g.Name + (g.External ? " · HTTPS" : " · LAN / VNet")))
+                .Prepend(new Choice("", L.T("new_session_gateway_model"))).ToArray(), c => c.Id == current);
             bool needsPrompt = Provider?.NeedsPrompt == true;
             promptLabel.Visible = prompt.Visible = promptHelp.Visible = needsPrompt;
             ShowTranslation();

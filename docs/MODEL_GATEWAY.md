@@ -1,6 +1,6 @@
 # Model gateway
 
-The local desktop owner can choose a route for translation or for AX on a Mac.
+The desktop owner can choose model groups for translation, Mac AX, native CLI sessions and Mac Multica tasks.
 The daemon owns model selection, credentials and transport. See [ADR 0033](adr/0033-model-gateway.md)
 and the [CC Switch source manifest](../src/muster/crates/muster-llm/UPSTREAM.md).
 
@@ -37,7 +37,7 @@ and the [CC Switch source manifest](../src/muster/crates/muster-llm/UPSTREAM.md)
 - The local configuration record lives in the existing Keychain item or
   Windows DPAPI file. A routed record uses an explicit gateway_v2 envelope.
   A legacy decoder requires top-level config and keys. Saving a routed
-  record or replacing one requires SAVE_ROUTES. An older host rejects the
+  record or replacing one requires SAVE_ROUTES or SAVE_CLI_ROUTES. An older host rejects the
   action and the new host refuses legacy SAVE on routed records. An ordinary
   profile omits all new fields. A successful save changes the revision and
   revokes pending revision-bound work. AX leases end on changes to their
@@ -68,9 +68,8 @@ and the [CC Switch source manifest](../src/muster/crates/muster-llm/UPSTREAM.md)
   GET /v1/models returns one alias. Messages and Responses use their own POST
   paths. Messages count_tokens requires a native member. No WebSocket,
   opaque previous_response_id or compact operation is offered. Tool history
-  and opaque state require the original live lease and member. The engine
-  has no persistent CLI session store. Personal accounts, CatBoss sessions,
-  new CLI creation and Multica bindings are unchanged.
+  and opaque state require the original live lease and member. CLI sessions persist the committed member index in gateway-state.db.
+  A resumed tool result cannot switch to a different upstream.
 - Last 500 attempts and seven UTC days of totals are in process memory.
   Request numbers correlate attempts. Times show first content and elapsed
   milliseconds. Unknown token counts are marked separately. Clearing
@@ -94,3 +93,44 @@ proxy. Repeat with the peer removed, VNet stopped and the receiving port
 closed. A standalone network probe does not verify a newly installed daemon.
 Use the [paired harness](../tests/harness/README.md) for installed native
 Agent actions. Keep app installation, hardware results and CI separate.
+
+## CLI and task migration
+
+1. Save a group with tool-capable members. Each Codex member must accept
+   Responses or Chat. Each Claude member must accept Messages or Chat.
+   Enable the required CLI. Separately allow paired controllers or Multica
+   tasks if required. They are off by default. Only the local owner can
+   change these rules. The desktop editor uses SAVE_CLI_ROUTES whenever
+   either the previous or next group includes these settings.
+2. On a paired controller, select the target and CLI in New session.
+   GatewayOptions returns only an alias, external scope, image capability,
+   opaque selection and version. Reopen the form after ten minutes. Offers
+   are bounded to 512 per host and cleared on save. Saving or editing
+   provider credentials from a remote controller is unavailable.
+3. Choose the desired saved version in Mac Multica runtime routing. Start
+   a new task. Existing pins never acquire new destinations. A paused group
+   accepts no new bindings. Existing bindings may resume under current
+   permissions. Removing access or changing a bound endpoint revokes the
+   affected leases. Restoring a changed key requires a new lease.
+4. Inspect local diagnostics for managed sessions and retired journal rows,
+   host pins, loopback endpoints and routes. Counts come from local metadata.
+   They exclude processes outside this daemon and unimported guest records.
+   A custom port or an external relay cannot be identified by its address
+   alone. Check such providers manually. No retired configuration file or
+   request transcript is imported. Old default loopback addresses on port
+   3425 are blocked for managed use, test and discovery.
+5. Re-enter trusted endpoints and credentials manually. Test a synthetic
+   task before moving work. To roll back, pause new bindings, drain running
+   work, and use personal sessions or other explicitly configured services.
+   Keep the new daemon while managed history is needed. An old daemon
+   cannot load these settings or resume managed pins. Do not downgrade
+   onto old gateway journals if reactivation would be unsafe.
+
+A version covers order, capability, model, transport, scope and timeout.
+The encrypted settings record keeps up to 128 prior group versions without
+duplicating credentials. An additive edit cannot introduce a new fallback
+into an existing session. Removing a required member, narrowing scope or
+changing its identity invalidates affected versions. A full archive refuses
+an edit instead of evicting a binding. The daemon checks current policy on
+launch and before serving model calls. CLI and Multica share a lease pool
+separate from AX. Each lease expires in at most twelve hours.

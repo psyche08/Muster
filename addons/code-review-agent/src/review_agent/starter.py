@@ -15,7 +15,7 @@ state_dir = "~/.code-review-agent"  # with claude/ and codex/, the reviewers' ow
 # api_key: a Claude Console key, in the variable named by api_key_env or
 #          printed by api_key_command (for example from the Keychain).
 # gateway: both reviewers through a model gateway of yours, for example
-#          gateway_url = "http://127.0.0.1:3425", with [model] name and
+#          gateway_url = "http://127.0.0.1:8080", with [model] name and
 #          [codex] model set to the gateway's model ids (or [codex] models
 #          for several reviewers through Codex).
 mode = "subscription"

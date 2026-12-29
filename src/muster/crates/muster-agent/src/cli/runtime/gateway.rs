@@ -1,6 +1,6 @@
 //! Child-only gateway configuration for a native coding session (ADR 0008),
-//! also used by a Multica task routed through CatBoss (ADR 0014).
-use super::{Error, Path, PathBuf, Session, unavailable};
+//! also used by a Multica task routed through Muster (ADR 0014).
+use super::{Error, PathBuf, unavailable};
 use tokio::process::Command;
 
 pub(super) fn validate(model: &str, trust: bool) -> Result<(), Error> {
@@ -10,7 +10,7 @@ pub(super) fn validate(model: &str, trust: bool) -> Result<(), Error> {
     model_id(model)?;
     if trust {
         return Err(Error::Invalid(crate::display!(
-            agent_errors::CATBOSS_SESSION_USES_OWN_CLI_PROFILE
+            agent_errors::GATEWAY_SESSION_USES_OWN_CLI_PROFILE
         )));
     }
     Ok(())
@@ -25,50 +25,80 @@ pub fn model_id(model: &str) -> Result<(), Error> {
         || model.chars().any(|c| c.is_control() || c.is_whitespace())
     {
         return Err(Error::Invalid(crate::display!(
-            agent_errors::ENTER_CATBOSS_MODEL_ID_FROM_GATEWAY
+            agent_errors::ENTER_GATEWAY_MODEL_ID_FROM_GATEWAY
         )));
     }
     Ok(())
 }
 
-/// The loopback port the host's gateway listens on: `MUSTER_CATBOSS_PORT`,
-/// or 3425 when the daemon has no such variable.
-pub fn port() -> Result<u16, Error> {
-    match std::env::var("MUSTER_CATBOSS_PORT") {
-        Err(std::env::VarError::NotPresent) => Ok(3425),
-        configured => configured
-            .ok()
-            .and_then(|s| s.parse::<u16>().ok())
-            .filter(|p| *p > 0)
-            .ok_or_else(|| {
-                Error::Invalid(crate::display!(
-                    agent_errors::MUSTER_CATBOSS_PORT_MUST_PORT_FROM
-                ))
-            }),
+/// Nonsecret, immutable identity of a host route and its original authorization.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    pub version: String,
+    pub caller: String,
+}
+
+impl Binding {
+    pub fn alias(&self) -> &str {
+        self.version.split_once('.').map_or("", |v| v.0)
     }
+}
+
+#[async_trait::async_trait]
+pub trait Broker: Send + Sync {
+    async fn acquire(&self, agent: &str, binding: &Binding, home: PathBuf)
+    -> Result<Launch, Error>;
 }
 
 pub struct Launch {
     home: PathBuf,
     base: String,
     model: String,
+    token: String,
+    pub(super) cancelled: tokio_util::sync::CancellationToken,
+    close: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+impl Drop for Launch {
+    fn drop(&mut self) {
+        (self.close)(&self.token);
+    }
 }
 
 impl Launch {
-    pub(super) fn new(journal: &Path, session: &Session) -> Result<Self, Error> {
-        Self::with_profile(
-            journal.join("catboss").join(&session.id),
-            session.catboss_model.clone(),
-        )
+    pub fn new(
+        home: PathBuf,
+        model: String,
+        base: String,
+        token: String,
+        cancelled: tokio_util::sync::CancellationToken,
+        close: impl Fn(&str) + Send + Sync + 'static,
+    ) -> Result<Self, Error> {
+        let launch = Self {
+            home,
+            model,
+            base,
+            token,
+            cancelled,
+            close: Box::new(close),
+        };
+        model_id(&launch.model)?;
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .recursive(true)
+            .create(&launch.home)
+            .map_err(|_| unavailable("Cannot create private profile"))?;
+        if launch.home.canonicalize().ok().as_ref() != Some(&launch.home) {
+            return Err(unavailable("Invalid private profile"));
+        }
+        Ok(launch)
     }
 
-    /// A launch whose private CLI profile is `home`. The caller chooses a
-    /// directory no other session, and nothing outside the host, writes.
-    pub fn with_profile(home: PathBuf, model: String) -> Result<Self, Error> {
-        let base = format!("http://127.0.0.1:{}", port()?);
-        std::fs::create_dir_all(&home)
-            .map_err(|_| unavailable("Cannot create the CatBoss session profile"))?;
-        Ok(Self { home, base, model })
+    pub async fn revoked(&self) {
+        self.cancelled.cancelled().await;
     }
 
     pub fn configure(&self, cmd: &mut Command, claude: bool) {
@@ -89,6 +119,8 @@ impl Launch {
             "CLAUDE_CODE_USE_ANTHROPIC_AWS",
             "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
             "CLAUDE_CODE_USE_MANTLE",
+            "MUSTER_GATEWAY_TOKEN",
+            "ANTHROPIC_MODEL",
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
             "CODEX_API_KEY",
@@ -101,7 +133,7 @@ impl Launch {
             cmd.args(["--bare", "--setting-sources", "", "--model", &self.model])
                 .env("CLAUDE_CONFIG_DIR", &self.home)
                 .env("ANTHROPIC_BASE_URL", &self.base)
-                .env("ANTHROPIC_API_KEY", "catboss-muster");
+                .env("ANTHROPIC_API_KEY", &self.token);
             for key in [
                 "ANTHROPIC_DEFAULT_OPUS_MODEL",
                 "ANTHROPIC_DEFAULT_SONNET_MODEL",
@@ -114,17 +146,19 @@ impl Launch {
             }
         } else {
             let provider = format!(
-                r#"model_providers.catboss={{name="CatBoss", base_url="{}/v1", wire_api="responses", requires_openai_auth=false, experimental_bearer_token="catboss-muster"}}"#,
+                r#"model_providers.muster={{name="Muster", base_url="{}/v1", wire_api="responses", requires_openai_auth=false, env_key="MUSTER_GATEWAY_TOKEN", supports_websockets=false}}"#,
                 self.base
             );
-            cmd.env("CODEX_HOME", &self.home).args([
-                "-c",
-                "cli_auth_credentials_store=\"file\"",
-                "-c",
-                "model_provider=\"catboss\"",
-                "-c",
-                &provider,
-            ]);
+            cmd.env("MUSTER_GATEWAY_TOKEN", &self.token)
+                .env("CODEX_HOME", &self.home)
+                .args([
+                    "-c",
+                    "cli_auth_credentials_store=\"file\"",
+                    "-c",
+                    "model_provider=\"muster\"",
+                    "-c",
+                    &provider,
+                ]);
         }
     }
 
@@ -144,7 +178,7 @@ impl Launch {
     }
 }
 
-/// A relayed Claude argv without its own `--model`, so the route's CatBoss
+/// A relayed Claude argv without its own `--model`, so the route's Muster
 /// model is the one the CLI uses (ADR 0014).
 pub fn without_model(args: &[String]) -> Vec<String> {
     let mut kept = Vec::with_capacity(args.len());

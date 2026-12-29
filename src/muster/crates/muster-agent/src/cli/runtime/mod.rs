@@ -1,5 +1,5 @@
 //! Owns native provider children and their durable CLI session journal.
-pub mod catboss;
+pub mod gateway;
 mod options;
 pub(crate) mod process;
 pub(crate) mod program;
@@ -52,7 +52,10 @@ struct Session {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     worktree: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    catboss_model: String,
+    #[serde(rename = "catboss_model")]
+    retired_model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding: Option<gateway::Binding>,
     /// The model and service tier the provider reported for this session,
     /// used only to price turn usage (ADR 0010). Display only.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -108,12 +111,17 @@ pub struct CreateOptions {
     /// Record the session directory as trusted in Claude Code's config.
     pub trust: bool,
     /// Empty selects the CLI's ordinary account and configuration.
-    pub catboss_model: String,
+    pub binding: Option<gateway::Binding>,
     /// The CLI's own model, as it names it; empty keeps its default. Kept
     /// with the session like a model chosen later (ADRs 0010 and 0020).
     pub model: String,
 }
 impl Session {
+    fn fixed(&self) -> &str {
+        self.binding
+            .as_ref()
+            .map_or(&self.retired_model, gateway::Binding::alias)
+    }
     fn cli(&self) -> &'static muster_core::apps::NativeCli {
         muster_core::apps::native_cli_for_agent(&self.agent).expect("validated stored CLI agent")
     }
@@ -177,6 +185,7 @@ impl Store {
 }
 
 pub struct NativeRuntime {
+    pub broker: std::sync::OnceLock<Arc<dyn gateway::Broker>>,
     store: Mutex<Store>,
     running: tokio::sync::Mutex<HashMap<String, Arc<Process>>>,
     runtime: String,
@@ -199,6 +208,23 @@ pub struct NativeRuntime {
     no_prompt_suggestions: AtomicBool,
 }
 impl NativeRuntime {
+    pub fn route_counts(&self) -> (u32, u32) {
+        let store = self.store.lock().unwrap();
+        let count = |managed| {
+            store
+                .sessions
+                .values()
+                .filter(|s| {
+                    if managed {
+                        s.binding.is_some()
+                    } else {
+                        !s.retired_model.is_empty()
+                    }
+                })
+                .count() as u32
+        };
+        (count(false), count(true))
+    }
     pub fn open(dir: &Path) -> Result<Arc<Self>, Error> {
         Self::with_programs(dir, HashMap::new())
     }
@@ -218,6 +244,7 @@ impl NativeRuntime {
         let db = Connection::open(dir.join("sessions.db")).map_err(db_error)?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA locking_mode=EXCLUSIVE;
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS managed_sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS items (session TEXT, id TEXT, seq INTEGER PRIMARY KEY AUTOINCREMENT, revision INTEGER, observed INTEGER, body TEXT, UNIQUE(session,id));
             CREATE TABLE IF NOT EXISTS creates (operation TEXT PRIMARY KEY, directory TEXT, agent TEXT, session TEXT);").map_err(db_error)?;
@@ -232,14 +259,37 @@ impl NativeRuntime {
             })
             .map_err(db_error)?;
         let sessions = {
-            let mut query = db.prepare("SELECT data FROM sessions").map_err(db_error)?;
+            if db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sessions JOIN managed_sessions USING(id))",
+                    [],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(db_error)?
+            {
+                return Err(unavailable("Duplicate CLI session"));
+            }
+            let mut query = db.prepare("SELECT data,0,id FROM sessions UNION ALL SELECT data,1,id FROM managed_sessions").map_err(db_error)?;
             query
-                .query_map([], |r| r.get::<_, String>(0))
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, bool>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })
                 .map_err(db_error)?
                 .map(|row| {
-                    let mut s: Session = serde_json::from_str(&row.map_err(db_error)?)
+                    let (data, managed, key) = row.map_err(db_error)?;
+                    let mut s: Session = serde_json::from_str(&data)
                         .map_err(|_| unavailable("CLI session store is corrupt"))?;
-                    if muster_core::apps::native_cli_for_agent(&s.agent).is_none() {
+                    if s.id != key
+                        || managed != s.binding.is_some()
+                        || (managed
+                            && (!s.retired_model.is_empty()
+                                || gateway::model_id(s.fixed()).is_err()))
+                        || muster_core::apps::native_cli_for_agent(&s.agent).is_none()
+                    {
                         return Err(unavailable("Unknown CLI agent in session store"));
                     }
                     // A persisted state never proves that an old child is alive.
@@ -254,6 +304,7 @@ impl NativeRuntime {
             .canonicalize()
             .map_err(|_| unavailable("CLI journal directory unavailable"))?;
         let runtime = Arc::new_cyclic(|owner| Self {
+            broker: Default::default(),
             store: Mutex::new(Store {
                 db,
                 sessions,
@@ -300,6 +351,11 @@ impl NativeRuntime {
             "Install the native Codex or Claude CLI and sign in on this device; Node wrappers are not used",
         ))
     }
+    pub(super) fn managed_binding(&self, id: &str) -> Option<(String, gateway::Binding)> {
+        let store = self.store.lock().unwrap();
+        let s = store.sessions.get(id)?;
+        Some((s.agent.clone(), s.binding.clone()?))
+    }
     fn session(&self, id: &str) -> Result<Session, Error> {
         self.store
             .lock()
@@ -320,7 +376,11 @@ impl NativeRuntime {
         store
             .db
             .execute(
-                "UPDATE sessions SET data=? WHERE id=?",
+                if s.binding.is_some() {
+                    "UPDATE managed_sessions SET data=? WHERE id=?"
+                } else {
+                    "UPDATE sessions SET data=? WHERE id=?"
+                },
                 params![serde_json::to_string(&s).map_err(|_| unknown())?, id],
             )
             .map_err(db_error)?;
@@ -412,16 +472,22 @@ impl NativeRuntime {
             )));
         }
         self.program(agent)?;
-        catboss::validate(&options.catboss_model, options.trust)?;
+        if let Some(b) = &options.binding {
+            gateway::model_id(b.alias())?;
+            gateway::validate(b.alias(), options.trust)?;
+            if !vars.is_empty() || b.caller.is_empty() {
+                return Err(unavailable("Invalid managed session"));
+            }
+        }
         if !options.model.is_empty() {
             if !options::valid_value(&options.model) {
                 return Err(Error::Invalid(crate::display!(
                     agent_errors::CHOOSE_MODEL_CLI_NAMES
                 )));
             }
-            if !options.catboss_model.is_empty() {
+            if options.binding.is_some() {
                 return Err(Error::Invalid(crate::display!(
-                    agent_errors::CATBOSS_SESSION_MODEL_CATBOSS_MODEL
+                    agent_errors::GATEWAY_SESSION_MODEL_GATEWAY_MODEL
                 )));
             }
         }
@@ -452,7 +518,7 @@ impl NativeRuntime {
             agent,
             mode: &mode,
             worktree: &options.worktree,
-            catboss_model: &options.catboss_model,
+            binding: options.binding.as_ref(),
         };
         let replayed = Self::replayed(&self.store.lock().unwrap(), &wanted)?;
         if let Some(id) = replayed {
@@ -495,7 +561,8 @@ impl NativeRuntime {
             created_at: now(),
             permission_mode: mode,
             worktree: options.worktree.clone(),
-            catboss_model: options.catboss_model.clone(),
+            binding: options.binding.clone(),
+            retired_model: String::new(),
             usage_model: String::new(),
             usage_tier: String::new(),
             usage_total: None,
@@ -510,7 +577,11 @@ impl NativeRuntime {
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(
-            "INSERT INTO sessions VALUES (?,?)",
+            if s.binding.is_some() {
+                "INSERT INTO managed_sessions VALUES (?,?)"
+            } else {
+                "INSERT INTO sessions VALUES (?,?)"
+            },
             params![id, serde_json::to_string(&s).map_err(|_| unknown())?],
         )
         .map_err(db_error)?;
@@ -544,10 +615,11 @@ impl NativeRuntime {
         let Some((dir, provider, id)) = prior else {
             return Ok(None);
         };
-        let same_session = store.sessions.get(&id).is_none_or(|s| {
+        let same_session = store.sessions.get(&id).is_some_and(|s| {
             s.permission_mode == wanted.mode
                 && s.worktree == wanted.worktree
-                && s.catboss_model == wanted.catboss_model
+                && s.retired_model.is_empty()
+                && s.binding.as_ref() == wanted.binding
         });
         // A create recorded before archived ADR 0443 kept the verbatim spelling.
         let same_dir = crate::local_path::plain_text(&dir) == wanted.directory;
@@ -611,6 +683,11 @@ impl NativeRuntime {
     /// `None` when the CLI says it has no such conversation to resume.
     async fn start(&self, id: &str, fresh: bool) -> Result<Option<Arc<Process>>, Error> {
         let s = self.session(id)?;
+        if !s.retired_model.is_empty() {
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::RETIRED_GATEWAY
+            )));
+        }
         let program = self.program(&s.agent)?;
         let mode = if s.permission_mode.is_empty() {
             "default"
@@ -645,9 +722,9 @@ impl NativeRuntime {
             let flag = if resume { "--resume" } else { "--session-id" };
             args.extend([flag.into(), s.provider_id.clone()]);
         }
-        // The journaled choice (ADR 0010); a CatBoss session's gateway names
+        // The journaled choice (ADR 0010); a managed session's gateway names
         // its own model. Values were checked when they were chosen.
-        if s.agent == "claude" && s.catboss_model.is_empty() {
+        if s.agent == "claude" && s.fixed().is_empty() {
             if options::valid_value(&s.model) {
                 args.extend(["--model".into(), s.model.clone()]);
             }
@@ -663,16 +740,28 @@ impl NativeRuntime {
             .cloned()
             .unwrap_or_default();
         let path = child_path().await;
-        let gateway = if s.catboss_model.is_empty() {
-            None
+        let gateway = if let Some(binding) = &s.binding {
+            let broker = self
+                .broker
+                .get()
+                .ok_or_else(|| unavailable("Gateway unavailable"))?;
+            Some(Arc::new(
+                broker
+                    .acquire(
+                        &s.agent,
+                        binding,
+                        self.journal_dir.join("gateway").join(&s.id),
+                    )
+                    .await?,
+            ))
         } else {
-            Some(catboss::Launch::new(&self.journal_dir, &s)?)
+            None
         };
         // Claude Code's own next-prompt suggestions (ADR 0010); not on the
-        // CatBoss route until it is checked there, and not after the CLI
+        // managed route until it is checked there, and not after the CLI
         // refused the flag.
         let suggest = s.agent == "claude"
-            && s.catboss_model.is_empty()
+            && s.fixed().is_empty()
             && !self.no_prompt_suggestions.load(Ordering::Acquire);
         if suggest {
             args.push("--prompt-suggestions".into());
@@ -802,9 +891,9 @@ impl NativeRuntime {
         let mut params = json!({
             "cwd":s.cwd, "approvalPolicy":"on-request", "sandbox":"workspace-write"
         });
-        if !s.catboss_model.is_empty() {
-            params["model"] = json!(s.catboss_model);
-            params["modelProvider"] = json!("catboss");
+        if !s.fixed().is_empty() {
+            params["model"] = json!(s.fixed());
+            params["modelProvider"] = json!("muster");
         }
         let (reply, resumed) = if s.provider_id.is_empty() {
             (process.request("thread/start", params).await?, false)
@@ -896,7 +985,7 @@ struct Wanted<'a> {
     agent: &'a str,
     mode: &'a str,
     worktree: &'a str,
-    catboss_model: &'a str,
+    binding: Option<&'a gateway::Binding>,
 }
 /// Longest environment this session layer accepts, and the longest value.
 /// A provider child needs a handful of task variables; these bound what a
@@ -1173,10 +1262,17 @@ impl NativeRuntime {
                         .file_name()
                         .and_then(|name| name.to_str())
                         .unwrap_or("CLI session");
-                    if s.catboss_model.is_empty() {
+                    if !s.retired_model.is_empty() {
+                        format!(
+                            "{} · {} · {directory} · {}",
+                            s.cli().label,
+                            s.fixed(),
+                            crate::display!(agent_errors::RETIRED_GATEWAY).english
+                        )
+                    } else if s.fixed().is_empty() {
                         format!("{} · {directory}", s.cli().label)
                     } else {
-                        format!("{} · {} · {directory}", s.cli().label, s.catboss_model)
+                        format!("{} · {} · {directory}", s.cli().label, s.fixed())
                     }
                 });
                 (
@@ -1362,7 +1458,7 @@ impl NativeRuntime {
             // Codex keeps a turn's model and effort for later turns too;
             // sending the journaled choice each time also covers a thread
             // resumed after a restart (ADR 0010).
-            if s.catboss_model.is_empty() {
+            if s.fixed().is_empty() {
                 if !s.model.is_empty() {
                     params["model"] = json!(s.model);
                     // Price this turn at the model it runs on (ADR 0010).
@@ -1394,7 +1490,7 @@ impl NativeRuntime {
     /// The session's model and effort choices, after choosing `set` (a model
     /// and/or an effort by name; empty keeps it). Starts the child when it
     /// is not running, since the catalog is the CLI's own, but never a Codex
-    /// thread. A CatBoss session's model is fixed and refuses a choice.
+    /// thread. A managed session's model is fixed and refuses a choice.
     pub(super) async fn options(
         &self,
         id: &str,
@@ -1404,13 +1500,13 @@ impl NativeRuntime {
         let _guard = self.mutations.lock().await;
         self.ensure_active()?;
         let s = self.session(id)?;
-        if !s.catboss_model.is_empty() {
+        if !s.fixed().is_empty() {
             if set.is_some_and(|(model, effort)| !model.is_empty() || !effort.is_empty()) {
                 return Err(Error::Invalid(crate::display!(
-                    agent_errors::CATBOSS_SESSION_KEEPS_MODEL_CHOSEN_WHEN
+                    agent_errors::GATEWAY_SESSION_KEEPS_MODEL_CHOSEN_WHEN
                 )));
             }
-            return Ok(options::fixed(key, &s.catboss_model));
+            return Ok(options::fixed(key, s.fixed()));
         }
         let process = self.process(id).await?;
         let mut models = self.model_catalog(&s, &process).await?;

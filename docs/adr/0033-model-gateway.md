@@ -14,6 +14,12 @@ a tool result to a different invocation.
 
 ## Decision
 
+Codex, Claude, remote control and Multica each require explicit owner
+selection. Bind leases to a version and child lifetime. Preserve narrower
+snapshots through additive changes. Record only a last committed member
+index for resuming tool history. See the fact document for revocation,
+bounded retention and retirement behavior.
+
 Keep conversion in the Shared Rust service layer. Each attempt owns its
 response adapter and the tool mapping of the original request. Prefer native
 wire shapes, with explicit client-to-upstream adapters for different protocols.
@@ -23,9 +29,10 @@ Only the original client can execute a tool.
 
 Port the selected MIT-licensed CC Switch conversion code and tests with
 provenance and attribution. Do not depend on an installed manager or import
-its application state. Preserve existing personal and CatBoss bindings.
-Future managed CLI creation requires its own negotiated operation. An older
-daemon could ignore a new option in the personal creation operation.
+its application state. Keep personal sessions independent.
+Negotiate managed creation with a distinct operation. Reject retired gateway
+requests and preserve old journals for reading. Never send a previous
+conversation to a replacement account automatically.
 
 The desktop owner saves all members and their credentials atomically.
 Use a distinct RPC write action and a versioned record when routed fields
@@ -62,6 +69,8 @@ installed-client probe in the fact document is separate from CI, product
 installation and live-provider validation.
 
 ## Amendments
+
+- 2026-12-29. Enabled managed creation without automatic migration. Verify caller-bound options, replay, revocation and installed-client tool calls.
 
 - 2026-12-29. Added host routing, restricted leases and service integration.
   Verify pre-commit failover, post-commit interruption, key isolation,

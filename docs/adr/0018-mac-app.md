@@ -33,6 +33,10 @@ replaces".
 
 ## Decision
 
+Mac owners enable CLI consumers per group and select an approved version for Multica tasks.
+The shared Rust core validates host choices and rejects stale handles.
+Personal CLI models and managed selections are mutually exclusive.
+
 ### 1. One bundle, one identity per process
 
 - `musterd` stays at `Muster.app/Contents/MacOS/musterd`, so the
@@ -324,6 +328,8 @@ or diagnostics refresh does not send draft keys. See [ADR 0033](0033-model-gatew
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-29. Use shared managed selections to prevent account fallback. Verify form state and platform build checks. Hardware acceptance remains separate.
 
 - 2026-12-29. Keep the route editor with the existing local service
   settings. Verify saved selections and provider removal in the Swift tests.

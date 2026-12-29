@@ -42,7 +42,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,14 +76,14 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
     var directory by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
-    var catboss by remember { mutableStateOf(false) }
+    var gateway by remember(form.deviceId, form.provider) { mutableStateOf("") }
     var browsing by remember { mutableStateOf(false) }
     val device = form.devicesList.firstOrNull { it.deviceId == form.deviceId }
     val provider = device?.providersList?.firstOrNull { it.id == form.provider }
     val cli = provider?.kind == "cli"
     val deviceName = device?.name ?: stringResource(R.string.new_session_the_device)
     val ready = provider != null && !form.creating && directory.isNotBlank() &&
-        (!provider.needsPrompt || prompt.isNotBlank()) && (!catboss || model.isNotBlank())
+        (!provider.needsPrompt || prompt.isNotBlank()) && (gateway.isEmpty() || form.gatewaysList.any { it.handle == gateway })
 
     // Opening starts on the device the Agents screen shows; a kept desktop
     // draft (a creation that failed) comes back as it was.
@@ -96,7 +95,6 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
             core.newSessionSelect()
         }
     }
-    LaunchedEffect(cli) { if (!cli) catboss = false }
     BackHandler { if (browsing) browsing = false else close() }
 
     if (browsing) {
@@ -112,7 +110,7 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
             Text(stringResource(R.string.agent_new_session), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(
                 onClick = {
-                    core.createSession(form.deviceId, form.provider, directory.trim(), model.trim(), prompt, cli && catboss)
+                    core.createSession(form.deviceId, form.provider, directory.trim(), if (gateway.isEmpty()) model.trim() else "", prompt, gateway)
                     close()
                 },
                 enabled = ready,
@@ -134,7 +132,7 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                             if (d.deviceId != form.deviceId) {
                                 directory = ""
                                 model = ""
-                                catboss = false
+                                gateway = ""
                             }
                             core.newSessionSelect(d.deviceId)
                         },
@@ -152,7 +150,7 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                             if (p.id != form.provider) {
                                 directory = ""
                                 model = ""
-                                catboss = false
+                                gateway = ""
                             }
                             core.newSessionSelect(form.deviceId, p.id)
                         },
@@ -177,10 +175,10 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
 
             if (!form.fixedTarget) {
                 SectionHeader(stringResource(R.string.chat_options_model))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (gateway.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                     MusterTextField(model, { model = it }, Modifier.weight(1f),
-                        label = stringResource(if (catboss) R.string.new_session_catboss_model else R.string.new_session_model_default), singleLine = true)
-                    if (form.modelsList.isNotEmpty() && !catboss) {
+                        label = stringResource(R.string.new_session_model_default), singleLine = true)
+                    if (form.modelsList.isNotEmpty()) {
                         var open by remember { mutableStateOf(false) }
                         Box {
                             IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, stringResource(R.string.new_session_choose_model)) }
@@ -194,13 +192,19 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
                     }
                 }
                 if (cli) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.new_session_use_catboss), Modifier.weight(1f))
-                        Switch(checked = catboss, onCheckedChange = { catboss = it })
+                    val personal = stringResource(R.string.new_session_provider_default)
+                    val route = form.gatewaysList.firstOrNull { it.handle == gateway }
+                    Choice(stringResource(R.string.new_session_use_gateway), route?.name ?: personal) { dismiss ->
+                        DropdownMenuItem(text = { Text(personal) }, onClick = { gateway = ""; dismiss() })
+                        form.gatewaysList.forEach { option ->
+                            DropdownMenuItem(text = { Text(option.name + if (option.external) " · HTTPS" else " · LAN / VNet") },
+                                onClick = { gateway = option.handle; dismiss() })
+                        }
                     }
+                    if (form.gatewayError.isNotEmpty()) Text(form.gatewayError)
                 }
                 Text(
-                    stringResource(if (catboss) R.string.new_session_catboss_hint else R.string.new_session_model_hint),
+                    stringResource(if (gateway.isNotEmpty()) R.string.new_session_gateway_hint else R.string.new_session_model_hint),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

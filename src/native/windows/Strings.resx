@@ -1020,11 +1020,11 @@
     <value>Browse folders on {0}</value>
     <comment>{0} is a device name</comment>
   </data>
-  <data name="new_session_catboss_help" xml:space="preserve">
-    <value>The session runs through the CatBoss gateway on that device with this model.</value>
+  <data name="new_session_gateway_help" xml:space="preserve">
+    <value>The session runs through the Muster gateway on that device with this model.</value>
   </data>
-  <data name="new_session_catboss_model" xml:space="preserve">
-    <value>CatBoss model ID</value>
+  <data name="new_session_gateway_model" xml:space="preserve">
+    <value>Choose a route</value>
   </data>
   <data name="new_session_choose" xml:space="preserve">
     <value>Choose</value>
@@ -1136,8 +1136,8 @@
     <value>Up to {0}</value>
     <comment>{0} is the parent folder name</comment>
   </data>
-  <data name="new_session_use_catboss" xml:space="preserve">
-    <value>Use the CatBoss gateway</value>
+  <data name="new_session_use_gateway" xml:space="preserve">
+    <value>Use the Muster gateway</value>
   </data>
   <data name="new_session_use_folder" xml:space="preserve">
     <value>Use this folder</value>
@@ -2241,5 +2241,26 @@
   </data>
   <data name="llm_day" xml:space="preserve">
     <value>UTC · Requests / attempts · Input / output · Missing usage</value>
+  </data>
+  <data name="llm_useCodex" xml:space="preserve">
+    <value>Codex CLI</value>
+  </data>
+  <data name="llm_useClaude" xml:space="preserve">
+    <value>Claude CLI</value>
+  </data>
+  <data name="llm_useRemoteCli" xml:space="preserve">
+    <value>Paired controllers</value>
+  </data>
+  <data name="llm_useMultica" xml:space="preserve">
+    <value>Multica tasks</value>
+  </data>
+  <data name="llm_usePaused" xml:space="preserve">
+    <value>Pause new bindings</value>
+  </data>
+  <data name="llm_retired" xml:space="preserve">
+    <value>Managed sessions {0}, retired sessions {1}, pins {2}, endpoints {3}, routes {4}</value>
+  </data>
+  <data name="llm_route_impact" xml:space="preserve">
+    <value>Removing a route or member can stop sessions and tasks that use it. Pause new bindings to let existing work continue.</value>
   </data>
 </root>

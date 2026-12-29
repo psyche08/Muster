@@ -14,7 +14,7 @@ its child process.
   `claude setup-token` in CLAUDE_CODE_OAUTH_TOKEN). Usage counts against the
   plan's usage limits. Only for your own use: Anthropic does not allow
   offering claude.ai login to other people's products.
-* gateway: a model gateway of your own (for example a local CatBoss) at
+* gateway: a model gateway of your own (for example a local service) at
   auth.gateway_url. Claude Code is pointed at it with ANTHROPIC_BASE_URL and
   Codex with a model provider of its own (codex_runner.gateway_overrides).
   Neither needs a Claude or OpenAI sign-in; the gateway's key, if it wants

@@ -297,12 +297,11 @@ fn without_v1(base: &str) -> Cow<'_, str> {
     Cow::Owned(url.as_str().trim_end_matches('/').to_owned())
 }
 
-/// The local gateways the AX agent can use (ADR 0024 §5), preferred
-/// first: CatBoss, the company build of Magpie, before Magpie. Each writes
+/// The local gateway the AX agent can use (ADR 0024 §5) writes
 /// `~/.config/<name>/gateway.json` while it serves.
-pub const GATEWAYS: &[(&str, &str)] = &[("catboss", "CatBoss"), ("magpie", "Magpie")];
+pub const GATEWAYS: &[(&str, &str)] = &[("magpie", "Magpie")];
 
-/// The key a gateway fill stores. CatBoss and Magpie take any key while
+/// The key a gateway fill stores. Magpie takes any key while
 /// they hold no gateway keys of their own; one that holds some refuses it,
 /// and the owner enters one of its keys instead.
 pub const GATEWAY_KEY: &str = "muster-ax-agent";
@@ -1038,7 +1037,7 @@ mod tests {
             Some("http://127.0.0.1:3425")
         );
         assert_eq!(root("[::1]:3425").as_deref(), Some("http://[::1]:3425"));
-        // Listening everywhere (`catboss lan on`): reached on loopback.
+        // Listening everywhere (`LAN mode`): reached on loopback.
         assert_eq!(
             root("0.0.0.0:3425").as_deref(),
             Some("http://127.0.0.1:3425")
@@ -1061,7 +1060,7 @@ mod tests {
     }
 
     #[test]
-    fn catboss_is_preferred_and_odd_files_are_no_gateway() {
+    fn retired_gateway_is_ignored_and_odd_files_are_no_gateway() {
         let dir = tempfile::tempdir().unwrap();
         let write = |name: &str, body: &[u8]| {
             std::fs::create_dir_all(dir.path().join(name)).unwrap();
@@ -1075,24 +1074,18 @@ mod tests {
             .iter()
             .map(|g| (g.name.as_str(), g.label.as_str(), g.base_url.as_str()))
             .collect();
-        assert_eq!(
-            names,
-            [
-                ("catboss", "CatBoss", "http://127.0.0.1:3425"),
-                ("magpie", "Magpie", "http://127.0.0.1:4000"),
-            ]
-        );
+        assert_eq!(names, [("magpie", "Magpie", "http://127.0.0.1:4000"),]);
         // Too long to be a gateway's own file.
         let mut long = br#"{"addr":"127.0.0.1:3425","pid":7,"pad":""#.to_vec();
         long.extend(std::iter::repeat_n(b'x', 70 * 1024));
         long.extend(br#""}"#);
-        write("catboss", &long);
-        assert_eq!(local_gateways(dir.path(), |_| true).len(), 1);
+        write("magpie", &long);
+        assert!(local_gateways(dir.path(), |_| true).is_empty());
         // A directory where the file should be.
         std::fs::remove_file(dir.path().join("magpie/gateway.json")).unwrap();
         std::fs::create_dir(dir.path().join("magpie/gateway.json")).unwrap();
         assert!(local_gateways(dir.path(), |_| true).is_empty());
-        assert_eq!(gateway_label("catboss"), Some("CatBoss"));
+        assert_eq!(gateway_label("catboss"), None);
         assert_eq!(gateway_label("other"), None);
     }
 

@@ -140,9 +140,7 @@ def render_findings(store: Store, key: str, rows: list[Any], *, max_chars: int =
 
 def render_budget(status: BudgetStatus, auth_mode: str) -> str:
     return (f"💳 {status.cycle_start:%Y-%m-%d} → {status.cycle_end:%Y-%m-%d}: ${status.spent_usd:.2f} of "
-            f"${status.limit_usd:.2f} used, ${status.remaining_usd:.2f} left ({auth_mode})"
-            + (f"; calibrated to the gateway's balance ${status.balance_usd:.2f} at {local(status.balance_at)}"
-               if status.source == "gateway" and status.balance_usd is not None else ""))
+            f"${status.limit_usd:.2f} used, ${status.remaining_usd:.2f} left ({auth_mode})")
 
 
 def render_review(review: Any, rounds: list[Any], open_count: int) -> str:

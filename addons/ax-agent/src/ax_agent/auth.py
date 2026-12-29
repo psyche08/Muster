@@ -21,7 +21,7 @@ from typing import Mapping, MutableMapping
 from .muster import AxSession
 
 # Credentials, endpoints and model routes the Claude Code binary reads
-# (compare muster-agent's catboss.rs, which clears the same set).
+# (compare muster-agent's gateway.rs, which clears the same set).
 SCRUBBED_ENV = frozenset({
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",

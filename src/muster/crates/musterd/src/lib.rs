@@ -331,6 +331,7 @@ struct VnetStartup {
 pub struct Daemon {
     translation_cache: llm::Cache,
     model_gateway: llm::gateway::Engine,
+    cli_gateway: llm::managed::Host,
     desktop_slot: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "macos")]
     desktop_idle: desktop_session::host::IdleHost,
@@ -677,6 +678,7 @@ impl Daemon {
             dispatch,
             translation_cache: Default::default(),
             model_gateway: Default::default(),
+            cli_gateway: Default::default(),
             multica: multica::Manager::new(&config.dir),
             config,
             store,
@@ -723,6 +725,11 @@ impl Daemon {
         // The owner's key route, before any request can reach a desktop app
         // (ADR 0006).
         key_route::apply(&daemon);
+        let issuer = llm::managed::Issuer(Arc::downgrade(&daemon));
+        if let Some(source) = daemon.agent().and_then(|a| a.cli_source().ok()) {
+            let _ = source.runtime().broker.set(Arc::new(issuer.clone()));
+        }
+        let _ = daemon.multica.issuer.set(issuer);
         if let Some(first) = &desktop_first {
             first.attach(Arc::new(composer_suggestion::DaemonRead(Arc::downgrade(
                 &daemon,
@@ -1483,6 +1490,7 @@ impl Daemon {
         // time until launchd kills the daemon is short (ADR 0004).
         let locked_use_by = std::time::Instant::now() + locked_use::STOP_LIMIT;
         self.locked_use.shutdown();
+        self.cli_gateway.shutdown();
         desk::stop_service(self).await;
         let startup = self.vnet_startup.lock().unwrap().take();
         if let Some(startup) = startup {

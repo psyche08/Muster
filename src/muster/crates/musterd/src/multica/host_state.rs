@@ -1,6 +1,6 @@
 //! Host-only Multica bridge state (ADR 0014). What the host executes or trusts
 //! for a task, namely the host Multica CLI, the task launchers that carry
-//! Multica credentials, desktop session bindings, task pins and CatBoss
+//! Multica credentials, desktop session bindings, task pins and Muster
 //! profiles, lives beside the daemon's Multica configuration and never in a
 //! directory the container can write. The `PATH` a forwarded CLI runs with
 //! never searches such a directory, and the container is never created or

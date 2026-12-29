@@ -50,7 +50,7 @@ struct Config {
 struct RouteConfig {
     kind: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    catboss_model: String,
+    gateway_version: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     custom_path: String,
 }
@@ -63,7 +63,7 @@ impl Config {
         };
         Some(native_runtime::Route {
             kind: native_runtime::RouteKind::parse(&saved.kind)?,
-            catboss_model: saved.catboss_model.clone(),
+            gateway_version: saved.gateway_version.clone(),
             custom_path: PathBuf::from(&saved.custom_path),
         })
     }
@@ -76,7 +76,7 @@ impl Config {
             provider.into(),
             RouteConfig {
                 kind: route.kind.name().into(),
-                catboss_model: route.catboss_model.clone(),
+                gateway_version: route.gateway_version.clone(),
                 custom_path: route.custom_path.to_string_lossy().into_owned(),
             },
         );
@@ -99,6 +99,7 @@ fn read_config(path: &Path) -> Result<Config, Error> {
     }
 }
 pub struct Manager {
+    pub(crate) issuer: std::sync::OnceLock<crate::llm::managed::Issuer>,
     installation: installation::Installation,
     path: PathBuf,
     executable: Option<PathBuf>,
@@ -146,8 +147,25 @@ impl Drop for Manager {
     }
 }
 impl Manager {
+    pub(crate) fn retired_counts(&self) -> (u32, u32) {
+        let routes = self
+            .load()
+            .map(|c| c.routes.values().filter(|r| r.kind == "catboss").count() as u32)
+            .unwrap_or_default();
+        (routes, bridge::retired_pins(&self.path))
+    }
+    async fn gateways(&self, provider: &str) -> Vec<v1::GatewayOption> {
+        let Some(d) = self.issuer.get().and_then(|i| i.0.upgrade()) else {
+            return Vec::new();
+        };
+        crate::llm::managed::options(&d, provider, "multica")
+            .await
+            .map(|o| o.choices)
+            .unwrap_or_default()
+    }
     pub fn new(root: &Path) -> Self {
         Self {
+            issuer: Default::default(),
             installation: Default::default(),
             path: root.join("multica.json"),
             executable: None,
@@ -204,7 +222,7 @@ impl Manager {
             })?;
         let route = native_runtime::Route {
             kind,
-            catboss_model: r.catboss_model.trim().into(),
+            gateway_version: r.gateway_version.trim().into(),
             custom_path: PathBuf::from(r.custom_path.trim()),
         };
         let inventory = inventory(&r.provider);
@@ -366,6 +384,17 @@ impl Manager {
         route: v1::MulticaRoute,
         socket: &Path,
     ) -> Result<v1::MulticaStatus, Error> {
+        if route.kind() == v1::multica_route::Kind::MusterGateway
+            && !self
+                .gateways(&route.provider)
+                .await
+                .iter()
+                .any(|o| o.version == route.gateway_version)
+        {
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::GATEWAY_SETTINGS
+            )));
+        }
         self.set_route(route, routes::inventory)?;
         let c = self.load()?;
         if c.keep_alive || c.runtime_bridge {
@@ -585,7 +614,23 @@ impl Manager {
         // Routes are offered only where ROUTE can store one: an adopted
         // container without a saved configuration gets none.
         let routes = if self.path.is_file() {
-            routes::statuses(&c)
+            let mut routes = routes::statuses(&c);
+            for status in &mut routes {
+                status.gateways = self.gateways(&status.provider).await;
+                if let Some(route) = &status.route
+                    && route.kind() == v1::multica_route::Kind::MusterGateway
+                    && !status
+                        .gateways
+                        .iter()
+                        .any(|o| o.version == route.gateway_version)
+                {
+                    (status.message, status.message_text) =
+                        muster_agent::display!(daemon_errors::GATEWAY_SETTINGS).split();
+                    (status.effective, status.effective_text) =
+                        muster_agent::display!(multica_daemon::ROUTE_UNAVAILABLE).split();
+                }
+            }
+            routes
         } else {
             Vec::new()
         };
@@ -1356,7 +1401,6 @@ mod tests {
             desktop: Some(false),
             cli: Some(cli.to_path_buf()),
             orca: None,
-            catboss_port: Ok(3425),
         }
     }
     #[cfg(unix)]
@@ -1383,16 +1427,16 @@ mod tests {
             assert_eq!(old.route(provider), Some(Route::default()));
         }
 
-        let mut catboss = route_request("codex", Kind::Catboss);
-        catboss.catboss_model = " example/coding ".into();
-        catboss.custom_path = "/ignored".into();
-        manager.set_route(catboss, fixture_host).unwrap();
+        let mut gateway = route_request("codex", Kind::MusterGateway);
+        gateway.gateway_version = " example/coding ".into();
+        gateway.custom_path = "/ignored".into();
+        manager.set_route(gateway, fixture_host).unwrap();
         let stored = Manager::new(dir.path()).load().unwrap();
         assert_eq!(
             stored.route("codex"),
             Some(Route {
-                kind: RouteKind::Catboss,
-                catboss_model: "example/coding".into(),
+                kind: RouteKind::MusterGateway,
+                gateway_version: "example/coding".into(),
                 custom_path: PathBuf::new(),
             })
         );

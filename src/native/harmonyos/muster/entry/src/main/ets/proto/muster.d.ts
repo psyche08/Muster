@@ -656,6 +656,12 @@ export namespace muster {
             /** Request networkRefresh */
             networkRefresh?: (muster.v1.INetworkRefreshRequest|null);
 
+            /** Request gatewayOptions */
+            gatewayOptions?: (muster.v1.IGatewayOptionsRequest|null);
+
+            /** Request gatewayCliCreate */
+            gatewayCliCreate?: (muster.v1.IGatewayCliCreateRequest|null);
+
             /** Request orcaCreate */
             orcaCreate?: (muster.v1.IOrcaCreateRequest|null);
 
@@ -933,6 +939,12 @@ export namespace muster {
             /** Request networkRefresh. */
             public networkRefresh?: (muster.v1.INetworkRefreshRequest|null);
 
+            /** Request gatewayOptions. */
+            public gatewayOptions?: (muster.v1.IGatewayOptionsRequest|null);
+
+            /** Request gatewayCliCreate. */
+            public gatewayCliCreate?: (muster.v1.IGatewayCliCreateRequest|null);
+
             /** Request orcaCreate. */
             public orcaCreate?: (muster.v1.IOrcaCreateRequest|null);
 
@@ -1042,7 +1054,7 @@ export namespace muster {
             public agentEndProcess?: (muster.v1.IAgentEndProcessRequest|null);
 
             /** Request req. */
-            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"llm"|"agentEndProcess");
+            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"gatewayOptions"|"gatewayCliCreate"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentHandoff"|"ax"|"axAgent"|"llm"|"agentEndProcess");
 
             /**
              * Creates a new Request instance using the specified properties.
@@ -1077,6 +1089,274 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a GatewayOptionsRequest. */
+        interface IGatewayOptionsRequest {
+
+            /** GatewayOptionsRequest agent */
+            agent?: (string|null);
+        }
+
+        /** Represents a GatewayOptionsRequest. */
+        class GatewayOptionsRequest implements IGatewayOptionsRequest {
+
+            /**
+             * Constructs a new GatewayOptionsRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IGatewayOptionsRequest);
+
+            /** GatewayOptionsRequest agent. */
+            public agent: string;
+
+            /**
+             * Creates a new GatewayOptionsRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns GatewayOptionsRequest instance
+             */
+            public static create(properties?: muster.v1.IGatewayOptionsRequest): muster.v1.GatewayOptionsRequest;
+
+            /**
+             * Encodes the specified GatewayOptionsRequest message. Does not implicitly {@link muster.v1.GatewayOptionsRequest.verify|verify} messages.
+             * @param message GatewayOptionsRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IGatewayOptionsRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a GatewayOptionsRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns GatewayOptionsRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.GatewayOptionsRequest;
+
+            /**
+             * Gets the default type url for GatewayOptionsRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a GatewayOption. */
+        interface IGatewayOption {
+
+            /** GatewayOption handle */
+            handle?: (string|null);
+
+            /** GatewayOption name */
+            name?: (string|null);
+
+            /** GatewayOption external */
+            external?: (boolean|null);
+
+            /** GatewayOption version */
+            version?: (string|null);
+
+            /** GatewayOption images */
+            images?: (boolean|null);
+        }
+
+        /** Represents a GatewayOption. */
+        class GatewayOption implements IGatewayOption {
+
+            /**
+             * Constructs a new GatewayOption.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IGatewayOption);
+
+            /** GatewayOption handle. */
+            public handle: string;
+
+            /** GatewayOption name. */
+            public name: string;
+
+            /** GatewayOption external. */
+            public external: boolean;
+
+            /** GatewayOption version. */
+            public version: string;
+
+            /** GatewayOption images. */
+            public images: boolean;
+
+            /**
+             * Creates a new GatewayOption instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns GatewayOption instance
+             */
+            public static create(properties?: muster.v1.IGatewayOption): muster.v1.GatewayOption;
+
+            /**
+             * Encodes the specified GatewayOption message. Does not implicitly {@link muster.v1.GatewayOption.verify|verify} messages.
+             * @param message GatewayOption message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IGatewayOption, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a GatewayOption message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns GatewayOption
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.GatewayOption;
+
+            /**
+             * Gets the default type url for GatewayOption
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a GatewayOptions. */
+        interface IGatewayOptions {
+
+            /** GatewayOptions choices */
+            choices?: (muster.v1.IGatewayOption[]|null);
+        }
+
+        /** Represents a GatewayOptions. */
+        class GatewayOptions implements IGatewayOptions {
+
+            /**
+             * Constructs a new GatewayOptions.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IGatewayOptions);
+
+            /** GatewayOptions choices. */
+            public choices: muster.v1.IGatewayOption[];
+
+            /**
+             * Creates a new GatewayOptions instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns GatewayOptions instance
+             */
+            public static create(properties?: muster.v1.IGatewayOptions): muster.v1.GatewayOptions;
+
+            /**
+             * Encodes the specified GatewayOptions message. Does not implicitly {@link muster.v1.GatewayOptions.verify|verify} messages.
+             * @param message GatewayOptions message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IGatewayOptions, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a GatewayOptions message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns GatewayOptions
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.GatewayOptions;
+
+            /**
+             * Gets the default type url for GatewayOptions
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a GatewayCliCreateRequest. */
+        interface IGatewayCliCreateRequest {
+
+            /** GatewayCliCreateRequest agent */
+            agent?: (string|null);
+
+            /** GatewayCliCreateRequest directory */
+            directory?: (string|null);
+
+            /** GatewayCliCreateRequest opId */
+            opId?: (string|null);
+
+            /** GatewayCliCreateRequest handle */
+            handle?: (string|null);
+
+            /** GatewayCliCreateRequest version */
+            version?: (string|null);
+
+            /** GatewayCliCreateRequest permissionMode */
+            permissionMode?: (string|null);
+
+            /** GatewayCliCreateRequest worktree */
+            worktree?: (string|null);
+        }
+
+        /** Represents a GatewayCliCreateRequest. */
+        class GatewayCliCreateRequest implements IGatewayCliCreateRequest {
+
+            /**
+             * Constructs a new GatewayCliCreateRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IGatewayCliCreateRequest);
+
+            /** GatewayCliCreateRequest agent. */
+            public agent: string;
+
+            /** GatewayCliCreateRequest directory. */
+            public directory: string;
+
+            /** GatewayCliCreateRequest opId. */
+            public opId: string;
+
+            /** GatewayCliCreateRequest handle. */
+            public handle: string;
+
+            /** GatewayCliCreateRequest version. */
+            public version: string;
+
+            /** GatewayCliCreateRequest permissionMode. */
+            public permissionMode: string;
+
+            /** GatewayCliCreateRequest worktree. */
+            public worktree: string;
+
+            /**
+             * Creates a new GatewayCliCreateRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns GatewayCliCreateRequest instance
+             */
+            public static create(properties?: muster.v1.IGatewayCliCreateRequest): muster.v1.GatewayCliCreateRequest;
+
+            /**
+             * Encodes the specified GatewayCliCreateRequest message. Does not implicitly {@link muster.v1.GatewayCliCreateRequest.verify|verify} messages.
+             * @param message GatewayCliCreateRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IGatewayCliCreateRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a GatewayCliCreateRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns GatewayCliCreateRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.GatewayCliCreateRequest;
+
+            /**
+             * Gets the default type url for GatewayCliCreateRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of an OrcaCreateRequest. */
         interface IOrcaCreateRequest {
 
@@ -1101,8 +1381,8 @@ export namespace muster {
             /** OrcaCreateRequest trust */
             trust?: (boolean|null);
 
-            /** OrcaCreateRequest catbossModel */
-            catbossModel?: (string|null);
+            /** OrcaCreateRequest retiredModel */
+            retiredModel?: (string|null);
 
             /** OrcaCreateRequest model */
             model?: (string|null);
@@ -1138,8 +1418,8 @@ export namespace muster {
             /** OrcaCreateRequest trust. */
             public trust: boolean;
 
-            /** OrcaCreateRequest catbossModel. */
-            public catbossModel: string;
+            /** OrcaCreateRequest retiredModel. */
+            public retiredModel: string;
 
             /** OrcaCreateRequest model. */
             public model: string;
@@ -1954,6 +2234,9 @@ export namespace muster {
 
             /** Response llm */
             llm?: (muster.v1.ILlmReply|null);
+
+            /** Response gatewayOptions */
+            gatewayOptions?: (muster.v1.IGatewayOptions|null);
         }
 
         /** Represents a Response. */
@@ -2094,8 +2377,11 @@ export namespace muster {
             /** Response llm. */
             public llm?: (muster.v1.ILlmReply|null);
 
+            /** Response gatewayOptions. */
+            public gatewayOptions?: (muster.v1.IGatewayOptions|null);
+
             /** Response resp. */
-            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent"|"llm");
+            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|"agentHandoff"|"ax"|"axAgent"|"llm"|"gatewayOptions");
 
             /**
              * Creates a new Response instance using the specified properties.
@@ -15785,8 +16071,8 @@ export namespace muster {
             /** MulticaRoute kind */
             kind?: (muster.v1.MulticaRoute.Kind|null);
 
-            /** MulticaRoute catbossModel */
-            catbossModel?: (string|null);
+            /** MulticaRoute gatewayVersion */
+            gatewayVersion?: (string|null);
 
             /** MulticaRoute customPath */
             customPath?: (string|null);
@@ -15807,8 +16093,8 @@ export namespace muster {
             /** MulticaRoute kind. */
             public kind: muster.v1.MulticaRoute.Kind;
 
-            /** MulticaRoute catbossModel. */
-            public catbossModel: string;
+            /** MulticaRoute gatewayVersion. */
+            public gatewayVersion: string;
 
             /** MulticaRoute customPath. */
             public customPath: string;
@@ -15854,8 +16140,8 @@ export namespace muster {
                 DESKTOP = 1,
                 CLI = 2,
                 ORCA = 3,
-                CATBOSS = 4,
-                CUSTOM = 5
+                CUSTOM = 5,
+                MUSTER_GATEWAY = 6
             }
         }
 
@@ -15956,6 +16242,9 @@ export namespace muster {
             /** MulticaRouteStatus choices */
             choices?: (muster.v1.IMulticaRouteChoice[]|null);
 
+            /** MulticaRouteStatus gateways */
+            gateways?: (muster.v1.IGatewayOption[]|null);
+
             /** MulticaRouteStatus effective */
             effective?: (string|null);
 
@@ -15989,6 +16278,9 @@ export namespace muster {
 
             /** MulticaRouteStatus choices. */
             public choices: muster.v1.IMulticaRouteChoice[];
+
+            /** MulticaRouteStatus gateways. */
+            public gateways: muster.v1.IGatewayOption[];
 
             /** MulticaRouteStatus effective. */
             public effective: string;
@@ -20002,6 +20294,21 @@ export namespace muster {
 
             /** LlmRoute firstContentSeconds */
             firstContentSeconds?: (number|null);
+
+            /** LlmRoute codex */
+            codex?: (boolean|null);
+
+            /** LlmRoute claude */
+            claude?: (boolean|null);
+
+            /** LlmRoute remoteCli */
+            remoteCli?: (boolean|null);
+
+            /** LlmRoute multica */
+            multica?: (boolean|null);
+
+            /** LlmRoute paused */
+            paused?: (boolean|null);
         }
 
         /** Represents a LlmRoute. */
@@ -20027,6 +20334,21 @@ export namespace muster {
 
             /** LlmRoute firstContentSeconds. */
             public firstContentSeconds: number;
+
+            /** LlmRoute codex. */
+            public codex: boolean;
+
+            /** LlmRoute claude. */
+            public claude: boolean;
+
+            /** LlmRoute remoteCli. */
+            public remoteCli: boolean;
+
+            /** LlmRoute multica. */
+            public multica: boolean;
+
+            /** LlmRoute paused. */
+            public paused: boolean;
 
             /**
              * Creates a new LlmRoute instance using the specified properties.
@@ -20270,6 +20592,21 @@ export namespace muster {
             /** LlmInspection tested */
             tested?: (boolean|null);
 
+            /** LlmInspection retiredSessions */
+            retiredSessions?: (number|null);
+
+            /** LlmInspection retiredPins */
+            retiredPins?: (number|null);
+
+            /** LlmInspection retiredEndpoints */
+            retiredEndpoints?: (number|null);
+
+            /** LlmInspection retiredRoutes */
+            retiredRoutes?: (number|null);
+
+            /** LlmInspection managedSessions */
+            managedSessions?: (number|null);
+
             /** LlmInspection usage */
             usage?: (muster.v1.ILlmUsageDay[]|null);
         }
@@ -20300,6 +20637,21 @@ export namespace muster {
 
             /** LlmInspection tested. */
             public tested: boolean;
+
+            /** LlmInspection retiredSessions. */
+            public retiredSessions: number;
+
+            /** LlmInspection retiredPins. */
+            public retiredPins: number;
+
+            /** LlmInspection retiredEndpoints. */
+            public retiredEndpoints: number;
+
+            /** LlmInspection retiredRoutes. */
+            public retiredRoutes: number;
+
+            /** LlmInspection managedSessions. */
+            public managedSessions: number;
 
             /** LlmInspection usage. */
             public usage: muster.v1.ILlmUsageDay[];
@@ -20749,7 +21101,8 @@ export namespace muster {
                 SAVE_ROUTES = 11,
                 DISCOVER_MODELS = 12,
                 TEST_ROUTE = 13,
-                CLEAR_DIAGNOSTICS = 14
+                CLEAR_DIAGNOSTICS = 14,
+                SAVE_CLI_ROUTES = 15
             }
         }
 
@@ -23555,8 +23908,14 @@ export namespace muster {
             /** OrcaCreate agent */
             agent?: (string|null);
 
-            /** OrcaCreate catbossModel */
-            catbossModel?: (string|null);
+            /** OrcaCreate retiredModel */
+            retiredModel?: (string|null);
+
+            /** OrcaCreate gatewayHandle */
+            gatewayHandle?: (string|null);
+
+            /** OrcaCreate gatewayVersion */
+            gatewayVersion?: (string|null);
 
             /** OrcaCreate model */
             model?: (string|null);
@@ -23580,8 +23939,14 @@ export namespace muster {
             /** OrcaCreate agent. */
             public agent: string;
 
-            /** OrcaCreate catbossModel. */
-            public catbossModel: string;
+            /** OrcaCreate retiredModel. */
+            public retiredModel: string;
+
+            /** OrcaCreate gatewayHandle. */
+            public gatewayHandle: string;
+
+            /** OrcaCreate gatewayVersion. */
+            public gatewayVersion: string;
 
             /** OrcaCreate model. */
             public model: string;
@@ -24223,6 +24588,12 @@ export namespace muster {
             /** NewSessionView modelChoices */
             modelChoices?: (muster.v1.ICreationModel[]|null);
 
+            /** NewSessionView gateways */
+            gateways?: (muster.v1.IGatewayOption[]|null);
+
+            /** NewSessionView gatewayError */
+            gatewayError?: (string|null);
+
             /** NewSessionView efforts */
             efforts?: (string[]|null);
 
@@ -24283,6 +24654,12 @@ export namespace muster {
 
             /** NewSessionView modelChoices. */
             public modelChoices: muster.v1.ICreationModel[];
+
+            /** NewSessionView gateways. */
+            public gateways: muster.v1.IGatewayOption[];
+
+            /** NewSessionView gatewayError. */
+            public gatewayError: string;
 
             /** NewSessionView efforts. */
             public efforts: string[];
@@ -24463,8 +24840,11 @@ export namespace muster {
             /** NewSessionCreate effort */
             effort?: (string|null);
 
-            /** NewSessionCreate catboss */
-            catboss?: (boolean|null);
+            /** NewSessionCreate retiredGateway */
+            retiredGateway?: (boolean|null);
+
+            /** NewSessionCreate gatewayHandle */
+            gatewayHandle?: (string|null);
         }
 
         /** Represents a NewSessionCreate. */
@@ -24497,8 +24877,11 @@ export namespace muster {
             /** NewSessionCreate effort. */
             public effort: string;
 
-            /** NewSessionCreate catboss. */
-            public catboss: boolean;
+            /** NewSessionCreate retiredGateway. */
+            public retiredGateway: boolean;
+
+            /** NewSessionCreate gatewayHandle. */
+            public gatewayHandle: string;
 
             /**
              * Creates a new NewSessionCreate instance using the specified properties.

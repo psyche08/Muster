@@ -1,5 +1,5 @@
 //! Optional installed-client contract. The only model is an in-process Chat
-//! fixture. No account, live provider, CatBoss configuration or user workspace.
+//! fixture. No account, live provider, user workspace.
 #![cfg(unix)]
 use crate::ax_gateway::{Destination, Gateway};
 use bytes::Bytes;
@@ -155,9 +155,10 @@ async fn run(kind: Protocol) {
             });
         }
     });
-    let gateway = Gateway::default();
+    let gateway = Arc::new(Gateway::default());
     let (engine, mut session) = super::tests::setup(&[&root]);
     session.alias = "fixture-chat".into();
+    let cancel = session.expiration();
     let (root, token, _) = gateway
         .open(Destination::Managed(session, kind))
         .await
@@ -172,28 +173,38 @@ async fn run(kind: Protocol) {
         .env("TMPDIR", &cwd)
         .env("DISABLE_TELEMETRY", "1")
         .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
+    let g = gateway.clone();
+    let lease = muster_agent::cli::runtime::gateway::Launch::new(
+        cwd.join("profile"),
+        "fixture-chat".into(),
+        root,
+        token.clone(),
+        cancel,
+        move |token| {
+            g.end(token);
+        },
+    )
+    .unwrap();
     if codex {
-        cmd.env("CODEX_HOME",&cwd).env("MUSTER_GATEWAY_TOKEN",&token)
-            .args(["app-server",
-            "-c","model_provider=\"muster\"","-c",&format!(r#"model_providers.muster={{name="Muster",base_url="{root}/v1",wire_api="responses",env_key="MUSTER_GATEWAY_TOKEN",requires_openai_auth=false,supports_websockets=false}}"#),
-            "-c","cli_auth_credentials_store=\"file\"","-c","web_search=\"disabled\""]);
+        cmd.arg("app-server");
+    }
+    lease.configure(&mut cmd, !codex);
+    assert!(
+        !cmd.as_std()
+            .get_args()
+            .any(|a| a.to_string_lossy().contains(&token))
+    );
+    if codex {
+        cmd.args(["-c", "web_search=\"disabled\""]);
     } else {
-        cmd.env("CLAUDE_CONFIG_DIR", &cwd)
-            .env("ANTHROPIC_BASE_URL", &root)
-            .env("ANTHROPIC_API_KEY", &token)
-            .args([
-                "--bare",
-                "--setting-sources",
-                "",
-                "--model",
-                "fixture-chat",
-                "--no-session-persistence",
-                "--tools",
-                "Read",
-                "--allowedTools",
-                "Read",
-                "-p",
-            ]);
+        cmd.args([
+            "--no-session-persistence",
+            "--tools",
+            "Read",
+            "--allowedTools",
+            "Read",
+            "-p",
+        ]);
     }
     tokio::time::timeout(Duration::from_secs(45), async {
         if codex {
@@ -215,7 +226,8 @@ async fn run(kind: Protocol) {
     .await
     .expect("CLI timeout");
     handle.abort();
-    assert!(gateway.end(&token));
+    drop(lease);
+    assert!(!gateway.end(&token));
     assert_eq!(engine.recent.lock().unwrap().attempts.len(), 2);
     assert_eq!(fixture.requests.load(Ordering::SeqCst), 2);
 }

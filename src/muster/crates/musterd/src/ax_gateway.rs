@@ -272,6 +272,9 @@ async fn managed(
             "unsupported capability",
         )
     }; // i18n: protocol
+    if !route.authorized() {
+        return deny();
+    }
     if ["authorization", "x-api-key"]
         .iter()
         .map(|name| request.headers().get_all(*name).iter().count())

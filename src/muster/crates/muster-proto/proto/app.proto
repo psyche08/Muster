@@ -346,7 +346,9 @@ message OrcaCreate {
   string device_id = 1;
   string directory = 2;
   string agent = 3;
-  string catboss_model = 4;
+  string retired_model = 4;
+  string gateway_handle = 6;
+  string gateway_version = 7;
   string model = 5; // the CLI's own model; empty keeps its default (ADR 0020)
 }
 // A new desktop (Code mode) session in the provider's own app on a Mac,
@@ -429,6 +431,8 @@ message NewSessionView {
   bool fixed_target = 10; // no model or agent field
   bool requires_unlocked = 11;
   repeated muster.v1.CreationModel model_choices = 15;
+  repeated muster.v1.GatewayOption gateways = 19;
+  string gateway_error = 18;
   repeated string efforts = 16; // choices when keeping the current model
   bool selects_orca_agent = 9; // The optional text field selects an agent instead of a model.
 }
@@ -442,7 +446,8 @@ message NewSessionCreate {
   string model = 4;     // empty keeps the provider's default
   string prompt = 5;    // the first message; required for an app session
   string effort = 7; // keep empty to use the provider default
-  bool catboss = 6;     // CLI only: `model` is a CatBoss gateway model ID (ADR 0008)
+  bool retired_gateway = 6;
+  string gateway_handle = 9;
 }
 // A problem report (ADR 0022): a device's log tails and chosen sessions,
 // redacted on that device, reviewed here, then filed as an issue in the

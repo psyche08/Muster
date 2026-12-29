@@ -177,3 +177,10 @@ See [ADR 0003](../adr/0003-identity-and-access.md).
 - interaction binding ledger (replaced by operation ledger + Presence signatures);
 - Go SPKI ledger and vnet mappings in `agent.yaml`;
 - Single-network guard (one roster per device; simultaneous owner and consumer does not exist conceptually).
+
+### Managed CLI access
+
+The same provider-specific Agent control rule covers managed CLI discovery
+and creation. The route owner must also opt into paired control. The host
+binds each short-lived choice to the authenticated controller and CLI.
+See [model gateway](../MODEL_GATEWAY.md).

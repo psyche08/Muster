@@ -59,23 +59,22 @@ worktree, folder trust and Claude's auto mode
 - `permission_mode` is `default` or, for Claude, `auto`. Modes that skip
   prompts are refused.
 
-## Coding with a CatBoss model
+## Coding with a managed model
 
-In **New session**, choose the host and CLI, then enter a **CatBoss model ID**.
-Use the exact ID of a tool-capable model from the gateway on that host
-(`GET /v1/models`). Leave the field empty for the usual CLI account.
-The CLI, workspace and gateway all run on the selected host, including when the
-session was opened from a phone. The default endpoint is `127.0.0.1:3425`.
-Set `MUSTER_CATBOSS_PORT` in the host daemon's environment for a custom port.
+Enable the appropriate CLI in a saved [model group](MODEL_GATEWAY.md). In
+**New session** select the host and CLI, then the group. The personal
+account remains the default. Choose a group again after changing hosts or
+when a selection expires. A host without `agent.cli.gateway.v1` needs an
+update. There is no automatic conversion of sessions.
 
-Codex uses the Responses API. Claude uses Messages and requires a CLI with
-`--bare` support. Its built-in coding tools and permission prompts are
-available. Bare mode skips personal hooks, plugin sync and automatic
-`CLAUDE.md` discovery. Muster keeps the selected model and CLI profile with
-the session across restarts. The gateway receives the application identifier
-`catboss-muster`. To use a specific upstream account, select its provider/model
-ID and check the gateway's routing policy. An unavailable gateway causes the
-request to fail. See [ADR 0008](adr/0008-native-cli-sessions.md).
+The CLI runs on that host in a separate profile per session. Codex uses
+Responses with an environment key reference. Claude uses Messages in
+bare mode. The loopback credential is scoped to the selected alias and
+protocol and ends with the child. A subprocess can inherit its environment.
+No provider credential or lease token belongs in the session journal.
+The private profile and session survive restart. The ephemeral credential
+is issued again. Old gateway sessions retain their history and cannot start
+a process. Open a new session to change routes.
 
 ## Model and effort
 
@@ -95,7 +94,7 @@ handshake as a first send; no model request is made.
   `--model` and `--effort`.
 
 The choice is journaled with the session and survives daemon restarts. Until
-one is made, the session uses the model in the CLI's configuration. A CatBoss
+one is made, the session uses the model in the CLI's configuration. A managed CLI
 session shows its model read-only. A daemon offers the choice only when it
 advertises `agent.cli.options.v1`.
 

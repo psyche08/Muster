@@ -1,5 +1,5 @@
 use super::*;
-use muster_agent::cli::runtime::catboss;
+use muster_agent::cli::runtime::gateway;
 use muster_agent::native_runtime::{self, Destination};
 use std::{collections::HashMap, net::Ipv4Addr, sync::Arc};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -18,7 +18,7 @@ fn destination(
     routes::resolve(route, &routes::inventory(provider), roots)
 }
 
-/// A pinned CatBoss destination. The record is JSON so that daemons before
+/// A pinned Muster destination. The record is JSON so that daemons before
 /// archived ADR 0374, which know only `desktop` and `cli:<path>`, refuse it as
 /// unreadable instead of resuming the task with personal credentials.
 #[derive(Serialize, Deserialize)]
@@ -34,7 +34,7 @@ fn pin_record(destination: &Destination) -> Option<String> {
         Destination::Desktop => "desktop".into(),
         Destination::Cli(p) => format!("cli:{}", p.display()),
         Destination::Gateway { program, model } => serde_json::to_string(&GatewayPin {
-            route: "catboss".into(),
+            route: "muster_gateway".into(),
             program: program.clone(),
             model: model.clone(),
         })
@@ -77,9 +77,9 @@ fn read_pin(
     }
     if saved.starts_with('{')
         && let Ok(pin) = serde_json::from_str::<GatewayPin>(saved)
-        && pin.route == "catboss"
+        && pin.route == "muster_gateway"
     {
-        catboss::model_id(&pin.model).map_err(|_| {
+        gateway::model_id(&pin.model).map_err(|_| {
             Error::Invalid(muster_agent::display!(
                 daemon_errors::TASK_DESTINATION_UNREADABLE
             ))
@@ -111,7 +111,12 @@ fn legacy_pin(
 ) -> Result<Destination, Error> {
     let destination = read_pin(saved, roots, desktop)?;
     let program = match &destination {
-        Destination::Cli(program) | Destination::Gateway { program, .. } => program,
+        Destination::Gateway { .. } => {
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::TASK_DESTINATION_UNREADABLE
+            )));
+        }
+        Destination::Cli(program) => program,
         Destination::Desktop | Destination::Unavailable => return Ok(destination),
     };
     let same = |known: &Path| {
@@ -155,17 +160,24 @@ impl PinPaths {
 // The route is read from `config` only for a task that has no pin yet; an
 // unreadable configuration then takes no task.
 fn pinned_destination(
+    allowed: &[v1::GatewayOption],
     paths: &PinPaths,
     provider: &str,
     config: &Path,
     roots: &[PathBuf],
 ) -> Result<Destination, Error> {
     let select = &|| {
-        destination(
+        let dest = destination(
             provider,
             read_config(config)?.route(provider).as_ref(),
             roots,
-        )
+        )?;
+        if let Destination::Gateway { model, .. } = &dest
+            && !allowed.iter().any(|o| o.version == *model)
+        {
+            return Ok(Destination::Unavailable);
+        }
+        Ok(dest)
     };
     // A pin from before the host-only store names the CLI this host resolves
     // for the provider (all those daemons pinned) or what the route selects.
@@ -569,7 +581,15 @@ pub(super) async fn ensure(
         )));
     }
     let mut bridge = manager.bridge.lock().await;
-    let rebound = listen(&mut bridge, c, &manager.path, socket, gateway).await?;
+    let rebound = listen(
+        manager.issuer.get().cloned().unwrap_or_default(),
+        &mut bridge,
+        c,
+        &manager.path,
+        socket,
+        gateway,
+    )
+    .await?;
     let [codex, claude] = routes::PROVIDERS;
     let roots = routes::mounted_roots(c);
     let destinations = [
@@ -653,6 +673,7 @@ async fn reconcile_wrappers(
 /// reached again. Returns whether a new listener was published.
 #[cfg(unix)]
 async fn listen(
+    issuer: crate::llm::managed::Issuer,
     bridge: &mut Option<Bridge>,
     c: &Config,
     config: &Path,
@@ -679,6 +700,7 @@ async fn listen(
         context: bridge_context(c),
         wrappers: None,
         task: spawn_bridge(
+            issuer,
             listener,
             token,
             socket.to_path_buf(),
@@ -692,11 +714,11 @@ async fn listen(
     Ok(true)
 }
 
-/// The private CLI profiles of CatBoss-routed tasks, beside the daemon's
+/// The private CLI profiles of Muster-routed tasks, beside the daemon's
 /// Multica configuration. They stay out of the data root the container
 /// mounts, so a task cannot plant configuration its host CLI would load.
 fn gateway_profiles(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, Error> {
-    host_state::private_dir(config, "multica-catboss", roots)
+    host_state::private_dir(config, "multica-gateway", roots)
 }
 
 /// Serve one listener for this process's lifetime. Each connection is one
@@ -709,6 +731,7 @@ fn gateway_profiles(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, Error> 
 /// legacy pins ADR 0014 verifies.
 #[allow(clippy::too_many_arguments)]
 fn spawn_bridge(
+    issuer: crate::llm::managed::Issuer,
     listener: tokio::net::TcpListener,
     token: String,
     socket: PathBuf,
@@ -727,7 +750,7 @@ fn spawn_bridge(
                 _=clients.join_next(),if !clients.is_empty()=>{},
                 accepted=listener.accept()=>{
                     let Ok((stream,_))=accepted else{break};let Ok(permit)=permits.clone().try_acquire_owned()else{continue};
-                    let token=token.clone();let socket=socket.clone();let root=root.clone();let allowed=allowed.clone();
+                    let issuer=issuer.clone();let token=token.clone();let socket=socket.clone();let root=root.clone();let allowed=allowed.clone();
                     let http=http.clone(); let server_url=server_url.clone(); let config=config.clone(); let roots=roots.clone();
                     clients.spawn(async move {
                         let _permit=permit;
@@ -741,7 +764,12 @@ fn spawn_bridge(
                         let legacy_root=root.join(".runtime-sessions").join(&key);
                         let result:Result<(),String>=async {
                             let pins=PinPaths::new(&config,&legacy_root,&key,&roots).map_err(|e|e.to_string())?;
-                            match pinned_destination(&pins,&launch.provider,&config,&roots).map_err(|e|e.to_string())? {
+                            let mut options=Vec::new();
+                            if !pins.private.exists() && read_config(&config).ok().and_then(|c|c.route(&launch.provider)).is_some_and(|r|r.kind==native_runtime::RouteKind::MusterGateway)
+                                && let Some(d)=issuer.0.upgrade() {
+                                options=crate::llm::managed::options(&d,&launch.provider,"multica").await.map_err(|e|e.to_string())?.choices;
+                            }
+                            match pinned_destination(&options,&pins,&launch.provider,&config,&roots).map_err(|e|e.to_string())? {
                                 Destination::Unavailable=>Err("Provider is unavailable".into()),
                                 Destination::Cli(program)=>{
                                     let bin=host_state::host_bin(&config,&roots).map_err(|e|e.to_string())?;
@@ -752,10 +780,12 @@ fn spawn_bridge(
                                 },
                                 Destination::Gateway{program,model}=>{
                                     let profile=gateway_profiles(&config,&roots).map_err(|e|e.to_string())?.join(&key);
-                                    let gateway=catboss::Launch::with_profile(profile,model).map_err(|e|e.to_string())?;
+                                    use gateway::Broker as _;
+                                    let binding=gateway::Binding{version:model,caller:"multica".into()};
+                                    let gateway=issuer.acquire(&launch.provider,&binding,profile).await.map_err(|e|e.to_string())?;
                                     let bin=host_state::host_bin(&config,&roots).map_err(|e|e.to_string())?;
                                     #[cfg(unix)]
-                                    {forward_cli(&program,Some(&gateway),&launch,&bin,&roots,&mut reader,&mut write).await}
+                                    {tokio::select!{result=forward_cli(&program,Some(&gateway),&launch,&bin,&roots,&mut reader,&mut write)=>result,_=gateway.revoked()=>Err("Gateway session ended".into())}}
                                     #[cfg(windows)]
                                     {let _ = (program, gateway, bin); Err("Multica container CLI bridge requires Unix".into())}
                                 },
@@ -820,19 +850,19 @@ impl Drop for CliGroup {
 /// [`codex_launch_supported`] accepts a Codex launch with no arguments because
 /// the desktop route's adapter serves app-server for it. The bare CLI would
 /// start its terminal UI instead, which exits at once without a terminal, so
-/// the CLI and CatBoss routes run the `app-server` that launch stands for; its
-/// transport defaults to stdio. Through CatBoss, Claude's own `--model` is
+/// the CLI and Muster routes run the `app-server` that launch stands for; its
+/// transport defaults to stdio. Through Muster, Claude's own `--model` is
 /// removed so the route's model is the only one.
 #[cfg(unix)]
 fn relayed_args(launch: &Launch, gateway: bool) -> Vec<String> {
     match launch.provider.as_str() {
         "codex" if launch.args.is_empty() => vec!["app-server".into()],
-        "claude" if gateway => catboss::without_model(&launch.args),
+        "claude" if gateway => gateway::without_model(&launch.args),
         _ => launch.args.clone(),
     }
 }
 
-/// Relay one task to a CLI. With a CatBoss `gateway` the child gets the
+/// Relay one task to a CLI. With a Muster `gateway` the child gets the
 /// gateway's private profile and the route's model; personal provider
 /// credentials and Claude's own `--model` are removed (ADR 0014). Its `PATH`
 /// starts with the host-only `bin` and searches no directory in `roots`, which
@@ -840,7 +870,7 @@ fn relayed_args(launch: &Launch, gateway: bool) -> Vec<String> {
 #[cfg(unix)]
 async fn forward_cli<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
     program: &Path,
-    gateway: Option<&catboss::Launch>,
+    gateway: Option<&gateway::Launch>,
     launch: &Launch,
     bin: &Path,
     roots: &[PathBuf],
@@ -896,6 +926,25 @@ pub(super) async fn ensure(
     Err(Error::Unavailable(muster_agent::display!(
         daemon_errors::APPLE_CONTAINER_REQUIRES_MACOS
     )))
+}
+
+pub(super) fn retired_pins(config: &Path) -> u32 {
+    let path = config.with_file_name("multica-pins");
+    if !path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return 0;
+    }
+    std::fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            read_record(&entry.path())
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str::<GatewayPin>(&s).ok())
+                .is_some_and(|p| p.route == "catboss")
+        })
+        .count() as u32
 }
 
 #[cfg(test)]
@@ -1099,11 +1148,14 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_catboss_pin_round_trips_and_is_unreadable_to_older_daemons() {
+    fn a_gateway_pin_round_trips_and_is_unreadable_to_older_daemons() {
         let dir = tempfile::tempdir().unwrap();
         let (state, data) = (dir.path().join("state"), dir.path().join("data"));
         let roots = [data.clone()];
         let program = native_fixture(&dir.path().join("fixture-codex"));
+        let retired =
+            serde_json::json!({"route":"catboss","program":program,"model":"old"}).to_string();
+        assert!(read_pin(&retired, &[], || Some(true)).is_err());
         let gateway = Destination::Gateway {
             program: program.clone(),
             model: "example/coding".into(),
@@ -1161,12 +1213,20 @@ mod tests {
             "Desktop".into(),
             "{}".into(),
             record("future-route", &program, "example/coding"),
-            record("catboss", &program, "-x"),
-            record("catboss", &program, ""),
-            record("catboss", Path::new("fixture-codex"), "example/coding"),
-            record("catboss", &script, "example/coding"),
-            record("catboss", &mounted, "example/coding"),
-            record("catboss", &dir.path().join("missing"), "example/coding"),
+            record("muster_gateway", &program, "-x"),
+            record("muster_gateway", &program, ""),
+            record(
+                "muster_gateway",
+                Path::new("fixture-codex"),
+                "example/coding",
+            ),
+            record("muster_gateway", &script, "example/coding"),
+            record("muster_gateway", &mounted, "example/coding"),
+            record(
+                "muster_gateway",
+                &dir.path().join("missing"),
+                "example/coding",
+            ),
             "cli:fixture-codex".into(),
             format!("cli:{}", script.display()),
             format!("cli:{}", mounted.display()),
@@ -1189,8 +1249,8 @@ mod tests {
         let mounted = native_fixture(&data.join("workspaces/w/codex"));
         let known = || vec![cli.clone()];
         let new_task = || Ok(Destination::Desktop);
-        let catboss = |program: &Path| {
-            serde_json::json!({"route": "catboss", "program": program, "model": "example/coding"})
+        let planted_gateway = |program: &Path| {
+            serde_json::json!({"route": "muster_gateway", "program": program, "model": "example/coding"})
                 .to_string()
         };
 
@@ -1200,7 +1260,7 @@ mod tests {
         // a relative path, and records that are not files.
         let planted = [
             "cli:/bin/sh".to_string(),
-            catboss(Path::new("/bin/sh")),
+            planted_gateway(Path::new("/bin/sh")),
             format!("cli:{}", script.display()),
             format!("cli:{}", mounted.display()),
             "cli:fixture-cli".into(),
@@ -1248,15 +1308,9 @@ mod tests {
                 Destination::Cli(cli.clone())
             );
         }
-        let gateway = pin_paths(&state, &data, "legacy-catboss");
-        plant(&gateway, &catboss(&cli));
-        assert_eq!(
-            pin(&gateway, &roots, new_task, known, || Some(true)).unwrap(),
-            Destination::Gateway {
-                program: cli.clone(),
-                model: "example/coding".into()
-            }
-        );
+        let gateway = pin_paths(&state, &data, "legacy-gateway");
+        plant(&gateway, &planted_gateway(&cli));
+        assert!(pin(&gateway, &roots, new_task, known, || Some(true)).is_err());
         let desktop = pin_paths(&state, &data, "legacy-desktop");
         plant(&desktop, "desktop");
         assert_eq!(
@@ -1320,7 +1374,7 @@ mod tests {
         std::fs::write(&config, serde_json::to_vec(&c).unwrap()).unwrap();
         let task = pin_paths(root.path(), &data, "task");
         assert_eq!(
-            pinned_destination(&task, "codex", &config, &roots).unwrap(),
+            pinned_destination(&[], &task, "codex", &config, &roots).unwrap(),
             Destination::Cli("/bin/cat".into())
         );
         // A legacy pin naming the program the route selects migrates; one
@@ -1328,21 +1382,21 @@ mod tests {
         let legacy = pin_paths(root.path(), &data, "legacy-task");
         plant(&legacy, "cli:/bin/cat");
         assert_eq!(
-            pinned_destination(&legacy, "codex", &config, &roots).unwrap(),
+            pinned_destination(&[], &legacy, "codex", &config, &roots).unwrap(),
             Destination::Cli("/bin/cat".into())
         );
         let planted = pin_paths(root.path(), &data, "planted-task");
         plant(&planted, "cli:/bin/sh");
-        assert!(pinned_destination(&planted, "codex", &config, &roots).is_err());
+        assert!(pinned_destination(&[], &planted, "codex", &config, &roots).is_err());
         // The pin holds after the stored configuration becomes unreadable;
         // a task without a pin is then refused.
         std::fs::write(&config, "not json").unwrap();
         assert_eq!(
-            pinned_destination(&task, "codex", &config, &roots).unwrap(),
+            pinned_destination(&[], &task, "codex", &config, &roots).unwrap(),
             Destination::Cli("/bin/cat".into())
         );
         let other = pin_paths(root.path(), &data, "other-task");
-        assert!(pinned_destination(&other, "codex", &config, &roots).is_err());
+        assert!(pinned_destination(&[], &other, "codex", &config, &roots).is_err());
         // A custom program inside a mounted root is never selected.
         std::fs::create_dir_all(data.join("bin")).unwrap();
         let mounted = native_fixture(&data.join("bin/codex"));
@@ -1356,7 +1410,7 @@ mod tests {
         );
         std::fs::write(&config, serde_json::to_vec(&c).unwrap()).unwrap();
         assert_eq!(
-            pinned_destination(&other, "codex", &config, &roots).unwrap(),
+            pinned_destination(&[], &other, "codex", &config, &roots).unwrap(),
             Destination::Unavailable
         );
         assert!(!other.private.exists());
@@ -1386,7 +1440,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn catboss_forwarding_uses_a_private_profile_and_the_route_model() {
+    async fn gateway_forwarding_uses_a_private_profile_and_the_route_model() {
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let script = root.path().join("fixture-cli");
@@ -1396,9 +1450,16 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let profile = root.path().join("profile");
-        let gateway =
-            catboss::Launch::with_profile(profile.clone(), "example/coding".into()).unwrap();
+        let profile = root.path().canonicalize().unwrap().join("profile");
+        let gateway = gateway::Launch::new(
+            profile.clone(),
+            "example/coding".into(),
+            "http://127.0.0.1:4321".into(),
+            "fixture-token".into(),
+            Default::default(),
+            |_| {},
+        )
+        .unwrap();
         assert!(profile.is_dir());
         let run = |provider: &str, args: &[&str]| {
             let launch = Launch {
@@ -1434,7 +1495,7 @@ mod tests {
         assert_eq!(lines[1], "");
         assert_eq!(lines[4], "fixture-task");
         assert_eq!(lines[5], "[app-server]");
-        for needle in ["[model_provider=\"catboss\"]", "[model=\"example/coding\"]"] {
+        for needle in ["[model_provider=\"muster\"]", "[model=\"example/coding\"]"] {
             assert!(lines.contains(&needle), "{needle} missing: {codex}");
         }
 
@@ -1447,7 +1508,7 @@ mod tests {
         assert_eq!(lines[0], "", "Codex's profile must not leak into Claude");
         assert_eq!(lines[1], profile);
         assert!(lines[2].starts_with("http://127.0.0.1:"), "{claude}");
-        assert_eq!(lines[3], "catboss-muster");
+        assert_eq!(lines[3], "fixture-token");
         assert!(!claude.contains("fixture-other"), "{claude}");
         assert_eq!(lines.iter().filter(|l| **l == "[--model]").count(), 1);
         let model = lines.iter().position(|l| *l == "[--model]").unwrap();
@@ -1457,7 +1518,7 @@ mod tests {
     }
 
     /// The handshake accepts a Codex launch with no arguments, which the
-    /// desktop route serves as app-server. The CLI and CatBoss routes must
+    /// desktop route serves as app-server. The CLI and Muster routes must
     /// run `app-server` for it too, not the bare CLI's terminal UI.
     #[cfg(unix)]
     #[tokio::test]
@@ -1471,16 +1532,22 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let gateway =
-            catboss::Launch::with_profile(root.path().join("profile"), "example/coding".into())
-                .unwrap();
+        let gateway = gateway::Launch::new(
+            root.path().canonicalize().unwrap().join("profile"),
+            "example/coding".into(),
+            "http://127.0.0.1:4321".into(),
+            "fixture-token".into(),
+            Default::default(),
+            |_| {},
+        )
+        .unwrap();
         let launch = Launch {
             provider: "codex".into(),
             cwd: root.path().canonicalize().unwrap(),
             args: Vec::new(),
             env: HashMap::from([("MULTICA_TASK_ID".into(), "fixture-task".into())]),
         };
-        for (route, gateway) in [("cli", None), ("catboss", Some(&gateway))] {
+        for (route, gateway) in [("cli", None), ("muster_gateway", Some(&gateway))] {
             let mut output = Vec::new();
             forward_cli(
                 &script,
@@ -1508,152 +1575,6 @@ mod tests {
             ..launch
         };
         assert_eq!(relayed_args(&named, true), named.args);
-    }
-
-    /// ADR 0014, live and without a model request: a CatBoss route resolved
-    /// the way the bridge resolves a new task, relayed by `forward_cli` to
-    /// this Mac's native CLIs. Codex's app-server starts a thread on the
-    /// route's model, both for an explicit `app-server --listen stdio://` and
-    /// for a launch with no arguments; Claude's stream-json answers
-    /// `initialize` with its own `--model` replaced. Run with
-    /// `MUSTER_LIVE_CATBOSS=1 cargo test -p musterd catboss_live -- --ignored`.
-    #[cfg(unix)]
-    #[tokio::test]
-    #[ignore = "requires the CatBoss gateway and native CLIs on this Mac"]
-    async fn catboss_live_relay_starts_the_native_clis_on_the_route_model() {
-        use tokio::io::AsyncWriteExt;
-        if std::env::var("MUSTER_LIVE_CATBOSS").as_deref() != Ok("1") {
-            eprintln!("MUSTER_LIVE_CATBOSS is not 1; skipping the live CatBoss check");
-            return;
-        }
-        let cases: [(&str, &str, &[&str]); 3] = [
-            (
-                "codex",
-                "codex/gpt-5.6-luna",
-                &["app-server", "--listen", "stdio://"],
-            ),
-            ("codex", "codex/gpt-5.6-luna", &[]),
-            (
-                "claude",
-                "claude/claude-haiku-5-5",
-                &[
-                    "--print",
-                    "--verbose",
-                    "--input-format",
-                    "stream-json",
-                    "--output-format",
-                    "stream-json",
-                    "--model",
-                    "fixture-other",
-                ],
-            ),
-        ];
-        for (provider, model, args) in cases {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path().canonicalize().unwrap();
-            let route = native_runtime::Route {
-                kind: native_runtime::RouteKind::Catboss,
-                catboss_model: model.into(),
-                ..Default::default()
-            };
-            let Destination::Gateway {
-                program,
-                model: routed,
-            } = destination(provider, Some(&route), &[root.join("data")]).unwrap()
-            else {
-                panic!("{provider}: a CatBoss route is not a gateway destination");
-            };
-            assert_eq!(routed, model);
-            let gateway = catboss::Launch::with_profile(root.join("profile"), routed).unwrap();
-            let cwd = root.join("work");
-            std::fs::create_dir_all(&cwd).unwrap();
-            let launch = Launch {
-                provider: provider.into(),
-                cwd: cwd.clone(),
-                args: args.iter().map(|a| a.to_string()).collect(),
-                env: HashMap::from([("MULTICA_TASK_ID".into(), "live-task".into())]),
-            };
-            let (ours, theirs) = tokio::io::duplex(1 << 20);
-            let (mut their_read, mut their_write) = tokio::io::split(theirs);
-            let (our_read, mut our_write) = tokio::io::split(ours);
-            let bin = root.join("host-bin");
-            let relay = forward_cli(
-                &program,
-                Some(&gateway),
-                &launch,
-                &bin,
-                &[],
-                &mut their_read,
-                &mut their_write,
-            );
-            let drive = async move {
-                let mut lines = BufReader::new(our_read).lines();
-                let mut send = async |frame: serde_json::Value| {
-                    our_write
-                        .write_all(format!("{frame}\n").as_bytes())
-                        .await
-                        .unwrap();
-                };
-                // The answer to request `id`, skipping notifications.
-                let mut answer = async |id: &str| loop {
-                    let line = lines.next_line().await.unwrap().unwrap_or_else(|| {
-                        panic!("{provider} {args:?} exited before answering request {id}")
-                    });
-                    let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
-                    let key = if provider == "codex" {
-                        frame
-                            .get("method")
-                            .is_none()
-                            .then(|| frame["id"].to_string())
-                    } else {
-                        (frame["type"] == "control_response")
-                            .then(|| frame["response"]["request_id"].as_str().map(str::to_owned))
-                            .flatten()
-                    };
-                    if key.as_deref() == Some(id) {
-                        return frame;
-                    }
-                };
-                let answered = if provider == "codex" {
-                    send(serde_json::json!({"id":1,"method":"initialize","params":{
-                        "clientInfo":{"name":"muster","title":"Muster","version":"0.1.0"},
-                        "capabilities":{"experimentalApi":true}}}))
-                    .await;
-                    let initialized = answer("1").await;
-                    assert!(initialized.get("error").is_none(), "{initialized}");
-                    send(serde_json::json!({"method":"initialized","params":{}})).await;
-                    send(serde_json::json!({"id":2,"method":"thread/start","params":{
-                        "cwd":cwd,"approvalPolicy":"never","sandbox":"read-only"}}))
-                    .await;
-                    answer("2").await
-                } else {
-                    send(
-                        serde_json::json!({"type":"control_request","request_id":"live-1",
-                        "request":{"subtype":"initialize","hooks":{}}}),
-                    )
-                    .await;
-                    answer("live-1").await
-                };
-                our_write.shutdown().await.unwrap();
-                answered
-            };
-            let (relayed, answered) = tokio::time::timeout(Duration::from_secs(60), async {
-                tokio::join!(relay, drive)
-            })
-            .await
-            .unwrap_or_else(|_| panic!("{provider} {args:?}: the relay did not finish"));
-            relayed.unwrap();
-            if provider == "codex" {
-                let result = &answered["result"];
-                assert!(answered.get("error").is_none(), "{answered}");
-                assert_eq!(result["model"], model, "{answered}");
-                assert_eq!(result["modelProvider"], "catboss", "{answered}");
-                assert!(result["thread"]["id"].is_string(), "{answered}");
-            } else {
-                assert_eq!(answered["response"]["subtype"], "success", "{answered}");
-            }
-            eprintln!("{provider} {args:?}: relayed CatBoss launch answered on {model}");
-        }
     }
 
     #[tokio::test]
@@ -1921,6 +1842,7 @@ mod tests {
         );
 
         let server = spawn_bridge(
+            Default::default(),
             listener,
             token.clone(),
             host.join("musterd.sock"),
@@ -1992,9 +1914,16 @@ mod tests {
         std::fs::write(&launcher, "#!/bin/sh\n").unwrap();
 
         assert!(
-            listen(&mut bridge, &c, &config, &socket, "127.0.0.1")
-                .await
-                .unwrap()
+            listen(
+                Default::default(),
+                &mut bridge,
+                &c,
+                &config,
+                &socket,
+                "127.0.0.1"
+            )
+            .await
+            .unwrap()
         );
         assert!(
             stale_task.is_finished(),
@@ -2016,9 +1945,16 @@ mod tests {
         // An unchanged gateway keeps the listener, its port and its token.
         let token = std::fs::read(data.join("bridge-token")).unwrap();
         assert!(
-            !listen(&mut bridge, &c, &config, &socket, "127.0.0.1")
-                .await
-                .unwrap()
+            !listen(
+                Default::default(),
+                &mut bridge,
+                &c,
+                &config,
+                &socket,
+                "127.0.0.1"
+            )
+            .await
+            .unwrap()
         );
         assert_eq!(std::fs::read(data.join("bridge-token")).unwrap(), token);
         assert_eq!(
@@ -2034,9 +1970,16 @@ mod tests {
         let mut migrated = c.clone();
         migrated.data_dir = next_root.to_string_lossy().into_owned();
         assert!(
-            listen(&mut bridge, &migrated, &config, &socket, "127.0.0.1")
-                .await
-                .unwrap()
+            listen(
+                Default::default(),
+                &mut bridge,
+                &migrated,
+                &config,
+                &socket,
+                "127.0.0.1"
+            )
+            .await
+            .unwrap()
         );
         assert!(old_task.is_finished());
         assert!(next_root.join("bridge-token").is_file());

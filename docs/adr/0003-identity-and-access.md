@@ -35,6 +35,11 @@ the decisions in force and why.
 
 ## Decision
 
+GatewayOptions and GatewayCliCreate use the requested native provider's
+Agent control permission. A remote selection additionally requires the
+owner's route opt-in. Discovery grants no access to keys or endpoints.
+Check session control, membership and current provider policy on use.
+
 ### 1. Roster membership and administrators
 
 - A removed device may rejoin through a fresh `Add` signed by an active
@@ -327,6 +332,8 @@ the decisions in force and why.
 
 ## Amendments
 
+- 2026-12-29. Bound managed CLI selection to the caller to prevent cross-device reuse. Verify scope, stale handles and denied peers in gateway tests.
+
 - 2026-12-27. Give Windows tests a software key (§5). Every test daemon
   opened the signed-in user's own TPM identity and waited for the lock the
   installed daemon holds, so about 250 daemon tests had never run on
@@ -342,6 +349,3 @@ the decisions in force and why.
 - 2026-12-24. Expose the registered Agents by name to make the full default
   selection and individual restrictions visible. Verify with the join
   defaults, settings draft and local permission tests.
-
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.

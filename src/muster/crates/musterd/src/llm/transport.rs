@@ -51,6 +51,9 @@ pub(super) fn request(
     method: Method,
     path: &str,
 ) -> Result<(RequestBuilder, Option<Link>), Error> {
+    if super::retired(&g.base_url) {
+        return Err(super::invalid());
+    }
     let builder = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()

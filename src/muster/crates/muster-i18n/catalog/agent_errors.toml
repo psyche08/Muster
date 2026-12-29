@@ -148,19 +148,19 @@ en = "Catalog request is too large"
 zh-Hans = "目录请求过大"
 note = "Sent as invalid."
 
-[catboss_session_keeps_model_chosen_when]
-en = "A CatBoss session keeps the model chosen when it was created"
-zh-Hans = "CatBoss 会话保留创建时选择的模型"
+[gateway_session_keeps_model_chosen_when]
+en = "A managed CLI session keeps its original route"
+zh-Hans = "托管 CLI 会话使用创建时的路由"
 note = "Sent as invalid."
 
-[catboss_session_model_catboss_model]
-en = "A CatBoss session's model is its CatBoss model"
-zh-Hans = "CatBoss 会话的模型就是它的 CatBoss 模型"
+[gateway_session_model_gateway_model]
+en = "Choose a gateway route or a personal model"
+zh-Hans = "网关路由和个人模型只能选一个"
 note = "Sent as invalid."
 
-[catboss_session_uses_own_cli_profile]
-en = "A CatBoss session uses its own CLI profile and cannot enroll trust in the personal profile"
-zh-Hans = "CatBoss 会话使用自己的 CLI 配置文件，不能在个人配置文件中登记信任"
+[gateway_session_uses_own_cli_profile]
+en = "A managed session uses its own CLI profile and cannot enroll trust in the personal profile"
+zh-Hans = "托管会话使用独立的 CLI 配置文件，不能在个人配置文件中登记信任"
 note = "Sent as invalid."
 
 [changed_choices_unread]
@@ -669,9 +669,9 @@ en = "Enter the absolute path of a native executable"
 zh-Hans = "请输入原生可执行文件的绝对路径"
 note = "Sent as invalid."
 
-[enter_catboss_model_id_from_gateway]
-en = "Enter a CatBoss model ID from the gateway catalog"
-zh-Hans = "请输入网关目录中的 CatBoss 模型 ID"
+[enter_gateway_model_id_from_gateway]
+en = "Select an available gateway route"
+zh-Hans = "请选择可用的网关路由"
 note = "Sent as invalid."
 
 [enter_number]
@@ -968,11 +968,6 @@ note = "Sent as conflict."
 en = "Multiple {kind} pickers in this session"
 zh-Hans = "此会话中有多个 {kind} 选择器"
 note = "Sent as conflict."
-
-[muster_catboss_port_must_port_from]
-en = "MUSTER_CATBOSS_PORT must be a port from 1 to 65535"
-zh-Hans = "MUSTER_CATBOSS_PORT 必须是 1 到 65535 之间的端口"
-note = "Sent as invalid."
 
 [name_only_valid_when_creating_section]
 en = "A name is only valid when creating a section"
@@ -2007,3 +2002,7 @@ note = "Sent as unavailable."
 en = "The thread's directory is not UTF-8"
 zh-Hans = "thread 的目录不是 UTF-8 编码"
 note = "Sent as unavailable."
+
+[retired_gateway]
+en = "Retired gateway session is read-only. Start a new session with a saved route."
+zh-Hans = "旧网关会话仅供查阅。请使用已保存的路由新建会话。"

@@ -10,7 +10,7 @@ pub enum Destination {
     Desktop,
     Cli(PathBuf),
     /// The provider CLI with its model traffic sent to the host's local
-    /// CatBoss gateway and a private CLI profile (ADRs 0008 and 0014).
+    /// Muster gateway and a private CLI profile (ADRs 0008 and 0014).
     Gateway {
         program: PathBuf,
         model: String,
@@ -31,8 +31,8 @@ pub enum RouteKind {
     Cli,
     /// The standalone `codex` Orca's terminal runs; Codex only.
     Orca,
-    /// The CLI [`cli`] resolves, through the local CatBoss gateway.
-    Catboss,
+    /// The CLI [`cli`] resolves, through the local Muster gateway.
+    MusterGateway,
     /// A native executable the owner chose.
     Custom,
 }
@@ -43,7 +43,7 @@ impl RouteKind {
         Self::Desktop,
         Self::Cli,
         Self::Orca,
-        Self::Catboss,
+        Self::MusterGateway,
         Self::Custom,
     ];
 
@@ -54,7 +54,7 @@ impl RouteKind {
             Self::Desktop => "desktop",
             Self::Cli => "cli",
             Self::Orca => "orca",
-            Self::Catboss => "catboss",
+            Self::MusterGateway => "muster_gateway",
             Self::Custom => "custom",
         }
     }
@@ -73,7 +73,7 @@ impl RouteKind {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Route {
     pub kind: RouteKind,
-    pub catboss_model: String,
+    pub gateway_version: String,
     pub custom_path: PathBuf,
 }
 
@@ -88,36 +88,20 @@ pub struct Inventory {
     /// included, needs a native executable (ADR 0014).
     pub cli: Option<PathBuf>,
     pub orca: Option<PathBuf>,
-    /// The local CatBoss gateway port, or why the configured one is invalid.
-    pub catboss_port: Result<u16, String>,
 }
 
 impl Inventory {
     pub fn probe(provider: &str, desktop: Option<bool>, orca_installed: Option<bool>) -> Self {
-        use crate::cli::runtime::catboss;
         Self {
             desktop,
             cli: cli(provider).filter(|path| native_executable(path)),
             orca: orca_cli(provider, orca_installed),
-            catboss_port: catboss::port().map_err(|error| match error {
-                Error::Invalid(message) => message.into(),
-                other => other.to_string(),
-            }),
         }
     }
 
     /// The native CLI, if there is one.
-    fn native_cli(&self) -> Option<&PathBuf> {
+    pub fn native_cli(&self) -> Option<&PathBuf> {
         self.cli.as_ref().filter(|path| native_executable(path))
-    }
-
-    /// The program and port a CatBoss route uses: a native CLI and a valid
-    /// gateway port, or the reason it cannot be used (`None` for a missing
-    /// native CLI, `Some` with the port error).
-    pub fn catboss(&self) -> Result<(&Path, u16), Option<&str>> {
-        let program = self.native_cli().ok_or(None)?;
-        let port = self.catboss_port.as_ref().map_err(|e| Some(e.as_str()))?;
-        Ok((program, *port))
     }
 }
 
@@ -187,7 +171,7 @@ pub fn validate_route(provider: &str, route: Route, inventory: &Inventory) -> Re
                 )));
             }
         },
-        RouteKind::Cli | RouteKind::Catboss if inventory.native_cli().is_none() => {
+        RouteKind::Cli | RouteKind::MusterGateway if inventory.native_cli().is_none() => {
             return Err(Error::Invalid(crate::display!(
                 agent_errors::NATIVE_CLI_NOT_FOUND,
                 app = label
@@ -205,18 +189,15 @@ pub fn validate_route(provider: &str, route: Route, inventory: &Inventory) -> Re
             )));
         }
         RouteKind::Orca => {}
-        RouteKind::Catboss => {
-            crate::cli::runtime::catboss::model_id(&route.catboss_model)?;
-            if let Err(Some(port)) = inventory.catboss() {
-                return Err(Error::Invalid(port.to_owned().into()));
-            }
+        RouteKind::MusterGateway => {
+            crate::cli::runtime::gateway::model_id(&route.gateway_version)?;
         }
         RouteKind::Custom => custom_program(&route.custom_path)?,
     }
     Ok(Route {
         kind,
-        catboss_model: if kind == RouteKind::Catboss {
-            route.catboss_model
+        gateway_version: if kind == RouteKind::MusterGateway {
+            route.gateway_version
         } else {
             String::new()
         },
@@ -251,8 +232,11 @@ pub fn route_destination(route: &Route, inventory: &Inventory) -> Result<Destina
             .orca
             .clone()
             .map_or(Destination::Unavailable, Destination::Cli),
-        RouteKind::Catboss => match (inventory.catboss(), catboss_model(&route.catboss_model)) {
-            (Ok((program, _)), Some(model)) => Destination::Gateway {
+        RouteKind::MusterGateway => match (
+            inventory.native_cli(),
+            gateway_version(&route.gateway_version),
+        ) {
+            (Some(program), Some(model)) => Destination::Gateway {
                 program: program.to_path_buf(),
                 model,
             },
@@ -273,8 +257,8 @@ pub fn route_destination(route: &Route, inventory: &Inventory) -> Result<Destina
     })
 }
 
-fn catboss_model(model: &str) -> Option<String> {
-    crate::cli::runtime::catboss::model_id(model)
+fn gateway_version(model: &str) -> Option<String> {
+    crate::cli::runtime::gateway::model_id(model)
         .ok()
         .map(|()| model.to_owned())
 }
@@ -1647,7 +1631,6 @@ mod tests {
             desktop,
             cli: cli.map(Path::to_path_buf),
             orca: orca.map(Path::to_path_buf),
-            catboss_port: Ok(3425),
         }
     }
 
@@ -1680,7 +1663,7 @@ mod tests {
         let f = fixtures();
         let route = |kind| Route {
             kind,
-            catboss_model: "example/coding".into(),
+            gateway_version: "example/coding".into(),
             ..Default::default()
         };
         let installed = inventory(Some(true), Some(&f.cli), Some(&f.orca));
@@ -1693,7 +1676,7 @@ mod tests {
             Destination::Cli(f.orca.clone())
         );
         assert_eq!(
-            route_destination(&route(RouteKind::Catboss), &installed).unwrap(),
+            route_destination(&route(RouteKind::MusterGateway), &installed).unwrap(),
             Destination::Gateway {
                 program: f.cli.clone(),
                 model: "example/coding".into()
@@ -1704,7 +1687,7 @@ mod tests {
             RouteKind::Desktop,
             RouteKind::Cli,
             RouteKind::Orca,
-            RouteKind::Catboss,
+            RouteKind::MusterGateway,
             RouteKind::Custom,
         ] {
             assert_eq!(
@@ -1719,9 +1702,9 @@ mod tests {
             route_destination(&route(RouteKind::Cli), &app_only).unwrap(),
             Destination::Unavailable
         );
-        // A stored CatBoss route whose model is no longer acceptable is refused.
-        let mut stale = route(RouteKind::Catboss);
-        stale.catboss_model = "-x".into();
+        // A stored Muster route whose model is no longer acceptable is refused.
+        let mut stale = route(RouteKind::MusterGateway);
+        stale.gateway_version = "-x".into();
         assert_eq!(
             route_destination(&stale, &installed).unwrap(),
             Destination::Unavailable
@@ -1733,20 +1716,19 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn catboss_needs_a_native_cli_and_a_valid_gateway_port() {
+    fn gateway_needs_a_native_cli() {
         let f = fixtures();
-        let catboss = Route {
-            kind: RouteKind::Catboss,
-            catboss_model: "example/coding".into(),
+        let gateway = Route {
+            kind: RouteKind::MusterGateway,
+            gateway_version: "example/coding".into(),
             ..Default::default()
         };
         // A script CLI is neither accepted nor used: its pin could not be read.
         for cli in [None, Some(f.script.as_path())] {
             let host = inventory(Some(true), cli, None);
-            assert!(matches!(host.catboss(), Err(None)));
-            assert!(validate_route("claude", catboss.clone(), &host).is_err());
+            assert!(validate_route("claude", gateway.clone(), &host).is_err());
             assert_eq!(
-                route_destination(&catboss, &host).unwrap(),
+                route_destination(&gateway, &host).unwrap(),
                 Destination::Unavailable
             );
             for kind in [RouteKind::Cli, RouteKind::Auto] {
@@ -1771,22 +1753,8 @@ mod tests {
                 .is_err()
             );
         }
-        // An invalid gateway port refuses the route and every new task on it.
-        let mut host = inventory(Some(true), Some(&f.cli), None);
-        host.catboss_port = Err("MUSTER_CATBOSS_PORT must be a port from 1 to 65535".into());
-        assert_eq!(
-            host.catboss(),
-            Err(Some("MUSTER_CATBOSS_PORT must be a port from 1 to 65535"))
-        );
-        let refused = validate_route("codex", catboss.clone(), &host).unwrap_err();
-        assert!(format!("{refused:?}").contains("MUSTER_CATBOSS_PORT"));
-        assert_eq!(
-            route_destination(&catboss, &host).unwrap(),
-            Destination::Unavailable
-        );
-        host.catboss_port = Ok(3425);
-        assert_eq!(host.catboss(), Ok((f.cli.as_path(), 3425)));
-        assert!(validate_route("codex", catboss.clone(), &host).is_ok());
+        let host = inventory(Some(true), Some(&f.cli), None);
+        assert!(validate_route("codex", gateway.clone(), &host).is_ok());
     }
 
     #[cfg(unix)]
@@ -1797,17 +1765,17 @@ mod tests {
         let host = inventory(Some(false), Some(&f.cli), None);
         let request = |kind, model: &str, path: &Path| Route {
             kind,
-            catboss_model: model.into(),
+            gateway_version: model.into(),
             custom_path: path.to_path_buf(),
         };
 
         let stored = validate_route(
             "codex",
-            request(RouteKind::Catboss, "example/coding", &native),
+            request(RouteKind::MusterGateway, "example/coding", &native),
             &host,
         )
         .unwrap();
-        assert_eq!(stored.catboss_model, "example/coding");
+        assert_eq!(stored.gateway_version, "example/coding");
         assert_eq!(stored.custom_path, PathBuf::new());
         let stored = validate_route(
             "claude",
@@ -1816,7 +1784,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(stored.custom_path, native);
-        assert!(stored.catboss_model.is_empty());
+        assert!(stored.gateway_version.is_empty());
         assert_eq!(
             validate_route("codex", request(RouteKind::Auto, "x", &native), &host).unwrap(),
             Route::default()
@@ -1827,10 +1795,13 @@ mod tests {
             ("codex", request(RouteKind::Desktop, "", Path::new(""))),
             ("codex", request(RouteKind::Orca, "", Path::new(""))),
             ("claude", request(RouteKind::Orca, "", Path::new(""))),
-            ("codex", request(RouteKind::Catboss, "", Path::new(""))),
             (
                 "codex",
-                request(RouteKind::Catboss, "two words", Path::new("")),
+                request(RouteKind::MusterGateway, "", Path::new("")),
+            ),
+            (
+                "codex",
+                request(RouteKind::MusterGateway, "two words", Path::new("")),
             ),
             (
                 "codex",
@@ -1849,7 +1820,7 @@ mod tests {
             );
         }
         let no_cli = inventory(Some(true), None, Some(&f.orca));
-        for kind in [RouteKind::Cli, RouteKind::Catboss] {
+        for kind in [RouteKind::Cli, RouteKind::MusterGateway] {
             assert!(
                 validate_route("codex", request(kind, "example/coding", &native), &no_cli).is_err()
             );

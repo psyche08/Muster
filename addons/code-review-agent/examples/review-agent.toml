@@ -8,10 +8,10 @@ state_dir = "~/.code-review-agent"   # the reviewers' homes (claude/, codex/), d
 #          from `claude setup-token`); runs count against the plan's usage
 #          limits. Personal use only.
 # gateway: Claude and Codex both go through a model gateway of yours (for
-#          example a local CatBoss); no Claude or OpenAI sign-in.
+#          example a local service); no Claude or OpenAI sign-in.
 mode = "api_key"
 api_key_env = "REVIEW_AGENT_ANTHROPIC_API_KEY"   # the variable that holds the key; never put the key here
-# gateway_url = "http://127.0.0.1:3425"          # gateway mode: its base URL, without /v1
+# gateway_url = "http://127.0.0.1:8080"          # gateway mode: its base URL, without /v1
 # gateway_key_env = "REVIEW_AGENT_GATEWAY_KEY"   # gateway mode: its key, if it wants one
 # gateway_key_command = ["security", "find-generic-password", "-s", "review-agent-gateway", "-w"]
 

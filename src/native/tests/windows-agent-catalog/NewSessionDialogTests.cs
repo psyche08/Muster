@@ -31,6 +31,7 @@ internal static class NewSessionDialogTests
             new NewSessionPlace { Kind = "recent", Name = "example", Path = @"C:\work\example", Detail = "Recent" },
             new NewSessionPlace { Kind = "project", Name = "sample", Path = @"C:\work\sample", Detail = "Codex project" }
         },
+        Gateways = { new GatewayOption { Handle = "fixture-gateway", Name = "Fixture" } },
         Models = { "fixture-fast", "fixture-large" },
         Browser = new() { DeviceId = "fixture-w", Path = @"C:\work", Parent = @"C:\", Home = @"C:\Users\example",
             Entries = { new DirectoryEntry { Name = "example", Path = @"C:\work\example", Repository = true },
@@ -67,7 +68,7 @@ internal static class NewSessionDialogTests
             var places = Field<ListView>(dialog, "Places");
             var model = Field<TextBox>(dialog, "Model");
             var models = Field<Button>(dialog, "Models");
-            var catboss = Field<CheckBox>(dialog, "CatBoss");
+            var gateway = Field<CheckBox>(dialog, "Gateway");
             var prompt = Field<TextBox>(dialog, "Prompt");
             var create = Field<Button>(dialog, "Create");
             var browse = Field<Button>(dialog, "Browse");
@@ -85,11 +86,11 @@ internal static class NewSessionDialogTests
                 Check(places.SelectedItems.Count == 0, "a typed folder clears the chosen place");
                 directory.Text = @"C:\work\example";
                 Check(places.Items[0].Selected, "a typed place is marked");
-                Check(models.Visible && catboss.Visible && !prompt.Visible, "CLI: model choices and CatBoss, no first message");
-                catboss.Checked = true;
-                Check(!models.Visible && model.PlaceholderText == "CatBoss model ID" && !create.Enabled, "CatBoss needs its model ID");
-                model.Text = " fixture-gateway ";
-                Check(create.Enabled, "CatBoss with a model");
+                Check(models.Visible && gateway.Visible && !prompt.Visible, "CLI: model choices and Gateway, no first message");
+                gateway.Checked = true;
+                Check(!models.Visible && Field<ComboBox>(dialog, "GatewayChoices").Visible && !create.Enabled, "Gateway needs its model ID");
+                Field<ComboBox>(dialog, "GatewayChoices").SelectedIndex = 1;
+                Check(create.Enabled, "Gateway with a model");
 
                 provider.SelectedIndex = 1;
                 Check(sent[^1].NewSessionSelect is { DeviceId: "fixture-w", Provider: "claude-cli" }, "provider choice goes to Rust");
@@ -105,8 +106,8 @@ internal static class NewSessionDialogTests
                 mac.Models.Clear();
                 mac.Browser = new() { DeviceId = "fixture-m" };
                 dialog.Display(mac);
-                Check(device.Text == "Test Mac" && provider.Text == "Claude app" && !catboss.Visible && !catboss.Checked,
-                      "CatBoss resets when the provider is not a CLI");
+                Check(device.Text == "Test Mac" && provider.Text == "Claude app" && !gateway.Visible && !gateway.Checked,
+                      "Gateway resets when the provider is not a CLI");
                 Check(prompt.Visible && !places.Visible && !models.Visible && !create.Enabled, "an app session needs its first message");
                 Check(directory.Text == "" && model.Text == "", "the previous target's inputs were cleared");
                 directory.Text = "/Users/example/project";
@@ -158,7 +159,7 @@ internal static class NewSessionDialogTests
             Check(result == DialogResult.OK, "create closes the form");
             var request = sent[^1].NewSessionCreate;
             Check(request is { DeviceId: "fixture-m", Provider: "claude", Directory: "/Users/example/project", Model: "fixture-model",
-                  Prompt: "Synthetic first message", Catboss: false }, "the request names Rust's device and provider");
+                  Prompt: "Synthetic first message", GatewayHandle: "" }, "the request names Rust's device and provider");
         }
 
         sent.Clear();
@@ -167,15 +168,15 @@ internal static class NewSessionDialogTests
             var result = Modal(dialog, () =>
             {
                 Field<TextBox>(dialog, "Directory").Text = @"  C:\work\example ";
-                Field<CheckBox>(dialog, "CatBoss").Checked = true;
-                Field<TextBox>(dialog, "Model").Text = "fixture-gateway";
+                Field<CheckBox>(dialog, "Gateway").Checked = true;
+                Field<ComboBox>(dialog, "GatewayChoices").SelectedIndex = 1;
                 Field<TextBox>(dialog, "Directory").Focus();
                 typeof(Form).GetMethod("ProcessDialogKey", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(dialog, [Keys.Enter]);
                 Check(dialog.DialogResult == DialogResult.OK, "Return in the folder field creates");
             });
             Check(result == DialogResult.OK && sent[^1].NewSessionCreate is { DeviceId: "fixture-w", Provider: "codex-cli",
-                  Directory: @"C:\work\example", Model: "fixture-gateway", Catboss: true }, "Return creates a CatBoss CLI session");
+                  Directory: @"C:\work\example", Model: "", GatewayHandle: "fixture-gateway" }, "Return creates a Gateway CLI session");
         }
 
         sent.Clear();
@@ -209,7 +210,7 @@ internal static class NewSessionDialogTests
         Targets();
         Moves();
         Capture(captures);
-        Console.WriteLine("Passed the new-session form: Rust's choices, places, models, CatBoss, first message, folder browser and draft.");
+        Console.WriteLine("Passed the new-session form: Rust's choices, places, models, Gateway, first message, folder browser and draft.");
     }
 
     // What Rust reports about the chosen target: its places, model levels and translation.
@@ -341,12 +342,12 @@ internal static class NewSessionDialogTests
                 var prompt = Field<TextBox>(dialog, "Prompt");
                 Field<TextBox>(dialog, "Directory").Text = @"C:\work\example";
                 Field<TextBox>(dialog, "Model").Text = "fixture-gateway";
-                Field<CheckBox>(dialog, "CatBoss").Checked = true;
+                Field<CheckBox>(dialog, "Gateway").Checked = true;
                 prompt.Text = "Synthetic first message";
                 Field<Button>(dialog, "Browse").PerformClick();
                 dialog.Display(mac);
                 Check(Field<TextBox>(dialog, "Directory").Text == "" && Field<TextBox>(dialog, "Model").Text == "" &&
-                      !Field<CheckBox>(dialog, "CatBoss").Checked && prompt.Text == "Synthetic first message",
+                      !Field<CheckBox>(dialog, "Gateway").Checked && prompt.Text == "Synthetic first message",
                       "one device's folder and model never reach another, the message stays");
                 Check(!Field<ListBox>(dialog, "Folders").Visible && !Field<Button>(dialog, "Create").Enabled, "the folder browser closes");
                 Check(Field<Label>(dialog, "PromptHelp").Text.Contains("Test Mac"), "the help names the device");

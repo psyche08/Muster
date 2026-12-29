@@ -78,6 +78,9 @@ struct ModelRoutes: View {
             } label: { Label("Add route", systemImage: "plus") }.buttonStyle(.borderless)
             if view.inspection.tested { Label("Route test passed", systemImage: "checkmark.circle") }
             DisclosureGroup("Saved routes and recent attempts") {
+                LabeledContent("Managed CLI sessions", value: String(view.inspection.managedSessions))
+                LabeledContent("Retired sessions / pins / endpoints / routes",
+                               value: "\(view.inspection.retiredSessions) / \(view.inspection.retiredPins) / \(view.inspection.retiredEndpoints) / \(view.inspection.retiredRoutes)")
                 if !view.inspection.usage.isEmpty {
                     Text("UTC · Requests / attempts · Input / output · Missing usage").font(.caption)
                     ForEach(view.inspection.usage, id: \.date) { day in
@@ -127,6 +130,12 @@ private struct RouteFields: View {
     var body: some View {
         TextField("Route name", text: $route.name)
         Toggle("Allow external HTTPS providers", isOn: $route.allowExternal)
+        Toggle("Codex CLI", isOn: $route.codex)
+        Toggle("Claude CLI", isOn: $route.claude)
+        Toggle("Paired CLI controllers", isOn: $route.remoteCli)
+        Toggle("Multica tasks", isOn: $route.multica)
+        Toggle("Pause new bindings", isOn: $route.paused)
+        Text("Removing a route or member can stop sessions and tasks that use it. Pause new bindings to let existing work continue.").font(.footnote).foregroundStyle(.secondary)
         TextField("First content timeout (seconds)", value: $route.firstContentSeconds, format: .number)
         ForEach(Array(route.members.indices), id: \.self) { i in
             member(i)

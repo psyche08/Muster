@@ -942,7 +942,7 @@ fn gateways() -> Vec<v1::AxAgentGateway> {
     config_dir().map_or_else(Vec::new, |dir| rules::local_gateways(&dir, alive))
 }
 
-/// The owner's `~/.config`, where CatBoss and Magpie write `gateway.json`.
+/// The owner's `~/.config`, where Magpie writes `gateway.json`.
 #[cfg(not(test))]
 fn config_dir() -> Option<std::path::PathBuf> {
     std::env::home_dir().map(|home| home.join(".config"))
@@ -1007,6 +1007,9 @@ async fn test(daemon: &Daemon) -> Result<Text, Error> {
             }
         }
     };
+    if crate::llm::retired(&config.base_url) {
+        return Err(Error::Invalid(display!(daemon_errors::GATEWAY_SETTINGS)));
+    }
     let endpoint = match config.endpoint() {
         Ok(endpoint) => endpoint,
         Err(error) => return Ok(error_text(error.into())),
@@ -1033,7 +1036,15 @@ async fn open_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {
     let (model, destination) = match crate::llm::ax(daemon).await? {
         Some(pair) => pair,
         None => crate::ax_gateway::direct(
-            stored(daemon)?,
+            {
+                let c = stored(daemon)?;
+                if crate::llm::retired(&c.base_url) {
+                    return Err(Error::Unavailable(display!(
+                        daemon_errors::GATEWAY_SETTINGS
+                    )));
+                }
+                c
+            },
             key_call(|| key::get(false))
                 .await?
                 .ok_or_else(|| Error::Unavailable(display!(ax::NO_KEY)))?,
@@ -2044,10 +2055,10 @@ mod tests {
         let _turn = KEY_TESTS.lock().await;
         key::delete().unwrap();
         let config = tempfile::tempdir().unwrap();
-        std::fs::create_dir(config.path().join("catboss")).unwrap();
+        std::fs::create_dir(config.path().join("magpie")).unwrap();
         std::fs::write(
-            config.path().join("catboss/gateway.json"),
-            format!(r#"{{"addr":"0.0.0.0:3425","pid":{}}}"#, std::process::id()),
+            config.path().join("magpie/gateway.json"),
+            format!(r#"{{"addr":"0.0.0.0:4000","pid":{}}}"#, std::process::id()),
         )
         .unwrap();
         CONFIG_DIR.with(|dir| *dir.borrow_mut() = Some(config.path().into()));
@@ -2066,7 +2077,7 @@ mod tests {
             .iter()
             .map(|g| (g.name.as_str(), g.label.as_str(), g.base_url.as_str()))
             .collect();
-        assert_eq!(found, [("catboss", "CatBoss", "http://127.0.0.1:3425")]);
+        assert_eq!(found, [("magpie", "Magpie", "http://127.0.0.1:4000")]);
         let use_gateway = |name: &str, if_unset: bool| v1::AxAgentRequest {
             gateway: name.into(),
             if_unset,
@@ -2074,10 +2085,10 @@ mod tests {
         };
 
         // The app's fill: the endpoint, auth style and a key; the model stays.
-        let filled = request_for_test(&daemon, use_gateway("catboss", true))
+        let filled = request_for_test(&daemon, use_gateway("magpie", true))
             .await
             .unwrap();
-        assert_eq!(filled.base_url, "http://127.0.0.1:3425");
+        assert_eq!(filled.base_url, "http://127.0.0.1:4000");
         assert_eq!(
             (filled.auth.as_str(), filled.model.as_str()),
             ("x-api-key", "m1")
@@ -2090,8 +2101,8 @@ mod tests {
             filled.message,
             display!(
                 ax::GATEWAY_USED,
-                gateway = "CatBoss",
-                url = "http://127.0.0.1:3425"
+                gateway = "Magpie",
+                url = "http://127.0.0.1:4000"
             )
             .as_str()
         );
@@ -2107,7 +2118,7 @@ mod tests {
         request_for_test(&daemon, settings(Action::ClearKey))
             .await
             .unwrap();
-        let kept = request_for_test(&daemon, use_gateway("catboss", true))
+        let kept = request_for_test(&daemon, use_gateway("magpie", true))
             .await
             .unwrap();
         assert_eq!(
@@ -2117,28 +2128,28 @@ mod tests {
 
         // A button press still moves it, and keeps a key the owner saved
         // for the gateway itself.
-        let pressed = request_for_test(&daemon, use_gateway("catboss", false))
+        let pressed = request_for_test(&daemon, use_gateway("magpie", false))
             .await
             .unwrap();
         assert_eq!(
             (pressed.base_url.as_str(), pressed.key_stored),
-            ("http://127.0.0.1:3425", true)
+            ("http://127.0.0.1:4000", true)
         );
         let own_key = v1::AxAgentRequest {
             api_key: "gateway-key".into(),
             ..settings(Action::Save)
         };
         request_for_test(&daemon, own_key).await.unwrap();
-        request_for_test(&daemon, use_gateway("catboss", false))
+        request_for_test(&daemon, use_gateway("magpie", false))
             .await
             .unwrap();
         assert_eq!(key::get(false).unwrap().as_deref(), Some("gateway-key"));
 
-        // Magpie is not running; an unknown name is refused.
-        let error = request_for_test(&daemon, use_gateway("magpie", false))
+        // The retired name and unknown names are refused.
+        let error = request_for_test(&daemon, use_gateway("catboss", false))
             .await
             .unwrap_err();
-        assert!(matches!(error, Error::Unavailable(_)), "{error:?}");
+        assert!(matches!(error, Error::Invalid(_)), "{error:?}");
         let error = request_for_test(&daemon, use_gateway("other", false))
             .await
             .unwrap_err();

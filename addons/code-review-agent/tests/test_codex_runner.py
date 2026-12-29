@@ -329,14 +329,14 @@ async def test_runner_passes_the_review_home(tmp_path, repos, codex):
 
 async def test_gateway_gets_its_own_model_provider(tmp_path, repos, codex, monkeypatch):
     monkeypatch.delenv("GW_KEY", raising=False)
-    gateway = {"mode": "gateway", "gateway_url": "http://127.0.0.1:3425", "gateway_key_env": "GW_KEY"}
+    gateway = {"mode": "gateway", "gateway_url": "http://127.0.0.1:8080", "gateway_key_env": "GW_KEY"}
     sdk = codex([message(review([])), completed()])
     cfg = make_config(tmp_path, repos, auth=gateway, codex={"model": "openai/gpt-test"})
     await CodexRunner(cfg).run(request(tmp_path))
     (_, config), (_, start), _ = sdk.calls
     assert config["config_overrides"] == (*CONFIG_OVERRIDES, 'model_provider="review_gateway"',
                                           'model_providers.review_gateway.name="Review gateway"',
-                                          'model_providers.review_gateway.base_url="http://127.0.0.1:3425/v1"',
+                                          'model_providers.review_gateway.base_url="http://127.0.0.1:8080/v1"',
                                           'model_providers.review_gateway.wire_api="responses"')
     assert config["env"] == {"CODEX_HOME": str(cfg.state_dir / "codex")} and start["model"] == "openai/gpt-test"
 

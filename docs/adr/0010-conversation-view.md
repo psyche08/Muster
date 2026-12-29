@@ -29,6 +29,10 @@ message is [ADR 0015](0015-terminals.md).
 
 ## Decision
 
+The local settings editor preserves CLI policy with a distinct save action. Translation and speech choices remain independent.
+The shared Rust core validates host choices and rejects stale handles.
+Personal CLI models and managed selections are mutually exclusive.
+
 ### 1. Shared Rust owns the timeline
 
 - **Blocks.** Shared Rust projects messages into stable timeline blocks:
@@ -623,6 +627,8 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-29. Use shared managed selections to prevent account fallback. Verify form state and platform build checks. Hardware acceptance remains separate.
 
 - 2026-12-29. Permit host-owned translation groups while keeping glossary,
   literal protection and review. Verify the host and app-core translation suites.
