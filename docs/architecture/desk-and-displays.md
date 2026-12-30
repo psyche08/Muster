@@ -701,6 +701,25 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 
 ### 5.10 Shared layout without an arbiter
 
+In the [GPUI experiment](../CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client),
+Settings → Shared Macs renders the local `DeskView` when supported. The
+map uses its projected extent, display rectangles, identities and guides.
+Selecting a display in the overview inspects it. Arrange opens the core's
+draft. Dragging sends desk coordinates and the canvas scale. Exact fields
+and arrow keys send unsnapped positions. The shell drops a gesture on
+focus loss or device replacement. It sends Apply only for a current,
+enabled offer. The separate relative placement shortcuts act immediately
+when available. Conflicts offer the core's Load Theirs and Apply Mine.
+
+The optional GPUI status item sends the same `MenuPanel` lifecycle and
+`MenuAction` row keys as the shipping Mac client. Opening a feed session
+uses its opaque menu key, independent of the main window's filters.
+The service listener and status item deliver events through the main
+window's saved context. A popup can be the last window to render the
+shared view. Closing it must not stop delivery to the main window.
+Brightness controls use the same slider state as Settings. Return or
+Escape dismisses an inline confirmation without authorizing the action.
+
 **Inventory authority.**
 - Each Mac publishes `Inventory{rev, panels}` for its own displays only.
 - A `DeskDoc` from connection peer P is accepted only if all of these hold:

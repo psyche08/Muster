@@ -104,7 +104,28 @@ Custom endpoint there to manage the separate model and key in Integrations.
 Testing the stored endpoint may incur charges. See the
 [AX Agent guide](../addons/ax-agent/README.md).
 
-On supported Macs, [Displays](architecture/desk-and-displays.md#7-displays-and-brightness)
+On supported Macs, [Shared Macs](architecture/desk-and-displays.md#510-shared-layout-without-an-arbiter)
+shows each direction of keyboard, mouse and clipboard sharing. Review the
+device before granting access. Stopping sharing takes effect immediately.
+Choose the interface, relay and lock options below the member list. The
+permissions section can open System Settings. Restarting the helper still
+requires the signed app.
+
+Choose Arrange to drag displays, edit X and Y or move by one point with
+the arrow keys. Shift moves ten points. With the map focused, Return
+applies a valid draft and Escape cancels. The separate placement buttons
+move a Mac immediately. If another Mac edits the layout, load its revision
+or explicitly apply yours.
+
+Launch with `--menu-bar` on macOS for the experimental status item.
+Click it or press Shift-Command-M in the main window. Open a waiting
+session, review an invitation or adjust local brightness. The panel
+can refresh provider-reported usage through the same local probes as
+the signed client. Closing the main window hides it while the item
+is active. Quit leaves sharing running. Hold Option to pause sharing
+and quit when the service offers that action.
+
+[Displays](architecture/desk-and-displays.md#7-displays-and-brightness)
 shows local brightness, control methods and display actions. DDC/CI slider
 changes commit on release. Review the display name before disconnecting.
 Return or Escape cancels the confirmation.

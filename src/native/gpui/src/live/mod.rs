@@ -3,6 +3,7 @@ mod access;
 mod ax;
 mod conversation;
 mod create;
+mod desk;
 mod directory;
 mod displays;
 mod files;
@@ -13,6 +14,8 @@ mod network;
 #[cfg(all(test, unix))]
 mod paired;
 mod settings;
+#[cfg(target_os = "macos")]
+mod status;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -110,6 +113,9 @@ pub struct Desktop {
     gateway_editor: Option<gateway::Editor>,
     ax_panel: Option<ax::Panel>,
     displays: displays::Displays,
+    desk: desk::Ui,
+    #[cfg(target_os = "macos")]
+    status: status::Bar,
     review_focus: FocusHandle,
     disclosures: std::collections::HashMap<String, bool>,
     show_runs: bool,
@@ -167,6 +173,9 @@ impl Desktop {
             gateway_editor: None,
             ax_panel: None,
             displays: Default::default(),
+            desk: desk::Ui::new(cx),
+            #[cfg(target_os = "macos")]
+            status: Default::default(),
             review_focus: cx.focus_handle(),
             form: None,
             disclosures: Default::default(),
@@ -184,6 +193,7 @@ impl Desktop {
             d.cursor_timer(w, cx);
             if !w.is_window_active() {
                 d.voice.blur();
+                d.interrupt_desk_drag(w, cx);
                 cx.notify();
             }
         })
@@ -203,6 +213,10 @@ impl Desktop {
         })
         .detach();
         this.connect(window, cx);
+        #[cfg(target_os = "macos")]
+        if std::env::args_os().any(|arg| arg == "--menu-bar") {
+            this.enable_status(window, cx);
+        }
         this
     }
 
@@ -214,6 +228,8 @@ impl Desktop {
     }
 
     fn reset_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        self.status.invalidate(cx);
         self.close_reader(window);
         self.listener = None;
         self.voice = Default::default();
@@ -223,6 +239,7 @@ impl Desktop {
         self.gateway_editor = None;
         self.ax_panel = None;
         self.displays = Default::default();
+        self.desk = desk::Ui::new(cx);
         self.network = Default::default();
         self.tasks = Default::default();
         self.form = None;
@@ -247,6 +264,20 @@ impl Desktop {
             .update(cx, |i, cx| i.set_value("", window, cx));
     }
 
+    // GPUI's last window to render an entity can be a transient popup.
+    // Keep the daemon and status item bound to the original main window
+    // across opening and closing the panel.
+    fn in_main(
+        owner: &WeakEntity<Self>,
+        window: &mut AsyncWindowContext,
+        apply: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
+    ) -> bool {
+        matches!(
+            window.update(|w, cx| owner.update(cx, |d, cx| apply(d, w, cx))),
+            Ok(Ok(()))
+        )
+    }
+
     fn listen(
         &mut self,
         window: &mut Window,
@@ -257,7 +288,7 @@ impl Desktop {
             let (connection, rx) = match pending.await {
                 Ok(pair) => pair,
                 Err(e) => {
-                    let _ = weak.update_in(cx, |this, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
                         this.fault = Some(e);
                         cx.notify()
                     });
@@ -265,7 +296,7 @@ impl Desktop {
                 }
             };
             if weak
-                .update_in(cx, |this, _, cx| {
+                .update(cx, |this, cx| {
                     this.connection = Some(connection);
                     cx.notify()
                 })
@@ -279,9 +310,11 @@ impl Desktop {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(2)).await;
                     if monitor
-                        .update_in(cx, |this, _, cx| {
+                        .update(cx, |this, cx| {
                             if this.connection.as_ref().is_some_and(Connection::closed) {
                                 this.fault = Some(Fault::Daemon);
+                                #[cfg(target_os = "macos")]
+                                this.status.invalidate(cx);
                                 this.term.stop_blink();
                                 this.voice = Default::default();
                                 cx.notify();
@@ -297,10 +330,7 @@ impl Desktop {
                 }
             });
             while let Ok(event) = rx.recv().await {
-                if weak
-                    .update_in(cx, |this, window, cx| this.receive(event, window, cx))
-                    .is_err()
-                {
+                if !Self::in_main(&weak, cx, |d, w, cx| d.receive(event, w, cx)) {
                     break;
                 }
             }
@@ -319,6 +349,8 @@ impl Desktop {
                 }
             }
             Event::Invalid => {
+                #[cfg(target_os = "macos")]
+                self.status.invalidate(cx);
                 self.voice = Default::default();
                 self.term.stop_blink();
                 self.fault = Some(Fault::Protocol)
@@ -340,6 +372,13 @@ impl Desktop {
                     }
                     Some(Ef::CopyText(copy)) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.text));
+                        client.answer(id, None);
+                    }
+                    #[cfg(target_os = "macos")]
+                    Some(Ef::OpenUrl(open))
+                        if open.url.starts_with("x-apple.systempreferences:") =>
+                    {
+                        cx.open_url(&open.url);
                         client.answer(id, None);
                     }
                     _ => {
@@ -387,6 +426,7 @@ impl Desktop {
         self.sync_gateway(&vm);
         self.sync_ax(&vm);
         self.sync_displays(&vm, window, cx);
+        self.sync_desk(&vm, window, cx);
         self.update_form(&vm, window, cx);
         self.update_chat(&vm, window, cx);
         self.tasks.sync(&vm);
@@ -399,6 +439,8 @@ impl Desktop {
         };
         let check = protection(&vm) && !protection(&self.vm);
         self.vm = Rc::new(vm);
+        #[cfg(target_os = "macos")]
+        self.update_status(window, cx);
         self.cursor_timer(window, cx);
         self.sync_voice(window, cx);
         if check {
@@ -429,6 +471,7 @@ impl Desktop {
         self.picking = false;
         self.session_menu = None;
         self.displays.review = None;
+        self.desk.review = None;
         self.notice = None;
         self.post(intent);
         cx.notify();
@@ -704,11 +747,15 @@ impl Render for Desktop {
             })
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let ax_confirm = matches!(this.ax_panel, Some(ax::Panel::Confirm(..)));
-                if (this.session_menu.is_some() || this.displays.review.is_some() || ax_confirm)
+                if (this.session_menu.is_some()
+                    || this.displays.review.is_some()
+                    || this.desk.review.is_some()
+                    || ax_confirm)
                     && matches!(event.keystroke.key.as_str(), "escape" | "enter")
                 {
                     this.session_menu = None;
                     this.displays.review = None;
+                    this.desk.review = None;
                     if ax_confirm {
                         this.ax_panel = None;
                     }

@@ -186,7 +186,7 @@ impl Desktop {
             cx.spawn_in(w, async move |weak, cx| {
                 while let Ok(event) = rx.recv().await {
                     if weak
-                        .update_in(cx, |this, _, cx| this.record_event(&id, event, cx))
+                        .update(cx, |this, cx| this.record_event(&id, event, cx))
                         .is_err()
                     {
                         break;

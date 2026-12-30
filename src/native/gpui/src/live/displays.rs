@@ -89,6 +89,42 @@ fn monitor(op: Op) -> It {
     It::Monitors(app::MonitorsIntent { op: Some(op) })
 }
 
+impl Displays {
+    pub(super) fn control(&self, r: &MonitorRow, cx: &App) -> Option<Div> {
+        let level = self.levels.get(&r.key)?;
+        let percent = if level.dragging {
+            level.slider.read(cx).value().start().round() as u32
+        } else {
+            shown(r)
+        };
+        Some(
+            row()
+                .child(
+                    div().flex_1().child(
+                        Slider::new(&level.slider)
+                            .accessibility_label(r.a11y_label.clone())
+                            .disabled(!adjustable(r)),
+                    ),
+                )
+                .when(adjustable(r), |d| {
+                    d.child(title(format!("{percent}%")).text_right().w(px(55.)))
+                }),
+        )
+    }
+}
+
+fn controls(vm: &app::ViewModel) -> Option<&MonitorsView> {
+    if vm
+        .menu_bar
+        .as_ref()
+        .is_some_and(|m| m.supported && m.panel_open)
+    {
+        vm.monitors.as_ref().filter(|m| m.supported && !m.loading)
+    } else {
+        page(vm)
+    }
+}
+
 impl Desktop {
     pub(super) fn sync_displays(
         &mut self,
@@ -96,7 +132,7 @@ impl Desktop {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(view) = page(vm) else {
+        let Some(view) = controls(vm) else {
             self.displays = Default::default();
             return;
         };
@@ -117,10 +153,9 @@ impl Desktop {
         let mut previous = std::mem::take(&mut self.displays.levels);
         for r in rows(view).filter(|r| r.has_level) {
             let value = shown(r) as f32;
-            let level = if let Some(level) = previous
-                .remove(&r.key)
-                .filter(|_| page(&self.vm).is_some_and(|old| rows(old).any(|a| same_control(r, a))))
-            {
+            let level = if let Some(level) = previous.remove(&r.key).filter(|_| {
+                controls(&self.vm).is_some_and(|old| rows(old).any(|a| same_control(r, a)))
+            }) {
                 if !level.dragging && level.slider.read(cx).value().start() != value {
                     level.slider.update(cx, |s, cx| s.set_value(value, w, cx));
                 }
@@ -159,7 +194,8 @@ impl Desktop {
         if self.displays.review.is_some() {
             return;
         }
-        let Some(r) = page(&self.vm).and_then(|m| rows(m).find(|r| r.key == key && adjustable(r)))
+        let Some(r) =
+            controls(&self.vm).and_then(|m| rows(m).find(|r| r.key == key && adjustable(r)))
         else {
             return;
         };
@@ -323,25 +359,8 @@ impl Desktop {
                 if !r.detail.is_empty() {
                     item = item.child(subtle(r.detail.clone()))
                 }
-                if let Some(level) = self.displays.levels.get(&r.key) {
-                    let percent = if level.dragging {
-                        level.slider.read(cx).value().start().round() as u32
-                    } else {
-                        shown(r)
-                    };
-                    item = item.child(
-                        row()
-                            .child(
-                                div().flex_1().child(
-                                    Slider::new(&level.slider)
-                                        .accessibility_label(r.a11y_label.clone())
-                                        .disabled(!adjustable(r)),
-                                ),
-                            )
-                            .when(adjustable(r), |d| {
-                                d.child(title(format!("{percent}%")).text_right().w(px(55.)))
-                            }),
-                    );
+                if let Some(slider) = self.displays.control(r, cx) {
+                    item = item.child(slider);
                 }
                 if !r.method_text.is_empty() {
                     item = item.child(

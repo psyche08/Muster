@@ -4,6 +4,7 @@ use app::intent::It;
 use muster_proto::v1;
 use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal};
 use std::time::{Duration, Instant};
+mod desk;
 
 // First-party test pixels exercise the old-host thumbnail fallback and
 // distinguish swapped red/blue channels during native window inspection.
@@ -22,6 +23,7 @@ fn sample_thumbnail() -> Vec<u8> {
 
 #[derive(Default)]
 struct Fixture {
+    desk: desk::Service,
     sends: Mutex<Vec<(String, String)>>,
     keys: Mutex<Vec<u8>>,
 }
@@ -31,6 +33,7 @@ impl Handler for Fixture {
         use v1::{request::Req, response::Resp};
         Box::pin(async move {
             match req {
+                Req::Desk(r)=>self.desk.handle(r,events).await,
                 Req::DeviceInfo(_) => Resp::DeviceInfo(v1::DeviceInfo {
                     device_id: "local".into(),
                     name: "Studio".into(),
