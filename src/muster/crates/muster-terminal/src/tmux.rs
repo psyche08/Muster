@@ -803,10 +803,11 @@ mod tests {
         let desktop = PtyService::new(PtyConfig::default());
         let mut clients = Vec::new();
         let native_command = service.native_command(&handle).await.unwrap();
-        for command in [
-            &first.desktop_attach_command,
-            &first.iterm2_attach_command,
-            &native_command,
+        let mut control = None;
+        for (command, control_mode) in [
+            (&first.desktop_attach_command, false),
+            (&first.iterm2_attach_command, true),
+            (&native_command, false),
         ] {
             // Execute exactly the command the UI offers, including shell quoting.
             let client = desktop
@@ -819,7 +820,11 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            clients.push(client.id);
+            if control_mode {
+                control = Some((client.id.clone(), desktop.test_output(&client.id)));
+            } else {
+                clients.push(client.id);
+            }
         }
         let target = format!("={}", TmuxService::name("desktop-test").unwrap());
         let mut attached = false;
@@ -848,6 +853,35 @@ mod tests {
             .await
             .unwrap();
         wait_text(&service, &handle, "DESKTOP-SHARED").await;
+        // tmux -CC wraps its control stream in DCS. A VT grid must
+        // consume those bytes without displaying them. Check the output
+        // notifications on that exact PTY, allowing split reads.
+        let (id, mut stream_bytes) = control.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut partial = Vec::new();
+            let mut output = String::new();
+            loop {
+                let chunk = stream_bytes.recv().await.unwrap();
+                for byte in chunk {
+                    if byte != b'\n' {
+                        partial.push(byte);
+                        continue;
+                    }
+                    if let Some(line) = String::from_utf8_lossy(&partial).strip_prefix("%output ")
+                        && let Some((_, text)) = line.split_once(' ')
+                    {
+                        output.push_str(text.trim_end_matches('\r'));
+                        if output.contains("DESKTOP-SHARED") {
+                            return;
+                        }
+                    }
+                    partial.clear();
+                }
+            }
+        })
+        .await
+        .expect("iTerm2 control client must receive the shared output");
+        desktop.close(&id).await.unwrap();
         for id in &clients {
             let mut seen = false;
             for _ in 0..100 {
@@ -1070,7 +1104,9 @@ mod tests {
         // A fresh daemon cannot turn an obsolete handle into the new shell.
         let fresh = TmuxService::new(root.join("s"));
         assert!(fresh.input(&second, b"echo MUST-NOT-RUN\r").await.is_err());
-        wait_text(&resumed, &restarted, "work").await;
+        // The prompt need not include the working directory.
+        resumed.input(&restarted, b"pwd\r").await.unwrap();
+        wait_text(&resumed, &restarted, "work ' $(literal) #{session_id}").await;
         resumed
             .input(
                 &restarted,
@@ -1088,7 +1124,8 @@ mod tests {
             resumed.agent_session(&restarted).await.unwrap(),
             "agent-one"
         );
-        wait_text(&resumed, &other, "work").await;
+        resumed.input(&other, b"pwd\r").await.unwrap();
+        wait_text(&resumed, &other, "work ' $(literal) #{session_id}").await;
         resumed.action("agent-one", "", 1).await.unwrap();
         let target = format!("={}", TmuxService::name("agent-one").unwrap());
         assert!(

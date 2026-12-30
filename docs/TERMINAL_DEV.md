@@ -205,5 +205,9 @@ cargo clippy -p muster-terminal -p musterd -p muster-app-core --tests -- -D warn
 
 The native fixtures simulate existing windows, initial-command creation, IDs,
 connection loss and RPC replay. Real tmux tests use dedicated temporary sockets.
+For ordinary and native attaches the test reads the VT grid. A tmux
+`-CC` client carries control notifications inside a device control string,
+so the test checks the shared marker in its PTY's `%output` stream instead.
+Working directory checks run `pwd` regardless of the shell's prompt.
 These do not establish successful native GUI permission grants or iOS acceptance.
 Do not publish an update until the remaining device acceptance is complete.

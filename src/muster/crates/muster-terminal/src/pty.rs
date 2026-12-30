@@ -65,6 +65,8 @@ struct Session {
     child: Mutex<Option<std::process::Child>>,
     writes: Mutex<()>,
     frames: broadcast::Sender<TerminalFrame>,
+    #[cfg(all(test, unix))]
+    test_output: broadcast::Sender<Vec<u8>>,
     ended: AtomicBool,
 }
 
@@ -403,6 +405,8 @@ impl PtyService {
             child: Mutex::new(Some(child)),
             writes: Mutex::new(()),
             frames,
+            #[cfg(all(test, unix))]
+            test_output: broadcast::channel(64).0,
             ended: AtomicBool::new(false),
         });
         self.sessions
@@ -460,6 +464,10 @@ impl PtyService {
             };
             deadline.get_or_insert_with(|| Instant::now() + Duration::from_millis(8));
             // Parse and answer queries immediately, even within a frame window.
+            #[cfg(all(test, unix))]
+            if session.test_output.receiver_count() > 0 {
+                let _ = session.test_output.send(buf[..n].to_vec());
+            }
             let replies = session.grid.lock().unwrap().feed(&buf[..n]);
             if !replies.is_empty() {
                 let _guard = session.writes.lock().unwrap();
@@ -603,6 +611,11 @@ impl PtyService {
             unsafe { libc::kill(child.id() as i32, libc::SIGHUP) };
         }
         Ok(())
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn test_output(&self, id: &str) -> broadcast::Receiver<Vec<u8>> {
+        self.get(id).unwrap().test_output.subscribe()
     }
 
     pub async fn history(&self, id: &str, lines: u32) -> Result<Vec<TerminalLine>, Error> {
