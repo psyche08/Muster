@@ -102,6 +102,11 @@ impl From<muster_rpc::Error> for Error {
 
 /// What the platform provides: rendering, effects, and the hardware keys.
 pub trait Shell: Send + Sync + 'static {
+    /// A desktop viewer with its own cache may use the desktop's shared
+    /// Locked Use preference and OS user verification. Never a Presence key.
+    fn local_locked_use_dir(&self) -> Option<&std::path::Path> {
+        None
+    }
     /// A standalone editor can exchange policy documents but has no
     /// extension adapter. Only the embedding shell chooses this at launch.
     #[cfg(target_os = "macos")]
@@ -297,7 +302,10 @@ impl AppCore {
 async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
     let mut state = State::new(ctx.backend.is_embedded(), ctx.backend.device_id());
     if cfg!(any(target_os = "macos", target_os = "windows")) && !state.embedded {
-        state.locked_use_auth = Some(locked_use_auth::Preference::load(&dir));
+        state.locked_use_auth = Some(match ctx.shell.local_locked_use_dir() {
+            Some(root) => locked_use_auth::Preference::local(root),
+            None => locked_use_auth::Preference::load(&dir),
+        });
     }
     #[cfg(target_os = "macos")]
     if !state.embedded

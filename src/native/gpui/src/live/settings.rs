@@ -257,12 +257,14 @@ impl Desktop {
                             "API URL keys gateway provider usage token 网关 模型 服务商 用量 密钥"
                         }
                         Section::Members => {
-                            "review invite join pair network mode basic advanced presence 邀请 加入 审批 配对 访问模式 基础 高级 密钥"
+                            "review invite join pair network mode basic advanced presence locked use 邀请 加入 审批 配对 访问模式 基础 高级 密钥 锁定使用 锁屏"
                         }
                         Section::Access => {
                             "permissions role application control presence agent terminal desktop service network port tasks 权限 角色 应用 控制 密钥 智能体 终端 桌面 服务 网络 端口 任务"
                         }
-                        Section::ThisDevice => "version services 版本 服务",
+                        Section::ThisDevice => {
+                            "version services locked use authentication touch id windows hello 版本 服务 锁定使用 锁屏 身份验证"
+                        }
                         Section::FileProtection => {
                             "MSanta policy rules path import export audit block allow 策略 规则 路径 导入 导出 审计 拦截 允许"
                         }
@@ -379,30 +381,31 @@ impl Desktop {
                     content = content.child(self.invitations(cx));
                     if let Some(network) = &vm.network {
                         for (i, m) in network.members.iter().enumerate() {
-                            content = content.child(
-                                card().child(
-                                    row()
-                                        .py_1()
-                                        .child(
-                                            col()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .child(title(m.name.clone()).truncate())
-                                                .child(subtle(format!(
-                                                    "{}   {}   {}",
-                                                    m.role, m.vip, m.link
-                                                ))),
-                                        )
-                                        .child(action(
-                                            ("member", i),
-                                            t("Details", "详情"),
-                                            It::SelectDevice(app::SelectDevice {
-                                                device_id: m.device_id.clone(),
-                                            }),
-                                            cx,
-                                        )),
-                                ),
+                            let member = card().child(
+                                row()
+                                    .py_1()
+                                    .child(
+                                        col()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(title(m.name.clone()).truncate())
+                                            .child(subtle(format!(
+                                                "{}   {}   {}",
+                                                m.role, m.vip, m.link
+                                            ))),
+                                    )
+                                    .child(action(
+                                        ("member", i),
+                                        t("Details", "详情"),
+                                        It::SelectDevice(app::SelectDevice {
+                                            device_id: m.device_id.clone(),
+                                        }),
+                                        cx,
+                                    )),
                             );
+                            #[cfg(any(target_os = "macos", windows))]
+                            let member = member.children(self.lease_control(network, m, cx));
+                            content = content.child(member);
                         }
                     }
                 }
@@ -616,6 +619,10 @@ impl Desktop {
                                 .child(field(t("Services", "服务"), &device.services.join(" · ")));
                         }
                         content = content.child(info);
+                        #[cfg(any(target_os = "macos", windows))]
+                        if section == Section::ThisDevice {
+                            content = content.child(self.lease_preference(device, cx));
+                        }
                     }
                     if section == Section::General {
                         if let Some(updates) = &vm.desktop_update {

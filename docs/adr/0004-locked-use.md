@@ -75,7 +75,17 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
   before each new lease (Settings, This device). It is off by default, also
   on upgrade. Shared Rust keeps the preference as a marker file,
   `require-locked-use-auth`, in the app's data directory; if it cannot be
-  read, the check is required (was 0200, 0332).
+  read, the check is required (was 0200, 0332). Desktop clients that use
+  the same data directory share this marker even when their view caches
+  differ. Recheck it before a new lease, on returning to the foreground
+  and on opening settings.
+- The experimental GPUI desktop asks the OS to verify the local user on
+  macOS and Windows. Only Shared Rust can request that check, for a pending
+  Locked Use execution. Match its effect ID, target and challenge nonce,
+  require the foreground and discard late, cancelled or malformed replies.
+  A successful local check carries no signature bytes. Keep the signed
+  clients' existing authentication path and all network administration
+  and browser Presence checks unchanged.
 - A desktop and a phone open and end a manual lease the same way. A
   requester ends only its own lease; it never cancels or borrows another
   member's lease, and a refusal names the owning member (was 0007).
@@ -262,6 +272,12 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
 
 ## Verification
 
+- GPUI desktop tests in `src/native/gpui/src/live/locked_use/tests.rs`
+  exercise the reviewed target, eligibility and preference changes.
+  The isolated socket fixture in `bridge/transport/locked_use.rs` checks the
+  shared marker and drives a device challenge through the target gate.
+  A simulated prompt and synthetic console cannot verify an OS prompt,
+  a real cover or a relock.
 - Shared Rust: `muster-core/tests/locked_use.rs` (challenge, arm, consume,
   phases, deadlines, revocation, relock), `scheduler_grant.rs`,
   `dispatch_grant.rs`, and the policy tests in `muster-core/src/policy.rs`
@@ -316,6 +332,13 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
 
 ## Amendments
 
+- 2026-12-31 — Added manual Locked Use to the experimental desktop.
+  Its private view cache could miss the requesting computer's identity
+  preference. Use the shared marker and a lease-specific local OS check.
+  Preserve pending action identity on refusal so the core can release
+  a native creation and recover a send. Verified with reducer, simulated
+  paired socket and GPUI window tests. Physical prompts and console
+  transitions require separate acceptance.
 - 2026-12-28 — A signed desktop turn retained by an indefinite standing
   unlock stranded other members and providers before admission. Hand the
   turn back at promotion. Verify an existing waiter wakes, subsequent

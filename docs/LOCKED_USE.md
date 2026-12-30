@@ -72,6 +72,24 @@ A requesting Mac or Windows PC can require its own local identity check
 before each new lease (Settings, This device). It is off by default. The
 preference is a marker file, `require-locked-use-auth`, in the app's data
 directory; if the directory cannot be read, the check is required.
+The core checks the file again before each new lease. A separately
+configured test data directory has its own preference.
+
+### Experimental GPUI desktop
+
+On macOS and Windows, open **Settings → Members**. Review the
+target Mac's name, fingerprint and status before starting or ending
+Locked Use. Only the current owner's control can end a session. The
+status comes from the Mac and may take a few seconds to update. Leaving
+the page does not end an active manual session.
+
+**Settings → This device** controls the local identity check shared by
+Muster and GPUI in the same desktop profile. The viewer stores its own
+cache under `gpui-desktop` and uses the parent profile for this setting.
+GPUI uses a fresh LocalAuthentication context on macOS or a Windows
+user consent request attached to the GPUI window. If the requested check
+is unavailable or refused, the pending operation stops. The check cannot
+sign network administration or browser operations.
 
 ## 3. The Transaction
 

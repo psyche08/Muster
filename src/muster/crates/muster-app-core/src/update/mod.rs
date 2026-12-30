@@ -821,7 +821,12 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::MenuPanel(p) => menu_bar::panel(state, ctx, p),
         It::MenuAction(a) => menu_bar::action(state, ctx, a),
         It::Desk(d) => desk::intent(state, ctx, d),
-        It::OpenSettings(o) => open_settings(state, ctx, o),
+        It::OpenSettings(o) => {
+            if let Some(preference) = state.locked_use_auth.as_mut() {
+                preference.refresh();
+            }
+            open_settings(state, ctx, o)
+        }
         It::Monitors(m) => monitors::intent(state, ctx, m),
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),

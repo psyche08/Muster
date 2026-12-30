@@ -123,7 +123,7 @@ pub(super) fn watch(state: &mut State, ctx: &Ctx) {
 pub(super) fn set(state: &mut State, ctx: &Ctx, r: app::SetDeviceLockedUse) {
     if !views(state)
         .iter()
-        .any(|v| v.device_id == r.device_id && v.enabled)
+        .any(|v| v.device_id == r.device_id && v.enabled && r.on != v.on)
     {
         return;
     }

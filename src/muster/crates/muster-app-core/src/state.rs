@@ -403,6 +403,8 @@ pub struct PendingPresence {
 pub enum EffectKind {
     ScanQr,
     Authenticate,
+    /// OS identity check for one pending desktop lease, never an RPC signature.
+    LockedUseAuth,
     /// Local authentication before dropping this desktop's privacy cover.
     Uncover,
     Other,

@@ -19,6 +19,8 @@ pub enum Event {
 }
 
 struct Callbacks {
+    #[cfg(any(target_os = "macos", windows))]
+    desktop_dir: PathBuf,
     #[cfg(target_os = "macos")]
     video: video::Decoder,
     tx: Sender<Event>,
@@ -27,6 +29,10 @@ struct Callbacks {
 }
 
 impl Shell for Callbacks {
+    #[cfg(any(target_os = "macos", windows))]
+    fn local_locked_use_dir(&self) -> Option<&std::path::Path> {
+        Some(&self.desktop_dir)
+    }
     #[cfg(target_os = "macos")]
     fn file_guard_documents_only(&self) -> bool {
         true
@@ -129,6 +135,9 @@ impl Connection {
         lock.try_lock().map_err(|_| Fault::InUse)?;
         let (tx, rx) = async_channel::unbounded();
         let callbacks = Arc::new(Callbacks {
+            // Share the installed client's opt-in, never its view cache.
+            #[cfg(any(target_os = "macos", windows))]
+            desktop_dir: dir.parent().ok_or(Fault::Directory)?.to_path_buf(),
             #[cfg(target_os = "macos")]
             video: video::Decoder::default(),
             tx,
@@ -191,6 +200,8 @@ mod tests {
     fn latest_snapshot_does_not_drop_effects() {
         let (tx, rx) = async_channel::unbounded();
         let shell = Callbacks {
+            #[cfg(any(target_os = "macos", windows))]
+            desktop_dir: PathBuf::default(),
             #[cfg(target_os = "macos")]
             video: video::Decoder::default(),
             tx,

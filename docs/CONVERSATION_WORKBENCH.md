@@ -92,6 +92,12 @@ post-pairing enrollment. Check the device fingerprint and the action
 before confirming. Hardware key registration still requires the signed
 platform app. See [Presence enrollment](PRESENCE_ENROLLMENT.md).
 
+On macOS and Windows, Members also offers [Locked Use](LOCKED_USE.md#experimental-gpui-desktop)
+for paired Macs. Review the target and its current status before starting
+or ending a session. Return or Escape cancels the review. In This device,
+choose whether to verify your local identity before each new session.
+This applies to both desktop clients using the same Muster data directory.
+
 Under Access, choose a service to change what this device offers. Review
 the settings and save on this device. Agent sessions, terminals and remote
 desktop can follow member permissions or use local assignments. Selecting

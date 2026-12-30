@@ -929,6 +929,94 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
     assert!(!state.manual_busy.contains(&device));
     assert!(state.locked.is_none());
     set_auth(&mut state, false);
+    // The second desktop has its own view cache. It must see an opt-in
+    // made by the first desktop after startup, without needing a restart.
+    state.locked_use_auth = Some(crate::locked_use_auth::Preference::local(dir.path()));
+    crate::locked_use_auth::Preference::load(dir.path())
+        .set(true)
+        .unwrap();
+    for outcome in [
+        "cancel",
+        "native_declined",
+        "background",
+        "expired",
+        "stale",
+        "unexpected_signature",
+        "verified",
+    ] {
+        state.manual_busy.insert(device.clone());
+        let native = outcome == "native_declined";
+        state.agents.native_creating = native;
+        msg(
+            &mut state,
+            &ctx,
+            Msg::PresenceNeeded {
+                response_origin: None,
+                what: if native { "native_create" } else { "manual" },
+                device: device.clone(),
+                call_id: 37,
+                request: Box::new(Req::LockedUseExecute(v1::LockedUseExecuteRequest {
+                    challenge: challenge.encode(),
+                    signature: vec![],
+                })),
+                message: challenge.signing_message(),
+            },
+        );
+        let id = state.presence.as_ref().unwrap().effect_id;
+        assert_eq!(state.effects.get(&id), Some(&EffectKind::LockedUseAuth));
+        assert!(state.locked_use_auth.as_ref().unwrap().required());
+        match outcome {
+            "expired" => msg(
+                &mut state,
+                &ctx,
+                Msg::LockedExpired(challenge.nonce().to_vec()),
+            ),
+            "stale" => state.locked.as_mut().unwrap().1[0] ^= 1,
+            "background" => state.foreground = false,
+            _ => {}
+        }
+        effect_result(
+            &mut state,
+            &ctx,
+            id,
+            app::EffectResult {
+                ok: outcome != "cancel" && !native,
+                data: if outcome == "unexpected_signature" {
+                    vec![7]
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            },
+        );
+        assert!(state.presence.is_none());
+        assert!(!state.agents.native_creating);
+        state.foreground = true;
+        if outcome == "verified" {
+            // The isolated backend has no such lease. Only dispatch
+            // through the original queue can produce its OpDone.
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(crate::Loop::Msg(reply)) = rx.recv().await {
+                    if let Msg::OpDone {
+                        what: "manual",
+                        locked_nonce,
+                        ..
+                    } = *reply
+                    {
+                        assert_eq!(locked_nonce.as_deref(), Some(challenge.nonce().as_slice()));
+                        return;
+                    }
+                }
+                panic!("missing local lease result");
+            })
+            .await
+            .unwrap();
+            state.locked = None;
+            state.manual_busy.clear();
+        } else {
+            assert!(state.locked.is_none() && state.manual_busy.is_empty());
+        }
+    }
     msg(
         &mut state,
         &ctx,
@@ -941,7 +1029,22 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
             message: vec![1],
         },
     );
-    assert!(state.presence.is_some() && !state.effects.is_empty());
+    let id = state.presence.as_ref().unwrap().effect_id;
+    assert_eq!(state.effects.get(&id), Some(&EffectKind::Authenticate));
+    let busy = state.busy;
+    effect_result(
+        &mut state,
+        &ctx,
+        id,
+        app::EffectResult {
+            ok: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        state.busy, busy,
+        "empty local authentication cannot sign an admin RPC"
+    );
     backend.shutdown().await;
 }
 #[tokio::test]

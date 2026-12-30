@@ -8,15 +8,37 @@ use std::{
 pub(crate) struct Preference {
     path: PathBuf,
     required: bool,
+    pub(crate) local_prompt: bool,
 }
 
 impl Preference {
     pub(crate) fn load(dir: &Path) -> Self {
         let path = dir.join("require-locked-use-auth");
-        // On Windows, a non-directory parent also gives NotFound for the marker.
-        let required = fs::create_dir_all(dir).is_err()
-            || !matches!(fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound);
-        Self { path, required }
+        let mut preference = Self {
+            path,
+            required: true,
+            local_prompt: false,
+        };
+        if fs::create_dir_all(dir).is_ok() {
+            preference.refresh();
+        }
+        preference
+    }
+
+    pub(crate) fn local(dir: &Path) -> Self {
+        Self {
+            local_prompt: true,
+            ..Self::load(dir)
+        }
+    }
+
+    /// A second desktop shell can change the preference while this one
+    /// is running. Never decide a new lease from the last rendered view.
+    pub(crate) fn refresh(&mut self) -> bool {
+        // On Windows a non-directory parent can also yield NotFound.
+        self.required = !self.path.parent().is_some_and(Path::is_dir)
+            || !matches!(fs::symlink_metadata(&self.path), Err(e) if e.kind() == io::ErrorKind::NotFound);
+        self.required
     }
 
     pub(crate) fn required(&self) -> bool {
@@ -46,6 +68,22 @@ impl Preference {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_viewers_recheck_the_same_marker_and_fail_closed_if_the_directory_disappears() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("desktop");
+        let mut signed = Preference::load(&dir);
+        let mut viewer = Preference::local(&dir);
+        assert!(!viewer.refresh());
+        signed.set(true).unwrap();
+        assert!(viewer.refresh());
+        viewer.set(false).unwrap();
+        assert!(!signed.refresh());
+        fs::remove_dir(&dir).unwrap();
+        assert!(viewer.refresh());
+        assert!(!dir.exists());
+    }
 
     #[test]
     fn unreadable_preference_requires_authentication_even_after_a_failed_change() {

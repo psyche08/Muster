@@ -4,14 +4,23 @@ fn main() {
         println!("cargo:rerun-if-changed=src/live/voice/apple.m");
         println!("cargo:rerun-if-changed=src/live/status/apple.m");
         println!("cargo:rerun-if-changed=src/live/protection/program.m");
+        println!("cargo:rerun-if-changed=src/live/locked_use/verify.m");
         cc::Build::new()
             .file("src/live/voice/apple.m")
             .file("src/live/status/apple.m")
             .file("src/live/protection/program.m")
+            .file("src/live/locked_use/verify.m")
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .compile("muster_gpui_speech");
-        for framework in ["AppKit", "Foundation", "AVFoundation", "Speech", "Security"] {
+        for framework in [
+            "AppKit",
+            "Foundation",
+            "AVFoundation",
+            "Speech",
+            "Security",
+            "LocalAuthentication",
+        ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
         println!("cargo:rustc-link-lib=objc");

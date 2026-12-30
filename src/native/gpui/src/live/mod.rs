@@ -10,6 +10,8 @@ mod displays;
 mod files;
 mod gateway;
 mod interactions;
+#[cfg(any(target_os = "macos", windows))]
+mod locked_use;
 mod multica;
 mod network;
 #[cfg(all(test, unix))]
@@ -99,6 +101,8 @@ pub struct Desktop {
     fault: Option<Fault>,
     // Dropping this task cancels the previous connection's receiver on retry.
     listener: Option<Task<()>>,
+    #[cfg(any(target_os = "macos", windows))]
+    verification: Option<Task<()>>,
     vm: Rc<app::ViewModel>,
     catalog: Rc<Vec<Entry>>,
     session_menu: Option<directory::Menu>,
@@ -162,6 +166,8 @@ impl Desktop {
             ready: false,
             fault: None,
             listener: None,
+            #[cfg(any(target_os = "macos", windows))]
+            verification: None,
             vm: Rc::default(),
             catalog: Rc::default(),
             session_menu: None,
@@ -207,6 +213,7 @@ impl Desktop {
             d.cursor_timer(w, cx);
             if !w.is_window_active() {
                 d.voice.blur();
+                d.cancel_lease_review();
                 d.interrupt_desk_drag(w, cx);
                 cx.notify();
             }
@@ -214,6 +221,7 @@ impl Desktop {
         .detach();
         cx.observe_window_visibility(window, |d, visible, _, cx| {
             if !visible.is_visible() {
+                d.stop_verification();
                 d.voice.hide();
                 cx.notify();
             }
@@ -247,6 +255,7 @@ impl Desktop {
         self.close_reader(window);
         self.remote = Default::default();
         self.listener = None;
+        self.stop_verification();
         self.voice = Default::default();
         self.ready = false;
         self.cards = Default::default();
@@ -331,6 +340,7 @@ impl Desktop {
                         .update(cx, |this, cx| {
                             if this.connection.as_ref().is_some_and(Connection::closed) {
                                 this.fault = Some(Fault::Daemon);
+                                this.stop_verification();
                                 #[cfg(target_os = "macos")]
                                 this.status.invalidate(cx);
                                 this.term.stop_blink();
@@ -368,6 +378,7 @@ impl Desktop {
                 }
             }
             Event::Invalid => {
+                self.stop_verification();
                 self.remote = Default::default();
                 #[cfg(target_os = "macos")]
                 self.status.invalidate(cx);
@@ -392,6 +403,8 @@ impl Desktop {
                         }
                     }
                     Some(Ef::TranscribeSpeech(request)) => self.speech_effect(id, request, cx),
+                    #[cfg(any(target_os = "macos", windows))]
+                    Some(Ef::LocalAuth(auth)) => self.verify_owner(id, auth.reason, window, cx),
                     Some(ef @ (Ef::SpeakOnDevice(_) | Ef::PlaySpeech(_))) => {
                         self.playback_effect(id, ef, cx)
                     }
@@ -484,6 +497,22 @@ impl Desktop {
         }
     }
 
+    fn stop_verification(&mut self) {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            self.verification = None;
+        }
+    }
+
+    fn cancel_lease_review(&mut self) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        if matches!(self.network.review, Some(access::Review::LockedUse(_))) {
+            self.network.review = None;
+            return true;
+        }
+        false
+    }
+
     fn dispatch(&mut self, it: It, cx: &mut Context<Self>) {
         if !self.ready
             || self.fault.is_some()
@@ -500,6 +529,7 @@ impl Desktop {
         }
         self.picking = false;
         self.session_menu = None;
+        self.cancel_lease_review();
         self.displays.review = None;
         self.desk.review = None;
         self.notice = None;
@@ -788,11 +818,12 @@ impl Render for Desktop {
             })
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let ax_confirm = matches!(this.ax_panel, Some(ax::Panel::Confirm(..)));
-                if (this.session_menu.is_some()
-                    || this.displays.review.is_some()
-                    || this.desk.review.is_some()
-                    || ax_confirm)
-                    && matches!(event.keystroke.key.as_str(), "escape" | "enter")
+                if matches!(event.keystroke.key.as_str(), "escape" | "enter")
+                    && (this.cancel_lease_review()
+                        || this.session_menu.is_some()
+                        || this.displays.review.is_some()
+                        || this.desk.review.is_some()
+                        || ax_confirm)
                 {
                     this.session_menu = None;
                     this.displays.review = None;

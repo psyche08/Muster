@@ -5599,6 +5599,7 @@ dependencies = [
  "mime_guess",
  "muster-agent",
  "muster-app-core",
+ "muster-core",
  "muster-i18n",
  "muster-local",
  "muster-paths",
@@ -5613,6 +5614,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "windows 0.62.2",
+ "windows-future 0.3.2",
  "windows-sys 0.61.2",
 ]
 

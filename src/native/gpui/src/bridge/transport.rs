@@ -6,6 +6,8 @@ use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal};
 use std::time::{Duration, Instant};
 mod desk;
 #[cfg(target_os = "macos")]
+mod locked_use;
+#[cfg(target_os = "macos")]
 mod protection;
 mod receiver;
 mod remote;
@@ -690,10 +692,16 @@ fn isolated_window() {
     let temp = tempfile::tempdir().unwrap();
     let path = muster_paths::socket_path(temp.path());
     let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path).unwrap() });
-    let server = Arc::new(Fixture {
+    let server: Arc<dyn Handler> = Arc::new(Fixture {
         remote: std::env::var_os("MUSTER_GPUI_TEST_REMOTE").map(|_| remote::Service::default()),
         ..Default::default()
     });
+    #[cfg(target_os = "macos")]
+    let server = if std::env::var_os("MUSTER_GPUI_TEST_LEASE").is_some() {
+        Arc::new(locked_use::Pair::new()) as Arc<dyn Handler>
+    } else {
+        server
+    };
     let service = runtime.spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             tokio::spawn(muster_rpc::serve(stream, Principal::Local, server.clone()));

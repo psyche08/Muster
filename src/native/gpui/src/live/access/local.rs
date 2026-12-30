@@ -2,7 +2,10 @@
 //! Keep only the snapshot the user reviewed, and invalidate it on change.
 use super::*;
 
+#[derive(Clone, PartialEq)]
 pub(in crate::live) enum Review {
+    #[cfg(any(target_os = "macos", windows))]
+    LockedUse(locked_use::Review),
     Network {
         network: String,
         from: &'static str,
@@ -27,6 +30,8 @@ impl Review {
         let section = vm.settings_section.as_ref().map(|s| s.section());
         vm.screen() == Screen::Settings
             && match self {
+                #[cfg(any(target_os = "macos", windows))]
+                Self::LockedUse(review) => review.current(vm),
                 Self::Network { network, from, .. } => {
                     section == Some(Section::Members)
                         && vm.can_invite
@@ -46,6 +51,8 @@ impl Review {
 
     fn intent(self) -> It {
         match self {
+            #[cfg(any(target_os = "macos", windows))]
+            Self::LockedUse(review) => review.intent(),
             Self::Network { to, .. } => {
                 It::SetNetworkAccessMode(v1::NetworkSetAccessModeRequest { mode: to.into() })
             }
@@ -59,6 +66,11 @@ impl Review {
     pub(in crate::live) fn render(&self, d: &Desktop, cx: &Context<Desktop>) -> Div {
         let mut panel = card().gap_3().py_4();
         let save = match self {
+            #[cfg(any(target_os = "macos", windows))]
+            Self::LockedUse(review) => {
+                panel = panel.child(review.details());
+                review.label()
+            }
             Self::Network { from, to, .. } => {
                 panel = panel.child(title(t("Change access for this network?", "切换整个网络的访问模式？")))
                     .child(format!("{} → {}", mode_name(from), mode_name(to)))
@@ -87,6 +99,7 @@ impl Review {
                 t("Save on this device", "保存到本机")
             }
         };
+        let expected = self.clone();
         panel.child(
             row()
                 .child(
@@ -104,8 +117,9 @@ impl Review {
                         .primary()
                         .label(save)
                         .disabled(d.vm.busy)
-                        .on_click(cx.listener(|d, _, _, cx| {
+                        .on_click(cx.listener(move |d, _, _, cx| {
                             if !d.vm.busy
+                                && d.network.review.as_ref() == Some(&expected)
                                 && let Some(review) = d.network.review.take()
                                 && review.current(&d.vm)
                             {
