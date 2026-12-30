@@ -302,14 +302,11 @@ async fn pair_sync_forward_and_revoke() {
 
     // Learn the direct path MTU on a fresh connection, then keep that same
     // connection while moving a large stream through the relay's frame cap.
-    admin
-        .connection_to(&joiner_id)
-        .unwrap()
-        .close(0u32.into(), b"fresh direct path");
-    joiner
-        .connection_to(&admin_id)
-        .unwrap()
-        .close(0u32.into(), b"fresh direct path");
+    // A close can reach the other peer before its next connection lookup.
+    let admin_link = admin.connection_to(&joiner_id).unwrap();
+    let joiner_link = joiner.connection_to(&admin_id).unwrap();
+    admin_link.close(0u32.into(), b"fresh direct path");
+    joiner_link.close(0u32.into(), b"fresh direct path");
     wait_for("fresh direct connection", Duration::from_secs(8), || {
         admin.connection_to(&joiner_id).is_some() && joiner.connection_to(&admin_id).is_some()
     })
