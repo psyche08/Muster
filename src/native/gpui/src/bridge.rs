@@ -206,7 +206,12 @@ mod tests {
                             println!("Received device and network projections");
                             basics = true;
                         }
-                        if let Some(list) = vm.agents.filter(|a| !a.sections.is_empty()) {
+                        // A cold subscription can publish the section heading
+                        // before any host returns its sessions.
+                        if let Some(list) = vm
+                            .agents
+                            .filter(|a| !a.sections.is_empty() && !a.sessions.is_empty())
+                        {
                             println!(
                                 "Projected {} sections, {} sessions",
                                 list.sections.len(),
