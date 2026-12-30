@@ -34,6 +34,26 @@ a row. Use Copy, Command+C or Ctrl+Shift+C. Ctrl+C stays a terminal key.
 A changed screen or resize clears the selection. The cursor follows the
 projected blink setting while the window is active.
 
+After the first full frame, choose **History** in a live terminal or an
+attached conversation shell. The grid keeps receiving output while the
+reader is open. Enter searches the snapshot, ignoring case. Page through
+matches by their original line numbers. **Clear** restores the newest page.
+**Refresh** reads again with the current filter. Select text to copy a
+fragment, or use **Copy page** for the visible page without line numbers.
+**Back to live** restores the latest grid and the unsent draft.
+
+AppCore requests the latest 2,001 rows through the existing
+`TerminalHistory` RPC or reads the in-app SSH grid. It keeps at most 2,000
+rows and 1 MiB of text. Each page holds at most 64 rows and 32 KiB. An
+oversized line is shortened at a UTF-8 boundary. Control characters except
+tabs are removed. The reader indicates truncation detected locally. A
+source can provide less history. The snapshot is discarded on close,
+backgrounding or leaving the attachment. A failed read offers an explicit
+refresh. The desktop test `musterd_pty_scrollback_through_desktop_socket`
+uses a private socket, a software identity and a PTY running only
+`/bin/cat`. The daemon handles the terminal RPCs. A fixture answers other
+startup calls so this test never needs a user's credentials or shell.
+
 Choose **Review command** on a shell block offered by AppCore. Check the
 device, directory and full command. **Run only** leaves delivery manual.
 **Run and return result** requests delivery to this conversation when

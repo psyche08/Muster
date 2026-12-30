@@ -1850,6 +1850,14 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .terminalPaste(newValue)}
   }
 
+  public var terminalHistory: Muster_App_TerminalHistoryAction {
+    get {
+      if case .terminalHistory(let v)? = _storage._it {return v}
+      return Muster_App_TerminalHistoryAction()
+    }
+    set {_uniqueStorage()._it = .terminalHistory(newValue)}
+  }
+
   public var sessionTerminalAction: Muster_App_SessionTerminalAction {
     get {
       if case .sessionTerminalAction(let v)? = _storage._it {return v}
@@ -2120,6 +2128,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     case openSsh(Muster_App_OpenSsh)
     case closeTerminal(Muster_App_CloseTerminal)
     case terminalPaste(Muster_App_TerminalPaste)
+    case terminalHistory(Muster_App_TerminalHistoryAction)
     case sessionTerminalAction(Muster_App_SessionTerminalAction)
     case requestTerminalAuthorization(Muster_App_RequestTerminalAuthorization)
     case codeAction(Muster_App_CodeAction)
@@ -4339,6 +4348,131 @@ public nonisolated struct Muster_App_CloseTerminal: Sendable {
   // methods supported on all messages.
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Local, scoped to one visible terminal. The shell never supplies an RPC target.
+public nonisolated struct Muster_App_TerminalHistoryAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var token: UInt64 = 0
+
+  public var action: Muster_App_TerminalHistoryAction.Action = .unspecified
+
+  public var query: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case unspecified // = 0
+    case `open` // = 1
+    case refresh // = 2
+    case search // = 3
+    case first // = 4
+    case previous // = 5
+    case next // = 6
+    case last // = 7
+    case close // = 8
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .open
+      case 2: self = .refresh
+      case 3: self = .search
+      case 4: self = .first
+      case 5: self = .previous
+      case 6: self = .next
+      case 7: self = .last
+      case 8: self = .close
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .open: return 1
+      case .refresh: return 2
+      case .search: return 3
+      case .first: return 4
+      case .previous: return 5
+      case .next: return 6
+      case .last: return 7
+      case .close: return 8
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_TerminalHistoryAction.Action] = [
+      .unspecified,
+      .open,
+      .refresh,
+      .search,
+      .first,
+      .previous,
+      .next,
+      .last,
+      .close,
+    ]
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct Muster_App_TerminalHistoryView: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var loading: Bool = false
+
+  public var error: String = String()
+
+  public var limited: Bool = false
+
+  public var total: UInt32 = 0
+
+  public var query: String = String()
+
+  public var matches: UInt32 = 0
+
+  /// Zero-based position in the filtered results.
+  public var offset: UInt32 = 0
+
+  public var rows: [Muster_App_TerminalHistoryView.Row] = []
+
+  public var canPrevious: Bool = false
+
+  public var canNext: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated struct Row: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    /// One-based within the retained snapshot.
+    public var number: UInt32 = 0
+
+    public var text: String = String()
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
+  }
 
   public init() {}
 }
@@ -7730,6 +7864,22 @@ public nonisolated struct Muster_App_TerminalView: @unchecked Sendable {
     set {_uniqueStorage()._cursorHidden = newValue}
   }
 
+  /// Zero when unavailable. Changes on open, refresh and close.
+  public var historyToken: UInt64 {
+    get {_storage._historyToken}
+    set {_uniqueStorage()._historyToken = newValue}
+  }
+
+  /// Present only during read-only review.
+  public var history: Muster_App_TerminalHistoryView {
+    get {_storage._history ?? Muster_App_TerminalHistoryView()}
+    set {_uniqueStorage()._history = newValue}
+  }
+  /// Returns true if `history` has been explicitly set.
+  public var hasHistory: Bool {_storage._history != nil}
+  /// Clears the value of `history`. Subsequent reads from it will return its default value.
+  public mutating func clearHistory() {_uniqueStorage()._history = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10640,7 +10790,7 @@ nonisolated extension Muster_App_SettingsSection: SwiftProtobuf._ProtoNameProvid
 
 nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Intent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}refresh\0\u{1}navigate\0\u{1}dismiss\0\u{4}\u{6}create_network\0\u{3}show_invite\0\u{3}join_network\0\u{3}decide_join\0\u{3}remove_device\0\u{3}set_scopes\0\u{3}set_policy\0\u{3}select_device\0\u{4}\u{2}set_relay\0\u{3}request_accessibility\0\u{3}set_cover\0\u{3}cancel_locked_use\0\u{3}desktop_setup_action\0\u{3}desktop_update_action\0\u{4}\u{5}chat_set_options\0\u{3}open_agents\0\u{3}open_agent\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_load_earlier\0\u{3}open_desktop_chats\0\u{3}desktop_chat_open\0\u{3}chat_options_load\0\u{3}open_terminals\0\u{3}open_terminal\0\u{3}terminal_key\0\u{3}terminal_text\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}open_ssh\0\u{3}close_terminal\0\u{3}terminal_paste\0\u{3}session_terminal_action\0\u{3}open_files\0\u{3}open_file\0\u{3}open_git\0\u{3}open_change\0\u{3}open_file_link\0\u{4}\u{6}set_push_token\0\u{4}\u{14}open_browser\0\u{3}browser_setup\0\u{3}browser_run\0\u{4}\u{2}composer_action\0\u{3}upload_diagnostics\0\u{3}set_device_locked_use\0\u{3}orca_create\0\u{3}composer_complete\0\u{1}multica\0\u{3}multica_browse\0\u{3}resolve_agent_send\0\u{3}agent_catalog_action\0\u{4}\u{2}agent_organize\0\u{4}\u{2}multica_select\0\u{3}multica_service\0\u{4}#code_action\0\u{3}request_screen_recording\0\u{3}request_terminal_authorization\0\u{3}session_view_applied\0\u{3}native_create\0\u{3}agent_load_work\0\u{3}multica_mutation_acknowledge\0\u{3}multica_mutation\0\u{3}set_blackout\0\u{3}set_require_locked_use_auth\0\u{3}rename_device\0\u{4}\u{9}side_chat_action\0\u{4}\u{2}desktop_session\0\u{3}end_desktop_session\0\u{3}set_network_access_mode\0\u{3}open_remote\0\u{3}edit_application_access\0\u{4}\u{17}set_desktop_stream_settings\0\u{3}set_member_presence\0\u{3}set_orca_separate_history\0\u{4}J\u{2}file_guard\0\u{4}\u{14}voice_input\0\u{3}voice_transcribe\0\u{3}remote_type\0\u{3}new_session_select\0\u{3}new_session_browse\0\u{3}new_session_create\0\u{1}report\0\u{4}\u{3}agent_handoff\0\u{4}\u{b}set_locale\0\u{2}\u{a}desk\0\u{1}monitors\0\u{3}menu_panel\0\u{3}menu_action\0\u{3}open_settings\0\u{4}+app_update_action\0\u{3}ax_agent\0\u{3}agent_end_process\0\u{3}gateway_settings\0\u{3}translation_action\0\u{3}set_work_display\0\u{4}\u{2}translation_preferences\0\u{1}receiver\0\u{b}agent_create\0\u{b}init\0\u{b}presence_granted\0\u{b}chat_draft\0\u{b}vision\0\u{c}#\u{1}\u{c}\u{1}\u{1}\u{c}\u{12}\u{1}\u{c}S\u{1}\u{1}\u{c}]\u{1}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}refresh\0\u{1}navigate\0\u{1}dismiss\0\u{4}\u{6}create_network\0\u{3}show_invite\0\u{3}join_network\0\u{3}decide_join\0\u{3}remove_device\0\u{3}set_scopes\0\u{3}set_policy\0\u{3}select_device\0\u{4}\u{2}set_relay\0\u{3}request_accessibility\0\u{3}set_cover\0\u{3}cancel_locked_use\0\u{3}desktop_setup_action\0\u{3}desktop_update_action\0\u{4}\u{5}chat_set_options\0\u{3}open_agents\0\u{3}open_agent\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_load_earlier\0\u{3}open_desktop_chats\0\u{3}desktop_chat_open\0\u{3}chat_options_load\0\u{3}open_terminals\0\u{3}open_terminal\0\u{3}terminal_key\0\u{3}terminal_text\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}open_ssh\0\u{3}close_terminal\0\u{3}terminal_paste\0\u{3}session_terminal_action\0\u{3}open_files\0\u{3}open_file\0\u{3}open_git\0\u{3}open_change\0\u{3}open_file_link\0\u{4}\u{6}set_push_token\0\u{4}\u{14}open_browser\0\u{3}browser_setup\0\u{3}browser_run\0\u{4}\u{2}composer_action\0\u{3}upload_diagnostics\0\u{3}set_device_locked_use\0\u{3}orca_create\0\u{3}composer_complete\0\u{1}multica\0\u{3}multica_browse\0\u{3}resolve_agent_send\0\u{3}agent_catalog_action\0\u{4}\u{2}agent_organize\0\u{4}\u{2}multica_select\0\u{3}multica_service\0\u{4}#code_action\0\u{3}request_screen_recording\0\u{3}request_terminal_authorization\0\u{3}session_view_applied\0\u{3}native_create\0\u{3}agent_load_work\0\u{3}multica_mutation_acknowledge\0\u{3}multica_mutation\0\u{3}set_blackout\0\u{3}set_require_locked_use_auth\0\u{3}rename_device\0\u{4}\u{9}side_chat_action\0\u{4}\u{2}desktop_session\0\u{3}end_desktop_session\0\u{3}set_network_access_mode\0\u{3}open_remote\0\u{3}edit_application_access\0\u{4}\u{17}set_desktop_stream_settings\0\u{3}set_member_presence\0\u{3}set_orca_separate_history\0\u{4}J\u{2}file_guard\0\u{4}\u{14}voice_input\0\u{3}voice_transcribe\0\u{3}remote_type\0\u{3}new_session_select\0\u{3}new_session_browse\0\u{3}new_session_create\0\u{1}report\0\u{4}\u{3}agent_handoff\0\u{4}\u{b}set_locale\0\u{2}\u{a}desk\0\u{1}monitors\0\u{3}menu_panel\0\u{3}menu_action\0\u{3}open_settings\0\u{4}+app_update_action\0\u{3}ax_agent\0\u{3}agent_end_process\0\u{3}gateway_settings\0\u{3}translation_action\0\u{3}set_work_display\0\u{4}\u{2}translation_preferences\0\u{1}receiver\0\u{3}terminal_history\0\u{b}agent_create\0\u{b}init\0\u{b}presence_granted\0\u{b}chat_draft\0\u{b}vision\0\u{c}#\u{1}\u{c}\u{1}\u{1}\u{c}\u{12}\u{1}\u{c}S\u{1}\u{1}\u{c}]\u{1}\u{1}")
 
   fileprivate class _StorageClass {
     var _it: Muster_App_Intent.OneOf_It?
@@ -11961,6 +12111,19 @@ nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._M
             _storage._it = .receiver(v)
           }
         }()
+        case 426: try {
+          var v: Muster_App_TerminalHistoryAction?
+          var hadOneofValue = false
+          if let current = _storage._it {
+            hadOneofValue = true
+            if case .terminalHistory(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._it = .terminalHistory(v)
+          }
+        }()
         default: break
         }
       }
@@ -12377,6 +12540,10 @@ nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._M
       case .receiver?: try {
         guard case .receiver(let v)? = _storage._it else { preconditionFailure() }
         try visitor.visitSingularMessageField(value: v, fieldNumber: 425)
+      }()
+      case .terminalHistory?: try {
+        guard case .terminalHistory(let v)? = _storage._it else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 426)
       }()
       case nil: break
       }
@@ -16191,6 +16358,160 @@ nonisolated extension Muster_App_CloseTerminal: SwiftProtobuf.Message, SwiftProt
   }
 
   public static func ==(lhs: Muster_App_CloseTerminal, rhs: Muster_App_CloseTerminal) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_TerminalHistoryAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TerminalHistoryAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}token\0\u{1}action\0\u{1}query\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.token) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.action) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.query) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.token != 0 {
+      try visitor.visitSingularUInt64Field(value: self.token, fieldNumber: 1)
+    }
+    if self.action != .unspecified {
+      try visitor.visitSingularEnumField(value: self.action, fieldNumber: 2)
+    }
+    if !self.query.isEmpty {
+      try visitor.visitSingularStringField(value: self.query, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_TerminalHistoryAction, rhs: Muster_App_TerminalHistoryAction) -> Bool {
+    if lhs.token != rhs.token {return false}
+    if lhs.action != rhs.action {return false}
+    if lhs.query != rhs.query {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_TerminalHistoryAction.Action: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0UNSPECIFIED\0\u{1}OPEN\0\u{1}REFRESH\0\u{1}SEARCH\0\u{1}FIRST\0\u{1}PREVIOUS\0\u{1}NEXT\0\u{1}LAST\0\u{1}CLOSE\0")
+}
+
+nonisolated extension Muster_App_TerminalHistoryView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TerminalHistoryView"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}loading\0\u{1}error\0\u{1}limited\0\u{1}total\0\u{1}query\0\u{1}matches\0\u{1}offset\0\u{1}rows\0\u{3}can_previous\0\u{3}can_next\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.loading) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.limited) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.total) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.query) }()
+      case 6: try { try decoder.decodeSingularUInt32Field(value: &self.matches) }()
+      case 7: try { try decoder.decodeSingularUInt32Field(value: &self.offset) }()
+      case 8: try { try decoder.decodeRepeatedMessageField(value: &self.rows) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.canPrevious) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.canNext) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.loading != false {
+      try visitor.visitSingularBoolField(value: self.loading, fieldNumber: 1)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 2)
+    }
+    if self.limited != false {
+      try visitor.visitSingularBoolField(value: self.limited, fieldNumber: 3)
+    }
+    if self.total != 0 {
+      try visitor.visitSingularUInt32Field(value: self.total, fieldNumber: 4)
+    }
+    if !self.query.isEmpty {
+      try visitor.visitSingularStringField(value: self.query, fieldNumber: 5)
+    }
+    if self.matches != 0 {
+      try visitor.visitSingularUInt32Field(value: self.matches, fieldNumber: 6)
+    }
+    if self.offset != 0 {
+      try visitor.visitSingularUInt32Field(value: self.offset, fieldNumber: 7)
+    }
+    if !self.rows.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.rows, fieldNumber: 8)
+    }
+    if self.canPrevious != false {
+      try visitor.visitSingularBoolField(value: self.canPrevious, fieldNumber: 9)
+    }
+    if self.canNext != false {
+      try visitor.visitSingularBoolField(value: self.canNext, fieldNumber: 10)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_TerminalHistoryView, rhs: Muster_App_TerminalHistoryView) -> Bool {
+    if lhs.loading != rhs.loading {return false}
+    if lhs.error != rhs.error {return false}
+    if lhs.limited != rhs.limited {return false}
+    if lhs.total != rhs.total {return false}
+    if lhs.query != rhs.query {return false}
+    if lhs.matches != rhs.matches {return false}
+    if lhs.offset != rhs.offset {return false}
+    if lhs.rows != rhs.rows {return false}
+    if lhs.canPrevious != rhs.canPrevious {return false}
+    if lhs.canNext != rhs.canNext {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_TerminalHistoryView.Row: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = Muster_App_TerminalHistoryView.protoMessageName + ".Row"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}number\0\u{1}text\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.number) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.number != 0 {
+      try visitor.visitSingularUInt32Field(value: self.number, fieldNumber: 1)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_TerminalHistoryView.Row, rhs: Muster_App_TerminalHistoryView.Row) -> Bool {
+    if lhs.number != rhs.number {return false}
+    if lhs.text != rhs.text {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -21196,7 +21517,7 @@ nonisolated extension Muster_App_TerminalAuthorizationView: SwiftProtobuf.Messag
 
 nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TerminalView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{1}source\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{1}status\0\u{1}resizable\0\u{3}can_paste\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{1}source\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{1}status\0\u{1}resizable\0\u{3}can_paste\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0\u{3}history_token\0\u{1}history\0")
 
   fileprivate class _StorageClass {
     var _deviceID: String = String()
@@ -21216,6 +21537,8 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
     var _nativeSources: [Muster_V1_TerminalSource] = []
     var _theme: Muster_V1_TerminalTheme? = nil
     var _cursorHidden: Bool = false
+    var _historyToken: UInt64 = 0
+    var _history: Muster_App_TerminalHistoryView? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -21243,6 +21566,8 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
       _nativeSources = source._nativeSources
       _theme = source._theme
       _cursorHidden = source._cursorHidden
+      _historyToken = source._historyToken
+      _history = source._history
     }
   }
 
@@ -21278,6 +21603,8 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
         case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._nativeSources) }()
         case 16: try { try decoder.decodeSingularMessageField(value: &_storage._theme) }()
         case 17: try { try decoder.decodeSingularBoolField(value: &_storage._cursorHidden) }()
+        case 18: try { try decoder.decodeSingularUInt64Field(value: &_storage._historyToken) }()
+        case 19: try { try decoder.decodeSingularMessageField(value: &_storage._history) }()
         default: break
         }
       }
@@ -21341,6 +21668,12 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
       if _storage._cursorHidden != false {
         try visitor.visitSingularBoolField(value: _storage._cursorHidden, fieldNumber: 17)
       }
+      if _storage._historyToken != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._historyToken, fieldNumber: 18)
+      }
+      try { if let v = _storage._history {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -21367,6 +21700,8 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
         if _storage._nativeSources != rhs_storage._nativeSources {return false}
         if _storage._theme != rhs_storage._theme {return false}
         if _storage._cursorHidden != rhs_storage._cursorHidden {return false}
+        if _storage._historyToken != rhs_storage._historyToken {return false}
+        if _storage._history != rhs_storage._history {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -134,10 +134,21 @@ the decisions in force and why.
   the cursor, then moves rows off the top in order with their original cells.
   Alternate-screen content never enters normal scrollback, and the cursor
   stays valid. (was 0484)
-- The GPUI viewer copies only selected visible text, using the same width
+- The GPUI live grid copies only selected visible text, using the same width
   projection as the renderer. Clear selection when the grid changes. Keep
   Ctrl+C available as terminal input. Blink a visible cursor only while the
   window is active and the source requests it.
+- Review scrollback through the current attachment. AppCore binds each read
+  to a foreground viewer and a short-lived revision. It chooses the device
+  and session from the attachment and uses the existing authorized history
+  RPC or the in-app SSH grid. The revision only rejects stale actions and
+  replies. It grants no access. A hidden, busy, ended or replaced attachment
+  releases its reader and cancels any pending request.
+- Keep a bounded, transient plain-text snapshot in AppCore. Searching and
+  paging project only the current page. This bounds view updates and keeps
+  search terms local. The live grid still accepts frames. Suppress user input
+  and resizing until review closes so navigation cannot type into the PTY.
+  Copy selected text or a page only on request.
 
 ### 6. Managed conversation shells and runs
 
@@ -326,6 +337,11 @@ the decisions in force and why.
 | [0484](archive/0484-terminal-resize-history.md) | Preserve terminal history when shrinking a viewport | In force: §5 |
 
 ## Amendments
+
+- 2026-12-31. Add read-only history to the GPUI viewer (§5). Keep inspection
+  separate from the input path, including while output is arriving. Test
+  stale responses, snapshot limits, search, SSH and a private desktop socket
+  with a disposable PTY. Installed adapter coverage is still pending.
 
 - 2026-12-30. Bring selection, cursor blinking and managed run controls to
   the GPUI experiment (§5 and §6). Separate copying from terminal signals

@@ -5,6 +5,7 @@ use muster_app_core::preview::{Page, Preview};
 use muster_proto::v1;
 mod navigation;
 mod settings;
+mod terminal_history;
 
 fn chat(mut chat: app::ChatView, key: &str) -> app::ViewModel {
     chat.draft = Some(app::ChatDraft {

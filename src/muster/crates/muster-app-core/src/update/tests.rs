@@ -1484,6 +1484,7 @@ async fn pasted_text_reaches_ssh_bracketed_when_asked_and_oversized_pastes_do_no
         native_sources: Vec::new(),
         theme: None,
         cursor_hidden: false,
+        history: Default::default(),
     });
     let paste = |text: &str| app::TerminalPaste { text: text.into() };
     let written =
@@ -1746,7 +1747,7 @@ async fn settings_saves_the_locally_displayed_policy_after_selecting_a_peer() {
     ctx.backend.shutdown().await;
 }
 
-fn remote_terminal() -> Terminal {
+pub(super) fn remote_terminal() -> Terminal {
     Terminal {
         device: "mac".into(),
         session: "s".into(),
@@ -1769,6 +1770,7 @@ fn remote_terminal() -> Terminal {
         native_sources: Vec::new(),
         theme: None,
         cursor_hidden: false,
+        history: Default::default(),
     }
 }
 
@@ -2882,6 +2884,7 @@ async fn session_terminal_rejects_late_results_and_detaches_without_closing_shel
         native_sources: Vec::new(),
         theme: None,
         cursor_hidden: false,
+        history: Default::default(),
     });
     state.session_terminal.active = true;
     let vm = crate::render::view_model(&state);

@@ -487,7 +487,7 @@ impl Desktop {
             self.term = terminal::Panel::new(window, cx);
         }
         self.sync_reader(&vm, window, cx);
-        self.sync_grid(&vm);
+        self.sync_grid(&vm, window, cx);
         self.sync_network(&vm, window, cx);
         self.sync_presence(&vm, cx);
         self.sync_report(vm.report.as_ref(), window, cx);

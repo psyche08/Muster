@@ -371,6 +371,7 @@ pub struct Terminal {
     pub device: String,
     pub session: String,
     pub kind: TerminalKind,
+    pub history: crate::update::terminal_history::History,
     /// iterm2 | pty | ssh, as the device reported the session.
     pub source: String,
     pub cols: u32,

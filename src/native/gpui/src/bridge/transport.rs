@@ -1,4 +1,4 @@
-//! Real AppCore, IPC framing and cache, synthetic service. No external provider.
+//! Real AppCore, IPC framing and cache. Isolated test services only.
 use super::*;
 use app::intent::It;
 use muster_proto::v1;
@@ -12,6 +12,7 @@ mod presence;
 mod protection;
 mod receiver;
 mod remote;
+mod terminal_history;
 
 // First-party test pixels exercise the old-host thumbnail fallback and
 // distinguish swapped red/blue channels during native window inspection.
@@ -39,6 +40,7 @@ struct Fixture {
     reports: Mutex<Vec<v1::ReportSubmitRequest>>,
     sends: Mutex<Vec<(String, String)>>,
     keys: Mutex<Vec<u8>>,
+    history_reads: Mutex<Vec<v1::TerminalHistoryRequest>>,
 }
 
 impl Handler for Fixture {
@@ -279,6 +281,17 @@ impl Handler for Fixture {
                     }],
                     ..Default::default()
                 }),
+                Req::TerminalHistory(r) if r.session == "pty:sample" => {
+                    self.history_reads.lock().unwrap().push(r);
+                    Resp::TerminalLines(v1::TerminalLines {
+                        lines: (1..=152).map(|n|v1::TerminalLine {
+                            index:n-1,
+                            text:if n%13==0 {format!("Checkpoint {n:03}   ·   编译通过")}
+                            else {format!("Build step {n:03}   ·   completed")},
+                            ..Default::default()
+                        }).collect()
+                    })
+                }
                 Req::TerminalAttach(r) if r.session == "pty:sample" => {
                     use muster_terminal::grid::{Cell, FLAG_BOLD, Style, encode_styles};
                     let lines = [
@@ -736,10 +749,59 @@ fn connect_send_receive_disconnect_and_reconnect_without_replay() {
         device_id: "local".into(),
         session: "pty:sample".into(),
     }));
-    wait_for(&client, &rx, |v| {
+    let attached = wait_for(&client, &rx, |v| {
         v.terminal
             .as_ref()
             .is_some_and(|grid| grid.lines.len() == 6 && grid.cursor_y == 5)
+    });
+    use app::terminal_history_action::Action as History;
+    let history = |token, action: History, query: &str| {
+        dispatch(It::TerminalHistory(app::TerminalHistoryAction {
+            token,
+            action: action as i32,
+            query: query.into(),
+        }))
+    };
+    let page = |offset, query: &str| {
+        wait_for(&client, &rx, |v| {
+            v.terminal
+                .as_ref()
+                .and_then(|t| t.history.as_ref())
+                .is_some_and(|h| !h.rows.is_empty() && h.offset == offset && h.query == query)
+        })
+        .terminal
+        .unwrap()
+    };
+    let initial_token = attached.terminal.unwrap().history_token;
+    history(initial_token, History::Open, "");
+    let current = page(128, "");
+    assert!(!current.can_paste && current.lines.is_empty());
+    let id = current.history_token;
+    dispatch(It::TerminalKey(app::TerminalKey {
+        key: "enter".into(),
+    }));
+    history(initial_token, History::Close, "");
+    history(id, History::First, "");
+    assert_eq!(page(0, "").history.unwrap().rows.len(), 64);
+    history(id, History::Search, "checkpoint");
+    let filtered = page(0, "checkpoint").history.unwrap();
+    assert_eq!(filtered.matches, 11);
+    assert_eq!(filtered.rows[0].number, 13);
+    {
+        let reads = server.history_reads.lock().unwrap();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0].session, "pty:sample");
+        assert_eq!(reads[0].lines, 2001);
+    }
+    history(id, History::Refresh, "");
+    let refreshed = page(0, "checkpoint");
+    assert_ne!(refreshed.history_token, id);
+    assert_eq!(server.history_reads.lock().unwrap().len(), 2);
+    history(refreshed.history_token, History::Close, "");
+    wait_for(&client, &rx, |v| {
+        v.terminal
+            .as_ref()
+            .is_some_and(|t| t.history.is_none() && t.can_paste && t.lines.len() == 6)
     });
     dispatch(It::TerminalText(app::TerminalText {
         text: "你好".into(),

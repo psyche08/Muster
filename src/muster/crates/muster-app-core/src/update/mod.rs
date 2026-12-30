@@ -59,6 +59,7 @@ mod send_recovery;
 mod settings;
 mod shell;
 mod side_chat;
+pub(crate) mod terminal_history;
 mod terminals;
 #[cfg(test)]
 mod tests;
@@ -451,6 +452,10 @@ pub enum Msg {
         device: String,
         session: String,
         frame: v1::TerminalFrame,
+    },
+    TerminalHistory {
+        token: u64,
+        result: Result<Vec<v1::TerminalLine>, Error>,
     },
     /// The locked Mac shows this terminal only inside a terminal session.
     TerminalLocked {
@@ -861,6 +866,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::TerminalKey(k) => terminals::intent_terminal_key(state, ctx, k),
         It::TerminalText(t) => terminal_input(state, ctx, t.text.into_bytes()),
         It::TerminalPaste(p) => terminals::intent_terminal_paste(state, ctx, p),
+        It::TerminalHistory(a) => terminal_history::action(state, ctx, a),
         It::CodeAction(a) => code_runs::action(state, ctx, a),
         It::SessionTerminalAction(a) => terminals::session_terminal_action(state, ctx, a),
         It::TerminalCreate(c) => terminals::intent_terminal_create(state, ctx, c),
@@ -1514,6 +1520,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             session,
             frame,
         } => terminals::msg_terminal_frame(state, device, session, frame),
+        Msg::TerminalHistory { token, result } => terminal_history::finish(state, token, result),
         Msg::TerminalLocked { device, session } => {
             terminals::msg_terminal_locked(state, ctx, device, session)
         }

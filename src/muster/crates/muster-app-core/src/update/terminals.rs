@@ -114,6 +114,7 @@ pub(super) fn open_terminal(state: &mut State, ctx: &Ctx, session: String) {
         native_sources: Vec::new(),
         theme: None,
         cursor_hidden: false,
+        history: Default::default(),
     });
     state.go(Screen::Terminal);
     attach(state, ctx, device, session, token);
@@ -434,7 +435,7 @@ pub(super) fn terminal_input(state: &mut State, ctx: &Ctx, bytes: Vec<u8>) {
     let Some(terminal) = &mut state.terminal else {
         return;
     };
-    if terminal.ended || bytes.is_empty() {
+    if terminal.ended || terminal.history.open() || bytes.is_empty() {
         return;
     }
     match &mut terminal.kind {
@@ -585,6 +586,7 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
         native_sources: Vec::new(),
         theme: None,
         cursor_hidden: false,
+        history: Default::default(),
     });
     state.go(Screen::Terminal);
     let backend = ctx.backend.clone();
@@ -650,6 +652,7 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
 
 pub(super) fn apply_frame(terminal: &mut Terminal, frame: v1::TerminalFrame) {
     if frame.full {
+        terminal.history.attached();
         terminal.desktop_attach_command = frame.desktop_attach_command;
         terminal.iterm2_attach_command = frame.iterm2_attach_command;
         terminal.native_sources = frame.native_sources;
@@ -963,7 +966,7 @@ pub(super) fn intent_terminal_resize(state: &mut State, ctx: &Ctx, r: app::Termi
     let Some(terminal) = &mut state.terminal else {
         return;
     };
-    if !terminal.resizable() {
+    if terminal.history.open() || !terminal.resizable() {
         // Somebody's iTerm2 window: the shell fits the grid it is
         // given; its viewport never reaches the device.
         return;
@@ -1291,6 +1294,7 @@ pub(super) fn session_terminal_ready(
                 native_sources: Vec::new(),
                 theme: None,
                 cursor_hidden: false,
+                history: Default::default(),
             });
             state.session_terminal.active = true;
             attach(state, ctx, device, session, token);

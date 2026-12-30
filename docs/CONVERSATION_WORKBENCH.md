@@ -24,8 +24,8 @@ Muster service. No action is retried automatically after a disconnect.
 The shell shows the projected session catalog, search, device selection,
 creation form, desktop chat catalog, virtual transcript, history controls,
 text editor, questions, queue actions, model choices, file and Git previews,
-and [interactive terminals](TERMINAL_DEV.md#experimental-gpui-viewer). When the
-connection fails, reconnect and reopen the same conversation to recover
+and [interactive terminals with searchable read-only history](TERMINAL_DEV.md#experimental-gpui-viewer).
+When the connection fails, reconnect and reopen the same conversation to recover
 the in-memory editor by its opaque key.
 
 In Settings, search for a page or feature in English or Chinese. You

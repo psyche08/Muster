@@ -50,6 +50,7 @@ gpui-kit = { version = "=1.2.0", default-features = false, features = ["test-sup
 debug = 0
 
 [target.'cfg(unix)'.dev-dependencies]
+musterd = { path = "../../muster/crates/musterd" }
 muster-core = { path = "../../muster/crates/muster-core" }
 muster-rpc = { path = "../../muster/crates/muster-rpc" }
 tempfile = "3"

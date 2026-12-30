@@ -642,24 +642,35 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         state.screen == app::Screen::Terminal
             || (state.screen == app::Screen::Chat && state.session_terminal.active)
     }) {
+        let history_token = crate::update::terminal_history::token(state);
+        let history = (history_token != 0)
+            .then(|| terminal.history.view())
+            .flatten();
+        let live = history.is_none();
         vm.terminal = Some(app::TerminalView {
             device_id: terminal.device.clone(),
             session: terminal.session.clone(),
             source: terminal.source.clone(),
-            resizable: terminal.resizable(),
+            resizable: live && terminal.resizable(),
             cols: terminal.cols,
             rows: terminal.rows,
-            lines: terminal.lines.clone(),
+            lines: if live {
+                terminal.lines.clone()
+            } else {
+                Vec::new()
+            },
             cursor_x: terminal.cursor.0,
             cursor_y: terminal.cursor.1,
             ended: terminal.ended,
             status: terminal.status.clone(),
-            can_paste: !terminal.ended,
+            can_paste: live && !terminal.ended,
             desktop_attach_command: terminal.desktop_attach_command.clone(),
             iterm2_attach_command: terminal.iterm2_attach_command.clone(),
             native_sources: terminal.native_sources.clone(),
             theme: terminal.theme.clone(),
-            cursor_hidden: terminal.cursor_hidden,
+            cursor_hidden: !live || terminal.cursor_hidden,
+            history_token,
+            history,
         });
     }
     vm
@@ -1572,6 +1583,7 @@ mod tests {
             native_sources: Vec::new(),
             theme: None,
             cursor_hidden: false,
+            history: Default::default(),
         });
         state.screen = app::Screen::Agents;
         assert!(project(&state, false).terminal.is_none());

@@ -119,6 +119,7 @@ message Intent {
     OpenSsh open_ssh = 46;
     CloseTerminal close_terminal = 47;
     TerminalPaste terminal_paste = 48;
+    TerminalHistoryAction terminal_history = 426;
     SessionTerminalAction session_terminal_action = 49;
     RequestTerminalAuthorization request_terminal_authorization = 134;
     CodeAction code_action = 132;
@@ -724,6 +725,40 @@ message OpenSsh {
   uint32 rows = 4;
 }
 message CloseTerminal {}
+// Local, scoped to one visible terminal. The shell never supplies an RPC target.
+message TerminalHistoryAction {
+  enum Action {
+    UNSPECIFIED = 0;
+    OPEN = 1;
+    REFRESH = 2;
+    SEARCH = 3;
+    FIRST = 4;
+    PREVIOUS = 5;
+    NEXT = 6;
+    LAST = 7;
+    CLOSE = 8;
+  }
+  uint64 token = 1;
+  Action action = 2;
+  string query = 3;
+}
+
+message TerminalHistoryView {
+  message Row {
+    uint32 number = 1; // One-based within the retained snapshot.
+    string text = 2;
+  }
+  bool loading = 1;
+  string error = 2;
+  bool limited = 3;
+  uint32 total = 4;
+  string query = 5;
+  uint32 matches = 6;
+  uint32 offset = 7; // Zero-based position in the filtered results.
+  repeated Row rows = 8;
+  bool can_previous = 9;
+  bool can_next = 10;
+}
 
 // The open chat session's working tree: a directory listing, one file,
 // the git log or one commit's diff. All relative to the session cwd.
@@ -1610,6 +1645,8 @@ message TerminalView {
   // The source application's appearance (ADR 0015); absent = client default.
   muster.v1.TerminalTheme theme = 16;
   bool cursor_hidden = 17;
+  uint64 history_token = 18; // Zero when unavailable. Changes on open, refresh and close.
+  TerminalHistoryView history = 19; // Present only during read-only review.
 }
 
 message FilesView {

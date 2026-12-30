@@ -1,6 +1,7 @@
 //! Native terminal surface. Only the focused grid takes direct keys. Input
 //! ordering, byte encoding, process lifetime and leases belong to AppCore.
 mod grid;
+mod history;
 mod selection;
 use super::*;
 use app::session_terminal_action::Action;
@@ -8,6 +9,7 @@ use std::cell::Cell;
 
 pub(super) struct Panel {
     pub(super) input: Entity<InputState>,
+    pub(super) reader: Option<history::Reader>,
     focus: FocusHandle,
     surface: Rc<grid::Surface>,
     selection: selection::Selection,
@@ -36,6 +38,7 @@ impl Panel {
         .detach();
         Self {
             input,
+            reader: None,
             focus: cx.focus_handle(),
             surface: Rc::default(),
             selection: Default::default(),
@@ -177,7 +180,13 @@ impl Desktop {
             .child(self.terminal_body(None, cx))
     }
 
-    pub(super) fn sync_grid(&mut self, vm: &app::ViewModel) {
+    pub(super) fn sync_grid(
+        &mut self,
+        vm: &app::ViewModel,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sync_history(vm, w, cx);
         if let (Some(old), Some(new)) = (&self.vm.terminal, &vm.terminal) {
             if old.cols != new.cols
                 || old.rows != new.rows
@@ -227,7 +236,12 @@ impl Desktop {
         }
     }
     fn type_text(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.vm.terminal.as_ref().is_none_or(|t| t.ended) {
+        if self
+            .vm
+            .terminal
+            .as_ref()
+            .is_none_or(|t| t.ended || t.history.is_some())
+        {
             return;
         }
         let field = self.term.input.read(cx);
@@ -243,7 +257,7 @@ impl Desktop {
             .vm
             .terminal
             .as_ref()
-            .is_some_and(|v| v.can_paste && !v.ended)
+            .is_some_and(|v| v.can_paste && !v.ended && v.history.is_none())
             && let Some(text) = cx.read_from_clipboard().and_then(|c| c.text())
             && !text.is_empty()
         {
@@ -251,7 +265,13 @@ impl Desktop {
         }
     }
     fn direct(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.term.focus.is_focused(window) || self.vm.terminal.is_none() {
+        if !self.term.focus.is_focused(window)
+            || self
+                .vm
+                .terminal
+                .as_ref()
+                .is_none_or(|t| t.history.is_some())
+        {
             return;
         }
         let k = &event.keystroke;
@@ -356,6 +376,9 @@ impl Desktop {
                 .items_center()
                 .child(subtle(t("Choose a terminal", "选择终端")));
         };
+        if let Some(view) = &term.history {
+            return self.history_panel(term.history_token, view, cx);
+        }
         if let Some(v) = managed_view {
             body = body.child(self.shell_actions(v, cx));
         }
@@ -367,6 +390,9 @@ impl Desktop {
                 term.source, term.cols, term.rows
             )))
             .child(subtle(term.status.clone()).min_w_0().truncate().flex_1());
+        if term.history_token != 0 {
+            controls = controls.child(history::open(term.history_token, cx));
+        }
         controls = controls.child(
             Button::new("copy-terminal-selection")
                 .label(t("Copy", "复制"))
