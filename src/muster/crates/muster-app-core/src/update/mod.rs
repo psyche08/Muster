@@ -60,6 +60,7 @@ mod settings;
 mod shell;
 mod side_chat;
 pub(crate) mod terminal_history;
+pub(crate) mod terminal_paste;
 mod terminals;
 #[cfg(test)]
 mod tests;
@@ -449,6 +450,7 @@ pub enum Msg {
         result: Result<v1::TerminalSession, Error>,
     },
     TerminalFrame {
+        attach: CancellationToken,
         device: String,
         session: String,
         frame: v1::TerminalFrame,
@@ -867,6 +869,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::TerminalKey(k) => terminals::intent_terminal_key(state, ctx, k),
         It::TerminalText(t) => terminal_input(state, ctx, t.text.into_bytes()),
         It::TerminalPaste(p) => terminals::intent_terminal_paste(state, ctx, p),
+        It::TerminalPasteAction(a) => terminal_paste::action(state, ctx, a),
         It::TerminalHistory(a) => terminal_history::action(state, ctx, a),
         It::CodeAction(a) => code_runs::action(state, ctx, a),
         It::SessionTerminalAction(a) => terminals::session_terminal_action(state, ctx, a),
@@ -1517,10 +1520,15 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             result,
         } => terminals::msg_terminal_created(state, ctx, device, op_id, attach_managed, result),
         Msg::TerminalFrame {
+            attach,
             device,
             session,
             frame,
-        } => terminals::msg_terminal_frame(state, device, session, frame),
+        } => {
+            if !attach.is_cancelled() {
+                terminals::msg_terminal_frame(state, device, session, frame);
+            }
+        }
         Msg::TerminalHistory { token, result } => terminal_history::finish(state, token, result),
         Msg::TerminalLocked { device, session } => {
             terminals::msg_terminal_locked(state, ctx, device, session)

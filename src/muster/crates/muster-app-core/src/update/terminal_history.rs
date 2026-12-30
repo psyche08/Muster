@@ -188,7 +188,9 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TerminalHistoryAction
     let cmd = a.action();
     match cmd {
         Action::Close if history.open() => history.replace(None),
-        Action::Open if !history.open() => load(state, ctx, String::new()),
+        Action::Open if !history.open() && t.paste_review.is_none() => {
+            load(state, ctx, String::new())
+        }
         Action::Refresh => {
             let query = match &history.review {
                 Some(Review::Ready(s)) => s.query.clone(),

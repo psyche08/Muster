@@ -1580,6 +1580,15 @@ message TerminalFrame {
   TerminalTheme theme = 13;
   // The program hid the cursor (DECTCEM). Display only.
   bool cursor_hidden = 14;
+  // Current values on every VT frame, including deltas without rows. Absent
+  // on sources that cannot observe the modes and on older hosts.
+  TerminalInputModes input_modes = 15;
+}
+
+// Encoding of user-initiated input only. Never a request to send bytes.
+message TerminalInputModes {
+  bool application_cursor_keys = 1; // DECCKM
+  bool bracketed_paste = 2;        // DECSET 2004
 }
 
 // A terminal's appearance as its own application draws it. Display only:

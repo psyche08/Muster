@@ -307,6 +307,7 @@ impl Chat {
 
 #[derive(Default)]
 pub struct TerminalInputQueue {
+    pub modes: Option<v1::TerminalInputModes>,
     pub pending: Vec<u8>,
     pub in_flight: Option<String>,
     pub stopped: bool,
@@ -342,6 +343,20 @@ pub enum TerminalKind {
 }
 
 impl Terminal {
+    pub(crate) fn input_modes(&self) -> Option<v1::TerminalInputModes> {
+        match &self.kind {
+            TerminalKind::Remote { input, .. } => input.modes,
+            TerminalKind::Ssh { grid, .. } => Some(grid.input_modes()),
+        }
+    }
+
+    pub(crate) fn accepts_input(&self) -> bool {
+        !self.ended
+            && !self.history.open()
+            && self.paste_review.is_none()
+            && !matches!(&self.kind, TerminalKind::Remote { input, .. } if input.stopped)
+    }
+
     /// Whether the shell's viewport sets this grid's size. An SSH session
     /// is ours, a PTY shell was spawned for us; an iTerm2 session is a
     /// window somebody is using on the device and keeps its own size.
@@ -372,6 +387,7 @@ pub struct Terminal {
     pub session: String,
     pub kind: TerminalKind,
     pub history: crate::update::terminal_history::History,
+    pub paste_review: Option<app::TerminalPasteReview>,
     /// iterm2 | pty | ssh, as the device reported the session.
     pub source: String,
     pub cols: u32,

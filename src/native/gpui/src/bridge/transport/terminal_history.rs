@@ -8,10 +8,14 @@ use v1::{request::Req, response::Resp};
 struct TerminalOnly {
     daemon: MusterHandler,
     other: Fixture,
+    writes: Arc<std::sync::Mutex<Vec<u8>>>,
 }
 
 impl Handler for TerminalOnly {
     fn call(&self, ctx: Context, request: Req, sink: EventSink) -> HandlerFuture<'_> {
+        if let Req::TerminalInput(input) = &request {
+            self.writes.lock().unwrap().extend_from_slice(&input.bytes);
+        }
         // The normal desktop bootstrap also checks voice credentials. Never
         // consult host integrations outside the terminal under test.
         match request {
@@ -31,6 +35,7 @@ impl Handler for TerminalOnly {
 fn musterd_pty_scrollback_through_desktop_socket() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("terminal.sock");
+    let writes = Arc::new(std::sync::Mutex::new(Vec::new()));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -64,6 +69,7 @@ fn musterd_pty_scrollback_through_desktop_socket() {
         let handler = Arc::new(TerminalOnly {
             daemon: MusterHandler::new(Arc::downgrade(&daemon)),
             other: Fixture::default(),
+            writes: writes.clone(),
         });
         tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
@@ -156,6 +162,59 @@ fn musterd_pty_scrollback_through_desktop_socket() {
             .as_ref()
             .is_some_and(|t| t.lines.iter().any(|l| l.text.contains("resumed")))
     });
+    // cat writes these fixed controls to the slave. Check the actual grid,
+    // RPC projection and bytes reaching the daemon, including the reset.
+    use app::terminal_paste_action::{Decision, Edit};
+    let modes = |on| {
+        wait_for(&client, &rx, |v| {
+            v.terminal.as_ref().is_some_and(|t| {
+                t.input_modes
+                    .is_some_and(|m| m.application_cursor_keys == on && m.bracketed_paste == on)
+            })
+        })
+        .terminal
+        .unwrap()
+    };
+    let paste = |token, edit| {
+        dispatch(It::TerminalPasteAction(app::TerminalPasteAction {
+            token,
+            edit: Some(edit),
+        }))
+    };
+    type_text("\x1b[?1;2004h\r".into());
+    let enabled = modes(true);
+    writes.lock().unwrap().clear();
+    paste(enabled.history_token, Edit::Prepare("one\r\ntwo\n".into()));
+    let preview = wait_for(&client, &rx, |v| {
+        v.terminal
+            .as_ref()
+            .is_some_and(|t| t.paste_review.is_some())
+    })
+    .terminal
+    .unwrap()
+    .paste_review
+    .unwrap();
+    assert!(preview.bracketed_paste && preview.trailing_return);
+    assert!(writes.lock().unwrap().is_empty());
+    paste(
+        preview.token,
+        Edit::Decide(Decision::OmitTrailingReturns as i32),
+    );
+    paste(preview.token, Edit::Decide(Decision::Paste as i32));
+    dispatch(It::TerminalKey(app::TerminalKey { key: "up".into() }));
+    type_text("\r\x1b[?1;2004l\r".into());
+    modes(false);
+    dispatch(It::TerminalKey(app::TerminalKey { key: "up".into() }));
+    type_text("finished\r".into());
+    wait_for(&client, &rx, |v| {
+        v.terminal
+            .as_ref()
+            .is_some_and(|t| t.lines.iter().any(|l| l.text.contains("finished")))
+    });
+    assert_eq!(
+        *writes.lock().unwrap(),
+        b"\x1b[200~one\rtwo\x1b[201~\x1bOA\r\x1b[?1;2004l\r\x1b[Afinished\r"
+    );
     runtime.block_on(async {
         let Resp::TerminalLines(all) = control
             .call(Req::TerminalHistory(v1::TerminalHistoryRequest {

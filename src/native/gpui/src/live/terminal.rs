@@ -2,6 +2,7 @@
 //! ordering, byte encoding, process lifetime and leases belong to AppCore.
 mod grid;
 mod history;
+mod paste;
 mod selection;
 use super::*;
 use app::session_terminal_action::Action;
@@ -240,7 +241,7 @@ impl Desktop {
             .vm
             .terminal
             .as_ref()
-            .is_none_or(|t| t.ended || t.history.is_some())
+            .is_none_or(|t| t.ended || t.history.is_some() || t.paste_review.is_some())
         {
             return;
         }
@@ -252,25 +253,13 @@ impl Desktop {
         self.dispatch(It::TerminalText(app::TerminalText { text }), cx);
         self.term.input.update(cx, |v, cx| v.set_value("", w, cx));
     }
-    fn paste_terminal(&mut self, cx: &mut Context<Self>) {
-        if self
-            .vm
-            .terminal
-            .as_ref()
-            .is_some_and(|v| v.can_paste && !v.ended && v.history.is_none())
-            && let Some(text) = cx.read_from_clipboard().and_then(|c| c.text())
-            && !text.is_empty()
-        {
-            self.dispatch(It::TerminalPaste(app::TerminalPaste { text }), cx);
-        }
-    }
     fn direct(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.term.focus.is_focused(window)
             || self
                 .vm
                 .terminal
                 .as_ref()
-                .is_none_or(|t| t.history.is_some())
+                .is_none_or(|t| t.history.is_some() || t.paste_review.is_some())
         {
             return;
         }
@@ -379,6 +368,9 @@ impl Desktop {
         if let Some(view) = &term.history {
             return self.history_panel(term.history_token, view, cx);
         }
+        if let Some(review) = &term.paste_review {
+            return paste::panel(term, review, cx);
+        }
         if let Some(v) = managed_view {
             body = body.child(self.shell_actions(v, cx));
         }
@@ -390,6 +382,14 @@ impl Desktop {
                 term.source, term.cols, term.rows
             )))
             .child(subtle(term.status.clone()).min_w_0().truncate().flex_1());
+        if let Some(modes) = term.input_modes {
+            if modes.application_cursor_keys {
+                controls = controls.child(subtle(t("Application keys", "应用方向键")));
+            }
+            if modes.bracketed_paste {
+                controls = controls.child(subtle(t("Bracketed paste", "括号粘贴")));
+            }
+        }
         if term.history_token != 0 {
             controls = controls.child(history::open(term.history_token, cx));
         }
@@ -532,7 +532,7 @@ impl Desktop {
                             .small()
                             .on_click(cx.listener(|d, _, w, cx| d.type_text(w, cx))),
                     )
-                    .when(term.can_paste, |r| {
+                    .when(term.can_paste && term.history_token != 0, |r| {
                         r.child(
                             Button::new("terminal-paste")
                                 .label(t("Paste", "粘贴"))

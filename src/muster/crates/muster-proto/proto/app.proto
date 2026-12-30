@@ -121,6 +121,7 @@ message Intent {
     CloseTerminal close_terminal = 47;
     TerminalPaste terminal_paste = 48;
     TerminalHistoryAction terminal_history = 426;
+    TerminalPasteAction terminal_paste_action = 428;
     SessionTerminalAction session_terminal_action = 49;
     RequestTerminalAuthorization request_terminal_authorization = 134;
     CodeAction code_action = 132;
@@ -712,9 +713,6 @@ message TerminalCreate {
   string source = 2;
   bool attach_managed = 3; // current conversation's managed terminal
 }
-// Text the user pasted into the terminal (from the clipboard). Rust makes
-// it input: line breaks become Enter, control characters are dropped, and it
-// is bracketed when the program asked for bracketed paste.
 // Sends this device's diagnostics (e.g. the iOS performance log the shell
 // read) to a member's daemon, which saves them under /tmp/muster-reports.
 message UploadDiagnostics {
@@ -722,8 +720,34 @@ message UploadDiagnostics {
   string kind = 2;
   bytes data = 3;
 }
+// Direct paste for existing viewers. Rust normalizes line breaks, strips
+// unsafe controls and adds brackets when the program requests them.
 message TerminalPaste {
   string text = 1;
+}
+// The GPUI viewer requests review before sending line breaks or tabs.
+// Use the live view's history_token for prepare, then the review token
+// for a decision. The decision carries neither a destination nor new text.
+message TerminalPasteAction {
+  uint64 token = 1;
+  enum Decision {
+    CANCEL = 0;
+    PASTE = 1;
+    OMIT_TRAILING_RETURNS = 2;
+  }
+  oneof edit {
+    string prepare = 2;
+    Decision decide = 3;
+  }
+}
+message TerminalPasteReview {
+  uint64 token = 1;
+  string text = 2; // Plain text only, normalized line breaks displayed as LF.
+  uint32 returns = 3;
+  bool trailing_return = 4;
+  uint32 tabs = 5;
+  bool bracketed_paste = 6;
+  bool mode_changed = 7;
 }
 message TerminalResize {
   uint32 cols = 1;
@@ -1659,6 +1683,8 @@ message TerminalView {
   bool cursor_hidden = 17;
   uint64 history_token = 18; // Zero when unavailable. Changes on open, refresh and close.
   TerminalHistoryView history = 19; // Present only during read-only review.
+  TerminalPasteReview paste_review = 20;
+  muster.v1.TerminalInputModes input_modes = 21;
 }
 
 message FilesView {

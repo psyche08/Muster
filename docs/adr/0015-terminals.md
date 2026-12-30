@@ -109,13 +109,34 @@ the decisions in force and why.
   Leaving the view or going to the background discards queued input;
   returning to the foreground reattaches. Server authorization and leases are
   checked again on reattach. (was 0043)
+- The VT grid reports the current application cursor (DECCKM) and bracketed
+  paste (DECSET 2004) modes on every frame, including snapshots and deltas
+  with no changed rows. They affect how Shared Rust encodes a user's input.
+  A mode report cannot generate input, authorize a write or supply bytes.
+  Drop frames from a cancelled subscription even when the same session is
+  reopened. The SSH grid is local. Old hosts and adapters without mode
+  information retain normal cursor keys and plain paste.
+- Use SS3 for unmodified application cursor keys, Home and End. Keep
+  modifiers explicit. Strip unsafe control characters before adding
+  paste delimiters. Count delimiters toward the remote input limit and
+  never split a paste to fit the queue.
+- GPUI sends a clipboard snapshot for AppCore to prepare on the visible
+  attachment. A tab can trigger completion and a line break can run a
+  command. For either, display a plain-text review before writing. Keep
+  the normalized text only in memory. The user may cancel, paste as shown
+  or remove trailing returns. Bind the decision to one review revision.
+  If bracketed mode changes, rotate the revision before accepting a decision.
+  Hide the grid and suppress typing, history and resizing during review.
+  Backgrounding, detaching or losing the ability to send discards review.
+  Existing direct paste intents retain their interaction model.
 
 ### 5. Frames and appearance
 
 - PTY frame publication is coalesced over 8 ms while bytes are still parsed
   and terminal queries answered. Snapshots do not consume pending deltas; a
   lagged subscriber resumes from a fresh snapshot. Cursor-only changes and
-  monotonic end revisions are reported; PTY writes are serialized.
+  monotonic end revisions are reported. A terminal reset clears the modes
+  while preserving the subscription revision. PTY writes are serialized.
   (was 0033)
 - Full frames carry an optional `TerminalTheme` (colors, ANSI 0–15, font,
   cursor shape and blink, bold-is-bright) and `cursor_hidden`. The theme is
@@ -337,6 +358,12 @@ the decisions in force and why.
 | [0484](archive/0484-terminal-resize-history.md) | Preserve terminal history when shrinking a viewport | In force: §5 |
 
 ## Amendments
+
+- 2026-12-31. Carry cursor and paste modes from VT sources into AppCore
+  (§4–5). A fixed key encoding broke application navigation and a normal
+  paste could submit several commands. Add a revision-bound GPUI review
+  and verify reset, mode-only deltas, stale decisions, limits and the
+  input bytes on a private musterd PTY.
 
 - 2026-12-31. Add read-only history to the GPUI viewer (§5). Keep inspection
   separate from the input path, including while output is arriving. Test

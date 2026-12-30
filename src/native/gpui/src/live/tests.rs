@@ -921,14 +921,15 @@ fn terminal_keyboard_resize_paste_and_managed_shell_stay_on_the_visible_grid(
         w.press("up",cx);
         assert!(matches!(&app.read(cx).sent[2].it,Some(It::TerminalKey(k)) if k.key=="ctrl-c"));
         assert!(matches!(&app.read(cx).sent[3].it,Some(It::TerminalKey(k)) if k.key=="up"));
-        let term=vm.terminal.as_mut().unwrap();term.resizable=true;term.can_paste=true;
+        let term=vm.terminal.as_mut().unwrap();term.resizable=true;term.can_paste=true;term.history_token=19;
         app.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
         w.render_frame(cx);
         w.click("fit-terminal",cx);
         assert!(matches!(&app.read(cx).sent[4].it,Some(It::TerminalResize(r)) if r.cols>0 && r.rows>0));
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("one\ntwo".into()));
         w.click("terminal-paste",cx);
-        assert!(matches!(&app.read(cx).sent[5].it,Some(It::TerminalPaste(r)) if r.text=="one\ntwo"));
+        use app::terminal_paste_action::{Decision, Edit};
+        assert!(matches!(&app.read(cx).sent[5].it,Some(It::TerminalPasteAction(r)) if r.token==19 && r.edit==Some(Edit::Prepare("one\ntwo".into()))));
         let input=app.read(cx).term.input.clone();
         w.click(ElementId::from(("input",input.entity_id())),cx);
         w.input("测试文本",cx);
@@ -936,6 +937,28 @@ fn terminal_keyboard_resize_paste_and_managed_shell_stay_on_the_visible_grid(
         assert!(matches!(&app.read(cx).sent[6].it,Some(It::TerminalText(r)) if r.text=="测试文本"));
         w.click(ElementId::from(("input",input.entity_id())),cx);
         w.input("只在旧终端",cx);
+        vm.terminal.as_mut().unwrap().paste_review=Some(app::TerminalPasteReview {
+            token: 25, text:"one\ntwo".into(),returns:1,..Default::default()
+        });
+        app.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("terminal-output").is_none() && w.try_find("paste-trim").is_none());
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("changed".into()));
+        w.click("paste-cancel",cx);
+        let r=vm.terminal.as_mut().unwrap().paste_review.as_mut().unwrap();
+        r.token=27;
+        r.text.push('\n');
+        r.trailing_return=true;
+        r.returns=2;
+        r.mode_changed=true;
+        app.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("paste-trim",cx);
+        w.click("paste-confirm",cx);
+        for (i, token, d) in [(7,25,Decision::Cancel),(8,27,Decision::OmitTrailingReturns),(9,27,Decision::Paste)] {
+            assert!(matches!(&app.read(cx).sent[i].it,Some(It::TerminalPasteAction(r)) if r.token==token && r.edit==Some(Edit::Decide(d as i32))));
+        }
+        vm.terminal.as_mut().unwrap().paste_review=None;
         vm.screen=Screen::Chat as i32;
         vm.chat=Some(app::ChatView{terminal:Some(app::SessionTerminalView{attached:true,can_end:true,can_restart:true,..Default::default()}),..Default::default()});
         vm.terminal.as_mut().unwrap().session="managed".into();
@@ -948,9 +971,9 @@ fn terminal_keyboard_resize_paste_and_managed_shell_stay_on_the_visible_grid(
         app.update(cx,|d,cx|d.apply(vm,w,cx));
         w.render_frame(cx);
         assert!(w.try_find("confirm-shell").is_none());
-        assert_eq!(app.read(cx).sent.len(),7);
+        assert_eq!(app.read(cx).sent.len(),10);
         w.click("detach",cx);
-        assert!(matches!(&app.read(cx).sent[7].it,Some(It::SessionTerminalAction(a)) if a.action()==app::session_terminal_action::Action::Detach));
+        assert!(matches!(&app.read(cx).sent[10].it,Some(It::SessionTerminalAction(a)) if a.action()==app::session_terminal_action::Action::Detach));
     }).unwrap()
 }
 

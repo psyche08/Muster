@@ -1866,6 +1866,14 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .terminalHistory(newValue)}
   }
 
+  public var terminalPasteAction: Muster_App_TerminalPasteAction {
+    get {
+      if case .terminalPasteAction(let v)? = _storage._it {return v}
+      return Muster_App_TerminalPasteAction()
+    }
+    set {_uniqueStorage()._it = .terminalPasteAction(newValue)}
+  }
+
   public var sessionTerminalAction: Muster_App_SessionTerminalAction {
     get {
       if case .sessionTerminalAction(let v)? = _storage._it {return v}
@@ -2138,6 +2146,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     case closeTerminal(Muster_App_CloseTerminal)
     case terminalPaste(Muster_App_TerminalPaste)
     case terminalHistory(Muster_App_TerminalHistoryAction)
+    case terminalPasteAction(Muster_App_TerminalPasteAction)
     case sessionTerminalAction(Muster_App_SessionTerminalAction)
     case requestTerminalAuthorization(Muster_App_RequestTerminalAuthorization)
     case codeAction(Muster_App_CodeAction)
@@ -4347,9 +4356,6 @@ public nonisolated struct Muster_App_TerminalCreate: Sendable {
   public init() {}
 }
 
-/// Text the user pasted into the terminal (from the clipboard). Rust makes
-/// it input: line breaks become Enter, control characters are dropped, and it
-/// is bracketed when the program asked for bracketed paste.
 /// Sends this device's diagnostics (e.g. the iOS performance log the shell
 /// read) to a member's daemon, which saves them under /tmp/muster-reports.
 public nonisolated struct Muster_App_UploadDiagnostics: Sendable {
@@ -4368,12 +4374,116 @@ public nonisolated struct Muster_App_UploadDiagnostics: Sendable {
   public init() {}
 }
 
+/// Direct paste for existing viewers. Rust normalizes line breaks, strips
+/// unsafe controls and adds brackets when the program requests them.
 public nonisolated struct Muster_App_TerminalPaste: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var text: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// The GPUI viewer requests review before sending line breaks or tabs.
+/// Use the live view's history_token for prepare, then the review token
+/// for a decision. The decision carries neither a destination nor new text.
+public nonisolated struct Muster_App_TerminalPasteAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var token: UInt64 = 0
+
+  public var edit: Muster_App_TerminalPasteAction.OneOf_Edit? = nil
+
+  public var prepare: String {
+    get {
+      if case .prepare(let v)? = edit {return v}
+      return String()
+    }
+    set {edit = .prepare(newValue)}
+  }
+
+  public var decide: Muster_App_TerminalPasteAction.Decision {
+    get {
+      if case .decide(let v)? = edit {return v}
+      return .cancel
+    }
+    set {edit = .decide(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum OneOf_Edit: Equatable, Sendable {
+    case prepare(String)
+    case decide(Muster_App_TerminalPasteAction.Decision)
+
+  }
+
+  public nonisolated enum Decision: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case cancel // = 0
+    case paste // = 1
+    case omitTrailingReturns // = 2
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .cancel
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .cancel
+      case 1: self = .paste
+      case 2: self = .omitTrailingReturns
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .cancel: return 0
+      case .paste: return 1
+      case .omitTrailingReturns: return 2
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_TerminalPasteAction.Decision] = [
+      .cancel,
+      .paste,
+      .omitTrailingReturns,
+    ]
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct Muster_App_TerminalPasteReview: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var token: UInt64 = 0
+
+  /// Plain text only, normalized line breaks displayed as LF.
+  public var text: String = String()
+
+  public var returns: UInt32 = 0
+
+  public var trailingReturn: Bool = false
+
+  public var tabs: UInt32 = 0
+
+  public var bracketedPaste: Bool = false
+
+  public var modeChanged: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7952,6 +8062,24 @@ public nonisolated struct Muster_App_TerminalView: @unchecked Sendable {
   /// Clears the value of `history`. Subsequent reads from it will return its default value.
   public mutating func clearHistory() {_uniqueStorage()._history = nil}
 
+  public var pasteReview: Muster_App_TerminalPasteReview {
+    get {_storage._pasteReview ?? Muster_App_TerminalPasteReview()}
+    set {_uniqueStorage()._pasteReview = newValue}
+  }
+  /// Returns true if `pasteReview` has been explicitly set.
+  public var hasPasteReview: Bool {_storage._pasteReview != nil}
+  /// Clears the value of `pasteReview`. Subsequent reads from it will return its default value.
+  public mutating func clearPasteReview() {_uniqueStorage()._pasteReview = nil}
+
+  public var inputModes: Muster_V1_TerminalInputModes {
+    get {_storage._inputModes ?? Muster_V1_TerminalInputModes()}
+    set {_uniqueStorage()._inputModes = newValue}
+  }
+  /// Returns true if `inputModes` has been explicitly set.
+  public var hasInputModes: Bool {_storage._inputModes != nil}
+  /// Clears the value of `inputModes`. Subsequent reads from it will return its default value.
+  public mutating func clearInputModes() {_uniqueStorage()._inputModes = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10862,7 +10990,7 @@ nonisolated extension Muster_App_SettingsSection: SwiftProtobuf._ProtoNameProvid
 
 nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Intent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}refresh\0\u{1}navigate\0\u{1}dismiss\0\u{4}\u{6}create_network\0\u{3}show_invite\0\u{3}join_network\0\u{3}decide_join\0\u{3}remove_device\0\u{3}set_scopes\0\u{3}set_policy\0\u{3}select_device\0\u{4}\u{2}set_relay\0\u{3}request_accessibility\0\u{3}set_cover\0\u{3}cancel_locked_use\0\u{3}desktop_setup_action\0\u{3}desktop_update_action\0\u{4}\u{5}chat_set_options\0\u{3}open_agents\0\u{3}open_agent\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_load_earlier\0\u{3}open_desktop_chats\0\u{3}desktop_chat_open\0\u{3}chat_options_load\0\u{3}open_terminals\0\u{3}open_terminal\0\u{3}terminal_key\0\u{3}terminal_text\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}open_ssh\0\u{3}close_terminal\0\u{3}terminal_paste\0\u{3}session_terminal_action\0\u{3}open_files\0\u{3}open_file\0\u{3}open_git\0\u{3}open_change\0\u{3}open_file_link\0\u{4}\u{6}set_push_token\0\u{4}\u{14}open_browser\0\u{3}browser_setup\0\u{3}browser_run\0\u{4}\u{2}composer_action\0\u{3}upload_diagnostics\0\u{3}set_device_locked_use\0\u{3}orca_create\0\u{3}composer_complete\0\u{1}multica\0\u{3}multica_browse\0\u{3}resolve_agent_send\0\u{3}agent_catalog_action\0\u{4}\u{2}agent_organize\0\u{4}\u{2}multica_select\0\u{3}multica_service\0\u{4}#code_action\0\u{3}request_screen_recording\0\u{3}request_terminal_authorization\0\u{3}session_view_applied\0\u{3}native_create\0\u{3}agent_load_work\0\u{3}multica_mutation_acknowledge\0\u{3}multica_mutation\0\u{3}set_blackout\0\u{3}set_require_locked_use_auth\0\u{3}rename_device\0\u{4}\u{9}side_chat_action\0\u{4}\u{2}desktop_session\0\u{3}end_desktop_session\0\u{3}set_network_access_mode\0\u{3}open_remote\0\u{3}edit_application_access\0\u{4}\u{17}set_desktop_stream_settings\0\u{3}set_member_presence\0\u{3}set_orca_separate_history\0\u{4}J\u{2}file_guard\0\u{4}\u{14}voice_input\0\u{3}voice_transcribe\0\u{3}remote_type\0\u{3}new_session_select\0\u{3}new_session_browse\0\u{3}new_session_create\0\u{1}report\0\u{4}\u{3}agent_handoff\0\u{4}\u{b}set_locale\0\u{2}\u{a}desk\0\u{1}monitors\0\u{3}menu_panel\0\u{3}menu_action\0\u{3}open_settings\0\u{4}+app_update_action\0\u{3}ax_agent\0\u{3}agent_end_process\0\u{3}gateway_settings\0\u{3}translation_action\0\u{3}set_work_display\0\u{4}\u{2}translation_preferences\0\u{1}receiver\0\u{3}terminal_history\0\u{3}translation_preference_change\0\u{b}agent_create\0\u{b}init\0\u{b}presence_granted\0\u{b}chat_draft\0\u{b}vision\0\u{c}#\u{1}\u{c}\u{1}\u{1}\u{c}\u{12}\u{1}\u{c}S\u{1}\u{1}\u{c}]\u{1}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}refresh\0\u{1}navigate\0\u{1}dismiss\0\u{4}\u{6}create_network\0\u{3}show_invite\0\u{3}join_network\0\u{3}decide_join\0\u{3}remove_device\0\u{3}set_scopes\0\u{3}set_policy\0\u{3}select_device\0\u{4}\u{2}set_relay\0\u{3}request_accessibility\0\u{3}set_cover\0\u{3}cancel_locked_use\0\u{3}desktop_setup_action\0\u{3}desktop_update_action\0\u{4}\u{5}chat_set_options\0\u{3}open_agents\0\u{3}open_agent\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_load_earlier\0\u{3}open_desktop_chats\0\u{3}desktop_chat_open\0\u{3}chat_options_load\0\u{3}open_terminals\0\u{3}open_terminal\0\u{3}terminal_key\0\u{3}terminal_text\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}open_ssh\0\u{3}close_terminal\0\u{3}terminal_paste\0\u{3}session_terminal_action\0\u{3}open_files\0\u{3}open_file\0\u{3}open_git\0\u{3}open_change\0\u{3}open_file_link\0\u{4}\u{6}set_push_token\0\u{4}\u{14}open_browser\0\u{3}browser_setup\0\u{3}browser_run\0\u{4}\u{2}composer_action\0\u{3}upload_diagnostics\0\u{3}set_device_locked_use\0\u{3}orca_create\0\u{3}composer_complete\0\u{1}multica\0\u{3}multica_browse\0\u{3}resolve_agent_send\0\u{3}agent_catalog_action\0\u{4}\u{2}agent_organize\0\u{4}\u{2}multica_select\0\u{3}multica_service\0\u{4}#code_action\0\u{3}request_screen_recording\0\u{3}request_terminal_authorization\0\u{3}session_view_applied\0\u{3}native_create\0\u{3}agent_load_work\0\u{3}multica_mutation_acknowledge\0\u{3}multica_mutation\0\u{3}set_blackout\0\u{3}set_require_locked_use_auth\0\u{3}rename_device\0\u{4}\u{9}side_chat_action\0\u{4}\u{2}desktop_session\0\u{3}end_desktop_session\0\u{3}set_network_access_mode\0\u{3}open_remote\0\u{3}edit_application_access\0\u{4}\u{17}set_desktop_stream_settings\0\u{3}set_member_presence\0\u{3}set_orca_separate_history\0\u{4}J\u{2}file_guard\0\u{4}\u{14}voice_input\0\u{3}voice_transcribe\0\u{3}remote_type\0\u{3}new_session_select\0\u{3}new_session_browse\0\u{3}new_session_create\0\u{1}report\0\u{4}\u{3}agent_handoff\0\u{4}\u{b}set_locale\0\u{2}\u{a}desk\0\u{1}monitors\0\u{3}menu_panel\0\u{3}menu_action\0\u{3}open_settings\0\u{4}+app_update_action\0\u{3}ax_agent\0\u{3}agent_end_process\0\u{3}gateway_settings\0\u{3}translation_action\0\u{3}set_work_display\0\u{4}\u{2}translation_preferences\0\u{1}receiver\0\u{3}terminal_history\0\u{3}translation_preference_change\0\u{3}terminal_paste_action\0\u{b}agent_create\0\u{b}init\0\u{b}presence_granted\0\u{b}chat_draft\0\u{b}vision\0\u{c}#\u{1}\u{c}\u{1}\u{1}\u{c}\u{12}\u{1}\u{c}S\u{1}\u{1}\u{c}]\u{1}\u{1}")
 
   fileprivate class _StorageClass {
     var _it: Muster_App_Intent.OneOf_It?
@@ -12209,6 +12337,19 @@ nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._M
             _storage._it = .translationPreferenceChange(v)
           }
         }()
+        case 428: try {
+          var v: Muster_App_TerminalPasteAction?
+          var hadOneofValue = false
+          if let current = _storage._it {
+            hadOneofValue = true
+            if case .terminalPasteAction(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._it = .terminalPasteAction(v)
+          }
+        }()
         default: break
         }
       }
@@ -12633,6 +12774,10 @@ nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._M
       case .translationPreferenceChange?: try {
         guard case .translationPreferenceChange(let v)? = _storage._it else { preconditionFailure() }
         try visitor.visitSingularMessageField(value: v, fieldNumber: 427)
+      }()
+      case .terminalPasteAction?: try {
+        guard case .terminalPasteAction(let v)? = _storage._it else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 428)
       }()
       case nil: break
       }
@@ -16441,6 +16586,132 @@ nonisolated extension Muster_App_TerminalPaste: SwiftProtobuf.Message, SwiftProt
 
   public static func ==(lhs: Muster_App_TerminalPaste, rhs: Muster_App_TerminalPaste) -> Bool {
     if lhs.text != rhs.text {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_TerminalPasteAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TerminalPasteAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}token\0\u{1}prepare\0\u{1}decide\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.token) }()
+      case 2: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.edit != nil {try decoder.handleConflictingOneOf()}
+          self.edit = .prepare(v)
+        }
+      }()
+      case 3: try {
+        var v: Muster_App_TerminalPasteAction.Decision?
+        try decoder.decodeSingularEnumField(value: &v)
+        if let v = v {
+          if self.edit != nil {try decoder.handleConflictingOneOf()}
+          self.edit = .decide(v)
+        }
+      }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.token != 0 {
+      try visitor.visitSingularUInt64Field(value: self.token, fieldNumber: 1)
+    }
+    switch self.edit {
+    case .prepare?: try {
+      guard case .prepare(let v)? = self.edit else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    }()
+    case .decide?: try {
+      guard case .decide(let v)? = self.edit else { preconditionFailure() }
+      try visitor.visitSingularEnumField(value: v, fieldNumber: 3)
+    }()
+    case nil: break
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_TerminalPasteAction, rhs: Muster_App_TerminalPasteAction) -> Bool {
+    if lhs.token != rhs.token {return false}
+    if lhs.edit != rhs.edit {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_TerminalPasteAction.Decision: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CANCEL\0\u{1}PASTE\0\u{1}OMIT_TRAILING_RETURNS\0")
+}
+
+nonisolated extension Muster_App_TerminalPasteReview: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TerminalPasteReview"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}token\0\u{1}text\0\u{1}returns\0\u{3}trailing_return\0\u{1}tabs\0\u{3}bracketed_paste\0\u{3}mode_changed\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.token) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.returns) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.trailingReturn) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.tabs) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.bracketedPaste) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.modeChanged) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.token != 0 {
+      try visitor.visitSingularUInt64Field(value: self.token, fieldNumber: 1)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
+    }
+    if self.returns != 0 {
+      try visitor.visitSingularUInt32Field(value: self.returns, fieldNumber: 3)
+    }
+    if self.trailingReturn != false {
+      try visitor.visitSingularBoolField(value: self.trailingReturn, fieldNumber: 4)
+    }
+    if self.tabs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.tabs, fieldNumber: 5)
+    }
+    if self.bracketedPaste != false {
+      try visitor.visitSingularBoolField(value: self.bracketedPaste, fieldNumber: 6)
+    }
+    if self.modeChanged != false {
+      try visitor.visitSingularBoolField(value: self.modeChanged, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_TerminalPasteReview, rhs: Muster_App_TerminalPasteReview) -> Bool {
+    if lhs.token != rhs.token {return false}
+    if lhs.text != rhs.text {return false}
+    if lhs.returns != rhs.returns {return false}
+    if lhs.trailingReturn != rhs.trailingReturn {return false}
+    if lhs.tabs != rhs.tabs {return false}
+    if lhs.bracketedPaste != rhs.bracketedPaste {return false}
+    if lhs.modeChanged != rhs.modeChanged {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -21699,7 +21970,7 @@ nonisolated extension Muster_App_TerminalAuthorizationView: SwiftProtobuf.Messag
 
 nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TerminalView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{1}source\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{1}status\0\u{1}resizable\0\u{3}can_paste\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0\u{3}history_token\0\u{1}history\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{1}source\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{1}status\0\u{1}resizable\0\u{3}can_paste\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0\u{3}history_token\0\u{1}history\0\u{3}paste_review\0\u{3}input_modes\0")
 
   fileprivate class _StorageClass {
     var _deviceID: String = String()
@@ -21721,6 +21992,8 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
     var _cursorHidden: Bool = false
     var _historyToken: UInt64 = 0
     var _history: Muster_App_TerminalHistoryView? = nil
+    var _pasteReview: Muster_App_TerminalPasteReview? = nil
+    var _inputModes: Muster_V1_TerminalInputModes? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -21750,6 +22023,8 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
       _cursorHidden = source._cursorHidden
       _historyToken = source._historyToken
       _history = source._history
+      _pasteReview = source._pasteReview
+      _inputModes = source._inputModes
     }
   }
 
@@ -21787,6 +22062,8 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
         case 17: try { try decoder.decodeSingularBoolField(value: &_storage._cursorHidden) }()
         case 18: try { try decoder.decodeSingularUInt64Field(value: &_storage._historyToken) }()
         case 19: try { try decoder.decodeSingularMessageField(value: &_storage._history) }()
+        case 20: try { try decoder.decodeSingularMessageField(value: &_storage._pasteReview) }()
+        case 21: try { try decoder.decodeSingularMessageField(value: &_storage._inputModes) }()
         default: break
         }
       }
@@ -21856,6 +22133,12 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
       try { if let v = _storage._history {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
       } }()
+      try { if let v = _storage._pasteReview {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
+      } }()
+      try { if let v = _storage._inputModes {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 21)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -21884,6 +22167,8 @@ nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProto
         if _storage._cursorHidden != rhs_storage._cursorHidden {return false}
         if _storage._historyToken != rhs_storage._historyToken {return false}
         if _storage._history != rhs_storage._history {return false}
+        if _storage._pasteReview != rhs_storage._pasteReview {return false}
+        if _storage._inputModes != rhs_storage._inputModes {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -674,6 +674,13 @@ pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 /// space to its control byte; alt prefixes ESC; modified cursor, editing and
 /// function keys use xterm's `CSI 1;m` / `CSI n;m~` forms.
 pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
+    key_bytes_with_cursor_mode(key, false)
+}
+
+/// In application mode, unmodified cursor and Home/End keys use SS3.
+/// Modified keys keep their explicit CSI modifier and function keys retain
+/// their own mapping regardless of the cursor mode.
+pub fn key_bytes_with_cursor_mode(key: &str, application: bool) -> Option<Vec<u8>> {
     let (mut ctrl, mut alt, mut shift) = (false, false, false);
     let mut rest = key;
     loop {
@@ -691,13 +698,6 @@ pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
         }
     }
     let modifier = 1 + u8::from(shift) + 2 * u8::from(alt) + 4 * u8::from(ctrl);
-    let csi = |final_byte: char| -> Vec<u8> {
-        if modifier == 1 {
-            format!("\x1b[{final_byte}").into_bytes()
-        } else {
-            format!("\x1b[1;{modifier}{final_byte}").into_bytes()
-        }
-    };
     let tilde = |n: u8| -> Vec<u8> {
         if modifier == 1 {
             format!("\x1b[{n}~").into_bytes()
@@ -705,13 +705,15 @@ pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
             format!("\x1b[{n};{modifier}~").into_bytes()
         }
     };
-    let ss3 = |final_byte: char| -> Vec<u8> {
+    let sequence = |final_byte: char, ss3: bool| -> Vec<u8> {
         if modifier == 1 {
-            format!("\x1bO{final_byte}").into_bytes()
+            vec![0x1b, if ss3 { b'O' } else { b'[' }, final_byte as u8]
         } else {
             format!("\x1b[1;{modifier}{final_byte}").into_bytes()
         }
     };
+    let cursor = |key| sequence(key, application);
+    let ss3 = |key| sequence(key, true);
     let esc = |bytes: &[u8]| -> Vec<u8> {
         let mut out = Vec::with_capacity(bytes.len() + 1);
         if alt {
@@ -721,12 +723,12 @@ pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
         out
     };
     Some(match rest {
-        "up" => csi('A'),
-        "down" => csi('B'),
-        "right" => csi('C'),
-        "left" => csi('D'),
-        "home" => csi('H'),
-        "end" => csi('F'),
+        "up" => cursor('A'),
+        "down" => cursor('B'),
+        "right" => cursor('C'),
+        "left" => cursor('D'),
+        "home" => cursor('H'),
+        "end" => cursor('F'),
         "insert" => tilde(2),
         "delete" => tilde(3),
         "pageup" => tilde(5),
@@ -863,6 +865,38 @@ mod tests {
         let d = line_delta(&a, &c).unwrap();
         assert!(!d.full);
         assert_eq!(d.lines.iter().map(|l| l.index).collect::<Vec<_>>(), vec![3]);
+    }
+
+    #[test]
+    fn application_cursor_mode_only_changes_unmodified_cursor_keys() {
+        for (key, suffix) in [
+            ("up", 'A'),
+            ("down", 'B'),
+            ("right", 'C'),
+            ("left", 'D'),
+            ("home", 'H'),
+            ("end", 'F'),
+        ] {
+            assert_eq!(key_bytes(key).unwrap(), format!("\x1b[{suffix}").as_bytes());
+            assert_eq!(
+                key_bytes_with_cursor_mode(key, true).unwrap(),
+                format!("\x1bO{suffix}").as_bytes()
+            );
+        }
+        for key in [
+            "ctrl-up",
+            "alt-left",
+            "shift-end",
+            "f1",
+            "ctrl-f4",
+            "pageup",
+            "ctrl-c",
+            "enter",
+            "中",
+            "unknown",
+        ] {
+            assert_eq!(key_bytes_with_cursor_mode(key, true), key_bytes(key));
+        }
     }
 
     #[test]

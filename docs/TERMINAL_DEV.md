@@ -21,7 +21,19 @@ In the [desktop experiment](CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-
 open Terminals and choose a device and session or a new shell source.
 Click the grid for direct keys. For composed text, use the editor below it
 and choose Type. Enter in that editor types the text. Use the separate Enter
-button to send a return. Paste goes through the AppCore paste path.
+button to send a return. Use **Paste**, Command+V or Ctrl+Shift+V on the grid.
+AppCore filters controls and treats CRLF as one Return. Single-line text
+without a tab goes straight to the terminal. Otherwise check the destination,
+the text and the number of Returns and tabs. **Cancel** discards the paste.
+**Omit trailing returns** keeps internal line breaks, which can still execute
+commands. **Paste as shown** includes every displayed Return. Changing the
+clipboard during review cannot change the pending input. If the program
+switches paste mode, check the new warning before confirming again.
+
+The toolbar indicates when a VT source reports application cursor keys
+or bracketed paste. The matching musterd is needed for remote mode
+reporting. Older daemons and sources without a VT grid keep normal keys
+and plain paste. A program can still act on bracketed input.
 Fit window requests a resize only on demand for a resizable source.
 Changing the attached terminal resets the editor, focus and confirmation.
 
@@ -105,6 +117,14 @@ flight, later keystrokes batched, and the next batch sent only after an
 Applied or Duplicate acknowledgement. A failure, an unknown outcome or more
 than 64 KiB pending stops the queue and drops the rest; reopen the view to
 continue. Nothing is replayed. Going to the background discards queued input.
+
+The optional `TerminalFrame.input_modes` accompanies both full frames and
+deltas. A change to DECCKM or DECSET 2004 can produce a delta without any
+row changes. AppCore uses the current modes from this attachment or the
+local SSH grid. Unmodified application arrows and Home/End use SS3.
+Modified keys keep the CSI modifier. A bracketed paste includes the opening
+and closing delimiters in the remote 64 KiB limit. A single paste too large
+for the limit is rejected before touching the queue.
 
 ### Frames and appearance
 
@@ -217,6 +237,7 @@ The dev bundle is built separately with `scripts/dev-terminal.sh --build-only`.
 | UI frame projection, cursor deltas, shrinking rows, ended state, wrong-device/session rejection, advertised-host creation guards | `muster-app-core::update::tests` native frame/creation cases |
 | Managed shell reconnect/service recreation, detach, restart/end, stale generation, cwd and code runs | Three opt-in `tmux::tests::real_*` tests and the native managed-window RPC test |
 | PTY output scheduling, lag recovery, resize, VT alternate screen, styles, terminal query replies | `pty::tests`, `grid::tests`; SSH transport fixture in `muster-terminal/tests/ssh.rs` |
+| Input modes, cancelled subscriptions, single-use paste review, bracketed paste and normal arrows after reset | `grid::tests::vt_input_modes_publish_without_rows_and_survive_subscription_resync`, `muster-app-core::update::terminal_paste::tests`, GPUI `musterd_pty_scrollback_through_desktop_socket` |
 
 This matrix covers the implemented simulated behavior, not every possible OS
 behavior. Native GUI opening/focus, macOS grants, actual iTerm2/Ghostty rendering,

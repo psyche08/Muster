@@ -646,7 +646,10 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         let history = (history_token != 0)
             .then(|| terminal.history.view())
             .flatten();
-        let live = history.is_none();
+        let paste_review = (history_token != 0)
+            .then(|| terminal.paste_review.clone())
+            .flatten();
+        let live = history.is_none() && paste_review.is_none();
         vm.terminal = Some(app::TerminalView {
             device_id: terminal.device.clone(),
             session: terminal.session.clone(),
@@ -663,7 +666,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             cursor_y: terminal.cursor.1,
             ended: terminal.ended,
             status: terminal.status.clone(),
-            can_paste: live && !terminal.ended,
+            can_paste: terminal.accepts_input(),
+            input_modes: terminal.input_modes(),
+            paste_review,
             desktop_attach_command: terminal.desktop_attach_command.clone(),
             iterm2_attach_command: terminal.iterm2_attach_command.clone(),
             native_sources: terminal.native_sources.clone(),
@@ -1584,6 +1589,7 @@ mod tests {
             theme: None,
             cursor_hidden: false,
             history: Default::default(),
+            paste_review: None,
         });
         state.screen = app::Screen::Agents;
         assert!(project(&state, false).terminal.is_none());

@@ -346,6 +346,10 @@ impl Handler for Fixture {
                             lines,
                             cursor_x: 2,
                             cursor_y: 5,
+                            input_modes: (std::env::var("MUSTER_GPUI_TEST_PASTE").as_deref() == Ok("bracketed"))
+                                .then_some(v1::TerminalInputModes {
+                                    application_cursor_keys: true, bracketed_paste: true,
+                                }),
                             ..Default::default()
                         }))
                         .await;
@@ -873,6 +877,21 @@ fn isolated_window() {
         .unwrap();
     service.abort();
     assert!(result.success());
+    // Manual driver sequence with synthetic clipboard data only. First
+    // cancel, then omit trailing returns, then paste the entire sample.
+    if let Ok(mode) = std::env::var("MUSTER_GPUI_TEST_PASTE") {
+        assert!(matches!(mode.as_str(), "plain" | "bracketed"));
+        let mut expected = muster_terminal::paste_bytes(
+            "printf 用例一\nprintf 用例二\t--example",
+            mode == "bracketed",
+        );
+        expected.extend(muster_terminal::paste_bytes(
+            "printf 用例一\nprintf 用例二\t--example\n",
+            mode == "bracketed",
+        ));
+        assert_eq!(*fixture.keys.lock().unwrap(), expected);
+        println!("Verified {mode} paste, cancellation and trailing returns");
+    }
     if std::env::var_os("MUSTER_GPUI_TEST_TRANSLATION").is_some() {
         let sent = fixture.sends.lock().unwrap();
         assert_eq!(*fixture.translations.lock().unwrap(), 0);

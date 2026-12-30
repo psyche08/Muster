@@ -6883,11 +6883,39 @@ public nonisolated struct Muster_V1_TerminalFrame: @unchecked Sendable {
     set {_uniqueStorage()._cursorHidden = newValue}
   }
 
+  /// Current values on every VT frame, including deltas without rows. Absent
+  /// on sources that cannot observe the modes and on older hosts.
+  public var inputModes: Muster_V1_TerminalInputModes {
+    get {_storage._inputModes ?? Muster_V1_TerminalInputModes()}
+    set {_uniqueStorage()._inputModes = newValue}
+  }
+  /// Returns true if `inputModes` has been explicitly set.
+  public var hasInputModes: Bool {_storage._inputModes != nil}
+  /// Clears the value of `inputModes`. Subsequent reads from it will return its default value.
+  public mutating func clearInputModes() {_uniqueStorage()._inputModes = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Encoding of user-initiated input only. Never a request to send bytes.
+public nonisolated struct Muster_V1_TerminalInputModes: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// DECCKM
+  public var applicationCursorKeys: Bool = false
+
+  /// DECSET 2004
+  public var bracketedPaste: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// A terminal's appearance as its own application draws it. Display only:
@@ -21525,7 +21553,7 @@ nonisolated extension Muster_V1_TerminalLine: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TerminalFrame"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}rev\0\u{1}full\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}rev\0\u{1}full\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0\u{3}input_modes\0")
 
   fileprivate class _StorageClass {
     var _session: String = String()
@@ -21542,6 +21570,7 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
     var _nativeSources: [Muster_V1_TerminalSource] = []
     var _theme: Muster_V1_TerminalTheme? = nil
     var _cursorHidden: Bool = false
+    var _inputModes: Muster_V1_TerminalInputModes? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -21566,6 +21595,7 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
       _nativeSources = source._nativeSources
       _theme = source._theme
       _cursorHidden = source._cursorHidden
+      _inputModes = source._inputModes
     }
   }
 
@@ -21598,6 +21628,7 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
         case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._nativeSources) }()
         case 13: try { try decoder.decodeSingularMessageField(value: &_storage._theme) }()
         case 14: try { try decoder.decodeSingularBoolField(value: &_storage._cursorHidden) }()
+        case 15: try { try decoder.decodeSingularMessageField(value: &_storage._inputModes) }()
         default: break
         }
       }
@@ -21652,6 +21683,9 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
       if _storage._cursorHidden != false {
         try visitor.visitSingularBoolField(value: _storage._cursorHidden, fieldNumber: 14)
       }
+      try { if let v = _storage._inputModes {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -21675,10 +21709,46 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
         if _storage._nativeSources != rhs_storage._nativeSources {return false}
         if _storage._theme != rhs_storage._theme {return false}
         if _storage._cursorHidden != rhs_storage._cursorHidden {return false}
+        if _storage._inputModes != rhs_storage._inputModes {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_TerminalInputModes: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TerminalInputModes"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}application_cursor_keys\0\u{3}bracketed_paste\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.applicationCursorKeys) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.bracketedPaste) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.applicationCursorKeys != false {
+      try visitor.visitSingularBoolField(value: self.applicationCursorKeys, fieldNumber: 1)
+    }
+    if self.bracketedPaste != false {
+      try visitor.visitSingularBoolField(value: self.bracketedPaste, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_TerminalInputModes, rhs: Muster_V1_TerminalInputModes) -> Bool {
+    if lhs.applicationCursorKeys != rhs.applicationCursorKeys {return false}
+    if lhs.bracketedPaste != rhs.bracketedPaste {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

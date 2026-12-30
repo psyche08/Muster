@@ -115,6 +115,7 @@ pub(super) fn open_terminal(state: &mut State, ctx: &Ctx, session: String) {
         theme: None,
         cursor_hidden: false,
         history: Default::default(),
+        paste_review: None,
     });
     state.go(Screen::Terminal);
     attach(state, ctx, device, session, token);
@@ -144,7 +145,7 @@ fn attach(state: &State, ctx: &Ctx, device: String, session: String, token: Canc
                     _ = token.cancelled() => { call.cancel().await; return Ok(()); }
                     ev = call.events.recv() => match ev {
                         Some(v1::event::Ev::TerminalFrame(frame)) => {
-                            let _ = tx.send(loop_message(Msg::TerminalFrame { device: device.clone(), session: session.clone(), frame }));
+                            let _ = tx.send(loop_message(Msg::TerminalFrame { attach: token.clone(), device: device.clone(), session: session.clone(), frame }));
                         }
                         Some(_) => {}
                         None => break,
@@ -435,7 +436,7 @@ pub(super) fn terminal_input(state: &mut State, ctx: &Ctx, bytes: Vec<u8>) {
     let Some(terminal) = &mut state.terminal else {
         return;
     };
-    if terminal.ended || terminal.history.open() || bytes.is_empty() {
+    if !terminal.accepts_input() || bytes.is_empty() {
         return;
     }
     match &mut terminal.kind {
@@ -443,9 +444,6 @@ pub(super) fn terminal_input(state: &mut State, ctx: &Ctx, bytes: Vec<u8>) {
             let _ = input.send(SshCommand::Write(bytes));
         }
         TerminalKind::Remote { input, .. } => {
-            if input.stopped {
-                return;
-            }
             if bytes.len() > muster_terminal::MAX_PASTE.saturating_sub(input.pending.len()) {
                 input.stop();
                 terminal.status = t!(terminals::INPUT_BUFFER_FULL_STATUS);
@@ -587,6 +585,7 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
         theme: None,
         cursor_hidden: false,
         history: Default::default(),
+        paste_review: None,
     });
     state.go(Screen::Terminal);
     let backend = ctx.backend.clone();
@@ -682,6 +681,9 @@ pub(super) fn apply_frame(terminal: &mut Terminal, frame: v1::TerminalFrame) {
     terminal.cursor = (frame.cursor_x, frame.cursor_y);
     if !frame.ended {
         terminal.cursor_hidden = frame.cursor_hidden;
+        if let TerminalKind::Remote { input, .. } = &mut terminal.kind {
+            input.modes = frame.input_modes;
+        }
     }
     terminal.rev = frame.rev;
     if frame.ended {
@@ -732,31 +734,18 @@ pub(super) fn intent_open_terminal(state: &mut State, ctx: &Ctx, o: app::OpenTer
     open_terminal(state, ctx, o.session);
 }
 
-/// Clipboard text as input (`muster_terminal::paste_bytes`). Bracketed when
-/// the program asked for it: known for our SSH grid; iTerm2 and remote PTY
-/// sessions do not report the mode, so their pastes are plain.
+/// Existing direct paste intent. New interactive reviews use the same encoder.
 pub(super) fn intent_terminal_paste(state: &mut State, ctx: &Ctx, p: app::TerminalPaste) {
-    let Some(terminal) = &state.terminal else {
-        return;
-    };
-    if p.text.len() > muster_terminal::MAX_PASTE {
-        state.toast(
-            t!(
-                terminals::PASTE_TOO_LARGE,
-                size_kb = p.text.len().div_ceil(1024),
-                limit_kb = muster_terminal::MAX_PASTE / 1024
-            ),
-            true,
-        );
-        return;
-    }
-    let bracketed =
-        matches!(&terminal.kind, TerminalKind::Ssh { grid, .. } if grid.bracketed_paste);
-    terminal_input(state, ctx, muster_terminal::paste_bytes(&p.text, bracketed));
+    super::terminal_paste::send(state, ctx, &p.text);
 }
 
 pub(super) fn intent_terminal_key(state: &mut State, ctx: &Ctx, k: app::TerminalKey) {
-    if let Some(bytes) = muster_terminal::key_bytes(&k.key) {
+    let application = state
+        .terminal
+        .as_ref()
+        .and_then(Terminal::input_modes)
+        .is_some_and(|m| m.application_cursor_keys);
+    if let Some(bytes) = muster_terminal::key_bytes_with_cursor_mode(&k.key, application) {
         terminal_input(state, ctx, bytes);
     }
 }
@@ -966,7 +955,7 @@ pub(super) fn intent_terminal_resize(state: &mut State, ctx: &Ctx, r: app::Termi
     let Some(terminal) = &mut state.terminal else {
         return;
     };
-    if terminal.history.open() || !terminal.resizable() {
+    if terminal.history.open() || terminal.paste_review.is_some() || !terminal.resizable() {
         // Somebody's iTerm2 window: the shell fits the grid it is
         // given; its viewport never reaches the device.
         return;
@@ -1295,6 +1284,7 @@ pub(super) fn session_terminal_ready(
                 theme: None,
                 cursor_hidden: false,
                 history: Default::default(),
+                paste_review: None,
             });
             state.session_terminal.active = true;
             attach(state, ctx, device, session, token);

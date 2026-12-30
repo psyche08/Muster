@@ -1485,6 +1485,7 @@ async fn pasted_text_reaches_ssh_bracketed_when_asked_and_oversized_pastes_do_no
         theme: None,
         cursor_hidden: false,
         history: Default::default(),
+        paste_review: None,
     });
     let paste = |text: &str| app::TerminalPaste { text: text.into() };
     let written =
@@ -1771,6 +1772,7 @@ pub(super) fn remote_terminal() -> Terminal {
         theme: None,
         cursor_hidden: false,
         history: Default::default(),
+        paste_review: None,
     }
 }
 
@@ -2885,6 +2887,7 @@ async fn session_terminal_rejects_late_results_and_detaches_without_closing_shel
         theme: None,
         cursor_hidden: false,
         history: Default::default(),
+        paste_review: None,
     });
     state.session_terminal.active = true;
     let vm = crate::render::view_model(&state);
