@@ -1281,6 +1281,9 @@ pub(super) fn msg_pending(state: &mut State, ctx: &Ctx, p: Vec<v1::PendingJoin>)
             join.name.clone()
         };
         state.toast(t!(network::JOIN_WAITING, name = name), false);
+        if crate::desktop_alerts::join(state, ctx, &join) {
+            continue;
+        }
         effect(
             state,
             ctx,

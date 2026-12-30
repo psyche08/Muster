@@ -137,6 +137,7 @@ fn paired_workspace_through_gpui(cx: &mut TestAppContext) {
                                 .answer(id, Some("Unavailable in paired harness"));
                         }
                     }
+                    Ok(Event::Alert(_)) => {}
                     Ok(Event::Invalid) => panic!("invalid projection"),
                     Err(_) => std::thread::sleep(Duration::from_millis(20)),
                 }

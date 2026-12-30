@@ -13,7 +13,7 @@ pub(super) struct Bar {
     item: Option<native::Item>,
     popup: Option<AnyWindowHandle>,
     opening: Option<Task<()>>,
-    hiding: bool,
+    pub(super) hiding: bool,
     quitting: Option<u64>,
 }
 impl Bar {

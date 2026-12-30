@@ -1,7 +1,7 @@
 //! A desktop connection owns the local socket client, never the daemon.
 //! View callbacks run on Tokio, outside the UI thread.
 use async_channel::{Receiver, Sender};
-use muster_app_core::{AppConfig, AppCore, Mode, Shell, app};
+use muster_app_core::{AppConfig, AppCore, Mode, Shell, app, desktop_alerts};
 use muster_proto::Message;
 use std::{
     fs::File,
@@ -14,6 +14,7 @@ mod video;
 
 pub enum Event {
     View,
+    Alert(desktop_alerts::Event),
     Effect(u64, Box<app::Effect>),
     Invalid,
 }
@@ -28,7 +29,16 @@ struct Callbacks {
     latest: Mutex<Option<Box<app::ViewModel>>>,
 }
 
+impl desktop_alerts::Sink for Callbacks {
+    fn on_alert(&self, event: desktop_alerts::Event) {
+        let _ = self.tx.try_send(Event::Alert(event));
+    }
+}
+
 impl Shell for Callbacks {
+    fn desktop_alerts(&self) -> Option<&dyn desktop_alerts::Sink> {
+        Some(self)
+    }
     #[cfg(any(target_os = "macos", windows))]
     fn local_locked_use_dir(&self) -> Option<&std::path::Path> {
         Some(&self.desktop_dir)
@@ -87,6 +97,7 @@ pub enum Fault {
 }
 
 pub struct Connection {
+    pub alerts: desktop_alerts::Preference,
     core: Option<AppCore>,
     _lock: File,
     callbacks: Arc<Callbacks>,
@@ -143,6 +154,7 @@ impl Connection {
             tx,
             latest: Mutex::default(),
         });
+        let alerts = desktop_alerts::Preference::load(&dir);
         let config = AppConfig {
             dir,
             mode: Mode::Socket { path },
@@ -151,6 +163,7 @@ impl Connection {
         let core = AppCore::new(config, callbacks.clone()).map_err(|_| Fault::Daemon)?;
         Ok((
             Self {
+                alerts,
                 core: Some(core),
                 _lock: lock,
                 callbacks,
@@ -261,6 +274,7 @@ mod tests {
                     }
                 }
                 Ok(Event::Effect(id, _)) => client.answer(id, Some("unsupported")),
+                Ok(Event::Alert(_)) => {}
                 Ok(Event::Invalid) => panic!("invalid projection"),
                 Err(_) => std::thread::sleep(Duration::from_millis(25)),
             }

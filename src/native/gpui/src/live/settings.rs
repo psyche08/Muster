@@ -251,7 +251,7 @@ impl Desktop {
                             "steps replies commands markdown source raw 过程 命令 步骤 源码 原文"
                         }
                         Section::General => {
-                            "IP relay report logs support updates version 中继 反馈 报告 问题 日志 升级 更新 版本"
+                            "IP relay report logs support updates version notifications alerts 中继 反馈 报告 问题 日志 升级 更新 版本 通知 提醒"
                         }
                         Section::ProviderRoutes => {
                             "API URL keys gateway provider usage token 网关 模型 服务商 用量 密钥"
@@ -625,6 +625,7 @@ impl Desktop {
                         }
                     }
                     if section == Section::General {
+                        content = content.child(self.notification_card(cx));
                         if let Some(updates) = &vm.desktop_update {
                             content = content.child(self.update_card(updates, cx));
                         }

@@ -14,6 +14,7 @@ mod interactions;
 mod locked_use;
 mod multica;
 mod network;
+mod notifications;
 #[cfg(all(test, unix))]
 mod paired;
 mod protection;
@@ -139,6 +140,7 @@ pub struct Desktop {
     remote: remote::Ui,
     picking: bool,
     notice: Option<String>,
+    alerts: notifications::Banners,
 }
 
 impl Desktop {
@@ -204,14 +206,18 @@ impl Desktop {
             submitted_preview: None,
             picking: false,
             notice: None,
+            alerts: Default::default(),
         }
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::empty(window, cx);
+        cx.on_release(|d, cx| d.alerts.clear(cx)).detach();
         cx.observe_window_activation(window, |d, w, cx| {
             d.cursor_timer(w, cx);
-            if !w.is_window_active() {
+            if w.is_window_active() {
+                d.alerts.clear(cx);
+            } else {
                 d.voice.blur();
                 d.cancel_lease_review();
                 d.interrupt_desk_drag(w, cx);
@@ -250,6 +256,7 @@ impl Desktop {
     }
 
     fn reset_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.alerts.clear(cx);
         #[cfg(target_os = "macos")]
         self.status.invalidate(cx);
         self.close_reader(window);
@@ -340,6 +347,7 @@ impl Desktop {
                         .update(cx, |this, cx| {
                             if this.connection.as_ref().is_some_and(Connection::closed) {
                                 this.fault = Some(Fault::Daemon);
+                                this.alerts.clear(cx);
                                 this.stop_verification();
                                 #[cfg(target_os = "macos")]
                                 this.status.invalidate(cx);
@@ -372,12 +380,18 @@ impl Desktop {
             return;
         };
         match event {
+            Event::Alert(event) => {
+                let enabled = client.alerts.enabled() && self.fault.is_none() && !client.closed();
+                self.desktop_alert(event, enabled, window, cx);
+                return;
+            }
             Event::View => {
                 if let Some(vm) = client.take_view() {
                     self.apply(*vm, window, cx);
                 }
             }
             Event::Invalid => {
+                self.alerts.clear(cx);
                 self.stop_verification();
                 self.remote = Default::default();
                 #[cfg(target_os = "macos")]

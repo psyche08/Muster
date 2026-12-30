@@ -28,6 +28,20 @@ and [interactive terminals](TERMINAL_DEV.md#experimental-gpui-viewer). When the
 connection fails, reconnect and reopen the same conversation to recover
 the in-memory editor by its opaque key.
 
+Under Settings → Overview, turn on Background notifications to request
+system banners while the window is inactive. This setting starts off and
+is saved only in this viewer's private directory. On macOS use the app
+bundle. The OS may ask for permission on first delivery and may suppress
+banners. The switch records the preference, not a delivery receipt.
+
+The viewer keeps one banner for the latest required input in the watched
+conversation and one for the latest pending join. Banners omit titles,
+prompts, names and fingerprints. A click brings the current window forward
+without leaving an editor. Read the question in the conversation or use
+Requests to review a join. Closing a request, switching targets, returning
+to the window, disabling notifications or losing the connection invalidates
+the corresponding click targets. The OS may keep a dismissed banner visible.
+
 Use the session menu for pinning, archiving, opening a parent or ending a
 process where offered. Check the host and session before confirming.
 Return and Escape cancel the confirmation. In an open conversation, switch

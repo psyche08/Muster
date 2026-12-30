@@ -3,6 +3,132 @@
 use super::*;
 use muster_core::{HwSigner, SoftSigner};
 
+#[test]
+fn desktop_alerts_preference_is_local_and_fails_closed() {
+    use crate::desktop_alerts::Preference;
+    let dir = tempfile::tempdir().unwrap();
+    let mut pref = Preference::load(dir.path());
+    assert!(!pref.enabled());
+    pref.set(true).unwrap();
+    assert!(Preference::load(dir.path()).enabled());
+    pref.set(false).unwrap();
+    assert!(!Preference::load(dir.path()).enabled());
+    std::fs::create_dir(dir.path().join("desktop-alerts")).unwrap();
+    assert!(pref.set(true).is_err());
+    assert!(!pref.enabled() && !Preference::load(dir.path()).enabled());
+}
+
+#[tokio::test]
+async fn desktop_alerts_follow_only_live_questions_and_pending_members() {
+    use crate::desktop_alerts::{
+        self,
+        Event::{Show, Withdraw},
+        Kind::{Join, Question},
+    };
+    #[derive(Default)]
+    struct Viewer(std::sync::Mutex<Vec<desktop_alerts::Event>>);
+    impl desktop_alerts::Sink for Viewer {
+        fn on_alert(&self, event: desktop_alerts::Event) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+    impl crate::Shell for Viewer {
+        fn desktop_alerts(&self) -> Option<&dyn desktop_alerts::Sink> {
+            Some(self)
+        }
+        fn on_view(&self, _: &[u8]) {}
+        fn on_effect(&self, _: u64, _: &[u8]) {
+            panic!("private alert must not emit a text effect")
+        }
+        fn hw_public_key(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn hw_sign(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+    }
+    let (_dir, mut ctx, mut state) = phone().await;
+    let viewer = Arc::new(Viewer::default());
+    ctx.shell = viewer.clone();
+    state.embedded = false;
+    state.screen = Screen::Chat;
+    state.chat = Some(Chat {
+        device: "host".into(),
+        session: v1::AgentSession {
+            id: "chat".into(),
+            title: "Private".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let send = |state: &mut State, ev| {
+        agents::msg_agent_event(
+            state,
+            &ctx,
+            CancellationToken::new(),
+            "host".into(),
+            "chat".into(),
+            ev,
+        );
+        desktop_alerts::retire_stale(state, &ctx);
+    };
+    use v1::agent_event::Ev::{Interaction, InteractionResolved};
+    let mut q = v1::PendingInteraction {
+        id: "q".into(),
+        prompt: "Private".into(),
+        optional: true,
+        ..Default::default()
+    };
+    send(&mut state, Interaction(q.clone()));
+    q.optional = false;
+    send(&mut state, Interaction(q.clone()));
+    send(&mut state, Interaction(q.clone()));
+    send(&mut state, InteractionResolved("q".into()));
+    state.foreground = false;
+    send(&mut state, Interaction(q));
+    state.chat.as_mut().unwrap().device = "replacement".into();
+    desktop_alerts::retire_stale(&mut state, &ctx);
+    assert_eq!(
+        *viewer.0.lock().unwrap(),
+        [
+            Show(Question),
+            Withdraw(Question),
+            Show(Question),
+            Withdraw(Question)
+        ]
+    );
+    viewer.0.lock().unwrap().clear();
+    state.network = Some(v1::NetworkStatus {
+        has_network: true,
+        network_id: "example".into(),
+        members: vec![v1::MemberView {
+            is_self: true,
+            role: "admin".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let join = v1::PendingJoin {
+        device_id: "peer".into(),
+        fingerprint: "private".into(),
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        network::msg_pending(&mut state, &ctx, vec![join.clone()]);
+    }
+    state.pending[0].invite_id = "other".into();
+    desktop_alerts::retire_stale(&mut state, &ctx);
+    network::msg_pending(&mut state, &ctx, vec![]);
+    network::msg_pending(&mut state, &ctx, vec![join]);
+    state.network.as_mut().unwrap().network_id = "replacement".into();
+    desktop_alerts::retire_stale(&mut state, &ctx);
+    assert_eq!(
+        *viewer.0.lock().unwrap(),
+        [Show(Join), Withdraw(Join), Show(Join), Withdraw(Join)]
+    );
+    assert!(state.effects.is_empty());
+}
+
 #[tokio::test]
 async fn work_display_edits_are_durable_independent_and_validated() {
     use app::work_display::Style::*;

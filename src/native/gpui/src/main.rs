@@ -322,6 +322,7 @@ fn main() {
         });
     }
     application.run(move |cx| {
+        cx.set_app_identity("dev.linsheng.muster.gpui", "Muster GPUI");
         init(cx);
         let samples = std::env::args_os().any(|arg| arg == "--samples");
         let bounds = Bounds::centered(None, size(px(1080.), px(760.)), cx);

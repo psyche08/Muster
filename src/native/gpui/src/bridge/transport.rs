@@ -29,6 +29,7 @@ fn sample_thumbnail() -> Vec<u8> {
 
 #[derive(Default)]
 struct Fixture {
+    question: bool,
     remote: Option<remote::Service>,
     desk: desk::Service,
     receiver: receiver::Service,
@@ -342,6 +343,7 @@ impl Handler for Fixture {
                     Resp::Ack(v1::Ack {})
                 }
                 Req::AgentWatch(r) if !r.session.is_empty() => {
+                    let session = r.session.clone();
                     let _ = events
                         .send(v1::event::Ev::AgentEvent(v1::AgentEvent {
                             ev: Some(v1::agent_event::Ev::State(v1::AgentSession {
@@ -360,6 +362,16 @@ impl Handler for Fixture {
                             })),
                         }))
                         .await;
+                    if self.question {
+                        use v1::agent_event::Ev::{Interaction, InteractionResolved};
+                        let item = v1::PendingInteraction {
+                            id: "question".into(), session, kind: "question".into(),
+                            prompt: "Private question".into(), ..Default::default()
+                        };
+                        for ev in [Interaction(item.clone()), Interaction(item), InteractionResolved("question".into())] {
+                            let _ = events.send(v1::event::Ev::AgentEvent(v1::AgentEvent { ev:Some(ev) })).await;
+                        }
+                    }
                     events.cancelled().cancelled().await;
                     Resp::Ack(v1::Ack {})
                 }
@@ -432,6 +444,7 @@ fn wait_for(
                 }
             }
             Ok(Event::Effect(id, _)) => client.answer(id, Some("unavailable in fixture")),
+            Ok(Event::Alert(_)) => {}
             Ok(Event::Invalid) => panic!("invalid view"),
             Err(_) => std::thread::sleep(Duration::from_millis(5)),
         }
@@ -539,6 +552,53 @@ fn display_slider_commit_reaches_only_the_selected_synthetic_panel() {
         })
     });
     assert_eq!(echo.monitors.unwrap().groups[0].rows[0].applied_percent, 65);
+}
+
+#[test]
+fn desktop_alerts_survive_view_coalescing_without_exposing_prompts() {
+    use desktop_alerts::{Event as Alert, Kind::Question};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("alerts.sock");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path).unwrap() });
+    let server = Arc::new(Fixture {
+        question: true,
+        ..Default::default()
+    });
+    let (client, rx) =
+        Connection::connect(path, temp.path().join("viewer")).unwrap_or_else(|_| panic!("connect"));
+    let (stream, _) = runtime.block_on(listener.accept()).unwrap();
+    runtime.spawn(muster_rpc::serve(stream, Principal::Local, server.clone()));
+    wait_for(&client, &rx, |v| {
+        v.self_.is_some() && v.screen() == app::Screen::Agents
+    });
+    client.core().intent(app::Intent {
+        it: Some(It::OpenAgent(app::OpenAgent {
+            session: "example".into(),
+            ..Default::default()
+        })),
+    });
+    let mut events = Vec::new();
+    let end = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < end && events.len() < 2 {
+        match rx.try_recv() {
+            Ok(Event::Alert(event)) => events.push(event),
+            // Leave the view unread to simulate a blocked UI thread.
+            Ok(Event::View) => {}
+            Ok(Event::Effect(id, effect)) => {
+                assert!(!matches!(effect.ef, Some(app::effect::Ef::Notify(_))));
+                client.answer(id, Some("unsupported"));
+            }
+            Ok(Event::Invalid) => panic!("invalid view"),
+            Err(_) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    assert_eq!(events, [Alert::Show(Question), Alert::Withdraw(Question)]);
+    assert!(server.sends.lock().unwrap().is_empty());
 }
 
 #[test]

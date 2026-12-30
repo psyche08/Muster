@@ -172,6 +172,16 @@ platform effect requests. Do not substitute success for an unavailable system
 integration. Display a failed connection, discard stale projections before
 retry and never resend an action on reconnect.
 
+Keep GPUI desktop notifications opt-in and private. AppCore sends a typed
+show or withdraw event to participating viewers in place of the text-bearing
+Notify effect. The shell knows whether its window is active even when it
+remains visible. Keep alert delivery separate from snapshot coalescing.
+Retire a question with its host, session or mandatory interaction, and a
+join with its network, administrator access or pending request. Only the
+category and a fresh opaque tag may reach the notification center. A click
+can raise the existing window once. It cannot switch context, approve a
+request or submit a draft.
+
 Use the current catalog offer and its opaque key for organization and
 process actions. Dismiss a stale confirmation. Keep the transcript anchor
 and draft when inspecting a trace, subagents or related sessions. Use
@@ -673,6 +683,12 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-31. Add optional private background alerts to the desktop
+  experiment. Keep prompts and device details off the lock screen and
+  avoid reconstructing request identity in the viewer. Verify with reducer
+  transitions, a coalesced socket stream and simulated OS responses.
+  Actual delivery and permission prompts require platform acceptance.
 
 - 2026-12-30. Bind the GPUI catalog and transcript actions to live AppCore
   projections to avoid addressing a recycled row or an unrelated session.

@@ -11,6 +11,7 @@ mod cache;
 mod catalog;
 mod chat_hosts;
 mod daemon_text;
+pub mod desktop_alerts;
 mod desktop_preferences;
 pub mod desktop_startup;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -102,6 +103,11 @@ impl From<muster_rpc::Error> for Error {
 
 /// What the platform provides: rendering, effects, and the hardware keys.
 pub trait Shell: Send + Sync + 'static {
+    /// Viewers that handle private desktop alerts get category changes
+    /// instead of ordinary Notify effects, even when visible but unfocused.
+    fn desktop_alerts(&self) -> Option<&dyn desktop_alerts::Sink> {
+        None
+    }
     /// A desktop viewer with its own cache may use the desktop's shared
     /// Locked Use preference and OS user verification. Never a Presence key.
     fn local_locked_use_dir(&self) -> Option<&std::path::Path> {
@@ -347,6 +353,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
                 Loop::Shutdown => break 'running,
             }
             update::receiver::retire_stale(&mut state);
+            desktop_alerts::retire_stale(&mut state, &ctx);
             update::desktop_session::release_hidden(&mut state);
             if state.desktop_session.as_ref().is_some_and(|s| {
                 s.opened_from == app::Screen::Device
