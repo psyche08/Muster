@@ -438,6 +438,9 @@ impl Desktop {
             content = content.child(title(block.title.clone()))
         }
         if let Some(m) = &block.message {
+            if !m.preview_jpegs.is_empty() {
+                content = content.child(self.previews(m, cx))
+            }
             if user {
                 content = content.child(subtle(labels().you))
             }

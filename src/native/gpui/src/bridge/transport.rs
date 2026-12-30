@@ -5,6 +5,21 @@ use muster_proto::v1;
 use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal};
 use std::time::{Duration, Instant};
 
+// First-party test pixels exercise the old-host thumbnail fallback and
+// distinguish swapped red/blue channels during native window inspection.
+fn sample_thumbnail() -> Vec<u8> {
+    let pixels = image::RgbImage::from_fn(320, 180, |x, y| {
+        let colors = [[32, 92, 87], [61, 144, 131], [223, 173, 98], [188, 87, 66]];
+        let lane = (((x + y / 2) / 80) % 4) as usize;
+        image::Rgb(colors[lane])
+    });
+    let mut data = std::io::Cursor::new(Vec::new());
+    pixels
+        .write_to(&mut data, image::ImageFormat::Jpeg)
+        .unwrap();
+    data.into_inner()
+}
+
 #[derive(Default)]
 struct Fixture {
     sends: Mutex<Vec<(String, String)>>,
@@ -263,6 +278,7 @@ impl Handler for Fixture {
                         role: "assistant".into(),
                         kind: "text".into(),
                         text: "Sample transcript".into(),
+                        preview_jpegs: vec![sample_thumbnail()],
                         ..Default::default()
                     }],
                     ..Default::default()

@@ -23,7 +23,7 @@ Muster service. No action is retried automatically after a disconnect.
 
 The shell shows the projected session catalog, search, device selection,
 creation form, desktop chat catalog, virtual transcript, history controls,
-text editor, questions, queue actions, model choices, file and Git text previews,
+text editor, questions, queue actions, model choices, file and Git previews,
 and [interactive terminals](TERMINAL_DEV.md#experimental-gpui-viewer). When the
 connection fails, reconnect and reopen the same conversation to recover
 the in-memory editor by its opaque key.
@@ -35,6 +35,14 @@ cannot add its result to a different editor. Selected files stay in memory
 and do not follow a saved text draft when switching sessions. On uncertain
 delivery, check the destination before using the explicit retry action.
 More exposes suggestions, side chat and draft transfer where offered.
+
+Select a thumbnail in a message to ask AppCore for the original image.
+If an older host can only supply the thumbnail, the viewer identifies it.
+Fit or zoom the image and scroll to inspect details. The same viewer shows
+PNG, JPEG, GIF and WebP workspace files as a single frame. File and Git
+text previews have selectable lines, case-insensitive search, previous and
+next matching line, and one-based line navigation. Opening another file
+resets the search and zoom. No image URL is loaded from Markdown.
 
 When offered, choose **Record** and then **Transcribe** to append speech to
 the current draft. Choose **Discard** to drop the in-memory clip. At two

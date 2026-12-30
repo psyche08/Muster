@@ -1,4 +1,6 @@
+mod preview;
 use super::*;
+pub(super) use preview::Reader;
 
 fn browse(path: String) -> It {
     It::OpenFiles(app::OpenFiles { path })
@@ -96,17 +98,26 @@ impl Desktop {
             }
             Screen::File => {
                 if let Some(f) = &self.vm.file {
-                    body = body.child(row().child(title(f.path.clone()).truncate().flex_1()).when(
-                        !f.current_path.is_empty(),
-                        |d| {
-                            d.child(action(
-                                "current",
-                                t("Current file", "当前文件"),
-                                file(f.current_path.clone()),
-                                cx,
-                            ))
-                        },
-                    ));
+                    body = body.child(
+                        row()
+                            .child(
+                                title(if f.transcript_image {
+                                    t("Conversation image", "会话图片").to_owned()
+                                } else {
+                                    f.path.clone()
+                                })
+                                .truncate()
+                                .flex_1(),
+                            )
+                            .when(!f.current_path.is_empty(), |d| {
+                                d.child(action(
+                                    "current",
+                                    t("Current file", "当前文件"),
+                                    file(f.current_path.clone()),
+                                    cx,
+                                ))
+                            }),
+                    );
                     if f.loading {
                         return body.child(subtle(loading));
                     }
@@ -115,20 +126,19 @@ impl Desktop {
                     }
                     if f.truncated {
                         body = body.child(subtle(t(
-                            "This preview is truncated.",
-                            "文件过长，仅显示部分内容。",
+                            if f.transcript_image {
+                                "Showing the thumbnail. The original is unavailable."
+                            } else {
+                                "This preview is truncated."
+                            },
+                            if f.transcript_image {
+                                "原图不可用，显示缩略图。"
+                            } else {
+                                "文件过长，仅显示部分内容。"
+                            },
                         )))
                     }
-                    if let Ok(text) = std::str::from_utf8(&f.content)
-                        && !text.contains('\0')
-                    {
-                        body = body.child(source(text));
-                    } else {
-                        body = body.child(subtle(t(
-                            "No text preview for this file.",
-                            "此文件没有文本预览。",
-                        )))
-                    }
+                    body = body.child(self.inspect(cx));
                 }
             }
             Screen::Git => {
@@ -153,7 +163,7 @@ impl Desktop {
                         return body.child(subtle(loading));
                     }
                     if !git.diff_commit.is_empty() {
-                        return body.child(source(&git.diff));
+                        return body.child(self.inspect(cx));
                     }
                     let mut commits = col().id("commit-list").overflow_y_scroll().gap_1();
                     for (i, commit) in git.commits.iter().enumerate() {
@@ -180,32 +190,4 @@ impl Desktop {
         }
         body
     }
-}
-
-fn source(text: &str) -> impl IntoElement {
-    let lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    uniform_list("source", lines.len(), move |range, _, _| {
-        range
-            .filter_map(|i| {
-                lines.get(i).map(|line| {
-                    let color = if line.starts_with('+') {
-                        0x146743
-                    } else if line.starts_with('-') {
-                        0xa23431
-                    } else {
-                        INK
-                    };
-                    row()
-                        .h(px(22.))
-                        .font_family("monospace")
-                        .text_xs()
-                        .text_color(rgb(color))
-                        .child(subtle((i + 1).to_string()).w(px(46.)))
-                        .child(div().whitespace_nowrap().child(line.clone()))
-                })
-            })
-            .collect::<Vec<_>>()
-    })
-    .flex_1()
-    .min_h_0()
 }

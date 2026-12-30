@@ -172,6 +172,13 @@ platform effect requests. Do not substitute success for an unavailable system
 integration. Display a failed connection, discard stale projections before
 retry and never resend an action on reconnect.
 
+Display only bounded raster bytes from the projected message or file.
+Use the original message ID, image index, supplied source digest and fallback
+thumbnail with OpenFile. Leave retrieval and verification to AppCore.
+Decode one frame off the UI thread. Drop stale results on file changes and
+release the previous rendered image. Never load a URL or arbitrary disk
+path from the transcript.
+
 Use the default audio devices through CPAL and rodio in the GPUI shell.
 Keep one capture in memory and require a separate Transcribe action. Bind
 the worker to the current editor and retire it on focus loss, session change
@@ -655,6 +662,12 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-30. Connect the GPUI image and source inspectors (§1 and §7).
+  Keep the viewer on the session-bound media path so a transcript cannot
+  trigger an external image request. Checked image limits, native pixel
+  order, the original message and index, find and line navigation with
+  synthetic files and messages.
 
 - 2026-12-30. Add voice input and read aloud to the GPUI experiment (§6).
   Keep the clip in memory and cancel the worker when the editor changes so

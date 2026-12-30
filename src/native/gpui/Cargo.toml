@@ -12,6 +12,7 @@ license = "Apache-2.0"
 [dependencies]
 async-channel = "2"
 mime_guess = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 uuid = { version = "1", features = ["v4"] }
 muster-terminal = { path = "../../muster/crates/muster-terminal" }
 muster-agent = { path = "../../muster/crates/muster-agent" }

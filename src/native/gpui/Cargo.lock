@@ -5595,6 +5595,7 @@ dependencies = [
  "cc",
  "gpui-kit",
  "hound",
+ "image",
  "mime_guess",
  "muster-agent",
  "muster-app-core",

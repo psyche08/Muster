@@ -94,6 +94,7 @@ pub struct Desktop {
     settings_search: Entity<InputState>,
     transcript: ListState,
     voice: voice::State,
+    reader: Option<files::Reader>,
     composer: Option<Composer>,
     cards: interactions::Cards,
     recovered: Option<Composer>,
@@ -144,6 +145,7 @@ impl Desktop {
             tasks: Default::default(),
             transcript: ListState::new(0, ListAlignment::Top, px(260.)),
             voice: Default::default(),
+            reader: None,
             composer: None,
             cards: Default::default(),
             recovered: None,
@@ -196,6 +198,7 @@ impl Desktop {
     }
 
     fn reset_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_reader(window);
         self.listener = None;
         self.voice = Default::default();
         self.ready = false;
@@ -350,6 +353,7 @@ impl Desktop {
         {
             self.term = terminal::Panel::new(window, cx);
         }
+        self.sync_reader(&vm, window, cx);
         self.sync_grid(&vm);
         self.sync_network(&vm, window, cx);
         self.sync_gateway(&vm);
