@@ -8,24 +8,79 @@ fn failure() -> Error {
     Error::Invalid(muster_agent::display!(voice::SYSTEM_TRANSLATION_FAILED))
 }
 
-// Leave literal placeholders, line boundaries and surrounding Markdown
-// punctuation in Rust. Do not count on a system translator copying tokens.
+// Skip balanced Markdown labels and destinations, including escaped brackets
+// and parentheses in file names. Keep an unfinished link intact while editing.
+fn balanced(text: &str, open: char, close: char) -> usize {
+    let mut depth = 0;
+    let mut escaped = false;
+    for (i, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return i + c.len_utf8();
+            }
+        }
+    }
+    text.len()
+}
+
+fn literal_len(rest: &str) -> usize {
+    if let Some(tail) = rest.strip_prefix(prose::MARKER) {
+        return rest.len() - tail.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    }
+    if rest.starts_with('[') {
+        let label = balanced(rest, '[', ']');
+        let tail = &rest[label..];
+        return if tail.starts_with('(') {
+            label + balanced(tail, '(', ')')
+        } else {
+            label
+        };
+    }
+    if rest.starts_with("https://") || rest.starts_with("http://") {
+        return rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '>' | '。' | '，' | '！' | '？'))
+            .unwrap_or(rest.len());
+    }
+    if rest.starts_with('*') {
+        return 1;
+    }
+    if rest.starts_with("__") || rest.starts_with("~~") {
+        return 2;
+    }
+    0
+}
+
+// Only send prose. Translators can move markup and even rewrite link targets.
 fn spans(text: &str, rule: impl Into<prose::Rule>) -> Vec<Range<usize>> {
     let rule = rule.into();
     let mut ranges = Vec::new();
     for line in text.lines() {
-        let mut rest = line;
-        loop {
-            let (piece, tail) = rest
-                .split_once(prose::MARKER)
-                .map_or((rest, None), |(a, b)| (a, Some(b)));
+        let mut start = 0;
+        let mut cursor = 0;
+        while cursor < line.len() {
+            let rest = &line[cursor..];
+            let skip = literal_len(rest);
+            if skip == 0 {
+                cursor += rest.chars().next().unwrap().len_utf8();
+                if cursor < line.len() {
+                    continue;
+                }
+            }
+            let piece = &line[start..cursor];
             let prose = piece.trim_matches(|c: char| !c.is_alphanumeric());
             if rule.accepts(prose) {
                 let start = prose.as_ptr() as usize - text.as_ptr() as usize;
                 ranges.push(start..start + prose.len());
             }
-            let Some(tail) = tail else { break };
-            rest = tail.trim_start_matches(|c: char| c.is_ascii_digit());
+            cursor += skip;
+            start = cursor;
         }
     }
     ranges
@@ -38,7 +93,20 @@ fn restore(text: &str, spans: &[Range<usize>], answers: &[String]) -> ResultRepl
     let mut output = String::new();
     let mut end = 0;
     for (span, answer) in spans.iter().zip(answers) {
-        let answer = answer.trim();
+        // Apple can add a full stop to a fragment. The source already owns
+        // punctuation at the boundary with the next literal or sentence end.
+        let suffix = &text[span.end..];
+        let mut answer = answer.trim();
+        if !suffix.is_empty()
+            && !suffix.starts_with('\n')
+            && let Some(stem) = answer.strip_suffix(['.', '。'])
+            && !stem.ends_with('.')
+            && !stem
+                .rsplit_once('.')
+                .is_some_and(|(_, word)| word.len() == 1)
+        {
+            answer = stem.trim_end();
+        }
         if answer.is_empty()
             || answer.contains(['\n', '\r', '\0'])
             || answer.contains(prose::MARKER)
@@ -197,6 +265,39 @@ mod tests {
         }
         assert!(spans("已检查 macOS。", false).is_empty());
         assert!(spans("Already in English.", true).is_empty());
+    }
+
+    #[test]
+    fn system_translation_preserves_links_and_interior_markup() {
+        let source = "Updated the **desktop preview** notes in [preview.md](docs/a(b)/preview.md).\nSee <https://example.org/guide> and ![plot](plot.png).";
+        let ranges = spans(source, false);
+        assert_eq!(
+            ranges
+                .iter()
+                .map(|r| &source[r.clone()])
+                .collect::<Vec<_>>(),
+            ["Updated the", "desktop preview", "notes in", "See", "and"]
+        );
+        let answers = ["更新了。", "桌面预览", "笔记，见", "查看", "和"].map(String::from);
+        let output = restore(source, &ranges, &answers).unwrap();
+        assert_eq!(
+            output.text,
+            "更新了 **桌面预览** 笔记，见 [preview.md](docs/a(b)/preview.md).\n查看 <https://example.org/guide> 和 ![plot](plot.png)."
+        );
+    }
+
+    #[test]
+    fn system_translation_drops_added_stops_before_literals_and_original_stops() {
+        let source = "请打开文件 `sample.rs`。再检查。";
+        let masked = prose::masked(source, true);
+        let ranges = spans(&masked, true);
+        let answers = ["Please open the file.", "Check again."].map(String::from);
+        let output = restore(&masked, &ranges, &answers).unwrap();
+        assert_eq!(
+            prose::restore(source, &output.text, true).unwrap(),
+            "Please open the file `sample.rs`。Check again。"
+        );
+        assert!(restore(&masked, &ranges, &[".".into(), "Check".into()]).is_err());
     }
 
     #[test]

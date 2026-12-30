@@ -882,7 +882,11 @@ impl Desktop {
                         d.child(
                             action(
                                 "translate",
-                                t("Translate", "翻译"),
+                                if auto.on_device {
+                                    t("On-device translation", "本机翻译")
+                                } else {
+                                    t("Translate", "翻译")
+                                },
                                 It::TranslationAction(app::TranslationAction {
                                     action: app::translation_action::Action::SetEnabled as i32,
                                     enabled: !auto.enabled,

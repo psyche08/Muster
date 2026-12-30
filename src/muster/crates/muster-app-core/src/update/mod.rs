@@ -770,6 +770,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
         It::GatewaySettings(edit) => translation::configure(state, ctx, Some(edit), None),
         It::TranslationPreferences(prefs) => translation::preferences(state, ctx, prefs),
+        It::TranslationPreferenceChange(edit) => translation::change_preference(state, ctx, edit),
         It::TranslationAction(action) => translation::action(state, ctx, action),
         It::SetWorkDisplay(edit) => set_work_display(state, ctx, edit),
         It::VoiceInput(request) => voice::request(state, ctx, request),

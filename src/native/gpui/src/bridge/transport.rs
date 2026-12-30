@@ -13,6 +13,7 @@ mod protection;
 mod receiver;
 mod remote;
 mod terminal_history;
+mod translation_preferences;
 
 // First-party test pixels exercise the old-host thumbnail fallback and
 // distinguish swapped red/blue channels during native window inspection.
@@ -41,6 +42,7 @@ struct Fixture {
     sends: Mutex<Vec<(String, String)>>,
     keys: Mutex<Vec<u8>>,
     history_reads: Mutex<Vec<v1::TerminalHistoryRequest>>,
+    translations: Mutex<usize>,
 }
 
 impl Handler for Fixture {
@@ -204,6 +206,13 @@ impl Handler for Fixture {
                         events.cancelled().cancelled().await;
                     }
                     Resp::Monitors(status)
+                }
+                Req::Llm(r) if matches!(r.action(),
+                    v1::llm_request::Action::Translate | v1::llm_request::Action::TranslateDraft |
+                    v1::llm_request::Action::TranslateToChinese | v1::llm_request::Action::TranslateToEnglish |
+                    v1::llm_request::Action::TranslateDraftToChinese) => {
+                    *self.translations.lock().unwrap()+=1;
+                    Resp::Llm(Default::default())
                 }
                 Req::Llm(_) => Resp::Llm(v1::LlmReply {
                     config: Some(Box::new(v1::LlmConfig {
@@ -837,7 +846,7 @@ fn isolated_window() {
     let temp = tempfile::tempdir().unwrap();
     let path = muster_paths::socket_path(temp.path());
     let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path).unwrap() });
-    let server: Arc<dyn Handler> = Arc::new(Fixture {
+    let fixture = Arc::new(Fixture {
         legacy_presence: std::env::var_os("MUSTER_GPUI_TEST_LEGACY_PRESENCE").is_some(),
         approved: std::env::var_os("MUSTER_GPUI_TEST_PRESENCE").map(|_| {
             use muster_core::{HwSigner, SoftSigner};
@@ -846,6 +855,7 @@ fn isolated_window() {
         remote: std::env::var_os("MUSTER_GPUI_TEST_REMOTE").map(|_| remote::Service::default()),
         ..Default::default()
     });
+    let server: Arc<dyn Handler> = fixture.clone();
     #[cfg(target_os = "macos")]
     let server = if std::env::var_os("MUSTER_GPUI_TEST_LEASE").is_some() {
         Arc::new(locked_use::Pair::new()) as Arc<dyn Handler>
@@ -863,4 +873,19 @@ fn isolated_window() {
         .unwrap();
     service.abort();
     assert!(result.success());
+    if std::env::var_os("MUSTER_GPUI_TEST_TRANSLATION").is_some() {
+        let sent = fixture.sends.lock().unwrap();
+        assert_eq!(*fixture.translations.lock().unwrap(), 0);
+        assert_eq!(sent.len(), 1);
+        let (session, text) = &sent[0];
+        assert_eq!(session, "example");
+        assert!(
+            text.to_lowercase().contains("file")
+                && text.contains("`sample.rs`")
+                && !text.contains(". `sample.rs`")
+                && !text.contains("。 `sample.rs`")
+                && !text.contains("打开")
+        );
+        println!("One translated draft, literal preserved, zero gateway translations");
+    }
 }

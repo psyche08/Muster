@@ -66,7 +66,7 @@ fn keywords(section: Section) -> &'static str {
             "appearance chat steps replies commands markdown source raw reasoning message types merge messages group headings template collapse expand 过程 命令 步骤 源码 原文 对话 思考 消息类型 合并消息 分组标题 组标题 格式 折叠 展开"
         }
         Section::LlmApi => {
-            "AX Agent ASR TTS gateway model voice speech translation glossary 网关 语音识别 语音朗读 翻译 术语表"
+            "AX Agent ASR TTS gateway model voice speech translation preferences engine glossary drafts replies bilingual direction 网关 语音识别 语音朗读 术语表 翻译偏好 翻译引擎 双语 原文 译文 草稿 回复 目标语言 跳过翻译"
         }
         Section::ProviderRoutes => {
             "API URL keys gateway model provider usage token 网关 模型 服务商 用量 密钥"
@@ -120,6 +120,8 @@ fn results(vm: &app::ViewModel, query: &str, orca: bool) -> Vec<Item> {
                 } else {
                     let extra = if section == Section::Access && orca {
                         "Orca CLI Codex Claude zsh separate history 独立历史 终端历史"
+                    } else if section == Section::LlmApi && cfg!(target_os = "macos") {
+                        "Apple system on-device 系统翻译 设备端 本机翻译"
                     } else {
                         ""
                     };
@@ -176,6 +178,10 @@ impl Desktop {
         }
         if item == Section::Appearance {
             self.work.open_match(&self.settings_search.read(cx).value());
+        }
+        if item == Section::LlmApi && self.model_editor.is_none() && self.voice.editor.is_none() {
+            self.translation_settings =
+                super::translation::matches(&self.settings_search.read(cx).value());
         }
         self.settings_search
             .update(cx, |i, cx| i.set_value("", w, cx));
@@ -294,6 +300,11 @@ mod tests {
             assert_eq!(find(query, false), [Section::General]);
         }
         assert_eq!(find("asr  翻译", false), [Section::LlmApi]);
+        assert_eq!(find("草稿 译文", false), [Section::LlmApi]);
+        assert_eq!(
+            find("Apple translation", false).contains(&Section::LlmApi),
+            cfg!(target_os = "macos")
+        );
         assert_eq!(find("Access", false)[0], Section::Access);
         assert_eq!(find("系统  hardware", false), [Section::ThisDevice]);
         assert_eq!(find("Orca 历史", true), [Section::Access]);

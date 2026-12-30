@@ -162,8 +162,32 @@ pub(super) fn keep(state: &mut State, epoch: u64) {
     }
 }
 
+pub(super) fn change_preference(
+    state: &mut State,
+    ctx: &Ctx,
+    edit: app::TranslationPreferenceChange,
+) {
+    use app::translation_preference_change::Setting;
+    let mut next = state.translation.preferences;
+    match edit.setting {
+        Some(Setting::OnDevice(on)) => next.on_device = on,
+        Some(Setting::TranslationOnly(only)) => next.translation_only = only,
+        Some(Setting::ExcludedLanguage(value)) => next.excluded_language = value,
+        Some(Setting::ReplyToEnglish(english)) => next.reply_to_english = english,
+        Some(Setting::DraftToChinese(chinese)) => next.draft_to_chinese = chinese,
+        None => return,
+    }
+    preferences(state, ctx, next);
+}
+
 pub(super) fn preferences(state: &mut State, ctx: &Ctx, prefs: app::TranslationPreferences) {
-    if !cfg!(any(target_os = "macos", target_os = "ios")) || prefs == state.translation.preferences
+    let apple = cfg!(any(target_os = "macos", target_os = "ios"));
+    // Desktop gateway preferences are independent of Apple's device engine.
+    // Never reinterpret an unsupported device request as a gateway request.
+    if (!apple && (state.embedded || prefs.on_device))
+        || app::translation_preferences::ExcludedLanguage::try_from(prefs.excluded_language)
+            .is_err()
+        || prefs == state.translation.preferences
     {
         return;
     }
@@ -2838,6 +2862,56 @@ mod tests {
         assert!(state.translation.sessions.iter().all(|s| s.id != other));
         state.chat.as_mut().unwrap().session.provider = "orca".into();
         assert!(!enabled(&state, state.chat.as_ref().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn desktop_translation_preferences_compose_and_persist_without_changing_the_route() {
+        use app::translation_preference_change::Setting;
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = send_recovery::tests::fixture(dir.path()).await;
+        state.embedded = false;
+        let change = |s: &mut State, field| {
+            change_preference(
+                s,
+                &ctx,
+                app::TranslationPreferenceChange {
+                    setting: Some(field),
+                },
+            )
+        };
+        let apple = cfg!(any(target_os = "macos", target_os = "ios"));
+        change(&mut state, Setting::OnDevice(true));
+        assert_eq!(state.translation.preferences.on_device, apple);
+        change(&mut state, Setting::DraftToChinese(true));
+        change(&mut state, Setting::ReplyToEnglish(true));
+        change(&mut state, Setting::TranslationOnly(true));
+        let excluded = app::translation_preferences::ExcludedLanguage::Japanese as i32;
+        change(&mut state, Setting::ExcludedLanguage(excluded));
+        let saved = app::TranslationPreferences {
+            on_device: apple,
+            translation_only: true,
+            reply_to_english: true,
+            draft_to_chinese: true,
+            excluded_language: excluded,
+        };
+        assert_eq!(state.translation.preferences, saved);
+        let revision = state.translation.revision;
+        change(&mut state, Setting::ExcludedLanguage(-1));
+        change(&mut state, Setting::ReplyToEnglish(true));
+        change_preference(&mut state, &ctx, Default::default());
+        assert_eq!(state.translation.revision, revision);
+        assert_eq!(
+            ctx.cache.get::<app::TranslationPreferences>(PREFERENCES),
+            Some(saved)
+        );
+        change(&mut state, Setting::OnDevice(false));
+        assert_eq!(
+            state.translation.preferences,
+            app::TranslationPreferences {
+                on_device: false,
+                ..saved
+            }
+        );
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]

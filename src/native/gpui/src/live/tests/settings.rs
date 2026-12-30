@@ -1,4 +1,5 @@
 use super::*;
+mod translation_settings;
 mod work;
 
 fn settings(section: Section) -> app::ViewModel {

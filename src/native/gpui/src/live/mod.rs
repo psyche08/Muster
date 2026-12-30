@@ -5,6 +5,8 @@ mod browser;
 mod conversation;
 mod create;
 mod desk;
+#[cfg(target_os = "macos")]
+mod device_translation;
 mod directory;
 mod displays;
 mod files;
@@ -111,6 +113,9 @@ pub struct Desktop {
     inspection: conversation::Inspection,
     raw_messages: bool,
     translation: conversation::TranslationUi,
+    #[cfg(target_os = "macos")]
+    translations: device_translation::Jobs,
+    translation_settings: bool,
     search: Entity<InputState>,
     settings_search: Entity<InputState>,
     work: settings::work::Panel,
@@ -185,6 +190,9 @@ impl Desktop {
             inspection: Default::default(),
             raw_messages: false,
             translation: Default::default(),
+            #[cfg(target_os = "macos")]
+            translations: Default::default(),
+            translation_settings: false,
             search,
             settings_search,
             work: Default::default(),
@@ -302,6 +310,8 @@ impl Desktop {
         self.session_menu = None;
         self.inspection = Default::default();
         self.translation = Default::default();
+        self.reset_device_translations();
+        self.translation_settings = false;
         self.term = terminal::Panel::new(window, cx);
         self.connection = None;
         self.fault = None;
@@ -310,6 +320,13 @@ impl Desktop {
         self.search.update(cx, |i, cx| i.set_value("", window, cx));
         self.settings_search
             .update(cx, |i, cx| i.set_value("", window, cx));
+    }
+
+    fn reset_device_translations(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.translations = Default::default();
+        }
     }
 
     // GPUI's last window to render an entity can be a transient popup.
@@ -366,6 +383,7 @@ impl Desktop {
                                 this.term.stop_blink();
                                 this.remote = Default::default();
                                 this.voice = Default::default();
+                                this.reset_device_translations();
                                 cx.notify();
                                 return false;
                             }
@@ -409,6 +427,7 @@ impl Desktop {
                 #[cfg(target_os = "macos")]
                 self.status.invalidate(cx);
                 self.voice = Default::default();
+                self.reset_device_translations();
                 self.term.stop_blink();
                 self.fault = Some(Fault::Protocol)
             }
@@ -429,6 +448,15 @@ impl Desktop {
                         }
                     }
                     Some(Ef::TranscribeSpeech(request)) => self.speech_effect(id, request, cx),
+                    #[cfg(target_os = "macos")]
+                    Some(Ef::TranslateOnDevice(request)) => {
+                        self.translate_on_device(id, request, window, cx)
+                    }
+                    #[cfg(target_os = "macos")]
+                    Some(Ef::CancelTranslation(cancelled)) => {
+                        self.translations.cancel(cancelled);
+                        client.answer(id, None);
+                    }
                     Some(Ef::Authenticate(auth)) => self.authenticate(id, auth, window, cx),
                     #[cfg(any(target_os = "macos", windows))]
                     Some(Ef::LocalAuth(auth)) => self.verify_owner(id, auth.reason, window, cx),

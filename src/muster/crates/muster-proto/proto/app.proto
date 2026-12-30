@@ -78,6 +78,7 @@ message Intent {
     GatewaySettings gateway_settings = 420;
     TranslationAction translation_action = 421;
     TranslationPreferences translation_preferences = 424;
+    TranslationPreferenceChange translation_preference_change = 427;
     SetWorkDisplay set_work_display = 422;
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
     // The one new-session form (ADR 0020); 342 is the Remote keyboard's.
@@ -485,6 +486,17 @@ message TranslationPreferences {
   ExcludedLanguage excluded_language = 3;
   bool reply_to_english = 4;
   bool draft_to_chinese = 5;
+}
+// Change only the selected field on the current AppCore state. A delayed
+// display edit must never restore a previous engine or draft direction.
+message TranslationPreferenceChange {
+  oneof setting {
+    bool on_device = 1;
+    bool translation_only = 2;
+    TranslationPreferences.ExcludedLanguage excluded_language = 3;
+    bool reply_to_english = 4;
+    bool draft_to_chinese = 5;
+  }
 }
 message NewSessionView {
   AutoTranslation auto_translation = 17;

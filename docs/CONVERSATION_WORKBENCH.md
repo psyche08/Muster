@@ -34,7 +34,21 @@ match. Clear the query to see all available pages.
 
 Under **Overview → Display language**, choose System, English or 简体中文.
 This changes the viewer immediately and persists across launches.
-Message translation has a separate setting under Models & translation.
+
+Open **Models & translation → Translation preferences** or search for
+**Translation preferences**. Choose separate target languages for outgoing
+drafts and incoming replies. The default translates drafts to English and
+replies to Simplified Chinese. Keep the original alongside each translated
+paragraph or show the translation alone. You can also skip replies in a
+selected language. These choices persist for this viewer. Turn automatic
+translation on or off separately in each conversation.
+
+**Host gateway** uses the session host's route, configured in
+**Models & voice**. On macOS 15 or later, **Apple on device** runs English
+and Simplified Chinese translation locally. The system may ask to download
+language packs. Local translation bypasses the host gateway, glossary and
+translation cache. If it fails, the draft remains in the editor. Only an
+explicit switch to Host gateway enables gateway translation again.
 
 In **Settings → Conversations**, choose how work appears during a turn
 and after completion. Choose **By message type** for detailed control.
@@ -260,7 +274,21 @@ the reading position and the text. Check IME candidate placement separately.
 Run `cargo +1.101.0 test --locked` for projection, UI and Unix fixture
 checks. On Unix, set `MUSTER_GPUI_TEST_APP` to the built executable and run
 `cargo +1.101.0 test --locked isolated_window -- --ignored` for a manual
-window backed by a temporary synthetic service. The separate ignored test
+window backed by a temporary synthetic service.
+
+To check both translation directions, batch ordering and cancellation with
+installed language packs on a Mac, run these commands from `src/native/gpui`.
+The probe exits with status 77 if the system or languages are unavailable.
+
+```sh
+probe_dir=$(mktemp -d)
+swiftc -parse-as-library -swift-version 5 \
+  src/live/device_translation/DeviceTranslation.swift \
+  scripts/TranslationTest.swift -o "$probe_dir/translation-test"
+"$probe_dir/translation-test"
+```
+
+The separate ignored test
 `installed_daemon_projects_device_and_catalog` requires a running daemon
 with sessions and prints only counts. On a paired desktop,
 `installed_receiver_projection_without_writes` reads the local Access page

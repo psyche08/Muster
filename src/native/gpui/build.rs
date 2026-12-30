@@ -24,12 +24,12 @@ fn main() {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
         println!("cargo:rustc-link-lib=objc");
-        remote_video();
+        apple_adapters();
     }
 }
 
 #[cfg(target_os = "macos")]
-fn remote_video() {
+fn apple_adapters() {
     use std::{path::PathBuf, process::Command};
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
@@ -44,6 +44,7 @@ fn remote_video() {
         "../apple/MusterApp/Sources/MusterCore/Input/RemoteKeys.swift",
         "../apple/MusterApp/Sources/MusterUI/MacRemoteSurface.swift",
         "src/live/remote/apple.swift",
+        "src/live/device_translation/DeviceTranslation.swift",
     ];
     for path in sources {
         println!("cargo:rerun-if-changed={path}");
@@ -79,8 +80,8 @@ fn remote_video() {
         .arg(out.join("libmuster_gpui_remote.a"))
         .args(sources)
         .status()
-        .expect("building macOS remote video adapter");
-    assert!(status.success(), "macOS remote video build failed");
+        .expect("building macOS Swift adapters");
+    assert!(status.success(), "macOS Swift adapter build failed");
     for path in [
         out,
         sdk.join("usr/lib/swift"),
@@ -89,5 +90,6 @@ fn remote_video() {
         println!("cargo:rustc-link-search=native={}", path.display());
     }
     println!("cargo:rustc-link-lib=static=muster_gpui_remote");
+    println!("cargo:rustc-link-arg=-Wl,-weak_framework,Translation");
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }

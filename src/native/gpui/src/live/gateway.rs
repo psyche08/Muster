@@ -368,6 +368,14 @@ impl Editor {
 
 impl Desktop {
     pub(super) fn sync_gateway(&mut self, vm: &app::ViewModel) {
+        if vm.screen() != Screen::Settings
+            || vm
+                .settings_section
+                .as_ref()
+                .is_none_or(|s| s.section() != Section::LlmApi)
+        {
+            self.translation_settings = false;
+        }
         if vm.screen() != Screen::Settings || vm.settings_section != self.vm.settings_section {
             self.gateway_editor = None;
             self.model_editor = None;

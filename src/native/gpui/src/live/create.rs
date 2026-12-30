@@ -316,7 +316,11 @@ impl Desktop {
             let on = form.translate.unwrap_or(pref.enabled);
             fields = fields.child(
                 row()
-                    .child(subtle(t("Automatic translation", "自动翻译")))
+                    .child(subtle(if pref.on_device {
+                        t("On-device translation", "本机翻译")
+                    } else {
+                        t("Automatic translation", "自动翻译")
+                    }))
                     .child(
                         Button::new("auto-translate")
                             .label(if on {

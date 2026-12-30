@@ -3,6 +3,7 @@ use app::work_display::Style;
 use muster_proto::v1::LlmConfig;
 mod language;
 mod navigation;
+mod translation;
 pub(super) mod work;
 
 pub(super) fn card() -> Div {
@@ -64,8 +65,8 @@ fn description(section: Section) -> &'static str {
             "设置策略适用的文件路径、操作和程序。",
         ),
         Section::LlmApi => t(
-            "Choose a gateway and a model for each task.",
-            "每项任务可以独立选择网关和模型。",
+            "Choose a model for each task and how to translate conversations.",
+            "按任务选择模型，设置会话的翻译方式。",
         ),
         Section::Appearance => t(
             "Choose which steps to show and how to group them in this viewer.",
@@ -435,7 +436,7 @@ impl Desktop {
                     }
                 }
                 Section::ProviderRoutes => content = content.child(self.gateways(cx)),
-                Section::LlmApi => content = content.child(self.models(cx)),
+                Section::LlmApi => content = content.child(self.models_and_translation(cx)),
                 _ => {
                     if let Some(device) = &vm.self_ {
                         let mut info = card().child(
@@ -547,7 +548,7 @@ impl Desktop {
         row().gap_0().size_full().child(nav).child(
             div()
                 .id(format!(
-                    "section-{section:?}-{:?}-{}-{:?}",
+                    "section-{section:?}-{:?}-{}-{:?}-{}",
                     vm.receiver
                         .as_ref()
                         .and_then(|v| v.draft.map(|_| v.reviewing)),
@@ -561,7 +562,8 @@ impl Desktop {
                             && vm.desk.as_ref().is_some_and(|d| d.draft.is_some()))
                         || self.voice.editor.is_some()
                         || (section == Section::FileProtection && self.protection.editing()),
-                    self.work.scroll_key()
+                    self.work.scroll_key(),
+                    self.translation_settings
                 ))
                 .flex()
                 .justify_center()
@@ -921,79 +923,6 @@ impl Desktop {
                     .disabled(g.busy),
                 )
             }
-        }
-        if let Some(prefs) = self.vm.translation_preferences {
-            let mut options = card().child(title(t("Translation preferences", "翻译偏好")).mt_1());
-            for (i, (name, enabled)) in [
-                (
-                    t("Show only translations", "只显示译文"),
-                    prefs.translation_only,
-                ),
-                (
-                    t("Translate replies to English", "回复译成英文"),
-                    prefs.reply_to_english,
-                ),
-                (
-                    t("Translate drafts to Chinese", "草稿译成中文"),
-                    prefs.draft_to_chinese,
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let mut changed = prefs;
-                match i {
-                    0 => changed.translation_only = !enabled,
-                    1 => changed.reply_to_english = !enabled,
-                    _ => changed.draft_to_chinese = !enabled,
-                }
-                options = options.child(
-                    row().py_1().child(div().flex_1().child(name)).child(
-                        action(
-                            ("translation-pref", i),
-                            if enabled {
-                                t("On", "已开启")
-                            } else {
-                                t("Off", "已关闭")
-                            },
-                            It::TranslationPreferences(changed),
-                            cx,
-                        )
-                        .when(enabled, |b| b.primary()),
-                    ),
-                );
-            }
-            use app::translation_preferences::ExcludedLanguage;
-            let mut exclude = row()
-                .flex_wrap()
-                .child(subtle(t("Skip translation for", "跳过翻译的语言")));
-            for (i, (value, label)) in [
-                (
-                    ExcludedLanguage::SameAsTarget,
-                    t("Target language", "目标语言"),
-                ),
-                (ExcludedLanguage::Chinese, t("Chinese", "中文")),
-                (ExcludedLanguage::English, t("English", "英文")),
-                (ExcludedLanguage::Japanese, t("Japanese", "日文")),
-                (ExcludedLanguage::Korean, t("Korean", "韩文")),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                exclude = exclude.child(
-                    action(
-                        ("exclude-language", i),
-                        label,
-                        It::TranslationPreferences(app::TranslationPreferences {
-                            excluded_language: value as i32,
-                            ..prefs
-                        }),
-                        cx,
-                    )
-                    .when(prefs.excluded_language() == value, |b| b.primary()),
-                );
-            }
-            body = body.child(options.child(exclude.py_2()));
         }
         body
     }

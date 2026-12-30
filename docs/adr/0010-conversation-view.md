@@ -332,22 +332,31 @@ experiment does not change any installed client's release or update path.
 
 The viewer stores its translation engine, display mode, reply exclusion,
 reply target and draft target separately from the per-session switch.
-Apple viewers expose these preferences in Agent. Zero values retain the
+The native Apple viewers expose these preferences in Agent. GPUI desktop
+viewers expose them under Models & translation. Each GPUI edit changes
+one field in AppCore. A second click based on an older view must never
+restore a previous translation route. Zero values retain the
 original directions. Changing reply preferences invalidates the previous
 output and its queue without cancelling a pending draft. A new draft
 target cancels pending draft translations and preserves input for review.
 Direction changes clear terminology history. Preserve the existing host gateway and bilingual
-comparison by default. Apple viewers may explicitly select the system
+comparison by default on all desktops. Apple viewers, including GPUI on
+Mac, may explicitly select the system
 translator on iOS 18 or macOS 15 and later. A local selection works without
 a configured gateway and never falls back to one. Switching engines cancels
 outstanding translations and discards their context. Changing presentation
 reuses the current result without another translation.
 
-Shared Rust prepares ordered prose segments and retains literals, Markdown
-delimiters and line boundaries. A typed shell effect runs Apple's English
+Shared Rust prepares ordered prose segments for the system translator and
+retains literals, inline links, emphasis delimiters and line boundaries.
+Discard extra full stops supplied at the ends of fragments before restoring
+source punctuation. A typed shell effect runs Apple's English
 and Simplified Chinese language pair in the requested direction. The app
-root owns this task so recycling a row cannot cancel the translation. The
-OS may offer language downloads. Validate the returned direction, segment
+root owns this task so recycling a row cannot cancel the translation. In
+GPUI, bind each native job to its window and AppCore connection. Revoke
+callbacks on cancellation and ignore queued results from an old connection
+even if a new job reuses its effect ID. The OS may offer language downloads.
+Validate the returned direction, segment
 count and content before restoring the original structure. On failure
 retain the draft and show the error. System results exist only in the
 current viewer state. Only the host gateway uses the persistent cache,
@@ -696,6 +705,12 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-31. Expose desktop translation preferences and connect the GPUI
+  Mac window to Apple's translator (§5a). Preserve engine choice on rapid
+  edits and protect links and code after a local translation changed a link
+  and added punctuation. Check the two directions, cancellation, preference
+  persistence, draft failure and a synthetic send without a gateway call.
 
 - 2026-12-31. Bind GPUI to row preferences, group previews and projected
   disclosures so users can organize repeated work without hiding final
