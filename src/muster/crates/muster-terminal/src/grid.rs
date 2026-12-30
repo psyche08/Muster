@@ -85,9 +85,8 @@ pub fn encode_styles(cells: &[Cell]) -> Vec<u8> {
     out
 }
 
-/// The inverse of the 11-byte run encoding; shells decode it themselves.
-#[cfg(test)]
-pub(crate) fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
+/// Decode style runs for Rust display clients. Ignore a partial final run.
+pub fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
     bytes
         .chunks_exact(11)
         .map(|c| StyleRun {

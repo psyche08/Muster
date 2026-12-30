@@ -5454,6 +5454,7 @@ dependencies = [
  "muster-paths",
  "muster-proto",
  "muster-rpc",
+ "muster-terminal",
  "qrcode",
  "serde_json",
  "sys-locale",

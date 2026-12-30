@@ -693,3 +693,78 @@ fn roster_controls_follow_projected_capabilities_and_invalidate_stale_edits(
         assert!(w.try_find("edit-grants").is_none() && w.try_find("remove-device").is_none());
     }).unwrap()
 }
+
+#[gpui_kit::test]
+fn terminal_keyboard_resize_paste_and_managed_shell_stay_on_the_visible_grid(
+    cx: &mut TestAppContext,
+) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1100.), px(760.)), |w, cx| {
+        let d = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(d.clone());
+        base::Root::new(d, w, cx)
+    });
+    let app = view.unwrap();
+    cx.update_window(window.into(),|_,w,cx|{
+        let mut vm=app::ViewModel{
+            screen:Screen::Terminals as i32,workspace:Screen::Terminals as i32,
+            terminals:Some(app::TerminalsView{
+                can_create:true,device_id:"*".into(),
+                sources:vec![v1::TerminalSource{source:"host/tmux".into(),label:"New shell".into()}],
+                sessions:vec![v1::TerminalSession{id:"term".into(),device_id:"host".into(),title:"Example".into(),..Default::default()}],
+                ..Default::default()
+            }),..Default::default()
+        };
+        app.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click(("new-terminal",0usize),cx);
+        assert!(matches!(&app.read(cx).sent[0].it,Some(It::TerminalCreate(r)) if r.source=="host/tmux"&&!r.attach_managed));
+        w.click(("term",0usize),cx);
+        assert!(matches!(&app.read(cx).sent[1].it,Some(It::OpenTerminal(r)) if r.device_id=="host" && r.session=="term"));
+        vm.screen=Screen::Terminal as i32;
+        vm.terminal=Some(app::TerminalView{
+            device_id:"host".into(),session:"term".into(),cursor_x:3,cursor_y:1,cols:90,rows:24,
+            lines:vec![v1::TerminalLine{text:"演示 > ".into(),cell_widths:vec![2,2,1,1,1],..Default::default()}],
+            ..Default::default()
+        });
+        app.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("fit-terminal").is_none()&&w.try_find("terminal-paste").is_none());
+        w.click("terminal-output",cx);
+        w.press("ctrl-c",cx);
+        w.press("up",cx);
+        assert!(matches!(&app.read(cx).sent[2].it,Some(It::TerminalKey(k)) if k.key=="ctrl-c"));
+        assert!(matches!(&app.read(cx).sent[3].it,Some(It::TerminalKey(k)) if k.key=="up"));
+        let term=vm.terminal.as_mut().unwrap();term.resizable=true;term.can_paste=true;
+        app.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("fit-terminal",cx);
+        assert!(matches!(&app.read(cx).sent[4].it,Some(It::TerminalResize(r)) if r.cols>0 && r.rows>0));
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("one\ntwo".into()));
+        w.click("terminal-paste",cx);
+        assert!(matches!(&app.read(cx).sent[5].it,Some(It::TerminalPaste(r)) if r.text=="one\ntwo"));
+        let input=app.read(cx).term.input.clone();
+        w.click(ElementId::from(("input",input.entity_id())),cx);
+        w.input("测试文本",cx);
+        w.click("type",cx);
+        assert!(matches!(&app.read(cx).sent[6].it,Some(It::TerminalText(r)) if r.text=="测试文本"));
+        w.click(ElementId::from(("input",input.entity_id())),cx);
+        w.input("只在旧终端",cx);
+        vm.screen=Screen::Chat as i32;
+        vm.chat=Some(app::ChatView{terminal:Some(app::SessionTerminalView{attached:true,can_end:true,can_restart:true,..Default::default()}),..Default::default()});
+        vm.terminal.as_mut().unwrap().session="managed".into();
+        app.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(app.read(cx).term.input.read(cx).value().is_empty());
+        w.click("end-shell",cx);
+        assert!(w.find("confirm-shell").visible());
+        vm.terminal.as_mut().unwrap().device_id="another".into();
+        app.update(cx,|d,cx|d.apply(vm,w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("confirm-shell").is_none());
+        assert_eq!(app.read(cx).sent.len(),7);
+        w.click("detach",cx);
+        assert!(matches!(&app.read(cx).sent[7].it,Some(It::SessionTerminalAction(a)) if a.action()==app::session_terminal_action::Action::Detach));
+    }).unwrap()
+}

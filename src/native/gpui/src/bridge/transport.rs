@@ -6,7 +6,10 @@ use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-struct Fixture(Mutex<Vec<(String, String)>>);
+struct Fixture {
+    sends: Mutex<Vec<(String, String)>>,
+    keys: Mutex<Vec<u8>>,
+}
 
 impl Handler for Fixture {
     fn call(&self, _: Context, req: v1::request::Req, events: EventSink) -> HandlerFuture<'_> {
@@ -73,6 +76,75 @@ impl Handler for Fixture {
                     })),
                     ..Default::default()
                 }),
+                Req::TerminalSessions(_) => Resp::TerminalSessions(v1::TerminalSessionList {
+                    sessions: vec![v1::TerminalSession {
+                        id: "pty:sample".into(),
+                        title: "Workshop".into(),
+                        source: "pty".into(),
+                        cols: 80,
+                        rows: 24,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                Req::TerminalAttach(r) if r.session == "pty:sample" => {
+                    use muster_terminal::grid::{Cell, FLAG_BOLD, Style, encode_styles};
+                    let lines = [
+                        "Muster  ·  Terminal",
+                        "",
+                        "  English    中文字符    é    1234",
+                        "  Ready",
+                        "",
+                        "$ ",
+                    ]
+                    .iter()
+                    .enumerate()
+                    .map(|(index, line)| {
+                        let style = Style {
+                            fg: 0x0200000a,
+                            flags: FLAG_BOLD,
+                            ..Default::default()
+                        };
+                        v1::TerminalLine {
+                            index: index as u32,
+                            text: line.to_string(),
+                            cell_widths: muster_terminal::text_cells(line),
+                            styles: if index == 3 {
+                                encode_styles(
+                                    &line
+                                        .chars()
+                                        .map(|c| Cell::new(c, style))
+                                        .collect::<Vec<_>>(),
+                                )
+                            } else {
+                                vec![]
+                            },
+                        }
+                    })
+                    .collect();
+                    let _ = events
+                        .send(v1::event::Ev::TerminalFrame(v1::TerminalFrame {
+                            session: r.session,
+                            rev: 1,
+                            full: true,
+                            cols: 80,
+                            rows: 24,
+                            lines,
+                            cursor_x: 2,
+                            cursor_y: 5,
+                            ..Default::default()
+                        }))
+                        .await;
+                    events.cancelled().cancelled().await;
+                    Resp::Ack(v1::Ack {})
+                }
+                Req::TerminalInput(r) if r.session == "pty:sample" && !r.op_id.is_empty() => {
+                    self.keys.lock().unwrap().extend(r.bytes);
+                    Resp::OpResult(v1::OpResult {
+                        status: v1::op_result::Status::Applied as i32,
+                        ..Default::default()
+                    })
+                }
                 Req::AgentWatch(r) if r.catalog_only => {
                     let _ = events
                         .send(v1::event::Ev::AgentEvent(v1::AgentEvent {
@@ -118,7 +190,7 @@ impl Handler for Fixture {
                     ..Default::default()
                 }),
                 Req::AgentSend(r) => {
-                    self.0.lock().unwrap().push((r.session.clone(), r.text));
+                    self.sends.lock().unwrap().push((r.session.clone(), r.text));
                     Resp::OpResult(v1::OpResult {
                         status: v1::op_result::Status::Applied as i32,
                         result_id: r.session,
@@ -228,8 +300,39 @@ fn connect_send_receive_disconnect_and_reconnect_without_replay() {
     wait_for(&client, &rx, |v| {
         v.self_.is_some() && v.screen() == app::Screen::Agents
     });
+    let dispatch = |it| client.core().intent(app::Intent { it: Some(it) });
+    dispatch(It::OpenTerminals(app::OpenTerminals {
+        device_id: "*".into(),
+    }));
+    wait_for(&client, &rx, |v| {
+        v.terminals
+            .as_ref()
+            .is_some_and(|list| list.sessions.iter().any(|s| s.id == "pty:sample"))
+    });
+    dispatch(It::OpenTerminal(app::OpenTerminal {
+        device_id: "local".into(),
+        session: "pty:sample".into(),
+    }));
+    wait_for(&client, &rx, |v| {
+        v.terminal
+            .as_ref()
+            .is_some_and(|grid| grid.lines.len() == 6 && grid.cursor_y == 5)
+    });
+    dispatch(It::TerminalText(app::TerminalText {
+        text: "你好".into(),
+    }));
+    dispatch(It::TerminalKey(app::TerminalKey { key: "up".into() }));
+    dispatch(It::TerminalPaste(app::TerminalPaste {
+        text: "a\nb".into(),
+    }));
+    let expected = "你好\x1b[Aa\rb".as_bytes();
+    let end = Instant::now() + Duration::from_secs(3);
+    while server.keys.lock().unwrap().len() < expected.len() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(*server.keys.lock().unwrap(), expected);
     assert_eq!(
-        *server.0.lock().unwrap(),
+        *server.sends.lock().unwrap(),
         [("example".into(), "fixture text".into())]
     );
     peer.shutdown(std::net::Shutdown::Both).unwrap();

@@ -469,6 +469,9 @@ impl Desktop {
                     "从左侧列表选择会话，查看历史消息。",
                 )));
         };
+        if let Some(terminal) = chat.terminal.as_ref().filter(|t| t.attached) {
+            return self.terminal_body(Some(terminal), cx);
+        }
         let mut head = row()
             .px_4()
             .h(px(52.))
@@ -515,6 +518,22 @@ impl Desktop {
                 It::OpenFiles(Default::default()),
                 cx,
             ));
+        }
+        if let Some(term) = &chat.terminal {
+            if term.available {
+                head = head.child(
+                    action(
+                        "session-shell",
+                        t("Terminal", "终端"),
+                        terminal::managed(app::session_terminal_action::Action::Start),
+                        cx,
+                    )
+                    .disabled(term.busy),
+                );
+            }
+            if !term.error.is_empty() {
+                body = body.child(subtle(term.error.clone()).px_4().py_1());
+            }
         }
         body = body.child(head);
         if chat.loading {

@@ -10,6 +10,7 @@ mod network;
 #[cfg(all(test, unix))]
 mod paired;
 mod settings;
+mod terminal;
 #[cfg(test)]
 mod tests;
 use super::{
@@ -98,7 +99,7 @@ pub struct Desktop {
     model_editor: Option<settings::ModelEditor>,
     gateway_editor: Option<gateway::Editor>,
     disclosures: std::collections::HashMap<String, bool>,
-    terminal_input: Entity<InputState>,
+    term: terminal::Panel,
     picking: bool,
     notice: Option<String>,
 }
@@ -132,9 +133,7 @@ impl Desktop {
             catalog: Rc::default(),
             search,
             settings_search,
-            terminal_input: cx.new(|cx| {
-                InputState::new(window, cx).placeholder(t("Type terminal input", "输入终端文本"))
-            }),
+            term: terminal::Panel::new(window, cx),
             transcript: ListState::new(0, ListAlignment::Top, px(260.)),
             composer: None,
             cards: Default::default(),
@@ -151,6 +150,16 @@ impl Desktop {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::empty(window, cx);
+        cx.observe_window_visibility(window, |d, visible, _, _| {
+            if let Some(c) = &d.connection {
+                c.core().lifecycle(if visible.is_visible() {
+                    app::Lifecycle::Foreground
+                } else {
+                    app::Lifecycle::Background
+                });
+            }
+        })
+        .detach();
         this.connect(window, cx);
         this
     }
@@ -178,8 +187,7 @@ impl Desktop {
         }
         self.vm = Rc::default();
         self.catalog = Rc::default();
-        self.terminal_input
-            .update(cx, |i, cx| i.set_value("", window, cx));
+        self.term = terminal::Panel::new(window, cx);
         self.connection = None;
         self.fault = None;
         self.notice = None;
@@ -296,8 +304,7 @@ impl Desktop {
             .map(|v| (&v.device_id, &v.session))
             != vm.terminal.as_ref().map(|v| (&v.device_id, &v.session))
         {
-            self.terminal_input
-                .update(cx, |i, cx| i.set_value("", window, cx));
+            self.term = terminal::Panel::new(window, cx);
         }
         self.sync_network(&vm, window, cx);
         self.sync_gateway(&vm);

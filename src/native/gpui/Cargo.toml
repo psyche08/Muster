@@ -13,6 +13,7 @@ license = "Apache-2.0"
 async-channel = "2"
 mime_guess = "2"
 uuid = { version = "1", features = ["v4"] }
+muster-terminal = { path = "../../muster/crates/muster-terminal" }
 muster-paths = { path = "../../muster/crates/muster-paths" }
 muster-proto = { path = "../../muster/crates/muster-proto" }
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }

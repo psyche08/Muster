@@ -15,6 +15,23 @@ PTY, VT grid, themes, runs), `musterd` (routing, creation, access checks) and
 `muster-app-core` (directory, input queue, frame projection). Apps draw the
 projected frames and forward intents.
 
+### Experimental GPUI viewer
+
+In the [desktop experiment](CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client),
+open Terminals and choose a device and session or a new shell source.
+Click the grid for direct keys. For composed text, use the editor below it
+and choose Type. Enter in that editor types the text. Use the separate Enter
+button to send a return. Paste goes through the AppCore paste path.
+Fit window requests a resize only on demand for a resizable source.
+Changing the attached terminal resets the editor, focus and confirmation.
+
+In conversations that offer a managed shell, return to the conversation
+to leave the shell running. Restart and End require confirmation.
+The canvas uses the projected cell widths, theme, cursor and the shared
+`muster-terminal` style decoder. The isolated window fixture exercises
+mixed-width text and color. Selection, cursor blinking, run blocks, native
+IME behavior and testing against installed terminal adapters remain open.
+
 ### Sources
 
 | Source | Platforms | Session IDs | Notes |

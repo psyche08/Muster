@@ -90,7 +90,7 @@ pub(super) fn entries(agents: Option<&app::AgentsView>) -> Vec<Entry> {
     out
 }
 
-fn sidebar() -> Div {
+pub(super) fn sidebar() -> Div {
     col()
         .w(px(288.))
         .h_full()
@@ -111,7 +111,7 @@ impl Desktop {
             )
         }
     }
-    fn device_filter(&self, id: &str, term: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn device_filter(&self, id: &str, term: bool, cx: &Context<Self>) -> Div {
         let pick = |id: &str| if term { terminals(id) } else { agents(id) };
         let picker = self.vm.device_picker.as_ref();
         let label = picker
@@ -244,89 +244,5 @@ impl Desktop {
                     .on_click(cx.listener(move|this,_,_,cx|this.dispatch(intent.clone(),cx))).test_support())
             })).collect::<Vec<_>>()
         })).flex_1().min_h_0())
-    }
-
-    pub(super) fn terminals(&self, cx: &Context<Self>) -> Div {
-        let mut side = sidebar();
-        if let Some(list) = &self.vm.terminals {
-            side = side.child(self.device_filter(&list.device_id, true, cx));
-            if list.loading {
-                side = side.child(subtle(t("Loading…", "正在加载…")))
-            }
-            for msg in &list.errors {
-                side = side.child(subtle(msg.clone()))
-            }
-            let mut items = col().id("terminal-list").overflow_y_scroll().gap_1();
-            for (i, s) in list.sessions.iter().enumerate() {
-                items = items
-                    .child(action(
-                        ("term", i),
-                        s.title.clone(),
-                        It::OpenTerminal(app::OpenTerminal {
-                            session: s.id.clone(),
-                            device_id: s.device_id.clone(),
-                        }),
-                        cx,
-                    ))
-                    .child(subtle(format!("{}  {}", s.device_name, s.source)).truncate());
-            }
-            side = side.child(items);
-        }
-        let mut body = col().flex_1().h_full().min_w_0().p_4().gap_2();
-        if let Some(term) = &self.vm.terminal {
-            let mut screen = col()
-                .flex_1()
-                .min_h_0()
-                .id("terminal-output")
-                .overflow_scroll()
-                .p_3()
-                .bg(rgb(0x152529))
-                .text_color(rgb(0xe7f5ed))
-                .font_family("monospace");
-            for line in &term.lines {
-                screen = screen.child(
-                    div()
-                        .whitespace_nowrap()
-                        .flex_none()
-                        .min_h(px(18.))
-                        .child(line.text.clone()),
-                );
-            }
-            body = body.child(title(term.status.clone())).child(screen);
-            if !term.ended {
-                let mut controls = row()
-                    .child(div().flex_1().child(Input::new(&self.terminal_input)))
-                    .child(
-                        Button::new("type")
-                            .label(t("Type", "输入"))
-                            .small()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let input = this.terminal_input.read(cx);
-                                if input.is_composing() || input.value().is_empty() {
-                                    return;
-                                }
-                                let text = input.value().to_string();
-                                this.dispatch(It::TerminalText(app::TerminalText { text }), cx);
-                                this.terminal_input
-                                    .update(cx, |input, cx| input.set_value("", window, cx));
-                            })),
-                    );
-                for (key, text) in [("enter", "Enter"), ("tab", "Tab"), ("ctrl-c", "Ctrl+C")] {
-                    controls = controls.child(action(
-                        key,
-                        text,
-                        It::TerminalKey(app::TerminalKey { key: key.into() }),
-                        cx,
-                    ));
-                }
-                body = body.child(controls);
-            }
-        } else {
-            body = body
-                .justify_center()
-                .items_center()
-                .child(subtle(t("Choose a terminal", "选择终端")))
-        }
-        row().gap_0().size_full().child(side).child(body)
     }
 }
