@@ -17,6 +17,32 @@ fn signed_feed(name: &str, data: &[u8]) -> Result<VelopackAssetFeed, Error> {
 }
 
 #[test]
+fn only_a_missing_gpui_index_gets_the_experimental_channel_hint() {
+    use reqwest::StatusCode;
+    let name = format!("releases.{}.json", Product::Gpui.channel());
+    let missing = t!(desktop_update::GPUI_FEED_MISSING);
+    assert!(check_response_status(&name, StatusCode::OK).is_ok());
+    assert!(matches!(
+        check_response_status(&name, StatusCode::NOT_FOUND),
+        Err(Error::Other(e)) if e == missing
+    ));
+    for (resource, status) in [
+        (format!("{name}.sig"), StatusCode::NOT_FOUND),
+        ("releases.osx-arm64.json".into(), StatusCode::NOT_FOUND),
+        (
+            "MusterGPUI-1.0.0-gpui-osx-arm64-full.nupkg".into(),
+            StatusCode::NOT_FOUND,
+        ),
+        (name, StatusCode::FORBIDDEN),
+    ] {
+        assert!(matches!(
+            check_response_status(&resource, status),
+            Err(Error::Other(e)) if e == t!(desktop_update::SERVER_STATUS, status = status)
+        ));
+    }
+}
+
+#[test]
 fn gpui_channel_binds_the_product_platform_and_entry_point() {
     let product = Product::Gpui;
     let channel = product.channel();

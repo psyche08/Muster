@@ -57,6 +57,10 @@ zh-Hans = "无效的更新文件名"
 en = "The update service returned {status}"
 zh-Hans = "更新服务返回 {status}"
 
+[gpui_feed_missing]
+en = "The experimental channel has no update list for this platform (HTTP 404). You can keep using this version and check again later."
+zh-Hans = "实验通道暂未提供此平台的更新清单（HTTP 404）。可以继续使用当前版本，稍后再检查。"
+
 [feed_too_large]
 en = "The update feed is too large"
 zh-Hans = "更新清单过大"

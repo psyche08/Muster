@@ -441,14 +441,27 @@ async fn request(name: &str) -> Result<reqwest::Response, Error> {
         .send()
         .await
         .map_err(net_error)?;
-    if response.status() != reqwest::StatusCode::OK {
-        return Err(Error::Other(t!(
-            desktop_update::SERVER_STATUS,
-            status = response.status()
-        )));
-    }
+    check_response_status(name, response.status())?;
     Ok(response)
 }
+
+fn check_response_status(name: &str, status: reqwest::StatusCode) -> Result<(), Error> {
+    if status == reqwest::StatusCode::OK {
+        return Ok(());
+    }
+    // A missing experimental index cannot prove the installed version is current.
+    // Preserve the server error for missing signatures and package payloads.
+    if status == reqwest::StatusCode::NOT_FOUND
+        && name == format!("releases.{}.json", Product::Gpui.channel())
+    {
+        return Err(Error::Other(t!(desktop_update::GPUI_FEED_MISSING)));
+    }
+    Err(Error::Other(t!(
+        desktop_update::SERVER_STATUS,
+        status = status
+    )))
+}
+
 async fn fetch(name: &str, limit: usize) -> Result<Vec<u8>, Error> {
     let mut response = request(name).await?;
     let mut data = Vec::new();
