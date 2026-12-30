@@ -29,6 +29,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
  <key>CFBundleVersion</key><string>1</string>
  <key>CFBundleShortVersionString</key><string>0.1.0</string>
  <key>CFBundlePackageType</key><string>APPL</string>
+ <key>LSMinimumSystemVersion</key><string>14.0</string>
  <key>NSHighResolutionCapable</key><true/>
  <key>NSMicrophoneUsageDescription</key>
  <string>Record audio when you choose Record. Transcribe adds the result to the open draft.</string>

@@ -38,7 +38,7 @@ mod cli;
 pub(crate) mod code_runs;
 pub(crate) mod desk;
 mod desktop_chats;
-mod desktop_session;
+pub(crate) mod desktop_session;
 pub(crate) mod device_blackout;
 mod end_process;
 pub(crate) mod file_guard;

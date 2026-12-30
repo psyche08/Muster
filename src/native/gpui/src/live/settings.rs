@@ -437,6 +437,19 @@ impl Desktop {
                                     .child(field(t("Address", "地址"), &m.vip))
                                     .child(field(t("Version", "版本"), &m.version))
                                     .child(field(t("Fingerprint", "设备指纹"), &m.fingerprint))
+                                    .when(
+                                        vm.device_actions
+                                            .as_ref()
+                                            .is_some_and(|a| a.can_view_desktop),
+                                        |c| {
+                                            c.child(action(
+                                                "member-remote",
+                                                t("Remote desktop", "远程桌面"),
+                                                super::remote::open(&m.device_id),
+                                                cx,
+                                            ))
+                                        },
+                                    )
                                     .child(self.member_actions(m, cx)),
                             );
                             if let Some(enrolled) =

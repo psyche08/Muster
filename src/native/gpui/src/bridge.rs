@@ -9,6 +9,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[cfg(target_os = "macos")]
+mod video;
+
 pub enum Event {
     View,
     Effect(u64, Box<app::Effect>),
@@ -16,12 +19,20 @@ pub enum Event {
 }
 
 struct Callbacks {
+    #[cfg(target_os = "macos")]
+    video: video::Decoder,
     tx: Sender<Event>,
     // At most one pending full snapshot, even if the window stops drawing.
     latest: Mutex<Option<Box<app::ViewModel>>>,
 }
 
 impl Shell for Callbacks {
+    #[cfg(target_os = "macos")]
+    fn on_desktop_video(&self, session: u64, unit: &[u8]) {
+        // H.264 reference frames cannot be coalesced like snapshots.
+        self.video.submit(session, unit);
+    }
+
     fn hw_public_key(&self) -> Option<Vec<u8>> {
         None
     }
@@ -110,6 +121,8 @@ impl Connection {
         lock.try_lock().map_err(|_| Fault::InUse)?;
         let (tx, rx) = async_channel::unbounded();
         let callbacks = Arc::new(Callbacks {
+            #[cfg(target_os = "macos")]
+            video: video::Decoder::default(),
             tx,
             latest: Mutex::default(),
         });
@@ -127,6 +140,11 @@ impl Connection {
             },
             rx,
         ))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn decoder(&self) -> *mut std::ffi::c_void {
+        self.callbacks.video.ptr()
     }
 
     pub fn core(&self) -> &AppCore {
@@ -165,6 +183,8 @@ mod tests {
     fn latest_snapshot_does_not_drop_effects() {
         let (tx, rx) = async_channel::unbounded();
         let shell = Callbacks {
+            #[cfg(target_os = "macos")]
+            video: video::Decoder::default(),
             tx,
             latest: Mutex::default(),
         };

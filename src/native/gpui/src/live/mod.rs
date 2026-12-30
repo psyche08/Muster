@@ -15,6 +15,7 @@ mod network;
 #[cfg(all(test, unix))]
 mod paired;
 mod receiver;
+mod remote;
 mod report;
 mod settings;
 #[cfg(target_os = "macos")]
@@ -128,6 +129,7 @@ pub struct Desktop {
     submitted_preview: Option<String>,
     term: terminal::Panel,
     tasks: multica::Panel,
+    remote: remote::Ui,
     picking: bool,
     notice: Option<String>,
 }
@@ -167,6 +169,7 @@ impl Desktop {
             settings_search,
             term: terminal::Panel::new(window, cx),
             tasks: Default::default(),
+            remote: Default::default(),
             transcript: ListState::new(0, ListAlignment::Top, px(260.)),
             voice: Default::default(),
             reader: None,
@@ -238,6 +241,7 @@ impl Desktop {
         #[cfg(target_os = "macos")]
         self.status.invalidate(cx);
         self.close_reader(window);
+        self.remote = Default::default();
         self.listener = None;
         self.voice = Default::default();
         self.ready = false;
@@ -325,6 +329,7 @@ impl Desktop {
                                 #[cfg(target_os = "macos")]
                                 this.status.invalidate(cx);
                                 this.term.stop_blink();
+                                this.remote = Default::default();
                                 this.voice = Default::default();
                                 cx.notify();
                                 return false;
@@ -358,6 +363,7 @@ impl Desktop {
                 }
             }
             Event::Invalid => {
+                self.remote = Default::default();
                 #[cfg(target_os = "macos")]
                 self.status.invalidate(cx);
                 self.voice = Default::default();
@@ -438,6 +444,7 @@ impl Desktop {
         self.sync_ax(&vm);
         self.sync_displays(&vm, window, cx);
         self.sync_desk(&vm, window, cx);
+        self.sync_remote(&vm);
         self.update_form(&vm, window, cx);
         self.update_chat(&vm, window, cx);
         self.tasks.sync(&vm);
@@ -581,6 +588,12 @@ impl Desktop {
                 t("Terminals", "Terminal"),
                 Screen::Terminals,
                 terminals(agent_device),
+            ),
+            (
+                "remote",
+                t("Remote", "远程桌面"),
+                Screen::Remote,
+                remote::open(""),
             ),
         ] {
             bar = bar.child(
@@ -735,6 +748,7 @@ impl Render for Desktop {
             Screen::Files | Screen::File | Screen::Git => self.files(cx).into_any_element(),
             Screen::Settings | Screen::Device => self.settings(cx).into_any_element(),
             Screen::Browser => self.browser_panel(cx).into_any_element(),
+            Screen::Remote => self.remote_panel(cx).into_any_element(),
             Screen::Terminals | Screen::Terminal => self.terminals(cx).into_any_element(),
             Screen::Onboarding | Screen::Invite | Screen::Join => {
                 self.network_screen(cx).into_any_element()

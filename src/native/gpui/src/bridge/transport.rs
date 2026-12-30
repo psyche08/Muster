@@ -6,6 +6,7 @@ use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal};
 use std::time::{Duration, Instant};
 mod desk;
 mod receiver;
+mod remote;
 
 // First-party test pixels exercise the old-host thumbnail fallback and
 // distinguish swapped red/blue channels during native window inspection.
@@ -24,6 +25,7 @@ fn sample_thumbnail() -> Vec<u8> {
 
 #[derive(Default)]
 struct Fixture {
+    remote: Option<remote::Service>,
     desk: desk::Service,
     receiver: receiver::Service,
     reports: Mutex<Vec<v1::ReportSubmitRequest>>,
@@ -36,6 +38,7 @@ impl Handler for Fixture {
         use v1::{request::Req, response::Resp};
         Box::pin(async move {
             match req {
+                Req::DesktopSession(request) => self.remote.as_ref().expect("viewer disabled").handle(request,events).await,
                 Req::Desk(r)=>self.desk.handle(r,events).await,
                 Req::DeviceInfo(_) => Resp::DeviceInfo(v1::DeviceInfo {
                     device_id: "local".into(),
@@ -46,6 +49,7 @@ impl Handler for Fixture {
                     relay: "relay.example.org:9443".into(),
                     services: vec!["agent".into(), muster_proto::REPORTS.into()],
                     state: Some(v1::DeviceState {
+                        desktop_viewer_available: self.remote.is_some(),
                         vip: "192.0.2.12".into(),
                         relay: "registered".into(),
                         ..Default::default()
@@ -76,7 +80,7 @@ impl Handler for Fixture {
                         kind: "phone".into(),
                         role: "member".into(),
                         ..Default::default()
-                    }],
+                    }].into_iter().chain(self.remote.iter().flat_map(|_| remote::devices())).collect(),
                     ..Default::default()
                 }),
                 Req::NetworkInvite(_) => Resp::InviteText(v1::InviteText {
@@ -684,7 +688,10 @@ fn isolated_window() {
     let temp = tempfile::tempdir().unwrap();
     let path = muster_paths::socket_path(temp.path());
     let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path).unwrap() });
-    let server = Arc::new(Fixture::default());
+    let server = Arc::new(Fixture {
+        remote: std::env::var_os("MUSTER_GPUI_TEST_REMOTE").map(|_| remote::Service::default()),
+        ..Default::default()
+    });
     let service = runtime.spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             tokio::spawn(muster_rpc::serve(stream, Principal::Local, server.clone()));

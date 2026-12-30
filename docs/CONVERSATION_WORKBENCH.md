@@ -170,14 +170,23 @@ another change. Configure the local container and runtime routes under
 Settings → Integrations. Installation requires confirmation and continues
 after leaving the page. Sharing uses the host's selected workspaces.
 
-This build does not provide full platform effects, remote control,
+In [Remote](REMOTE_DESKTOP.md), select a paired desktop or open the
+shortcut in member details. Edit and save the local stream profile before
+connecting. Connect starts a session only when AppCore offers it. If the
+desktop is occupied, review the current controller before taking over.
+Switching tabs keeps the stream open. Disconnect closes it. On macOS,
+Control+Option+Shift+X releases captured input. Windows embeds the installed
+Moonlight viewer in a child window. Linux has no viewer engine.
+
+This build does not provide full platform effects,
 a full terminal emulator, an installer or its own update channel. Existing
 shipped clients are unchanged.
 
 From `src/native/gpui` use Rust 1.101.0 and GPUI 0.3.
 Run `cargo +1.101.0 build --locked` and launch
 `$CARGO_TARGET_DIR/debug/muster-gpui` (add `.exe` on Windows).
-On macOS, run [`scripts/build-macos-debug.sh`](../src/native/gpui/scripts/build-macos-debug.sh)
+On macOS 14 or later, build with the Xcode command line tools. Run
+[`scripts/build-macos-debug.sh`](../src/native/gpui/scripts/build-macos-debug.sh)
 with a local output directory and open the resulting ad-hoc signed
 `Muster GPUI.app` for microphone and speech permission prompts. The bare
 executable declines recording without those usage strings. Linux builds
@@ -194,8 +203,11 @@ window backed by a temporary synthetic service. The separate ignored test
 `installed_daemon_projects_device_and_catalog` requires a running daemon
 with sessions and prints only counts. On a paired desktop,
 `installed_receiver_projection_without_writes` reads the local Access page
-and counts its services without saving. Close the GPUI client first.
-Neither check establishes delivery through a real provider. For that use the
+and counts its services without saving. `installed_remote_projection_without_connecting`
+reads the desktop list and selects a member without starting a stream.
+Close the GPUI client first. Set `MUSTER_GPUI_TEST_REMOTE=1` for
+`isolated_window` to exercise an occupied synthetic desktop.
+These checks do not establish provider delivery. For that use the
 [paired GPUI workspace check](../tests/harness/README.md#experimental-gpui-viewer-on-mac).
 The [Linux desktop workflow](../.github/workflows/gpui.yml) builds the
 standalone executable and runs the synthetic tests on x64.

@@ -475,6 +475,7 @@ mod tests {
         let (queue, rx) = mpsc::channel(capacity);
         state.desktop_session = Some(DesktopSession {
             pointer: Some(queue),
+            held: Default::default(),
             keyboard: true,
             mouse: true,
             jpeg: Vec::new(),

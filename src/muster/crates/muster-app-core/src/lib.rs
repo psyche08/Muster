@@ -213,6 +213,31 @@ impl AppCore {
         let _ = self.tx.send(Loop::Intent(intent));
     }
 
+    /// An OS view may deliver input outside the shell's render loop. Bind
+    /// it to one presentation without retaining the runtime or the window.
+    /// The reducer checks the live device, session and grant on every event.
+    pub fn desktop_input_sink(
+        &self,
+        device: String,
+        session: u64,
+    ) -> impl Fn(muster_proto::v1::desktop_session_request::Action) + 'static + use<> {
+        use muster_proto::v1::{DesktopSessionRequest, desktop_session_request::Action};
+        let tx = self.tx.clone();
+        move |mut action| {
+            match &mut action {
+                Action::Pointer(p) => p.session = session,
+                Action::Keyboard(k) => k.session = session,
+                _ => return,
+            }
+            let _ = tx.send(Loop::Intent(app::Intent {
+                it: Some(app::intent::It::DesktopSession(DesktopSessionRequest {
+                    device: device.clone(),
+                    action: Some(action),
+                })),
+            }));
+        }
+    }
+
     pub fn intent_bytes(&self, bytes: &[u8]) -> Result<(), Error> {
         let intent = app::Intent::decode(bytes)
             .map_err(|e| Error::Invalid(format!("intent: {e}").into()))?;
@@ -300,6 +325,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
                 Loop::Shutdown => break 'running,
             }
             update::receiver::retire_stale(&mut state);
+            update::desktop_session::release_hidden(&mut state);
             if state.desktop_session.as_ref().is_some_and(|s| {
                 s.opened_from == app::Screen::Device
                     && (state.screen != app::Screen::Device || state.target() != s.device)

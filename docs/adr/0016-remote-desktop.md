@@ -257,6 +257,15 @@ replaces". Building the engines is described in
   iOS embeds the Moonlight core. The display adapter decodes ordered H.264
   access units. HarmonyOS embeds the same core
   ([ADR 0020](0020-mobile-apps.md)). (was 0301)
+- The experimental GPUI shell uses the same Remote projection and viewer
+  engines. On Windows the parent HWND survives tab changes. On macOS a
+  connection owns one ordered decoder and the visible tab mounts its
+  session's display layer and the shared AppKit input view. Unmounting
+  releases input and detaches callbacks. Each callback is bound to the
+  selected device and session. AppCore checks the current grant and releases
+  held physical keys through the same queue when leaving Remote, even if a
+  later UI callback would arrive after the tab change. A full queue ends
+  the session so a release cannot be silently lost.
 - Mobile viewers draw one decoded pixel per layout point, clip and center,
   and pan with three fingers under either grant; input maps through the
   video canvas, so a pan never changes what a tap targets. iOS types through
@@ -391,6 +400,13 @@ replaces". Building the engines is described in
 | [0533](archive/0533-remote-viewer-on-the-locked-mac.md) | A Remote viewer types on the Mac lock screen and reconnects after the standing unlock | In force: §4, §5, §6 |
 
 ## Amendments
+
+- 2026-12-30. Reuse the native viewers for experimental GPUI and keep
+  video off the coalescing view-model channel. Track physical key releases
+  in AppCore because a tab switch can precede AppKit teardown. Verified
+  selection, takeover, stale input and tab changes with synthetic IPC,
+  decoded a generated H.264 frame on macOS and linked the Windows x64
+  client. Paired-device video and control remain separate acceptance runs.
 
 - 2026-12-21. The 1.9.4 Mac ZIP was 760 MB, 680 MB of it
   `Resources/ThirdParty/Host-Sources.tar.gz` inside the app; 1.24 GB of that
