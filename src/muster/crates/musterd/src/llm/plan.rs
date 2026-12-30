@@ -45,12 +45,28 @@ pub(super) fn candidate(g: &LlmGateway, m: &LlmMember) -> Result<Candidate, Erro
 }
 pub(super) fn managed(c: &LlmConfig) -> bool {
     !c.routes.is_empty()
-        || c.gateways
-            .iter()
-            .any(|g| g.device.is_some() || g.api_key_header || g.keyless)
+        || c.gateways.iter().any(|g| {
+            g.device.is_some()
+                || g.api_key_header
+                || g.keyless
+                || !g.adapter.is_empty()
+                || g.disabled
+        })
 }
 
 pub(super) fn normalize_provider(g: &mut LlmGateway) -> Result<(), Error> {
+    if !g.adapter.is_empty() {
+        if !g.base_url.is_empty()
+            || g.device.is_some()
+            || g.keyless
+            || g.api_key_header
+            || g.adapter.len() != 64
+            || !g.adapter.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
     if let Some(d) = &mut g.device {
         if !g.base_url.is_empty()
             || g.keyless
@@ -145,7 +161,7 @@ pub(super) fn routes(
                 || m.model.is_empty()
                 || !seen.insert((&m.gateway, &m.model))
                 || cap.external && !route.allow_external
-                || external(g) && !g.base_url.starts_with("https://")
+                || g.adapter.is_empty() && external(g) && !g.base_url.starts_with("https://")
             {
                 return Err(invalid());
             }

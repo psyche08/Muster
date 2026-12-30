@@ -1012,6 +1012,7 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
 
   /// old link to Agent
   case axAgent // = 12
+  case providerRoutes // = 13
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -1033,6 +1034,7 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     case 10: self = .llmApi
     case 11: self = .appearance
     case 12: self = .axAgent
+    case 13: self = .providerRoutes
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -1052,6 +1054,7 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     case .llmApi: return 10
     case .appearance: return 11
     case .axAgent: return 12
+    case .providerRoutes: return 13
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -1071,6 +1074,7 @@ public nonisolated enum Muster_App_SettingsSection: SwiftProtobuf.Enum, Swift.Ca
     .llmApi,
     .appearance,
     .axAgent,
+    .providerRoutes,
   ]
 
 }
@@ -10047,6 +10051,12 @@ public nonisolated struct Muster_App_GatewaySettings: @unchecked Sendable {
     set {_uniqueStorage()._clearDiagnostics_p = newValue}
   }
 
+  /// installed adapter revision
+  public var providerLogin: String {
+    get {_storage._providerLogin}
+    set {_uniqueStorage()._providerLogin = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10257,7 +10267,7 @@ nonisolated extension Muster_App_DisplayBlock: SwiftProtobuf._ProtoNameProviding
 }
 
 nonisolated extension Muster_App_SettingsSection: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SETTINGS_SECTION_UNSPECIFIED\0\u{1}SETTINGS_SECTION_GENERAL\0\u{1}SETTINGS_SECTION_MEMBERS\0\u{1}SETTINGS_SECTION_ACCESS\0\u{1}SETTINGS_SECTION_NETWORK\0\u{1}SETTINGS_SECTION_THIS_DEVICE\0\u{1}SETTINGS_SECTION_SHARED_MACS\0\u{1}SETTINGS_SECTION_DISPLAYS\0\u{1}SETTINGS_SECTION_INTEGRATIONS\0\u{1}SETTINGS_SECTION_FILE_PROTECTION\0\u{1}SETTINGS_SECTION_LLM_API\0\u{1}SETTINGS_SECTION_APPEARANCE\0\u{1}SETTINGS_SECTION_AX_AGENT\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SETTINGS_SECTION_UNSPECIFIED\0\u{1}SETTINGS_SECTION_GENERAL\0\u{1}SETTINGS_SECTION_MEMBERS\0\u{1}SETTINGS_SECTION_ACCESS\0\u{1}SETTINGS_SECTION_NETWORK\0\u{1}SETTINGS_SECTION_THIS_DEVICE\0\u{1}SETTINGS_SECTION_SHARED_MACS\0\u{1}SETTINGS_SECTION_DISPLAYS\0\u{1}SETTINGS_SECTION_INTEGRATIONS\0\u{1}SETTINGS_SECTION_FILE_PROTECTION\0\u{1}SETTINGS_SECTION_LLM_API\0\u{1}SETTINGS_SECTION_APPEARANCE\0\u{1}SETTINGS_SECTION_AX_AGENT\0\u{1}SETTINGS_SECTION_PROVIDER_ROUTES\0")
 }
 
 nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -24964,7 +24974,7 @@ nonisolated extension Muster_App_SetWorkDisplay: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GatewaySettings"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}config\0\u{1}keys\0\u{1}clear\0\u{1}voice\0\u{1}discover\0\u{3}test_route\0\u{3}clear_diagnostics\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}config\0\u{1}keys\0\u{1}clear\0\u{1}voice\0\u{1}discover\0\u{3}test_route\0\u{3}clear_diagnostics\0\u{3}provider_login\0")
 
   fileprivate class _StorageClass {
     var _config: Muster_V1_LlmConfig? = nil
@@ -24974,6 +24984,7 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
     var _discover: String = String()
     var _testRoute: String = String()
     var _clearDiagnostics_p: Bool = false
+    var _providerLogin: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -24991,6 +25002,7 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
       _discover = source._discover
       _testRoute = source._testRoute
       _clearDiagnostics_p = source._clearDiagnostics_p
+      _providerLogin = source._providerLogin
     }
   }
 
@@ -25016,6 +25028,7 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
         case 5: try { try decoder.decodeSingularStringField(value: &_storage._discover) }()
         case 6: try { try decoder.decodeSingularStringField(value: &_storage._testRoute) }()
         case 7: try { try decoder.decodeSingularBoolField(value: &_storage._clearDiagnostics_p) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._providerLogin) }()
         default: break
         }
       }
@@ -25049,6 +25062,9 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
       if _storage._clearDiagnostics_p != false {
         try visitor.visitSingularBoolField(value: _storage._clearDiagnostics_p, fieldNumber: 7)
       }
+      if !_storage._providerLogin.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._providerLogin, fieldNumber: 8)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -25065,6 +25081,7 @@ nonisolated extension Muster_App_GatewaySettings: SwiftProtobuf.Message, SwiftPr
         if _storage._discover != rhs_storage._discover {return false}
         if _storage._testRoute != rhs_storage._testRoute {return false}
         if _storage._clearDiagnostics_p != rhs_storage._clearDiagnostics_p {return false}
+        if _storage._providerLogin != rhs_storage._providerLogin {return false}
         return true
       }
       if !storagesAreEqual {return false}

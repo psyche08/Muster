@@ -51,7 +51,7 @@ pub(super) fn request(
     method: Method,
     path: &str,
 ) -> Result<(RequestBuilder, Option<Link>), Error> {
-    if super::retired(&g.base_url) {
+    if g.disabled || !g.adapter.is_empty() || super::retired(&g.base_url) {
         return Err(super::invalid());
     }
     let builder = Client::builder()

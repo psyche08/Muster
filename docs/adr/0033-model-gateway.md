@@ -50,16 +50,24 @@ role-only stream packets as prelude. Stop on the first refusal, credential
 failure, revocation or post-commit interruption. Keep only bounded usage
 metadata in memory. The fact document specifies limits and supported paths.
 
-Treat an [owner-run provider bridge](../MODEL_PROVIDER_BRIDGE.md) as
-external even though the first hop is loopback. Require an authenticated
-group binding with explicit external consent. Reserve the bridge prefix
-and do not accept direct service bindings. The owner launches the bridge
-separately with a fixed model, protocol and trusted executable. No remote
-request or saved setting can specify a command or upstream URL. A credential
-helper supplies a short-lived bearer for one fixed HTTPS endpoint. A request
-helper may instead own the upstream protocol and login. Browser callbacks,
-renewal and application-specific ticket exchange stay outside the daemon.
-The local bridge key is independent of upstream credentials.
+The host owns an in-process provider module. A desktop owner installs a
+trusted third-party adapter under a private directory. Discovery reads inert
+metadata only. Settings select a binding derived from the installation ID
+and account-specific manifest. The owner must explicitly accept an external
+route. A local login action launches only the registered login entry point.
+Account replacement requires explicit rebinding. Every generation checks
+the binding and declared model, protocol and features before starting a
+bounded request helper. Its stdin receives one normalized request. The
+daemon consumes JSON or SSE directly, drops the child on cancellation and
+never puts a provider secret or executable path in the UI record. No
+additional listener or resident service is required. Keep OAuth, renewal and
+private wire adaptations in the extension. See the [provider contract](../MODEL_PROVIDER_BRIDGE.md).
+
+Maintain compatibility with existing owner-run loopback bridges. They
+require a separate key, an explicit external group and the reserved prefix.
+Disabled providers stay in the saved order but cannot receive calls. Include
+the enabled state and binding in managed session versions while preserving
+the existing identifier for unchanged ordinary providers.
 
 ## Alternatives
 
@@ -80,6 +88,12 @@ installed-client probe in the fact document is separate from CI, product
 installation and live-provider validation.
 
 ## Amendments
+
+- 2026-12-30. Added local extension discovery, account-bound invocation and
+  explicit SSO login to remove the need for separate provider listeners.
+  Verify manifest isolation, disabled members, revision checks, remote
+  rejection and JSON/SSE handling. Third-party code is trusted by the
+  installing owner and runs with that user's privileges.
 
 - 2026-12-29. Added an optional owner-run provider bridge to support
   private login flows without embedding provider credentials or running

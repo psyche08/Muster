@@ -27,6 +27,8 @@ fn main() {
         ("LlmRoute.multica", "std::ops::Not::not"),
         ("LlmRoute.paused", "std::ops::Not::not"),
         ("LlmConfig.routes", "Vec::is_empty"),
+        ("LlmGateway.adapter", "String::is_empty"),
+        ("LlmGateway.disabled", "std::ops::Not::not"),
         ("LlmGateway.device", "Option::is_none"),
         ("LlmGateway.api_key_header", "std::ops::Not::not"),
         ("LlmGateway.keyless", "std::ops::Not::not"),

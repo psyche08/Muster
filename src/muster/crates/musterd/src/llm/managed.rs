@@ -48,6 +48,9 @@ fn version(c: &LlmConfig, r: &LlmRoute) -> Option<String> {
         if super::retired(&g.base_url) || !m.tools {
             return None;
         }
+        if !g.adapter.is_empty() || g.disabled {
+            hash.update(serde_json::to_vec(&(&g.adapter, g.disabled)).ok()?);
+        }
         hash.update(
             serde_json::to_vec(&(&g.device, &g.base_url, g.api_key_header, g.keyless)).ok()?,
         );

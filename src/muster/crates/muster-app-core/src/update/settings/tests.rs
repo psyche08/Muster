@@ -286,3 +286,17 @@ async fn members_tile_counts_added_macs_and_manage_opens_shared_macs() {
     assert_eq!(state.screen, Screen::Settings);
     assert_eq!(target(&state), (SettingsSection::SharedMacs, 1));
 }
+
+#[tokio::test]
+async fn provider_editor_only_on_local_gateway_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut host = fixtures::desktop();
+    host.screen = Screen::Settings;
+    host.translation.view.supported = true;
+    open_section(&mut host, &ctx, SettingsSection::ProviderRoutes);
+    assert_eq!(target(&host).0, SettingsSection::ProviderRoutes);
+    host.embedded = true;
+    open_section(&mut host, &ctx, SettingsSection::ProviderRoutes);
+    assert_eq!(target(&host).0, SettingsSection::Unspecified);
+}

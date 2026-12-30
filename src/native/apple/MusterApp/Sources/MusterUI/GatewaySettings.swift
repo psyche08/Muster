@@ -13,7 +13,7 @@ struct AutoTranslationToggle: View {
                 .disabled(!status.available || status.busy)
                 .accessibilityIdentifier("auto-translation")
             if !status.available && !status.busy {
-                Text("Choose Apple on-device in Appearance or configure a gateway under Agent on the host Mac.")
+                Text("Choose Apple on-device in Appearance or configure a gateway under Provider & Route on the host Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -70,7 +70,8 @@ struct GatewaySettings: View {
     let voice: Muster_V1_VoiceInputStatus
     let ax: Muster_V1_AxAgentStatus
     @State private var voiceDraft = VoiceDraft()
-    @State private var expanded = Set<String>()
+    var providersOnly = false
+    @State private var page = 0
     @State private var draft = Muster_V1_LlmConfig()
     @State private var keys: [String: String] = [:]
     @State private var clearing = false
@@ -78,18 +79,24 @@ struct GatewaySettings: View {
 
     var body: some View {
         Group {
-            if view.supported {
-                profiles
-                ModelRoutes(core: core, view: view, draft: $draft, hasKeys: !keys.isEmpty)
+            if providersOnly {
+                Picker("Provider & Route", selection: $page) {
+                    Text("Providers").tag(0)
+                    Text("Routing").tag(1)
+                }.pickerStyle(.segmented).labelsHidden()
+                if page == 0 {
+                    ProviderList(core: core, view: view, draft: $draft, keys: $keys)
+                } else {
+                    ModelRoutes(core: core, view: view, draft: $draft, hasKeys: !keys.isEmpty)
+                }
+            } else {
+                #if os(macOS)
+                AxAgentSettings(core: core, status: ax, gateways: view, config: $draft,
+                                loaded: loadedRevision == view.config.revision)
+                #endif
+                if view.supported { services }
             }
-            #if os(macOS)
-            AxAgentSettings(core: core, status: ax, gateways: view, config: $draft,
-                            loaded: loadedRevision == view.config.revision)
-            #endif
-            if view.supported {
-                services
-                actions
-            }
+            if view.supported { actions }
         }
         .autocorrectionDisabled()
         #if os(iOS)
@@ -101,7 +108,6 @@ struct GatewaySettings: View {
             loadedRevision = config.revision
             draft = config
             keys = [:]
-            expanded.formIntersection(config.gateways.map(\.id))
         }
     }
 
@@ -120,70 +126,6 @@ struct GatewaySettings: View {
     static func inUse(_ id: String, in config: Muster_V1_LlmConfig) -> Bool {
         [config.axGateway, config.translationGateway, config.asrGateway, config.ttsGateway].contains(id) ||
             config.routes.contains { $0.members.contains { $0.gateway == id } }
-    }
-
-    private var profiles: some View {
-        Section {
-            ForEach(draft.gateways, id: \.id) { gateway in
-                let id = gateway.id
-                DisclosureGroup(isExpanded: Binding(get: { expanded.contains(id) }, set: { open in
-                    if open { expanded.insert(id) } else { expanded.remove(id) }
-                })) {
-                    profileFields(id)
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: gateway.name.isEmpty ? String(localized: "New gateway") : gateway.name)
-                            .fontWeight(.medium)
-                        if !gateway.baseURL.isEmpty {
-                            Text(verbatim: gateway.baseURL).lineLimit(1).truncationMode(.middle)
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            Button {
-                let id = UUID().uuidString
-                draft.gateways.append(.with { $0.id = id })
-                expanded.insert(id)
-            } label: { Label("Add gateway", systemImage: "plus") }
-                .buttonStyle(.borderless)
-        } header: {
-            Text("API gateways")
-        } footer: {
-            Text("Add a gateway once, then choose it for each service. Change the services using a gateway before removing it.")
-        }
-    }
-
-    private func profileFields(_ id: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Gateway name", text: Self.field($draft, id, \.name))
-            if let item = draft.gateways.first(where: { $0.id == id }) {
-                GatewayTarget(item: Binding(get: { draft.gateways.first { $0.id == id } ?? item }, set: { value in
-                    guard let i = draft.gateways.firstIndex(where: { $0.id == id }) else { return }
-                    draft.gateways[i] = value
-                    if value.keyless { keys[id] = nil }
-                }), devices: view.inspection.devices)
-            }
-            if draft.gateways.first(where: { $0.id == id })?.keyless != true {
-            SecureField("API Key", text: Binding(get: { keys[id] ?? "" }, set: { value in
-                guard draft.gateways.contains(where: { $0.id == id }) else { return }
-                keys[id] = value
-            }), prompt: view.config.gateways.contains(where: { $0.id == id })
-                ? Text("Leave blank to keep the current key") : Text("API Key"))
-            }
-            Button("Fetch saved models") {
-                core.send(.gatewaySettings(.with { $0.discover = id }))
-            }.disabled(view.busy || draft != view.config || !keys.isEmpty).buttonStyle(.borderless)
-            if view.inspection.provider == id {
-                Text(verbatim: view.inspection.models.joined(separator: " · ")).font(.caption).textSelection(.enabled)
-            }
-            Button("Remove gateway", role: .destructive) {
-                guard !Self.inUse(id, in: draft) else { return }
-                keys[id] = nil
-                expanded.remove(id)
-                draft.gateways.removeAll { $0.id == id }
-            }.disabled(Self.inUse(id, in: draft)).buttonStyle(.borderless)
-        }.padding(.vertical, 6)
     }
 
     @ViewBuilder private var services: some View {
@@ -214,13 +156,13 @@ struct GatewaySettings: View {
     }
 
     private var voiceEdit: Muster_V1_VoiceInputRequest? {
-        voiceDraft.changes(from: voice, usingGateway: !draft.asrGateway.isEmpty)
+        providersOnly ? nil : voiceDraft.changes(from: voice, usingGateway: !draft.asrGateway.isEmpty)
     }
 
     private var actions: some View {
         Section {
             HStack {
-                Button("Save gateway settings") {
+                Button(providersOnly ? "Save changes" : "Save gateway settings") {
                     let edit = voiceEdit
                     if draft == view.config && keys.isEmpty, let edit {
                         core.voiceInput(edit)
@@ -238,7 +180,8 @@ struct GatewaySettings: View {
                 .disabled(!view.hasConfig || (draft == view.config && keys.isEmpty && voiceEdit == nil))
                 if view.busy || voice.busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Clear gateways", role: .destructive) { clearing = true }
+                if providersOnly {
+                    Button("Clear gateways", role: .destructive) { clearing = true }
                     .buttonStyle(.borderless)
                     .confirmationDialog("Remove all gateways, keys and glossary terms?", isPresented: $clearing) {
                         Button("Clear gateways", role: .destructive) {
@@ -246,6 +189,7 @@ struct GatewaySettings: View {
                             core.send(.gatewaySettings(.with { $0.clear = true }))
                         }
                     }
+                }
             }
             .disabled(view.busy || voice.busy)
             if !view.error.isEmpty {
@@ -254,6 +198,177 @@ struct GatewaySettings: View {
         }
     }
 }
+
+
+private struct ProviderList: View {
+    let core: MusterCore
+    let view: Muster_App_GatewayView
+    @Binding var draft: Muster_V1_LlmConfig
+    @Binding var keys: [String: String]
+    @State private var query = ""
+    @State private var editing = false
+    @State private var item = Muster_V1_LlmGateway()
+    @State private var secret = ""
+    @State private var signIn: Muster_V1_LlmAdapter?
+    @State private var showDisabled = false
+
+    private var clean: Bool { !view.busy && draft == view.config && keys.isEmpty }
+    private var existing: Bool { draft.gateways.contains { $0.id == item.id } }
+    private func extensionFor(_ g: Muster_V1_LlmGateway) -> Muster_V1_LlmAdapter? {
+        guard !g.adapter.isEmpty else { return nil }
+        return view.inspection.adapters.first { $0.binding == g.adapter }
+    }
+    private func matches(_ g: Muster_V1_LlmGateway) -> Bool {
+        query.isEmpty || ([g.name, g.baseURL] + (extensionFor(g)?.models ?? [])).contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+    private func edit(_ g: Muster_V1_LlmGateway) {
+        item = g
+        secret = keys[g.id] ?? ""
+        editing = true
+    }
+    private func add(_ adapter: Muster_V1_LlmAdapter? = nil) {
+        edit(.with {
+            $0.id = UUID().uuidString
+            if let adapter { $0.name = adapter.name; $0.adapter = adapter.binding }
+        })
+    }
+
+    var body: some View {
+        Section {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Find providers", text: $query).textFieldStyle(.plain)
+                Button { core.send(.gatewaySettings(.init())) } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }.labelStyle(.iconOnly).disabled(!clean)
+            }
+            ForEach(draft.gateways.filter { !$0.disabled && matches($0) }, id: \.id) { row($0) }
+            if !query.isEmpty && !draft.gateways.contains(where: matches) {
+                Text("No matching providers").foregroundStyle(.secondary)
+            }
+            let off = draft.gateways.filter { $0.disabled && matches($0) }
+            if !off.isEmpty {
+                DisclosureGroup("Disabled providers", isExpanded: $showDisabled) {
+                    ForEach(off, id: \.id) { row($0) }
+                }
+            }
+        }
+        Section("Add provider") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 178), alignment: .leading)], alignment: .leading, spacing: 12) {
+                Button { add() } label: { Label("Custom API", systemImage: "key") }
+                ForEach(view.inspection.adapters, id: \.id) { a in
+                    VStack(alignment: .leading) {
+                        Button {
+                            if a.binding.isEmpty { signIn = a } else { add(a) }
+                        } label: {
+                            Label(a.name, systemImage: a.sso ? "person.badge.key" : "puzzlepiece.extension")
+                        }.disabled(!a.binding.isEmpty && draft.gateways.contains { $0.adapter == a.binding })
+                        if a.sso {
+                            Button(a.binding.isEmpty ? "Sign in with SSO" : "Sign in again") { signIn = a }
+                                .font(.caption).disabled(!clean)
+                        }
+                    }
+                }
+            }.buttonStyle(.borderless).padding(.vertical, 4)
+        }
+        .sheet(isPresented: $editing, onDismiss: { secret = "" }) { editor }
+        .confirmationDialog("Open the browser to sign in? Signing in again requires reconnecting the provider.", isPresented: Binding(
+            get: { signIn != nil }, set: { if !$0 { signIn = nil } }
+        )) {
+            if let a = signIn {
+                Button("Sign in with SSO") {
+                    core.send(.gatewaySettings(.with { $0.providerLogin = a.revision }))
+                }.disabled(!clean)
+            }
+        }
+    }
+
+    private func row(_ g: Muster_V1_LlmGateway) -> some View {
+        let a = extensionFor(g)
+        let direct = [draft.axGateway, draft.translationGateway, draft.asrGateway, draft.ttsGateway].contains(g.id)
+        return HStack(spacing: 10) {
+            Button { edit(g) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: g.hasDevice ? "desktopcomputer" : g.adapter.isEmpty ? "network" : "person.badge.key")
+                        .frame(width: 28, height: 28).background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: g.name).fontWeight(.medium)
+                        Group {
+                            if let a { Text(verbatim: "\(a.sso ? "SSO · " : "")\(a.protocol) · \(a.models.joined(separator: ", "))") }
+                            else if !g.adapter.isEmpty { Text("Reconnect provider") }
+                            else if g.hasDevice { Text(verbatim: view.inspection.devices.first { $0.device == g.device.device }?.label ?? String(localized: "Device unavailable")) }
+                            else { Text(verbatim: g.baseURL) }
+                        }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    if let last = view.inspection.attempts.first(where: { $0.provider == g.name }) {
+                        Circle().fill(last.result == "ok" ? Color.green : Color.orange).frame(width: 7, height: 7)
+                        Text(verbatim: "\(last.elapsedMs) ms").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Toggle(g.name, isOn: Binding(get: { !g.disabled }, set: { on in
+                if let i = draft.gateways.firstIndex(where: { $0.id == g.id }) {
+                    draft.gateways[i].disabled = !on
+                    if !on { showDisabled = true }
+                }
+            })).labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(direct)
+            Button { edit(g) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain)
+        }.padding(.vertical, 3)
+    }
+
+    private var editor: some View {
+        VStack {
+            Form {
+                TextField("Gateway name", text: $item.name)
+                if item.adapter.isEmpty {
+                    GatewayTarget(item: $item, devices: view.inspection.devices)
+                    if !item.keyless {
+                        SecureField("API Key", text: $secret, prompt: existing ? Text("Leave blank to keep the current key") : Text("API Key"))
+                    }
+                } else if let a = extensionFor(item) {
+                    LabeledContent("Provider", value: a.name)
+                    LabeledContent("Protocol", value: a.protocol)
+                    Text(verbatim: a.models.joined(separator: " · ")).textSelection(.enabled)
+                } else {
+                    Section("Reconnect provider") {
+                        ForEach(view.inspection.adapters.filter { !$0.binding.isEmpty }, id: \.id) { a in
+                            Button(a.name) { item.adapter = a.binding; item.name = a.name }
+                        }
+                    }
+                }
+                if existing {
+                    Button("Fetch saved models") { core.send(.gatewaySettings(.with { $0.discover = item.id })) }
+                        .disabled(!clean || secret != "" || !view.config.gateways.contains(item))
+                    if view.inspection.provider == item.id {
+                        Text(verbatim: view.inspection.models.joined(separator: " · ")).font(.caption).textSelection(.enabled)
+                    }
+                    if !view.error.isEmpty { Text(view.error).foregroundStyle(.red) }
+                    Button("Remove gateway", role: .destructive) {
+                        keys[item.id] = nil
+                        draft.gateways.removeAll { $0.id == item.id }
+                        editing = false
+                    }.disabled(GatewaySettings.inUse(item.id, in: draft))
+                }
+            }.formStyle(.grouped)
+            HStack {
+                Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(existing ? "Done" : "Add this provider") {
+                    if let i = draft.gateways.firstIndex(where: { $0.id == item.id }) {
+                        draft.gateways[i] = item
+                    } else { draft.gateways.append(item) }
+                    keys[item.id] = item.keyless || secret.isEmpty ? nil : secret
+                    editing = false
+                }.keyboardShortcut(.defaultAction).disabled(item.name.isEmpty || view.busy)
+            }.padding()
+        }
+        #if os(macOS)
+        .frame(width: 480, height: 460)
+        #endif
+    }
+}
+
 
 struct GatewayRoute: View {
     let gateways: [Muster_V1_LlmGateway]
@@ -268,7 +383,7 @@ struct GatewayRoute: View {
             ForEach(routes, id: \.id) { entry in
                 Label(entry.name, systemImage: "point.3.connected.trianglepath.dotted").tag(entry.id)
             }
-            ForEach(gateways, id: \.id) { entry in
+            ForEach(gateways.filter { $0.adapter.isEmpty && !$0.hasDevice && !$0.keyless && !$0.apiKeyHeader && !$0.disabled }, id: \.id) { entry in
                 Text(verbatim: entry.name.isEmpty ? String(localized: "New gateway") : entry.name).tag(entry.id)
             }
         }

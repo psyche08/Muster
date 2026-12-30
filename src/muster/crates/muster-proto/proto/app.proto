@@ -2210,6 +2210,7 @@ enum SettingsSection {
   SETTINGS_SECTION_LLM_API = 10; // Agent
   SETTINGS_SECTION_APPEARANCE = 11;
   SETTINGS_SECTION_AX_AGENT = 12; // old link to Agent
+  SETTINGS_SECTION_PROVIDER_ROUTES = 13;
 }
 
 // A one-shot request to show a Settings page (ViewModel.settings_section).
@@ -2370,6 +2371,7 @@ message GatewaySettings {
   string discover = 5; // saved provider ID
   string test_route = 6; // saved route ID
   bool clear_diagnostics = 7;
+  string provider_login = 8; // installed adapter revision
 }
 message GatewayView {
   muster.v1.LlmInspection inspection = 5;

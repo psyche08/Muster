@@ -105,7 +105,10 @@ impl Engine {
         self.recent.lock().unwrap().clear();
     }
     pub(super) fn inspect(&self, daemon: &Daemon, c: &super::LlmConfig) -> LlmInspection {
-        let mut result = LlmInspection::default();
+        let mut result = LlmInspection {
+            adapters: super::provider::catalog(),
+            ..Default::default()
+        };
         if let Some(s) = daemon.agent().and_then(|a| a.cli_source().ok()) {
             (result.retired_sessions, result.managed_sessions) = s.runtime().route_counts();
         }
@@ -157,7 +160,16 @@ impl Engine {
                     let Some(provider) = c.gateways.iter().find(|g| g.id == member.gateway) else {
                         continue;
                     };
-                    let state = if cooling {
+                    let state = if provider.disabled {
+                        "disabled"
+                    } else if !provider.adapter.is_empty()
+                        && !result
+                            .adapters
+                            .iter()
+                            .any(|a| a.binding == provider.adapter)
+                    {
+                        "unavailable"
+                    } else if cooling {
                         "cooldown"
                     } else if provider
                         .device
@@ -168,7 +180,9 @@ impl Engine {
                     } else {
                         "ready"
                     };
-                    let scope = if plan::bridge(provider) {
+                    let scope = if !provider.adapter.is_empty() {
+                        "external adapter"
+                    } else if plan::bridge(provider) {
                         "external bridge"
                     } else if plan::external(provider) {
                         "HTTPS"
@@ -306,9 +320,24 @@ enum Prepared {
     Document(Value),
     Stream(Box<Pending>),
 }
+enum Upstream {
+    Http(reqwest::Response),
+    Adapter(super::provider::Output),
+}
+impl Upstream {
+    async fn chunk(&mut self) -> Result<Option<Bytes>, Failure> {
+        match self {
+            Self::Http(r) => r.chunk().await.map_err(transient),
+            Self::Adapter(r) => tokio::time::timeout(Duration::from_secs(300), r.chunk())
+                .await
+                .map_err(|_| Failure::Stop)?
+                .map_err(|_| Failure::Stop),
+        }
+    }
+}
 struct Pending {
     head: Vec<Bytes>,
-    response: reqwest::Response,
+    response: Upstream,
     inspect: Inspector,
     adapter: wire::Reply,
     link: Option<transport::Link>,
@@ -427,6 +456,9 @@ impl Session {
                 .iter()
                 .find(|g| g.id == m.gateway)
                 .ok_or_else(invalid)?;
+            if g.disabled {
+                continue;
+            }
             let candidate = plan::candidate(g, m)?;
             if needs.eligible(index, candidate).is_err() {
                 continue;
@@ -556,33 +588,47 @@ impl Session {
         let (payload, adapter) =
             wire::prepare(from, to, body.clone(), &m.model, m.reasoning_content)
                 .map_err(|_| Failure::Incompatible)?;
-        let (req, link) = transport::request(
-            &self.settings,
-            g,
-            &self.vnet,
-            reqwest::Method::POST,
-            to.path(),
-        )
-        .map_err(|_| Failure::Stop)?;
+        let (req, link) = if g.adapter.is_empty() {
+            let (req, link) = transport::request(
+                &self.settings,
+                g,
+                &self.vnet,
+                reqwest::Method::POST,
+                to.path(),
+            )
+            .map_err(|_| Failure::Stop)?;
+            (Some(req), link)
+        } else {
+            (None, None)
+        };
         let guard = link.clone();
         let work = async {
-            let mut res = req
-                .header("content-type", "application/json")
-                .body(payload.to_string())
-                .send()
-                .await
-                .map_err(transient)?;
-            if let Err(failure) = check_status(&res) {
-                record.result(match res.status().as_u16() {
-                    401 | 403 => "authentication",
-                    429 => "rate_limited",
-                    408 => "timeout",
-                    500..=599 => "server_error",
-                    300..=399 => "redirect_blocked",
-                    _ => "invalid_request",
-                });
-                return Err(failure);
-            }
+            let mut res = if let Some(req) = req {
+                let res = req
+                    .header("content-type", "application/json")
+                    .body(payload.to_string())
+                    .send()
+                    .await
+                    .map_err(transient)?;
+                if let Err(failure) = check_status(&res) {
+                    record.result(match res.status().as_u16() {
+                        401 | 403 => "authentication",
+                        429 => "rate_limited",
+                        408 => "timeout",
+                        500..=599 => "server_error",
+                        300..=399 => "redirect_blocked",
+                        _ => "invalid_request",
+                    });
+                    return Err(failure);
+                }
+                Upstream::Http(res)
+            } else {
+                Upstream::Adapter(
+                    super::provider::invoke(g, m, payload.to_string())
+                        .await
+                        .map_err(|_| Failure::Stop)?,
+                )
+            };
             let mut inspect = Inspector::new(to);
             if body["stream"] != true {
                 let bytes = read_limited(
@@ -604,11 +650,7 @@ impl Session {
             let mut size = 0;
             let mut head = vec![];
             while !inspect.content {
-                let chunk = res
-                    .chunk()
-                    .await
-                    .map_err(transient)?
-                    .ok_or_else(|| transient(()))?;
+                let chunk = res.chunk().await?.ok_or_else(|| transient(()))?;
                 if head.is_empty() {
                     record.item.first_byte_ms = ms(record.start);
                 }
@@ -657,12 +699,12 @@ fn check_status(res: &reqwest::Response) -> Result<(), Failure> {
     }
 }
 async fn read_limited(
-    res: &mut reqwest::Response,
+    res: &mut Upstream,
     limit: usize,
     record: &mut Record,
 ) -> Result<Vec<u8>, Failure> {
     let mut out = Vec::new();
-    while let Some(chunk) = res.chunk().await.map_err(transient)? {
+    while let Some(chunk) = res.chunk().await? {
         if out.is_empty() {
             record.item.first_byte_ms = ms(record.start);
         }
@@ -785,6 +827,12 @@ pub(super) async fn discover(
         .iter()
         .find(|g| g.id == id)
         .ok_or_else(invalid)?;
+    if g.disabled {
+        return Err(invalid());
+    }
+    if !g.adapter.is_empty() {
+        return super::provider::models(g);
+    }
     let (req, link) = transport::request(settings, g, vnet, reqwest::Method::GET, "/v1/models")?;
     let get = async {
         let mut res = req.send().await.map_err(|_| failed())?;

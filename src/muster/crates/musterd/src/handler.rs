@@ -5591,6 +5591,7 @@ mod setup_permission_tests {
             request(Action::Save),
             request(Action::SaveRoutes),
             request(Action::SaveCliRoutes),
+            request(Action::ProviderLogin),
             request(Action::DiscoverModels),
             request(Action::TestRoute),
             request(Action::ClearDiagnostics),

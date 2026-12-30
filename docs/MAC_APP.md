@@ -124,12 +124,12 @@ it on quit. The daemon knows nothing about it.
 
 ## Settings
 
-`MusterUI/Settings/SettingsCategory.swift` lists the categories. They include General, Appearance, Agent,
+`MusterUI/Settings/SettingsCategory.swift` lists the categories. They include General, Appearance, Provider & Route, Agent,
 members, access to this device, this device, shared Macs,
 displays, integrations and file protection. Each maps to a Rust settings
 section. On Mac and iOS, [Agent](CONVERSATION_WORKBENCH.md#llm-api-gateways)
 contains translation engine, language and display preferences. On Mac it
-also groups expandable profiles, independent service routes, voice input
+also groups independent service selections, voice input
 (ASR) and the translation glossary on one page. General contains the relay address.
 Appearance holds conversation preferences, including the
 [Merge messages](CONVERSATION_WORKBENCH.md#which-steps-appear) choices
@@ -137,8 +137,11 @@ for six types of work steps. In [Group headings](CONVERSATION_WORKBENCH.md#editi
 edit a group's name, heading format and initial display. Preview and validation
 use the transcript formatter in Shared Rust. Displays contains only monitor controls.
 In Agent, select a named gateway, a [model route](MODEL_GATEWAY.md) or
-Custom endpoint for AX. The same local editor manages VNet targets, model
-discovery, membership order and the host's recent attempts.
+Custom endpoint for AX. Provider & Route is separate on a local Mac host. Its Providers tab
+lets the owner search, enable or disable entries, edit API access, select
+VNet targets and sign in to installed extensions. Routing shows ordered
+members and recent attempts. Drag a member or use the arrows to reprioritize.
+Save changes before leaving either page.
 Only Custom endpoint shows the standalone credentials and connection test.
 Optional recovery images and app restrictions apply to all choices. Integrations holds Multica.
 This configures sessions hosted by this Mac. A controller uses the session
