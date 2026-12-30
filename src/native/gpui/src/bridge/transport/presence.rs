@@ -10,6 +10,7 @@ use v1::{request::Req, response::Resp};
 struct Pair {
     local: Fixture,
     info: Mutex<v1::PresenceInfo>,
+    before_write: Mutex<Option<v1::PresenceInfo>>,
     writes: AtomicUsize,
     peer: Arc<Peer>,
 }
@@ -30,9 +31,15 @@ impl Handler for Pair {
         Box::pin(async move {
             if let Req::DevicePresence(reg) = req {
                 let mut info = self.info.lock().unwrap();
-                if !reg.public_key.is_empty() {
+                assert!(reg.public_key.is_empty(), "never request replacement");
+                if !reg.register_if_absent.is_empty() {
                     self.writes.fetch_add(1, Ordering::SeqCst);
-                    info.public_key = reg.public_key;
+                    if let Some(changed) = self.before_write.lock().unwrap().take() {
+                        *info = changed;
+                    }
+                    if info.supports_register_if_absent && info.public_key.is_empty() {
+                        info.public_key = reg.register_if_absent;
+                    }
                 }
                 return Resp::PresenceInfo(info.clone());
             }
@@ -106,7 +113,21 @@ fn desktop_presence_forwards_only_the_matching_enrolled_signature_once() {
     let service = client.core().desktop_presence().unwrap();
     let key = &pair.peer.signer;
     let other = SoftSigner::generate();
+    assert_eq!(
+        rt.block_on(service.status()),
+        Ok(Status::MissingOnOlderDaemon)
+    );
+    assert_eq!(
+        rt.block_on(service.check_registration()),
+        Err(Problem::UpdateDaemon)
+    );
+    assert_eq!(
+        rt.block_on(service.register(key.public_key().raw().to_vec())),
+        Err(Problem::UpdateDaemon)
+    );
+    pair.info.lock().unwrap().supports_register_if_absent = true;
     assert_eq!(rt.block_on(service.status()), Ok(Status::Missing));
+    assert_eq!(rt.block_on(service.check_registration()), Ok(()));
     assert_eq!(pair.writes.load(Ordering::SeqCst), 0);
     assert_eq!(
         rt.block_on(service.register(vec![0; 65])),
@@ -121,6 +142,12 @@ fn desktop_presence_forwards_only_the_matching_enrolled_signature_once() {
         Err(Problem::Changed)
     );
     assert_eq!(pair.writes.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        rt.block_on(service.check_registration()),
+        Err(Problem::Changed)
+    );
+    // Reading and signing with a previously registered key also work on older daemons.
+    pair.info.lock().unwrap().supports_register_if_absent = false;
     client.core().intent(app::Intent {
         it: Some(It::OpenBrowser(app::OpenBrowser {
             device: "peer".into(),
@@ -189,6 +216,32 @@ fn desktop_presence_forwards_only_the_matching_enrolled_signature_once() {
     });
     assert_eq!(pair.peer.calls.load(Ordering::SeqCst), 1);
     assert_eq!(pair.writes.load(Ordering::SeqCst), 1);
+
+    // A different writer or an older daemon can appear after the last read.
+    for (observed, expected) in [
+        (v1::PresenceInfo::default(), Problem::UpdateDaemon),
+        (
+            v1::PresenceInfo {
+                supports_register_if_absent: true,
+                public_key: other.public_key().raw().to_vec(),
+                ..Default::default()
+            },
+            Problem::Changed,
+        ),
+    ] {
+        *pair.info.lock().unwrap() = v1::PresenceInfo {
+            supports_register_if_absent: true,
+            ..Default::default()
+        };
+        *pair.before_write.lock().unwrap() = Some(observed.clone());
+        let attempts = pair.writes.load(Ordering::SeqCst);
+        assert_eq!(
+            rt.block_on(service.register(key.public_key().raw().to_vec())),
+            Err(expected)
+        );
+        assert_eq!(*pair.info.lock().unwrap(), observed);
+        assert_eq!(pair.writes.load(Ordering::SeqCst), attempts + 1);
+    }
 }
 
 #[test]
@@ -206,7 +259,7 @@ fn installed_desktop_presence_status_without_writes() {
     println!(
         "Local Presence candidate: {}",
         match status {
-            Status::Missing => "none",
+            Status::Missing | Status::MissingOnOlderDaemon => "none",
             Status::Registered(_) => "registered",
             Status::Enrolled(_) => "enrolled",
         }

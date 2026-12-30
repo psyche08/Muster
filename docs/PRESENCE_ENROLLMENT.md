@@ -81,15 +81,24 @@ enrollment. This works in the ad-hoc Mac viewer and on Linux too. An
 approved key can belong to the installed client even if the viewer lacks
 the OS rights needed for signing.
 
-If no candidate is present, a supported viewer offers Register key.
+If no candidate is present, a supported viewer offers Register key
+when musterd advertises conditional registration. Older daemons can
+still report an existing key and its approval. Update musterd before
+using GPUI to register a missing key.
 Review the request and choose Continue. The OS can create a missing
 hardware key. Only its public point goes to the daemon. Registration
 alone grants no access. Ask an administrator to approve that key under
 Members and refresh the local status afterwards. A known different
-candidate stops registration. Avoid concurrent registrations from
-another client because the daemon's existing registration RPC does
-not compare the previous value under a lock. If registration is
-interrupted, refresh before taking any further action.
+candidate stops registration. If registration is interrupted, refresh
+before taking any further action.
+
+GPUI uses the local-only `DevicePresenceRequest.register_if_absent`
+field. The daemon preserves configured candidates and atomically inserts
+only a missing database row. Two viewers racing to register read back
+the same winning public point. A viewer with a different key stops.
+Older daemons ignore the new field and receive an empty read. The
+separate `public_key` field still supports replacement for existing
+clients. GPUI never sets it. A request carrying both values is invalid.
 
 The Mac viewer needs a Developer ID profile for
 `dev.linsheng.muster.gpui` authorizing the same team's

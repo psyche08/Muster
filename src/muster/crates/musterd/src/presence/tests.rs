@@ -1,14 +1,102 @@
 //! Two real daemons: registration, explicit approval, signed proxy use and revocation.
+use crate::{Daemon, DaemonConfig, DefaultPlatform};
 use muster_core::{HwSigner, SoftSigner};
 use muster_proto::v1::{self, request::Req, response::Resp};
 use muster_rpc::Client;
-use musterd::{Daemon, DaemonConfig};
 use std::sync::Arc;
 use std::time::Duration;
+
+async fn start(mut config: DaemonConfig) -> Arc<Daemon> {
+    // Start only the test socket. Owner startup also runs keychain cleanup,
+    // desktop monitoring and integrations that these clients must never use.
+    config.listen = false;
+    config.bind = "127.0.0.1:0".parse().unwrap();
+    config.allow_loopback = true;
+    config.agent = None;
+    config.cloud = false;
+    config.terminal = None;
+    let daemon = Daemon::start_with(
+        config,
+        Arc::new(DefaultPlatform),
+        Some(Arc::new(SoftSigner::generate())),
+    )
+    .await
+    .unwrap();
+    daemon.listen().await.unwrap();
+    daemon
+}
 
 async fn local(d: &Daemon) -> Client {
     Client::new(muster_local::connect(&d.socket_path()).await.unwrap())
 }
+
+fn register_once(key: &SoftSigner) -> Req {
+    Req::DevicePresence(v1::DevicePresenceRequest {
+        register_if_absent: key.public_key().raw().to_vec(),
+        ..Default::default()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn conditional_registration_preserves_the_first_or_configured_candidate() {
+    let first = SoftSigner::generate();
+    let second = SoftSigner::generate();
+    for configured in [None, Some(SoftSigner::generate().public_key())] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = DaemonConfig::new(dir.path());
+        config.presence_key = configured.clone();
+        let daemon = start(config).await;
+        let a = local(&daemon).await;
+        let b = local(&daemon).await;
+        let read = || Req::DevicePresence(Default::default());
+        let Resp::PresenceInfo(before) = a.call(read()).await.unwrap() else {
+            panic!("missing status")
+        };
+        assert!(before.supports_register_if_absent);
+        assert_eq!(before.public_key.is_empty(), configured.is_none());
+        for invalid in [
+            v1::DevicePresenceRequest {
+                public_key: first.public_key().raw().to_vec(),
+                register_if_absent: second.public_key().raw().to_vec(),
+            },
+            v1::DevicePresenceRequest {
+                register_if_absent: vec![0; 65],
+                ..Default::default()
+            },
+        ] {
+            assert!(a.call(Req::DevicePresence(invalid)).await.is_err());
+        }
+        assert_eq!(
+            a.call(read()).await.unwrap(),
+            Resp::PresenceInfo(before.clone())
+        );
+        let (left, right) = tokio::join!(
+            a.call(register_once(&first)),
+            b.call(register_once(&second))
+        );
+        let Resp::PresenceInfo(winner) = left.unwrap() else {
+            panic!("missing result")
+        };
+        assert!(!winner.enrolled);
+        if configured.is_some() {
+            assert_eq!(winner, before);
+        } else {
+            assert!(
+                [first.public_key(), second.public_key()]
+                    .iter()
+                    .any(|k| k.raw().as_slice() == winner.public_key)
+            );
+        }
+        assert_eq!(right.unwrap(), Resp::PresenceInfo(winner.clone()));
+        assert_eq!(
+            a.call(register_once(&first)).await.unwrap(),
+            Resp::PresenceInfo(winner.clone())
+        );
+        assert_eq!(b.call(read()).await.unwrap(), Resp::PresenceInfo(winner));
+        daemon.shutdown().await;
+    }
+}
+
 async fn cover(client: &Client, presence: &SoftSigner) -> Result<Resp, muster_rpc::Error> {
     client
         .start_signed(
@@ -31,27 +119,11 @@ async fn registration_approval_signed_proxy_persistence_and_revocation() {
     let config = |dir: &std::path::Path, name: &str| {
         let mut c = DaemonConfig::new(dir);
         c.name = name.into();
-        c.bind = "127.0.0.1:0".parse().unwrap();
         c.relay = Some(address.clone());
-        c.allow_loopback = true;
-        c.agent = None;
-        c.terminal = None;
         c
     };
-    let a = Daemon::start_with(
-        config(da.path(), "admin"),
-        Arc::new(musterd::DefaultPlatform),
-        None,
-    )
-    .await
-    .unwrap();
-    let b = Daemon::start_with(
-        config(db.path(), "desktop"),
-        Arc::new(musterd::DefaultPlatform),
-        None,
-    )
-    .await
-    .unwrap();
+    let a = start(config(da.path(), "admin")).await;
+    let b = start(config(db.path(), "desktop")).await;
     a.create_network("presence", "192.168.13.0/24")
         .await
         .unwrap();
@@ -88,6 +160,7 @@ async fn registration_approval_signed_proxy_persistence_and_revocation() {
     let presence = SoftSigner::generate();
     cb.call(Req::DevicePresence(v1::DevicePresenceRequest {
         public_key: presence.public_key().raw().to_vec(),
+        ..Default::default()
     }))
     .await
     .unwrap();
@@ -103,10 +176,20 @@ async fn registration_approval_signed_proxy_persistence_and_revocation() {
             .is_none()
     );
     let remote = cb.with_target(&a.device_id().to_hex());
+    assert!(remote.call(register_once(&presence)).await.is_err());
+    let Resp::PresenceInfo(unchanged) = ca
+        .call(Req::DevicePresence(Default::default()))
+        .await
+        .unwrap()
+    else {
+        panic!("missing status")
+    };
+    assert!(unchanged.public_key.is_empty());
     assert!(
         remote
             .call(Req::DevicePresence(v1::DevicePresenceRequest {
-                public_key: presence.public_key().raw().to_vec()
+                public_key: presence.public_key().raw().to_vec(),
+                ..Default::default()
             }))
             .await
             .is_err()

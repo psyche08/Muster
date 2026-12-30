@@ -106,8 +106,14 @@ Check session control, membership and current provider policy on use.
   the local daemon's candidate and enrollment. Registration is explicit.
   Check for a missing candidate before asking the OS to create a key
   and again before publishing its public point. Stop on a different
-  registered candidate. The existing daemon RPC has no atomic condition
-  on replacement. Serialize registration with the installed client.
+  registered candidate. Use only the local DevicePresence
+  `register_if_absent` field. A configured key counts as present. The
+  store inserts the initial row atomically and returns the current
+  candidate. Compare that point before reporting success. Require
+  advertised support and leave the legacy replacement field empty
+  so older daemons see only a read. Reject mixed requests. Existing
+  clients can still explicitly replace a candidate through the old field.
+  Derive the returned public point and approval from a single candidate read.
 - A provisioned GPUI Mac app may use the installed client's Presence item
   in the same team's exact Muster access group. Require the separate
   viewer identifier, Developer ID application signature and absence of
@@ -328,7 +334,8 @@ Check session control, membership and current provider policy on use.
   `removal_is_permanent_and_non_admins_cannot_author`
   (`muster-core/tests/properties.rs`; a non-admin cannot re-add, an active
   admin can).
-- `musterd/tests/presence.rs`:
+- `musterd/src/presence/tests.rs`:
+  `conditional_registration_preserves_the_first_or_configured_candidate`,
   `registration_approval_signed_proxy_persistence_and_revocation`.
   `musterd/tests/pair.rs`:
   `readdress_and_rename_preserve_pairing_and_persist_on_both_peers`,
@@ -372,6 +379,12 @@ Check session control, membership and current provider policy on use.
 | [0519](archive/0519-attach-presence-enrollment-only-with-a-proof.md) | Attach the Presence enrollment only to calls with a presence proof | In force: §2 |
 
 ## Amendments
+
+- 2026-12-31. Make first registration conditional in the daemon to
+  prevent a delayed GPUI operation from replacing a concurrent writer.
+  Verify competing socket clients, configured keys, remote denial,
+  interrupted registration across versions and legacy reads. Start
+  isolated test sockets without running owner credential cleanup.
 
 - 2026-12-31. Connect GPUI to the existing platform Presence keys so
   approval of a member and this viewer's ability to sign stay distinct.

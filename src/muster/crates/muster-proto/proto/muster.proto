@@ -2162,7 +2162,11 @@ message TerminalRun {
 }
 
 // Candidate registration is same-user/local only; an empty request reads it.
-message DevicePresenceRequest { bytes public_key = 1; }
+message DevicePresenceRequest {
+  bytes public_key = 1; // Existing clients replace the candidate.
+  // Mutually exclusive with public_key. Old daemons see a read, never a replacement.
+  bytes register_if_absent = 2;
+}
 message NetworkPresenceRequest {
   string device_id = 1;
   bool grant_locked_control = 2;
@@ -2177,6 +2181,7 @@ message PresenceInfo {
   bytes public_key = 1;
   PresenceEnrollment enrollment = 2;
   bool enrolled = 3; // Rust-verified candidate matches the active enrolled key.
+  bool supports_register_if_absent = 4; // Capability of the responding DevicePresence daemon.
 }
 
 // Container administration and local deployment configuration are local-owner only.

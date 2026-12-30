@@ -632,6 +632,10 @@ en = "Presence approved; delivery timed out. Repeat enrollment to deliver the sa
 zh-Hans = "Presence 已批准，但投递超时。请重新登记以投递同一绑定"
 note = "Sent as unavailable."
 
+[conflicting_presence_registration]
+en = "Choose either initial registration or key replacement."
+zh-Hans = "首次登记和更换公钥不能同时进行。"
+
 [presence_candidate_response_timed_out]
 en = "Presence candidate response timed out"
 zh-Hans = "Presence 候选响应超时"

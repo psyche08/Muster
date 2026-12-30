@@ -68,7 +68,10 @@ The experimental GPUI client can request approval, approval with locked
 control, or revocation for a member when AppCore offers those operations.
 Under This device, the desktop viewer reads the local candidate and its
 enrollment from the connected daemon. Provisioned macOS and Windows
-viewers offer explicit hardware registration if the candidate is absent.
+viewers offer explicit hardware registration when the candidate is absent
+and the daemon supports conditional insertion. The new local-only request
+cannot overwrite a configured or stored candidate. Older daemons still
+support status and signing with an existing enrolled key.
 The viewer verifies protected requests using the existing Presence key.
 The portable ad-hoc Mac build has no access to that key. See
 [viewer signing and checks](../PRESENCE_ENROLLMENT.md#experimental-gpui-viewer).

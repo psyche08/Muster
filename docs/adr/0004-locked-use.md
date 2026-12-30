@@ -291,7 +291,7 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
   `a_stop_waits_for_locked_use_only_until_its_deadline`,
   `an_update_ends_the_standing_unlock_with_a_relock`,
   `a_locked_inspection_is_prepared_only_without_a_provider_queue`),
-  `musterd/tests/send_status.rs`, `musterd/tests/presence.rs`,
+  `musterd/tests/send_status.rs`, `musterd/src/presence/tests.rs`,
   `musterd/tests/browser.rs`.
 - Platform: tests in `muster-platform/src/macos/locked_use.rs`
   (`a_startup_that_fails_before_the_cover_removes_its_marker`,
@@ -331,6 +331,11 @@ AuthorizationPlugin (`src/native/apple/MusterLockedUse`) only adapt the OS.
 | [0544](archive/0544-keep-the-cover-until-the-lock-screen-shows.md) | Keep the Locked Use cover until the lock screen shows | In force: §6, §7 |
 
 ## Amendments
+
+- 2026-12-31. Move the paired registration and Locked Control regression
+  into the daemon's library tests to isolate credentials. Verify the
+  same approval and revocation path over local sockets and the relay.
+  The Locked Use policy is unchanged.
 
 - 2026-12-31 — Added manual Locked Use to the experimental desktop.
   Its private view cache could miss the requesting computer's identity

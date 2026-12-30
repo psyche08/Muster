@@ -30,6 +30,10 @@ mod tests;
 
 fn issue(problem: Problem) -> &'static str {
     match problem {
+        Problem::UpdateDaemon => t(
+            "No public key registered. Update musterd before registering a key here.",
+            "尚未登记本机公钥。请先更新 musterd，再在此登记。",
+        ),
         Problem::Missing => t(
             "Register this desktop's public key first.",
             "请先登记本机的 Presence 公钥。",
@@ -163,6 +167,9 @@ impl Desktop {
         content = match &self.presence.status {
             None => content.child(subtle(t("Checking with musterd…", "正在向 musterd 查询…"))),
             Some(Err(problem)) => content.child(subtle(issue(*problem))),
+            Some(Ok(Status::MissingOnOlderDaemon)) => {
+                content.child(subtle(issue(Problem::UpdateDaemon)))
+            }
             Some(Ok(Status::Missing)) => content.child(
                 row()
                     .child(subtle(t("No public key registered", "尚未登记本机公钥")).flex_1())
@@ -367,9 +374,7 @@ impl Desktop {
                 let signing = match op {
                     Operation::Sign(_, auth) => Some(service.prepare(auth).await?),
                     Operation::Register => {
-                        if !matches!(service.status().await?, Status::Missing) {
-                            return Err(Problem::Changed);
-                        }
+                        service.check_registration().await?;
                         None
                     }
                 };

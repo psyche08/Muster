@@ -34,6 +34,7 @@ impl AppCore {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Problem {
     Unavailable,
+    UpdateDaemon,
     Missing,
     NotEnrolled,
     Changed,
@@ -44,6 +45,7 @@ pub enum Problem {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Status {
     Missing,
+    MissingOnOlderDaemon,
     Registered(String),
     Enrolled(String),
 }
@@ -52,6 +54,21 @@ pub enum Status {
 struct Candidate {
     key: PublicKey,
     enrolled: bool,
+}
+
+struct Snapshot {
+    candidate: Option<Candidate>,
+    supports_registration: bool,
+}
+
+impl Snapshot {
+    fn status(&self) -> Status {
+        match &self.candidate {
+            Some(candidate) => candidate.status(),
+            None if self.supports_registration => Status::Missing,
+            None => Status::MissingOnOlderDaemon,
+        }
+    }
 }
 
 impl Candidate {
@@ -77,12 +94,17 @@ impl Candidate {
 }
 
 impl Desktop {
-    async fn exchange(&self, public_key: Vec<u8>) -> Result<Option<Candidate>, Problem> {
+    async fn exchange(&self, register_if_absent: Vec<u8>) -> Result<Snapshot, Problem> {
         let local = self.local.clone();
         let reply = self
             .runtime
             .spawn(async move {
-                let request = Req::DevicePresence(v1::DevicePresenceRequest { public_key });
+                // Keep the original replacement field empty even if the daemon
+                // changed versions while the system prompt was open.
+                let request = Req::DevicePresence(v1::DevicePresenceRequest {
+                    register_if_absent,
+                    ..Default::default()
+                });
                 tokio::time::timeout(Duration::from_secs(3), local.call(request)).await
             })
             .await
@@ -92,24 +114,41 @@ impl Desktop {
         let Some(Resp::PresenceInfo(info)) = reply else {
             return Err(Problem::Unavailable);
         };
-        Candidate::parse(info)
+        Ok(Snapshot {
+            supports_registration: info.supports_register_if_absent,
+            candidate: Candidate::parse(info)?,
+        })
     }
 
     /// Read only the daemon's own candidate and its verified enrollment.
     pub async fn status(&self) -> Result<Status, Problem> {
-        Ok(self
-            .exchange(vec![])
-            .await?
-            .map_or(Status::Missing, |c| c.status()))
+        Ok(self.exchange(vec![]).await?.status())
+    }
+
+    /// Check again before creating a hardware key.
+    pub async fn check_registration(&self) -> Result<(), Problem> {
+        match self.status().await? {
+            Status::Missing => Ok(()),
+            Status::MissingOnOlderDaemon => Err(Problem::UpdateDaemon),
+            _ => Err(Problem::Changed),
+        }
     }
 
     /// An explicit registration publishes a public point, never an approval.
     /// Do not retry an ambiguous write or rotate a known different candidate.
     pub async fn register(&self, public: Vec<u8>) -> Result<Status, Problem> {
         let key = PublicKey::from_raw(&public).map_err(|_| Problem::Invalid)?;
-        let current = match self.exchange(vec![]).await? {
+        let before = self.exchange(vec![]).await?;
+        let current = match before.candidate {
             Some(current) => current,
-            None => self.exchange(public).await?.ok_or(Problem::Changed)?,
+            None if !before.supports_registration => return Err(Problem::UpdateDaemon),
+            None => {
+                let result = self.exchange(public).await?;
+                if !result.supports_registration {
+                    return Err(Problem::UpdateDaemon);
+                }
+                result.candidate.ok_or(Problem::Changed)?
+            }
         };
         if current.key != key {
             return Err(Problem::Changed);
@@ -121,7 +160,11 @@ impl Desktop {
         if !signable(&auth) {
             return Err(Problem::Invalid);
         }
-        let candidate = self.exchange(vec![]).await?.ok_or(Problem::Missing)?;
+        let candidate = self
+            .exchange(vec![])
+            .await?
+            .candidate
+            .ok_or(Problem::Missing)?;
         if !candidate.enrolled {
             return Err(Problem::NotEnrolled);
         }
@@ -136,7 +179,7 @@ impl Desktop {
             .key
             .verify(&signing.auth.message, &der)
             .map_err(|_| Problem::Invalid)?;
-        if self.exchange(vec![]).await?.as_ref() != Some(&signing.candidate) {
+        if self.exchange(vec![]).await?.candidate.as_ref() != Some(&signing.candidate) {
             return Err(Problem::Changed);
         }
         Ok(der)

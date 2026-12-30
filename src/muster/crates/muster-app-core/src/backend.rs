@@ -55,7 +55,10 @@ impl Backend {
                     let result = tokio::time::timeout(
                         std::time::Duration::from_secs(3),
                         local.call(muster_proto::v1::request::Req::DevicePresence(
-                            muster_proto::v1::DevicePresenceRequest { public_key },
+                            muster_proto::v1::DevicePresenceRequest {
+                                public_key,
+                                ..Default::default()
+                            },
                         )),
                     )
                     .await;

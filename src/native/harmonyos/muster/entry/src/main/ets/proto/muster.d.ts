@@ -15188,6 +15188,9 @@ export namespace muster {
 
             /** DevicePresenceRequest publicKey */
             publicKey?: (Uint8Array|null);
+
+            /** DevicePresenceRequest registerIfAbsent */
+            registerIfAbsent?: (Uint8Array|null);
         }
 
         /** Represents a DevicePresenceRequest. */
@@ -15201,6 +15204,9 @@ export namespace muster {
 
             /** DevicePresenceRequest publicKey. */
             public publicKey: Uint8Array;
+
+            /** DevicePresenceRequest registerIfAbsent. */
+            public registerIfAbsent: Uint8Array;
 
             /**
              * Creates a new DevicePresenceRequest instance using the specified properties.
@@ -15420,6 +15426,9 @@ export namespace muster {
 
             /** PresenceInfo enrolled */
             enrolled?: (boolean|null);
+
+            /** PresenceInfo supportsRegisterIfAbsent */
+            supportsRegisterIfAbsent?: (boolean|null);
         }
 
         /** Represents a PresenceInfo. */
@@ -15439,6 +15448,9 @@ export namespace muster {
 
             /** PresenceInfo enrolled. */
             public enrolled: boolean;
+
+            /** PresenceInfo supportsRegisterIfAbsent. */
+            public supportsRegisterIfAbsent: boolean;
 
             /**
              * Creates a new PresenceInfo instance using the specified properties.

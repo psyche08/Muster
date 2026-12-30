@@ -85,7 +85,7 @@ fn access_for(req: &Req) -> Access {
         Req::MulticaBrowse(r) => Access::Need(Permission::Multica {
             workspace: (!r.workspace_id.is_empty()).then(|| r.workspace_id.clone()), control: false,
         }),
-        Req::DevicePresence(r) if !r.public_key.is_empty() => Access::LocalOnly,
+        Req::DevicePresence(r) if !r.public_key.is_empty() || !r.register_if_absent.is_empty() => Access::LocalOnly,
         Req::DevicePresence(_) | Req::DeviceInstallPresence(_) => Access::Member,
         Req::NetworkPresence(_) => Access::Need(Permission::NetworkAdmin),
         Req::BrowserSetup(r) => {
@@ -1739,7 +1739,7 @@ async fn dispatch(
     events: EventSink,
 ) -> Result<Resp, Error> {
     Ok(match request {
-        Req::DevicePresence(r) => Resp::PresenceInfo(daemon.register_presence(&r.public_key)?),
+        Req::DevicePresence(r) => Resp::PresenceInfo(daemon.register_presence(r)?),
         Req::NetworkPresence(r) => Resp::PresenceInfo(daemon.enroll_presence(r).await?),
         Req::DeviceInstallPresence(r) => {
             daemon.import_presence(

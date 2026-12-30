@@ -8820,7 +8820,11 @@ public nonisolated struct Muster_V1_DevicePresenceRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// Existing clients replace the candidate.
   public var publicKey: Data = Data()
+
+  /// Mutually exclusive with public_key. Old daemons see a read, never a replacement.
+  public var registerIfAbsent: Data = Data()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -8896,6 +8900,9 @@ public nonisolated struct Muster_V1_PresenceInfo: Sendable {
 
   /// Rust-verified candidate matches the active enrolled key.
   public var enrolled: Bool = false
+
+  /// Capability of the responding DevicePresence daemon.
+  public var supportsRegisterIfAbsent: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -25209,7 +25216,7 @@ nonisolated extension Muster_V1_TerminalRun: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_DevicePresenceRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DevicePresenceRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}public_key\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}public_key\0\u{3}register_if_absent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -25218,6 +25225,7 @@ nonisolated extension Muster_V1_DevicePresenceRequest: SwiftProtobuf.Message, Sw
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBytesField(value: &self.publicKey) }()
+      case 2: try { try decoder.decodeSingularBytesField(value: &self.registerIfAbsent) }()
       default: break
       }
     }
@@ -25227,11 +25235,15 @@ nonisolated extension Muster_V1_DevicePresenceRequest: SwiftProtobuf.Message, Sw
     if !self.publicKey.isEmpty {
       try visitor.visitSingularBytesField(value: self.publicKey, fieldNumber: 1)
     }
+    if !self.registerIfAbsent.isEmpty {
+      try visitor.visitSingularBytesField(value: self.registerIfAbsent, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DevicePresenceRequest, rhs: Muster_V1_DevicePresenceRequest) -> Bool {
     if lhs.publicKey != rhs.publicKey {return false}
+    if lhs.registerIfAbsent != rhs.registerIfAbsent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -25348,7 +25360,7 @@ nonisolated extension Muster_V1_DeviceInstallPresenceRequest: SwiftProtobuf.Mess
 
 nonisolated extension Muster_V1_PresenceInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PresenceInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}public_key\0\u{1}enrollment\0\u{1}enrolled\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}public_key\0\u{1}enrollment\0\u{1}enrolled\0\u{3}supports_register_if_absent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -25359,6 +25371,7 @@ nonisolated extension Muster_V1_PresenceInfo: SwiftProtobuf.Message, SwiftProtob
       case 1: try { try decoder.decodeSingularBytesField(value: &self.publicKey) }()
       case 2: try { try decoder.decodeSingularMessageField(value: &self._enrollment) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.enrolled) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.supportsRegisterIfAbsent) }()
       default: break
       }
     }
@@ -25378,6 +25391,9 @@ nonisolated extension Muster_V1_PresenceInfo: SwiftProtobuf.Message, SwiftProtob
     if self.enrolled != false {
       try visitor.visitSingularBoolField(value: self.enrolled, fieldNumber: 3)
     }
+    if self.supportsRegisterIfAbsent != false {
+      try visitor.visitSingularBoolField(value: self.supportsRegisterIfAbsent, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -25385,6 +25401,7 @@ nonisolated extension Muster_V1_PresenceInfo: SwiftProtobuf.Message, SwiftProtob
     if lhs.publicKey != rhs.publicKey {return false}
     if lhs._enrollment != rhs._enrollment {return false}
     if lhs.enrolled != rhs.enrolled {return false}
+    if lhs.supportsRegisterIfAbsent != rhs.supportsRegisterIfAbsent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

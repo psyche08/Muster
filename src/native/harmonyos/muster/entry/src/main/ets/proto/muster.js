@@ -39172,6 +39172,7 @@ export const muster = $root.muster = (() => {
              * @memberof muster.v1
              * @interface IDevicePresenceRequest
              * @property {Uint8Array|null} [publicKey] DevicePresenceRequest publicKey
+             * @property {Uint8Array|null} [registerIfAbsent] DevicePresenceRequest registerIfAbsent
              */
 
             /**
@@ -39196,6 +39197,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             DevicePresenceRequest.prototype.publicKey = $util.newBuffer([]);
+
+            /**
+             * DevicePresenceRequest registerIfAbsent.
+             * @member {Uint8Array} registerIfAbsent
+             * @memberof muster.v1.DevicePresenceRequest
+             * @instance
+             */
+            DevicePresenceRequest.prototype.registerIfAbsent = $util.newBuffer([]);
 
             /**
              * Creates a new DevicePresenceRequest instance using the specified properties.
@@ -39227,6 +39236,8 @@ export const muster = $root.muster = (() => {
                     throw Error("max depth exceeded");
                 if (message.publicKey != null && Object.hasOwnProperty.call(message, "publicKey"))
                     writer.uint32(/* id 1, wireType 2 =*/10).bytes(message.publicKey);
+                if (message.registerIfAbsent != null && Object.hasOwnProperty.call(message, "registerIfAbsent"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).bytes(message.registerIfAbsent);
                 return writer;
             };
 
@@ -39266,6 +39277,10 @@ export const muster = $root.muster = (() => {
                     switch (tag >>> 3) {
                     case 1: {
                             message.publicKey = reader.bytes();
+                            break;
+                        }
+                    case 2: {
+                            message.registerIfAbsent = reader.bytes();
                             break;
                         }
                     default:
@@ -39759,6 +39774,7 @@ export const muster = $root.muster = (() => {
              * @property {Uint8Array|null} [publicKey] PresenceInfo publicKey
              * @property {muster.v1.IPresenceEnrollment|null} [enrollment] PresenceInfo enrollment
              * @property {boolean|null} [enrolled] PresenceInfo enrolled
+             * @property {boolean|null} [supportsRegisterIfAbsent] PresenceInfo supportsRegisterIfAbsent
              */
 
             /**
@@ -39801,6 +39817,14 @@ export const muster = $root.muster = (() => {
             PresenceInfo.prototype.enrolled = false;
 
             /**
+             * PresenceInfo supportsRegisterIfAbsent.
+             * @member {boolean} supportsRegisterIfAbsent
+             * @memberof muster.v1.PresenceInfo
+             * @instance
+             */
+            PresenceInfo.prototype.supportsRegisterIfAbsent = false;
+
+            /**
              * Creates a new PresenceInfo instance using the specified properties.
              * @function create
              * @memberof muster.v1.PresenceInfo
@@ -39834,6 +39858,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.PresenceEnrollment.encode(message.enrollment, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
                 if (message.enrolled != null && Object.hasOwnProperty.call(message, "enrolled"))
                     writer.uint32(/* id 3, wireType 0 =*/24).bool(message.enrolled);
+                if (message.supportsRegisterIfAbsent != null && Object.hasOwnProperty.call(message, "supportsRegisterIfAbsent"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.supportsRegisterIfAbsent);
                 return writer;
             };
 
@@ -39881,6 +39907,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 3: {
                             message.enrolled = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.supportsRegisterIfAbsent = reader.bool();
                             break;
                         }
                     default:

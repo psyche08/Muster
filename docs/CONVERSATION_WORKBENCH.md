@@ -107,7 +107,9 @@ before confirming.
 
 Under **This device → Hardware verification**, refresh the local
 candidate, fingerprint and approval status. A provisioned Mac or a
-Windows viewer can register a missing public key. Approve it separately
+Windows viewer can register a missing public key on a daemon that supports
+conditional registration. Older daemons require an update for this action.
+Approve the key separately
 from another administrator. The network can have an approved key even
 when the current viewer cannot sign. Read the reason for each protected
 operation before choosing Continue. Return or Escape cancels. See

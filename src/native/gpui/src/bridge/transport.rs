@@ -32,6 +32,7 @@ fn sample_thumbnail() -> Vec<u8> {
 struct Fixture {
     question: bool,
     approved: Option<Vec<u8>>,
+    legacy_presence: bool,
     remote: Option<remote::Service>,
     desk: desk::Service,
     receiver: receiver::Service,
@@ -101,7 +102,9 @@ impl Handler for Fixture {
                 Req::NetworkPending(_) => Resp::PendingJoins(Default::default()),
                 Req::DevicePresence(registration) => {
                     assert!(registration.public_key.is_empty());
+                    assert!(registration.register_if_absent.is_empty());
                     Resp::PresenceInfo(v1::PresenceInfo {
+                        supports_register_if_absent: !self.legacy_presence,
                         public_key: self.approved.clone().unwrap_or_default(),
                         enrolled: self.approved.is_some(),
                         ..Default::default()
@@ -763,6 +766,7 @@ fn isolated_window() {
     let path = muster_paths::socket_path(temp.path());
     let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path).unwrap() });
     let server: Arc<dyn Handler> = Arc::new(Fixture {
+        legacy_presence: std::env::var_os("MUSTER_GPUI_TEST_LEGACY_PRESENCE").is_some(),
         approved: std::env::var_os("MUSTER_GPUI_TEST_PRESENCE").map(|_| {
             use muster_core::{HwSigner, SoftSigner};
             SoftSigner::generate().public_key().raw().to_vec()

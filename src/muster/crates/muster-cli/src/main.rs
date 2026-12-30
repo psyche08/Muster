@@ -1137,6 +1137,7 @@ async fn main() -> anyhow::Result<()> {
             let Resp::PresenceInfo(info) = client
                 .call(Req::DevicePresence(v1::DevicePresenceRequest {
                     public_key,
+                    ..Default::default()
                 }))
                 .await?
             else {
