@@ -731,6 +731,11 @@ fn terminal_keyboard_resize_paste_and_managed_shell_stay_on_the_visible_grid(
         app.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
         w.render_frame(cx);
         assert!(w.try_find("fit-terminal").is_none()&&w.try_find("terminal-paste").is_none());
+        let origin=w.find("terminal-output").bounds().origin;
+        w.drag(origin+gpui_kit::point(px(2.),px(4.)),origin+gpui_kit::point(px(20.),px(4.)),cx);
+        w.press("ctrl-shift-c",cx);
+        assert_eq!(cx.read_from_clipboard().and_then(|c|c.text()).as_deref(),Some("演示"));
+        assert_eq!(app.read(cx).sent.len(),2);
         w.click("terminal-output",cx);
         w.press("ctrl-c",cx);
         w.press("up",cx);
@@ -911,4 +916,101 @@ fn local_multica_setup_requires_confirmation_and_preserves_other_routes(cx: &mut
         w.render_frame(cx);
         assert!(w.try_find("save-sharing").is_none() && w.try_find("task-sharing").is_none());
     }).unwrap();
+}
+
+#[gpui_kit::test]
+fn only_the_reviewed_command_can_run_and_return_is_explicit(cx: &mut TestAppContext) {
+    use app::code_action::Action;
+    cx.update(crate::init);
+    let mut handle = None;
+    let window = cx.open_window(size(px(1080.), px(760.)), |w, cx| {
+        let d = cx.new(|cx| Desktop::empty(w, cx));
+        handle = Some(d.clone());
+        base::Root::new(d, w, cx)
+    });
+    let d = handle.unwrap();
+    let [sample, _, _] = Preview::samples();
+    cx.update_window(window.into(), |_, w, cx| {
+        let mut vm = chat(sample.view(), "workspace");
+        let mut block = app::ChatBlock {
+            id: "command-row".into(),
+            ..Default::default()
+        };
+        let message = block.message.get_or_insert_with(Default::default);
+        message.kind = "text".into();
+        message.id = "reply".into();
+        message.role = "assistant".into();
+        message.text = "~~~sh\nprintf sample\n~~~\n~~~text\nexample\n~~~".into();
+        block.parts = muster_terminal::commands::parts(message, true);
+        let id = block.parts[0].command_id.clone();
+        assert!(!id.is_empty());
+        vm.chat.as_mut().unwrap().timeline = vec![block];
+        let apply = |vm: &app::ViewModel, w: &mut gpui_kit::Window, cx: &mut App| {
+            d.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+            w.render_frame(cx);
+        };
+        let sent = |i: usize, cx: &App| {
+            let Some(It::ComposerAction(c)) = &d.read(cx).sent[i].it else {
+                panic!()
+            };
+            let Some(It::CodeAction(a)) = &c.action.as_ref().unwrap().it else {
+                panic!()
+            };
+            a.clone()
+        };
+        apply(&vm, w, cx);
+        assert!(w.try_find("preview-command-row-1").is_none());
+        assert!(w.try_find("run-only").is_none());
+        w.click("preview-command-row-0", cx);
+        assert_eq!(sent(0, cx).action, Action::Preview as i32);
+        assert_eq!(sent(0, cx).id, id);
+        assert_eq!(d.read(cx).sent.len(), 1);
+        vm.chat.as_mut().unwrap().code_preview = Some(app::CodePreview {
+            id: id.clone(),
+            code: "printf sample\n".into(),
+            language: "sh".into(),
+            device_name: "Studio".into(),
+            cwd: "/work/sample".into(),
+        });
+        apply(&vm, w, cx);
+        w.click("run-only", cx);
+        assert_eq!(sent(1, cx).action, Action::Run as i32);
+        assert_eq!(sent(1, cx).id, id);
+        assert!(!sent(1, cx).auto_return);
+        w.click("run-return", cx);
+        assert_eq!(d.read(cx).sent.len(), 2);
+        let preview = vm.chat.as_mut().unwrap().code_preview.take();
+        apply(&vm, w, cx);
+        vm.chat.as_mut().unwrap().code_preview = preview;
+        apply(&vm, w, cx);
+        w.click("run-return", cx);
+        assert!(sent(2, cx).auto_return);
+        let c = vm.chat.as_mut().unwrap();
+        c.code_preview = None;
+        c.code_runs = vec![app::CodeRunView {
+            run: Some(v1::TerminalRun {
+                id: "run-1".into(),
+                state: "completed".into(),
+                output: "sample".into(),
+                exit_known: true,
+                ..Default::default()
+            }),
+            delivery: "unknown".into(),
+            ..Default::default()
+        }];
+        apply(&vm, w, cx);
+        w.click("show-runs", cx);
+        w.click(("run-detail", 0usize), cx);
+        w.render_frame(cx);
+        assert!(w.try_find(("return-run", 0usize)).is_none());
+        let r = &mut vm.chat.as_mut().unwrap().code_runs[0];
+        r.delivery = "ready".into();
+        r.can_return = true;
+        apply(&vm, w, cx);
+        w.click(("return-run", 0usize), cx);
+        assert_eq!(sent(3, cx).action, Action::Return as i32);
+        assert_eq!(sent(3, cx).id, "run-1");
+        assert_eq!(d.read(cx).sent.len(), 4);
+    })
+    .unwrap()
 }

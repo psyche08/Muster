@@ -102,6 +102,9 @@ pub struct Desktop {
     model_editor: Option<settings::ModelEditor>,
     gateway_editor: Option<gateway::Editor>,
     disclosures: std::collections::HashMap<String, bool>,
+    show_runs: bool,
+    open_run: Option<String>,
+    submitted_preview: Option<String>,
     term: terminal::Panel,
     tasks: multica::Panel,
     picking: bool,
@@ -149,6 +152,9 @@ impl Desktop {
             gateway_editor: None,
             form: None,
             disclosures: Default::default(),
+            show_runs: false,
+            open_run: None,
+            submitted_preview: None,
             picking: false,
             notice: None,
         }
@@ -157,6 +163,7 @@ impl Desktop {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::empty(window, cx);
         cx.observe_window_activation(window, |d, w, cx| {
+            d.cursor_timer(w, cx);
             if !w.is_window_active() {
                 d.voice.blur();
                 cx.notify();
@@ -251,6 +258,7 @@ impl Desktop {
                         .update_in(cx, |this, _, cx| {
                             if this.connection.as_ref().is_some_and(Connection::closed) {
                                 this.fault = Some(Fault::Daemon);
+                                this.term.stop_blink();
                                 this.voice = Default::default();
                                 cx.notify();
                                 return false;
@@ -288,6 +296,7 @@ impl Desktop {
             }
             Event::Invalid => {
                 self.voice = Default::default();
+                self.term.stop_blink();
                 self.fault = Some(Fault::Protocol)
             }
             Event::Effect(id, effect) => {
@@ -341,6 +350,7 @@ impl Desktop {
         {
             self.term = terminal::Panel::new(window, cx);
         }
+        self.sync_grid(&vm);
         self.sync_network(&vm, window, cx);
         self.sync_gateway(&vm);
         self.update_form(&vm, window, cx);
@@ -355,6 +365,7 @@ impl Desktop {
         };
         let check = protection(&vm) && !protection(&self.vm);
         self.vm = Rc::new(vm);
+        self.cursor_timer(window, cx);
         self.sync_voice(window, cx);
         if check {
             self.dispatch(

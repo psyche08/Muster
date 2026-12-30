@@ -1,3 +1,4 @@
+mod runs;
 mod uploads;
 use super::*;
 
@@ -296,6 +297,19 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let old = self.vm.chat.as_ref();
+        if vm.chat.as_ref().and_then(|c| c.code_preview.as_ref())
+            != old.and_then(|c| c.code_preview.as_ref())
+        {
+            self.submitted_preview = None;
+        }
+        if vm.screen() != Screen::Chat
+            || vm.chat.as_ref().is_none_or(|c| {
+                c.code_preview.is_some() || c.code_runs.is_empty() && c.code_error.is_empty()
+            })
+        {
+            self.show_runs = false;
+            self.open_run = None;
+        }
         let Some(chat) = vm.chat.as_ref() else {
             self.composer = None;
             self.cards = Default::default();
@@ -327,6 +341,9 @@ impl Desktop {
                 && prev.session.as_ref().map(|s| &s.id) == chat.session.as_ref().map(|s| &s.id)
         });
         if same.is_none() {
+            self.show_runs = false;
+            self.open_run = None;
+            self.submitted_preview = None;
             self.cards = Default::default();
             self.disclosures.clear()
         }
@@ -427,10 +444,13 @@ impl Desktop {
             if block
                 .parts
                 .iter()
-                .any(|p| !p.chinese.is_empty() || p.translation_only)
+                .any(|p| p.kind == "code" || !p.chinese.is_empty() || p.translation_only)
             {
                 for (i, part) in block.parts.iter().enumerate() {
-                    if !part.translation_only || part.chinese.is_empty() {
+                    if part.kind == "code" && !part.translation_only {
+                        content =
+                            content.child(self.code_part(part, format!("{}-{i}", block.id), cx));
+                    } else if !part.translation_only || part.chinese.is_empty() {
                         content = content.child(markdown(
                             format!("{}-original-{i}", block.id),
                             part.text.clone(),
@@ -564,7 +584,34 @@ impl Desktop {
                 body = body.child(subtle(term.error.clone()).px_4().py_1());
             }
         }
+        if let Some(preview) = &chat.code_preview {
+            return body.child(self.review_command(preview, chat, cx));
+        }
+        if !chat.code_runs.is_empty() || !chat.code_error.is_empty() {
+            head = head.child(
+                Button::new("show-runs")
+                    .small()
+                    .label(if self.show_runs {
+                        t("Conversation", "返回会话").into()
+                    } else {
+                        format!(
+                            "{} {}{}",
+                            t("Runs", "运行记录"),
+                            chat.code_runs.len(),
+                            if chat.code_error.is_empty() { "" } else { " !" }
+                        )
+                    })
+                    .on_click(cx.listener(|d, _, _, cx| {
+                        d.show_runs = !d.show_runs;
+                        d.voice.blur();
+                        cx.notify()
+                    })),
+            );
+        }
         body = body.child(head);
+        if self.show_runs {
+            return body.child(self.run_history(chat, cx));
+        }
         if chat.loading {
             body = body.child(subtle(t("Loading…", "正在加载…")).px_4())
         }

@@ -1,6 +1,7 @@
 //! Native terminal surface. Only the focused grid takes direct keys. Input
 //! ordering, byte encoding, process lifetime and leases belong to AppCore.
 mod grid;
+mod selection;
 use super::*;
 use app::session_terminal_action::Action;
 use std::cell::Cell;
@@ -8,10 +9,17 @@ use std::cell::Cell;
 pub(super) struct Panel {
     pub(super) input: Entity<InputState>,
     focus: FocusHandle,
-    fit: Rc<Cell<(u32, u32)>>,
+    surface: Rc<grid::Surface>,
+    selection: selection::Selection,
+    blink: Option<Task<()>>,
+    show_cursor: bool,
     confirm: Option<Action>,
 }
 impl Panel {
+    pub(super) fn stop_blink(&mut self) {
+        self.blink = None;
+        self.show_cursor = true;
+    }
     pub(super) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> Self {
         let input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t(
@@ -28,7 +36,10 @@ impl Panel {
         Self {
             input,
             focus: cx.focus_handle(),
-            fit: Rc::default(),
+            surface: Rc::default(),
+            selection: Default::default(),
+            blink: None,
+            show_cursor: true,
             confirm: None,
         }
     }
@@ -165,6 +176,55 @@ impl Desktop {
             .child(self.terminal_body(None, cx))
     }
 
+    pub(super) fn sync_grid(&mut self, vm: &app::ViewModel) {
+        if let (Some(old), Some(new)) = (&self.vm.terminal, &vm.terminal) {
+            if old.cols != new.cols
+                || old.rows != new.rows
+                || (self.term.selection.active() || self.term.selection.dragging)
+                    && old.lines != new.lines
+            {
+                self.term.selection = Default::default();
+            }
+            if old.cursor_x != new.cursor_x || old.cursor_y != new.cursor_y {
+                self.term.show_cursor = true
+            }
+        }
+    }
+    pub(super) fn cursor_timer(&mut self, w: &Window, cx: &mut Context<Self>) {
+        let active = w.is_window_active()
+            && self.fault.is_none()
+            && self.vm.terminal.as_ref().is_some_and(|v| {
+                !v.ended && !v.cursor_hidden && v.theme.as_ref().is_some_and(|t| t.cursor_blink)
+            })
+            && (matches!(self.vm.screen(), Screen::Terminal | Screen::Terminals)
+                || self.vm.screen() == Screen::Chat
+                    && self
+                        .vm
+                        .chat
+                        .as_ref()
+                        .and_then(|v| v.terminal.as_ref())
+                        .is_some_and(|v| v.attached));
+        if !active {
+            self.term.stop_blink();
+        } else if self.term.blink.is_none() {
+            self.term.blink = Some(cx.spawn(async move |weak, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(550))
+                        .await;
+                    if weak
+                        .update(cx, |d, cx| {
+                            d.term.show_cursor = !d.term.show_cursor;
+                            cx.notify()
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
     fn type_text(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.vm.terminal.as_ref().is_none_or(|t| t.ended) {
             return;
@@ -190,12 +250,16 @@ impl Desktop {
         }
     }
     fn direct(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.term.focus.is_focused(window) || self.vm.terminal.as_ref().is_none_or(|v| v.ended)
-        {
+        if !self.term.focus.is_focused(window) || self.vm.terminal.is_none() {
             return;
         }
         let k = &event.keystroke;
-        if k.key == "v" && (k.modifiers.platform || k.modifiers.control && k.modifiers.shift) {
+        let shortcut = k.modifiers.platform || k.modifiers.control && k.modifiers.shift;
+        if k.key == "c" && shortcut {
+            self.copy_cells(cx)
+        } else if self.vm.terminal.as_ref().is_some_and(|v| v.ended) {
+            return;
+        } else if k.key == "v" && shortcut {
             self.paste_terminal(cx);
         } else if let Some(it) = keystroke(k) {
             self.dispatch(it, cx);
@@ -302,13 +366,20 @@ impl Desktop {
                 term.source, term.cols, term.rows
             )))
             .child(subtle(term.status.clone()).min_w_0().truncate().flex_1());
+        controls = controls.child(
+            Button::new("copy-terminal-selection")
+                .label(t("Copy", "复制"))
+                .small()
+                .disabled(!self.term.selection.active())
+                .on_click(cx.listener(|d, _, _, cx| d.copy_cells(cx))),
+        );
         if !term.ended && term.resizable {
             controls = controls.child(
                 Button::new("fit-terminal")
                     .label(t("Fit window", "适应窗口"))
                     .small()
                     .on_click(cx.listener(|d, _, _, cx| {
-                        let (cols, rows) = d.term.fit.get();
+                        let (cols, rows) = d.term.surface.fit.get();
                         if cols > 0
                             && rows > 0
                             && d.vm
@@ -374,12 +445,14 @@ impl Desktop {
             body = body.child(commands);
         }
         let vm = self.vm.clone();
-        let fit = self.term.fit.clone();
+        let output = self.term.surface.clone();
+        let selected = self.term.selection;
+        let cursor = self.term.show_cursor;
         let surface = canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
                 if let Some(term) = &vm.terminal {
-                    grid::paint(term, bounds, &fit, window, cx);
+                    grid::paint(term, bounds, &output, selected, cursor, window, cx);
                 }
             },
         )
@@ -393,7 +466,15 @@ impl Desktop {
                 .child(surface)
                 .track_focus(&self.term.focus)
                 .focus(|s| s.border_1().border_color(rgb(ACCENT)))
-                .on_click(cx.listener(|d, _, w, cx| d.term.focus.focus(w, cx)))
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, cx.listener(Self::select_start))
+                .on_mouse_move(cx.listener(|d, e: &MouseMoveEvent, _, cx| {
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        d.select_move(e.position, false, cx)
+                    }
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(Self::select_end))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(Self::select_end))
                 .on_key_down(cx.listener(Self::direct))
                 .test_support(),
         );

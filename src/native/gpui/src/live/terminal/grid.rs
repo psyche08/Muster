@@ -102,10 +102,17 @@ fn spans(line: &TerminalLine, cols: u32, cursor: Option<u32>) -> Vec<Span> {
     out
 }
 
+#[derive(Default)]
+pub(super) struct Surface {
+    pub fit: Cell<(u32, u32)>,
+    pub geometry: Cell<Option<selection::Geometry>>,
+}
 pub(super) fn paint(
     term: &app::TerminalView,
     bounds: Bounds<Pixels>,
-    fit: &Cell<(u32, u32)>,
+    surface: &Surface,
+    selected: selection::Selection,
+    show_cursor: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -121,7 +128,7 @@ pub(super) fn paint(
         14.
     };
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-    fit.set((
+    surface.fit.set((
         (width / (nominal * 0.61)).floor() as u32,
         (height / (nominal * 1.35)).floor() as u32,
     ));
@@ -132,12 +139,19 @@ pub(super) fn paint(
         .max(1.);
     let cw = font_size * 0.61;
     let lh = font_size * 1.35;
+    surface.geometry.set(Some(selection::Geometry {
+        origin: bounds.origin,
+        cw,
+        lh,
+        cols: cols.min(4096),
+        rows: term.rows.min(4096),
+    }));
     let family = if theme.font_family.is_empty() {
         cx.theme().mono_font_family.clone()
     } else {
         theme.font_family.clone().into()
     };
-    let draw_cursor = !term.cursor_hidden && !term.ended;
+    let draw_cursor = show_cursor && !term.cursor_hidden && !term.ended;
     let blank = TerminalLine {
         index: term.cursor_y,
         ..Default::default()
@@ -217,6 +231,12 @@ pub(super) fn paint(
                     .text_system()
                     .shape_line(span.text.into(), px(font_size), &[run], fixed);
             let _ = shaped.paint(pos, px(lh), TextAlign::Left, None, window, cx);
+        }
+        if let Some((start, limit)) = selected.highlight(line, cols.min(4096)) {
+            let position = bounds.origin + point(px(start as f32 * cw), y);
+            let bounds = Bounds::new(position, size(px((limit - start) as f32 * cw), px(lh)));
+            let selection_color = rgb_value(theme.selection, 0x579def);
+            window.paint_quad(fill(bounds, rgba(selection_color << 8 | 0x78)));
         }
     }
 }

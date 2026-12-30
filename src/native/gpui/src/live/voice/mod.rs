@@ -68,6 +68,7 @@ impl Desktop {
         (self.fault.is_none()
             && self.vm.screen() == Screen::Chat
             && self.form.is_none()
+            && chat.code_preview.is_none()
             && !chat.terminal.as_ref().is_some_and(|t| t.attached)
             && route.available
             && conversation::editable(chat))

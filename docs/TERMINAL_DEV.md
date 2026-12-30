@@ -29,8 +29,18 @@ In conversations that offer a managed shell, return to the conversation
 to leave the shell running. Restart and End require confirmation.
 The canvas uses the projected cell widths, theme, cursor and the shared
 `muster-terminal` style decoder. The isolated window fixture exercises
-mixed-width text and color. Selection, cursor blinking, run blocks, native
-IME behavior and testing against installed terminal adapters remain open.
+mixed-width text and color. Drag across visible cells to select or double-click
+a row. Use Copy, Command+C or Ctrl+Shift+C. Ctrl+C stays a terminal key.
+A changed screen or resize clears the selection. The cursor follows the
+projected blink setting while the window is active.
+
+Choose **Review command** on a shell block offered by AppCore. Check the
+device, directory and full command. **Run only** leaves delivery manual.
+**Run and return result** requests delivery to this conversation when
+the provider is ready. Open **Runs** for the host's records, exit status
+and output. Return a result manually only when AppCore offers it. An unknown
+delivery offers no retry. Native IME behavior and testing against installed
+terminal adapters remain open.
 
 ### Sources
 

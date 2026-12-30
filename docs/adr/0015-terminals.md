@@ -134,6 +134,10 @@ the decisions in force and why.
   the cursor, then moves rows off the top in order with their original cells.
   Alternate-screen content never enters normal scrollback, and the cursor
   stays valid. (was 0484)
+- The GPUI viewer copies only selected visible text, using the same width
+  projection as the renderer. Clear selection when the grid changes. Keep
+  Ctrl+C available as terminal input. Blink a visible cursor only while the
+  window is active and the source requests it.
 
 ### 6. Managed conversation shells and runs
 
@@ -158,6 +162,9 @@ the decisions in force and why.
   unknown delivery is not replayed, and another device cannot inherit the
   consent. Read-only and chat-mode sessions refuse runs. Windows lists run
   history but does not start runs. (was 0003)
+- The GPUI preview separates running from consent to return output. Only
+  the reviewed original command handle can be submitted once per preview.
+  The result history follows AppCore's return capability.
 
 ### 7. Standalone shells and service accounts
 
@@ -320,5 +327,8 @@ the decisions in force and why.
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-30. Bring selection, cursor blinking and managed run controls to
+  the GPUI experiment (§5 and §6). Separate copying from terminal signals
+  and make returning output an explicit choice. Checked projected widths,
+  clipboard and key behavior, command review and delivery affordances in
+  synthetic tests. No live command execution or delivery was performed.
