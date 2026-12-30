@@ -4,6 +4,7 @@ mod conversation;
 mod create;
 mod directory;
 mod files;
+mod gateway;
 mod interactions;
 mod network;
 #[cfg(all(test, unix))]
@@ -95,6 +96,7 @@ pub struct Desktop {
     form: Option<create::Form>,
     network: network::NetworkUi,
     model_editor: Option<settings::ModelEditor>,
+    gateway_editor: Option<gateway::Editor>,
     disclosures: std::collections::HashMap<String, bool>,
     terminal_input: Entity<InputState>,
     picking: bool,
@@ -139,6 +141,7 @@ impl Desktop {
             recovered: None,
             network: Default::default(),
             model_editor: None,
+            gateway_editor: None,
             form: None,
             disclosures: Default::default(),
             picking: false,
@@ -164,6 +167,7 @@ impl Desktop {
         self.ready = false;
         self.cards = Default::default();
         self.model_editor = None;
+        self.gateway_editor = None;
         self.network = Default::default();
         self.form = None;
         if self.composer.is_some() {
@@ -296,6 +300,7 @@ impl Desktop {
                 .update(cx, |i, cx| i.set_value("", window, cx));
         }
         self.sync_network(&vm, window, cx);
+        self.sync_gateway(&vm);
         self.update_form(&vm, window, cx);
         self.update_chat(&vm, window, cx);
         self.vm = Rc::new(vm);

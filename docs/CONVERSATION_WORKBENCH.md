@@ -45,8 +45,11 @@ snapshot changes. Review the fingerprint on the joining device before
 approval. An empty approval would retain the requested scopes, so the
 viewer requires an explicit nonempty selection for approval.
 
-Gateway edits use the current configuration revision and leave credential
-fields untouched. Routes and file protection are informational here.
+Provider and route editors use the current configuration revision. The
+provider form takes a write-only API key and clears that field on submission.
+Review route order, protocols, model features and external access before
+saving. A route test needs separate confirmation and can incur charges.
+See [Model gateway](MODEL_GATEWAY.md). File protection is informational here.
 This build does not provide full platform effects, remote control, voice,
 a full terminal emulator, an installer or its own update channel. Existing
 shipped clients are unchanged.
@@ -65,7 +68,10 @@ checks. On Unix, set `MUSTER_GPUI_TEST_APP` to the built executable and run
 window backed by a temporary synthetic service. The separate ignored test
 `installed_daemon_projects_device_and_catalog` requires a running daemon
 with sessions and prints only counts. Close the GPUI client first.
-Neither check establishes delivery through a real provider.
+Neither check establishes delivery through a real provider. For that use the
+[paired GPUI workspace check](../tests/harness/README.md#experimental-gpui-viewer-on-mac).
+The [Linux desktop workflow](../.github/workflows/gpui.yml) builds the
+standalone executable and runs the synthetic tests on x64.
 
 ## Session chrome
 

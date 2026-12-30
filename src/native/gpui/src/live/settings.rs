@@ -56,9 +56,11 @@ fn description(section: Section) -> &'static str {
             "Check and request system permissions on this device.",
             "检查本机系统权限，按需发起授权。",
         ),
-        Section::FileProtection | Section::ProviderRoutes => {
-            t("Read-only in this build.", "此实验版仅展示当前配置。")
-        }
+        Section::ProviderRoutes => t(
+            "Manage providers, route priority and recent usage.",
+            "管理模型服务商、路由顺序和近期用量。",
+        ),
+        Section::FileProtection => t("Read-only in this build.", "此实验版仅展示当前配置。"),
         Section::LlmApi => t(
             "Choose a gateway and a model for each task.",
             "每项任务可以独立选择网关和模型。",
@@ -192,6 +194,9 @@ impl Desktop {
                         }
                         Section::Appearance => "steps replies commands 过程 命令 步骤",
                         Section::General => "IP relay 中继",
+                        Section::ProviderRoutes => {
+                            "API URL keys gateway provider usage token 网关 模型 服务商 用量 密钥"
+                        }
                         Section::Members => "review invite join pair 邀请 加入 审批 配对",
                         Section::Access => "permissions role 权限 角色",
                         Section::ThisDevice => "version services 版本 服务",
@@ -411,31 +416,7 @@ impl Desktop {
                         );
                     }
                 }
-                Section::ProviderRoutes => {
-                    if let Some(config) = vm.gateway.as_ref().and_then(|g| g.config.as_ref()) {
-                        for route in &config.routes {
-                            content = content.child(
-                                card()
-                                    .child(title(route.name.clone()))
-                                    .child(field(
-                                        t("Members", "成员"),
-                                        &route.members.len().to_string(),
-                                    ))
-                                    .child(field(
-                                        t("Status", "状态"),
-                                        if route.paused {
-                                            t("Paused", "已暂停")
-                                        } else {
-                                            t("Enabled", "已启用")
-                                        },
-                                    )),
-                            );
-                        }
-                        if config.routes.is_empty() {
-                            content = content.child(subtle(t("No saved routes", "尚未配置路由")))
-                        }
-                    }
-                }
+                Section::ProviderRoutes => content = content.child(self.gateways(cx)),
                 Section::LlmApi => content = content.child(self.models(cx)),
                 _ => {
                     if let Some(device) = &vm.self_ {
@@ -537,7 +518,7 @@ impl Desktop {
             div()
                 .id(format!(
                     "section-{section:?}-{}",
-                    self.network.editor.is_some()
+                    self.network.editor.is_some() || self.gateway_editor.is_some()
                 ))
                 .flex()
                 .justify_center()
@@ -615,6 +596,19 @@ impl Desktop {
                 body = body.child(subtle(g.error.clone()))
             }
             if let Some(c) = &g.config {
+                if g.supported {
+                    body = body.child(
+                        row().justify_end().child(
+                            action(
+                                "open-providers",
+                                t("Manage providers", "管理服务商与路由"),
+                                setting(Section::ProviderRoutes),
+                                cx,
+                            )
+                            .disabled(self.model_editor.is_some()),
+                        ),
+                    );
+                }
                 for (i, purpose) in PURPOSES.into_iter().enumerate() {
                     let (gateway, model) = purpose.fields(c);
                     let name = c
@@ -684,12 +678,29 @@ impl Desktop {
                         .as_ref()
                         .filter(|e| e.purpose as usize == i)
                     {
-                        let mut choices = row().flex_wrap();
+                        let mut choices = row().flex_wrap().child(
+                            Button::new("default-gateway")
+                                .small()
+                                .label(t("Default", "默认"))
+                                .when(edit.gateway.is_empty(), |b| b.primary())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(e) = &mut this.model_editor {
+                                        e.gateway.clear();
+                                        cx.notify();
+                                    }
+                                })),
+                        );
+
                         for (j, (id, label)) in c
                             .gateways
                             .iter()
                             .map(|g| (&g.id, &g.name))
-                            .chain(c.routes.iter().map(|r| (&r.id, &r.name)))
+                            .chain(
+                                c.routes
+                                    .iter()
+                                    .filter(|_| matches!(purpose, Purpose::Ax | Purpose::Translate))
+                                    .map(|r| (&r.id, &r.name)),
+                            )
                             .enumerate()
                         {
                             let id = id.clone();
