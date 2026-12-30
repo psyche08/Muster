@@ -89,6 +89,14 @@ pub(super) fn heading(block: &app::ChatBlock) -> String {
     if !block.title.is_empty() {
         return block.title.clone();
     }
+    if block.kind == "message" {
+        return if block.message.as_ref().is_some_and(|m| m.role == "user") {
+            labels().you
+        } else {
+            t("Assistant reply", "助手回复")
+        }
+        .into();
+    }
     if block.kind == "summary" {
         let label = summary_name(block);
         if !label.is_empty() {

@@ -3,6 +3,7 @@ use app::work_display::Style;
 use muster_proto::v1::LlmConfig;
 mod language;
 mod navigation;
+pub(super) mod work;
 
 pub(super) fn card() -> Div {
     col()
@@ -67,8 +68,8 @@ fn description(section: Section) -> &'static str {
             "每项任务可以独立选择网关和模型。",
         ),
         Section::Appearance => t(
-            "Choose how much activity to show during and after a reply.",
-            "分别设置回复过程中和完成后显示哪些步骤。",
+            "Choose which steps to show and how to group them in this viewer.",
+            "选择这个客户端要显示的步骤，设置消息的展开和分组方式。",
         ),
         _ => t(
             "Your device, network and frequently used settings.",
@@ -197,7 +198,7 @@ impl Desktop {
             content = content.child(panel.render(self, cx));
         } else {
             match section {
-                Section::Appearance => content = content.child(self.appearance(cx)),
+                Section::Appearance => content = content.child(self.work_settings(cx)),
                 Section::Displays => content = content.child(self.display_settings(cx)),
                 Section::SharedMacs => content = content.child(self.desk_settings(cx)),
                 Section::Members => {
@@ -546,7 +547,7 @@ impl Desktop {
         row().gap_0().size_full().child(nav).child(
             div()
                 .id(format!(
-                    "section-{section:?}-{:?}-{}",
+                    "section-{section:?}-{:?}-{}-{:?}",
                     vm.receiver
                         .as_ref()
                         .and_then(|v| v.draft.map(|_| v.reviewing)),
@@ -559,7 +560,8 @@ impl Desktop {
                         || (section == Section::SharedMacs
                             && vm.desk.as_ref().is_some_and(|d| d.draft.is_some()))
                         || self.voice.editor.is_some()
-                        || (section == Section::FileProtection && self.protection.editing())
+                        || (section == Section::FileProtection && self.protection.editing()),
+                    self.work.scroll_key()
                 ))
                 .flex()
                 .justify_center()
@@ -572,7 +574,7 @@ impl Desktop {
                 .child(content.flex_none().max_w_full()),
         )
     }
-    fn appearance(&self, cx: &Context<Self>) -> Div {
+    fn turn_styles(&self, cx: &Context<Self>) -> Div {
         let mut group = col().gap_3().child(card().child(row().py_1()
             .child(col().gap_1().flex_1()
                 .child(title(t("Message source","查看消息源码")))
@@ -586,7 +588,7 @@ impl Desktop {
             ] {
                 let mut choices = row().flex_wrap().py_2();
                 for (style, text) in [
-                    (Style::CollapseCommands, t("Compact commands", "折叠命令")),
+                    (Style::CollapseCommands, t("By message type", "按消息类型")),
                     (Style::ShowAll, t("All steps", "全部步骤")),
                     (Style::FinalOnly, t("Final reply", "仅最终回复")),
                     (Style::Issues, t("Issues", "问题")),

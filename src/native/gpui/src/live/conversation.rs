@@ -6,6 +6,28 @@ pub(super) use inspect::Inspection;
 pub(super) use translation::TranslationUi;
 mod uploads;
 use super::*;
+use app::work_display::Presentation;
+
+// A direct row has no disclosure, even if this ID once had a manual toggle.
+// StepGroup is a shared disclosure for flat siblings, not a second per-row toggle.
+fn disclosure(block: &app::ChatBlock) -> bool {
+    match block.kind.as_str() {
+        "message" => matches!(
+            block.presentation(),
+            Presentation::Expanded | Presentation::Collapsed
+        ),
+        "activity" | "reasoning" => block.presentation() != Presentation::Direct,
+        "working" | "summary" | "diff" => true,
+        _ => false,
+    }
+}
+
+fn step_open(block: &app::ChatBlock, states: &std::collections::HashMap<String, bool>) -> bool {
+    block
+        .step_group
+        .as_ref()
+        .is_none_or(|g| g.id.is_empty() || states.get(&g.id).copied().unwrap_or(g.expanded))
+}
 
 pub(super) struct Composer {
     pub(super) input: Entity<TextareaState>,
@@ -406,10 +428,7 @@ impl Desktop {
             .py_2()
             .when(user, |d| d.bg(rgb(0xe8f5ef)))
             .when(!block.tone.is_empty(), |d| d.bg(rgb(0xfff2de)));
-        if matches!(
-            block.kind.as_str(),
-            "working" | "activity" | "reasoning" | "summary" | "diff"
-        ) {
+        if disclosure(block) {
             let id = block.id.clone();
             let expanded = self
                 .disclosures
@@ -422,6 +441,7 @@ impl Desktop {
                 row().child(
                     Button::new(format!("expand-{id}"))
                         .ghost()
+                        .max_w_full()
                         .small()
                         .label(format!(
                             "{} {label}",
@@ -449,7 +469,7 @@ impl Desktop {
                 }
                 return content;
             }
-        } else if !block.title.is_empty() {
+        } else if !block.title.is_empty() && block.presentation() != Presentation::Direct {
             content = content.child(title(block.title.clone()))
         }
         if let Some(m) = &block.message {
@@ -457,7 +477,7 @@ impl Desktop {
             if !m.preview_jpegs.is_empty() {
                 content = content.child(self.previews(m, cx))
             }
-            if user {
+            if user && !disclosure(block) {
                 content = content.child(subtle(labels().you))
             }
             content = content.child(self.message_parts(block, m, cx));
@@ -498,6 +518,29 @@ impl Desktop {
             content = content.child(actions);
         }
         for child in &block.children {
+            if let Some(group) = child.step_group.as_ref().filter(|g| !g.id.is_empty()) {
+                let open = step_open(child, &self.disclosures);
+                if !group.title.is_empty() {
+                    let key = group.id.clone();
+                    content = content.child(
+                        row().child(
+                            Button::new(format!("expand-{key}"))
+                                .small()
+                                .max_w_full()
+                                .ghost()
+                                .label(format!("{} {}", if open { "▾" } else { "▸" }, group.title))
+                                .on_click(cx.listener(move |d, _, _, cx| {
+                                    d.disclosures.insert(key.clone(), !open);
+                                    d.transcript.remeasure();
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+                }
+                if !open {
+                    continue;
+                }
+            }
             content = content.child(self.block(child, index, w, cx))
         }
         content

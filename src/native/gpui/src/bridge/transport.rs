@@ -406,6 +406,16 @@ impl Handler for Fixture {
                         text:"Preview guide".into(), ts_unix:1_800_000_003,
                         ..Default::default()
                     },v1::AgentMessage {
+                        id:"check".into(),role:"assistant".into(),kind:"tool_call".into(),
+                        tool_name:"Bash".into(),tool_call_id:"check-release".into(),
+                        text:r#"{"command":"wc -l docs/preview.md"}"#.into(),ts_unix:1_800_000_004,
+                        ..Default::default()
+                    },v1::AgentMessage {
+                        id:"checked".into(),role:"tool".into(),kind:"tool_result".into(),
+                        tool_name:"Bash".into(),tool_call_id:"check-release".into(),tool_status:"completed".into(),
+                        text:"7 docs/preview.md".into(),ts_unix:1_800_000_005,
+                        ..Default::default()
+                    },v1::AgentMessage {
                         id: "reply".into(),
                         role: "assistant".into(),
                         kind: "text".into(),

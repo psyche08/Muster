@@ -113,6 +113,7 @@ pub struct Desktop {
     translation: conversation::TranslationUi,
     search: Entity<InputState>,
     settings_search: Entity<InputState>,
+    work: settings::work::Panel,
     transcript: ListState,
     voice: voice::State,
     reader: Option<files::Reader>,
@@ -186,6 +187,7 @@ impl Desktop {
             translation: Default::default(),
             search,
             settings_search,
+            work: Default::default(),
             term: terminal::Panel::new(window, cx),
             tasks: Default::default(),
             remote: Default::default(),
@@ -278,6 +280,7 @@ impl Desktop {
         self.ready = false;
         self.cards = Default::default();
         self.model_editor = None;
+        self.work = Default::default();
         self.gateway_editor = None;
         self.ax_panel = None;
         self.protection = Default::default();
@@ -495,6 +498,7 @@ impl Desktop {
         self.sync_desk(&vm, window, cx);
         self.sync_remote(&vm);
         self.update_form(&vm, window, cx);
+        self.sync_work_display(&vm);
         self.update_chat(&vm, window, cx);
         self.tasks.sync(&vm);
         let protection = |v: &app::ViewModel| {

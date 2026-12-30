@@ -126,14 +126,13 @@ impl Desktop {
             id: &str,
             disclosed: &std::collections::HashMap<String, bool>,
         ) -> bool {
-            if matches!(
-                block.kind.as_str(),
-                "working" | "activity" | "reasoning" | "summary" | "diff"
-            ) && (!disclosed
-                .get(&block.id)
-                .copied()
-                .unwrap_or(block.default_expanded)
-                || matches!(block.details.as_str(), "unloaded" | "failed"))
+            if !step_open(block, disclosed)
+                || disclosure(block)
+                    && (!disclosed
+                        .get(&block.id)
+                        .copied()
+                        .unwrap_or(block.default_expanded)
+                        || matches!(block.details.as_str(), "unloaded" | "failed"))
             {
                 return false;
             }
@@ -307,6 +306,82 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[gpui_kit::test]
+    fn step_group_disclosure_guards_all_members_and_translation_visibility(
+        cx: &mut TestAppContext,
+    ) {
+        use app::work_display::Presentation;
+        cx.update(crate::init);
+        let mut view = None;
+        let window = cx.open_window(size(px(1150.), px(850.)), |w, cx| {
+            let d = cx.new(|cx| Desktop::empty(w, cx));
+            view = Some(d.clone());
+            base::Root::new(d, w, cx)
+        });
+        let root = view.unwrap();
+        cx.update_window(window.into(), |_, w, cx| {
+            let mut vm = timeline(3);
+            let scope = Scope::of(&vm).unwrap();
+            let timeline = &mut vm.chat.as_mut().unwrap().timeline;
+            let mut reply = timeline.pop().unwrap();
+            reply.kind = "message".into();
+            reply.set_presentation(Presentation::Collapsed);
+            for (i, step) in timeline.iter_mut().enumerate() {
+                step.kind = "reasoning".into();
+                step.set_presentation(Presentation::Direct);
+                step.step_group = Some(app::chat_block::StepGroup {
+                    id: "shared".into(),
+                    title: if i == 0 {
+                        "Checks".into()
+                    } else {
+                        String::new()
+                    },
+                    expanded: false,
+                });
+            }
+            let children = std::mem::take(timeline);
+            timeline.push(app::ChatBlock {
+                id: "work".into(),
+                kind: "working".into(),
+                default_expanded: true,
+                children,
+                ..Default::default()
+            });
+            timeline.push(reply);
+            root.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+            w.render_frame(cx);
+            let visible = |index, id: &str, cx: &mut gpui_kit::App| {
+                root.update(cx, |d, _| {
+                    d.translation.announced.clear();
+                    d.visible_prose(index, &scope, id).is_some()
+                })
+            };
+            assert!(!visible(0, "msg-0", cx));
+            assert!(!visible(0, "msg-1", cx));
+            assert!(!visible(1, "msg-2", cx));
+            w.click("expand-shared", cx);
+            w.render_frame(cx);
+            assert!(w.try_find("expand-row-0").is_none());
+            assert!(visible(0, "msg-0", cx) && visible(0, "msg-1", cx));
+            w.click("expand-row-2", cx);
+            w.render_frame(cx);
+            assert!(visible(1, "msg-2", cx));
+            vm.chat.as_mut().unwrap().timeline[0].children[0]
+                .step_group
+                .as_mut()
+                .unwrap()
+                .title = "New name".into();
+            root.update(cx, |d, cx| d.apply(vm, w, cx));
+            w.render_frame(cx);
+            assert!(visible(0, "msg-1", cx));
+            w.click("expand-work", cx);
+            w.render_frame(cx);
+            assert!(!visible(0, "msg-1", cx));
+            assert!(visible(1, "msg-2", cx));
+        })
+        .unwrap();
     }
 
     #[gpui_kit::test]

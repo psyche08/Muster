@@ -36,6 +36,23 @@ Under **Overview → Display language**, choose System, English or 简体中文.
 This changes the viewer immediately and persists across launches.
 Message translation has a separate setting under Models & translation.
 
+In **Settings → Conversations**, choose how work appears during a turn
+and after completion. Choose **By message type** for detailed control.
+Under **Message types**, choose Direct for plain content or set the
+initial state of a disclosure. In **Merge messages**, keep steps separate,
+combine consecutive tools of the same type, or assign different types
+to one group. The initial expansion setting applies to groups that do
+not override it.
+
+Search for **Message types**, **Merge messages** or **Group headings**
+in the settings sidebar to go straight to that tab. Under
+[Group headings](#editing-group-headings), add or edit a group.
+Use a preset or append variables to the heading. Check the preview before
+saving. If the name or format is invalid, fix the draft in place. Deleting
+a group requires confirmation and makes its members separate. These
+display settings persist in this viewer's profile. Changing a heading
+does not change the conversation history.
+
 Under Settings → Overview, turn on Background notifications to request
 system banners while the window is inactive. This setting starts off and
 is saved only in this viewer's private directory. On macOS use the app

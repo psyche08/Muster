@@ -63,7 +63,7 @@ fn keywords(section: Section) -> &'static str {
             "IP relay report logs support update version notifications alerts display language English Chinese locale general 中继 反馈 报告 问题 日志 升级 更新 版本 通知 提醒 界面语言 简体中文 英文 跟随系统 通用"
         }
         Section::Appearance => {
-            "appearance chat steps replies commands markdown source raw reasoning 过程 命令 步骤 源码 原文 对话 思考"
+            "appearance chat steps replies commands markdown source raw reasoning message types merge messages group headings template collapse expand 过程 命令 步骤 源码 原文 对话 思考 消息类型 合并消息 分组标题 组标题 格式 折叠 展开"
         }
         Section::LlmApi => {
             "AX Agent ASR TTS gateway model voice speech translation glossary 网关 语音识别 语音朗读 翻译 术语表"
@@ -173,6 +173,9 @@ impl Desktop {
     fn open_section(&mut self, item: Section, w: &mut Window, cx: &mut Context<Self>) {
         if !available(&self.vm, item) {
             return;
+        }
+        if item == Section::Appearance {
+            self.work.open_match(&self.settings_search.read(cx).value());
         }
         self.settings_search
             .update(cx, |i, cx| i.set_value("", w, cx));

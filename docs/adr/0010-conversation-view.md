@@ -172,6 +172,19 @@ platform effect requests. Do not substitute success for an unavailable system
 integration. Display a failed connection, discard stale projections before
 retry and never resend an action on reconnect.
 
+Use the viewer's AppCore work display projection in GPUI. Offer separate
+styles for working and completed turns, seven row preferences and six merge assignments under
+Conversations. A row edit replaces a complete record. Wait for the next
+changed row projection before allowing another edit. Enable a heading
+save only for an error-free preview matching the entire current draft.
+Confirm removal separately and let AppCore detach the affected members.
+
+Render a direct step without a toggle. Share a disclosure across siblings
+with the same nonempty StepGroup ID and show its title once. A top-level
+group uses its existing Working disclosure. Apply the same visibility
+rules when requesting a pending translation after layout. Never infer
+membership from the heading, tool name or proximity.
+
 Keep GPUI desktop notifications opt-in and private. AppCore sends a typed
 show or withdraw event to participating viewers in place of the text-bearing
 Notify effect. The shell knows whether its window is active even when it
@@ -683,6 +696,12 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-31. Bind GPUI to row preferences, group previews and projected
+  disclosures so users can organize repeated work without hiding final
+  answers inside a group. Verify stale previews, deletion and translation
+  visibility in GPUI tests. Exercise persistence and tool results across
+  macOS launches with a synthetic socket and run the paired viewer check.
 
 - 2026-12-31. Add optional private background alerts to the desktop
   experiment. Keep prompts and device details off the lock screen and

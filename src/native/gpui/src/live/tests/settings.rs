@@ -1,4 +1,5 @@
 use super::*;
+mod work;
 
 fn settings(section: Section) -> app::ViewModel {
     app::ViewModel {
