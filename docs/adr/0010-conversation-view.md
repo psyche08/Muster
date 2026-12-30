@@ -172,6 +172,17 @@ platform effect requests. Do not substitute success for an unavailable system
 integration. Display a failed connection, discard stale projections before
 retry and never resend an action on reconnect.
 
+Use the current catalog offer and its opaque key for organization and
+process actions. Dismiss a stale confirmation. Keep the transcript anchor
+and draft when inspecting a trace, subagents or related sessions. Use
+AppCore's turn boundaries and known duration flags. Open a recorded change
+by its summary ID and recorded path. Only original Markdown in a matching
+file-capable conversation may request file navigation through AppCore.
+Translated prose has no actionable links. For pending history, report a
+visible row after layout and check its owner and disclosure again. Bind
+terminology edits to the same original message. The core owns translation
+scheduling and glossary scope.
+
 Display only bounded raster bytes from the projected message or file.
 Use the original message ID, image index, supplied source digest and fallback
 thumbnail with OpenFile. Leave retrieval and verification to AppCore.
@@ -662,6 +673,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-30. Bind the GPUI catalog and transcript actions to live AppCore
+  projections to avoid addressing a recycled row or an unrelated session.
+  Verify with reordered offers, a changed host, history prepends, filtered
+  traces, recorded changes, translation visibility and stale glossary edits.
 
 - 2026-12-30. Connect the GPUI image and source inspectors (§1 and §7).
   Keep the viewer on the session-bound media path so a transcript cannot

@@ -1,4 +1,9 @@
+mod content;
+mod inspect;
 mod runs;
+mod translation;
+pub(super) use inspect::Inspection;
+pub(super) use translation::TranslationUi;
 mod uploads;
 use super::*;
 
@@ -161,18 +166,13 @@ fn can_send(chat: &app::ChatView) -> bool {
     editable(chat) && chat.unconfirmed.is_none()
 }
 
-fn markdown(id: String, text: String) -> impl IntoElement {
-    // Transcript text must not trigger outbound requests or launch file URLs.
-    TextView::markdown(id, text)
-        .selectable(true)
-        .scrollable(false)
-        .link(|_, _| None)
-        .image_source(|_| ImageSource::Custom(std::sync::Arc::new(|_, _| None)))
-}
-
 impl Desktop {
     fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.voice.pending() {
+        if self.voice.pending()
+            || self.session_menu.is_some()
+            || self.show_runs
+            || !self.inspection.conversation()
+        {
             return;
         }
         let Some(chat) = self.vm.chat.as_ref().filter(|c| can_send(c)) else {
@@ -311,6 +311,8 @@ impl Desktop {
             self.open_run = None;
         }
         let Some(chat) = vm.chat.as_ref() else {
+            self.inspection = Inspection::default();
+            self.translation = TranslationUi::default();
             self.composer = None;
             self.cards = Default::default();
             self.transcript.reset(0);
@@ -341,12 +343,16 @@ impl Desktop {
                 && prev.session.as_ref().map(|s| &s.id) == chat.session.as_ref().map(|s| &s.id)
         });
         if same.is_none() {
+            self.inspection = Inspection::default();
+            self.translation = TranslationUi::default();
             self.show_runs = false;
             self.open_run = None;
             self.submitted_preview = None;
             self.cards = Default::default();
             self.disclosures.clear()
         }
+        self.inspection.update(chat);
+        self.translation.reconcile(chat);
         self.cards.update(chat, window, cx);
         let timeline = &chat.timeline;
         if same.is_some_and(|prev| prev.timeline == *timeline) {
@@ -377,7 +383,13 @@ impl Desktop {
         }
     }
 
-    fn block(&self, block: &app::ChatBlock, cx: &Context<Self>) -> Div {
+    fn block(
+        &self,
+        block: &app::ChatBlock,
+        index: usize,
+        w: &mut Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let user = block.message.as_ref().is_some_and(|m| m.role == "user");
         let mut content = col()
             .w_full()
@@ -398,11 +410,7 @@ impl Desktop {
                 .copied()
                 .unwrap_or(block.default_expanded);
             let load = matches!(block.details.as_str(), "unloaded" | "failed");
-            let label = if block.title.is_empty() {
-                t("Details", "详细信息")
-            } else {
-                block.title.as_str()
-            };
+            let label = content::heading(block);
             content = content.child(
                 row().child(
                     Button::new(format!("expand-{id}"))
@@ -438,37 +446,14 @@ impl Desktop {
             content = content.child(title(block.title.clone()))
         }
         if let Some(m) = &block.message {
+            self.pending_prose(index, block, w, cx);
             if !m.preview_jpegs.is_empty() {
                 content = content.child(self.previews(m, cx))
             }
             if user {
                 content = content.child(subtle(labels().you))
             }
-            if block
-                .parts
-                .iter()
-                .any(|p| p.kind == "code" || !p.chinese.is_empty() || p.translation_only)
-            {
-                for (i, part) in block.parts.iter().enumerate() {
-                    if part.kind == "code" && !part.translation_only {
-                        content =
-                            content.child(self.code_part(part, format!("{}-{i}", block.id), cx));
-                    } else if !part.translation_only || part.chinese.is_empty() {
-                        content = content.child(markdown(
-                            format!("{}-original-{i}", block.id),
-                            part.text.clone(),
-                        ));
-                    }
-                    if !part.chinese.is_empty() {
-                        content = content.child(markdown(
-                            format!("{}-zh-{i}", block.id),
-                            part.chinese.clone(),
-                        ));
-                    }
-                }
-            } else if !m.text.is_empty() {
-                content = content.child(markdown(block.id.clone(), m.text.clone()));
-            }
+            content = content.child(self.message_parts(block, m, cx));
         }
         for line in [&block.english, &block.translation_error]
             .into_iter()
@@ -478,11 +463,15 @@ impl Desktop {
         }
         for step in &block.activity_rows {
             content = content.child(title(step.title.clone()));
-            for s in [&step.detail, &step.output, &step.status]
-                .into_iter()
-                .filter(|s| !s.is_empty())
+            for s in [
+                step.detail.as_str(),
+                step.output.as_str(),
+                inspect::status_label(&step.status),
+            ]
+            .into_iter()
+            .filter(|s| !s.is_empty())
             {
-                content = content.child(subtle(s.clone()));
+                content = content.child(subtle(s.to_owned()));
             }
         }
         for diff in &block.diffs {
@@ -498,11 +487,11 @@ impl Desktop {
                         .child(diff.patch.clone()),
                 );
         }
-        if let Some(button) = self.speak_action(block, cx) {
-            content = content.child(row().child(button));
+        if let Some(actions) = self.translated_actions(block, cx) {
+            content = content.child(actions);
         }
         for child in &block.children {
-            content = content.child(self.block(child, cx))
+            content = content.child(self.block(child, index, w, cx))
         }
         content
     }
@@ -571,21 +560,10 @@ impl Desktop {
                 cx,
             ));
         }
-        if let Some(term) = &chat.terminal {
-            if term.available {
-                head = head.child(
-                    action(
-                        "session-shell",
-                        t("Terminal", "终端"),
-                        terminal::managed(app::session_terminal_action::Action::Start),
-                        cx,
-                    )
-                    .disabled(term.busy),
-                );
-            }
-            if !term.error.is_empty() {
-                body = body.child(subtle(term.error.clone()).px_4().py_1());
-            }
+        if let Some(term) = &chat.terminal
+            && !term.error.is_empty()
+        {
+            body = body.child(subtle(term.error.clone()).px_4().py_1());
         }
         if let Some(preview) = &chat.code_preview {
             return body.child(self.review_command(preview, chat, cx));
@@ -611,17 +589,22 @@ impl Desktop {
                     })),
             );
         }
-        body = body.child(head);
+        body = body
+            .child(head.when_some(directory::chat_button(chat, cx), |h, b| h.child(b)))
+            .child(self.tabs(chat, cx));
         if self.show_runs {
             return body.child(self.run_history(chat, cx));
+        }
+        if let Some(page) = self.session_page(chat, cx) {
+            return body.child(page);
         }
         if chat.loading {
             body = body.child(subtle(t("Loading…", "正在加载…")).px_4())
         }
-        let draw = cx.processor(|this, index: usize, _, cx| {
+        let draw = cx.processor(|this, index: usize, w, cx| {
             let mut line = row().w_full().px_4().py_1().justify_center();
             if let Some(block) = this.vm.chat.as_ref().and_then(|v| v.timeline.get(index)) {
-                line = line.child(this.block(block, cx).max_w(px(840.)));
+                line = line.child(this.block(block, index, w, cx).max_w(px(840.)));
             }
             line.into_any_element()
         });
@@ -634,6 +617,9 @@ impl Desktop {
                 .test_support(),
         );
         let mut footer = col().gap_2().p_3().border_t_1().border_color(rgb(LINE));
+        if let Some(panel) = self.translation_panel(chat, cx) {
+            footer = footer.child(panel)
+        }
         for msg in [
             &chat.load_error,
             &chat.composer_disabled_reason,

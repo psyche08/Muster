@@ -1,5 +1,7 @@
 use super::*;
 use app::agent_catalog_action::Kind;
+mod actions;
+pub(super) use actions::{Menu, chat_button};
 
 pub(super) struct Entry {
     label: String,
@@ -8,6 +10,7 @@ pub(super) struct Entry {
     action: It,
     toggle: Option<(bool, It)>,
     heading: bool,
+    menu: Option<actions::Target>,
 }
 
 fn catalog_action(kind: Kind, value: &str) -> It {
@@ -25,6 +28,7 @@ impl Entry {
             action,
             toggle: None,
             heading: true,
+            menu: None,
         }
     }
 }
@@ -62,7 +66,12 @@ pub(super) fn entries(agents: Option<&app::AgentsView>) -> Vec<Entry> {
             .join(" · ");
             out.push(Entry {
                 label: session.title.clone(),
-                detail,
+                detail: if !agents.query.is_empty() && !session.search_snippet.is_empty() {
+                    format!("{} · {}", session.search_snippet, detail)
+                } else {
+                    detail
+                },
+                menu: actions::Target::row(item),
                 depth: item.depth,
                 heading: false,
                 action: It::OpenAgent(app::OpenAgent {
@@ -242,6 +251,7 @@ impl Desktop {
                     .child(div().truncate().when(entry.heading,|s|s.font_weight(FontWeight::SEMIBOLD).text_color(rgb(ACCENT))).child(entry.label.clone()))
                     .when(!entry.detail.is_empty(),|s|s.child(subtle(entry.detail.clone()).truncate()))
                     .on_click(cx.listener(move|this,_,_,cx|this.dispatch(intent.clone(),cx))).test_support())
+                    .when_some(entry.menu.as_ref(),|d,m|d.child(m.button(("row-actions",i),cx)))
             })).collect::<Vec<_>>()
         })).flex_1().min_h_0())
     }

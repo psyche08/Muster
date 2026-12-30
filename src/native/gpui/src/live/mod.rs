@@ -1,5 +1,6 @@
 //! All service data comes from the core. GPUI retains editor, focus and layout state.
 mod access;
+mod ax;
 mod conversation;
 mod create;
 mod directory;
@@ -90,6 +91,10 @@ pub struct Desktop {
     listener: Option<Task<()>>,
     vm: Rc<app::ViewModel>,
     catalog: Rc<Vec<Entry>>,
+    session_menu: Option<directory::Menu>,
+    inspection: conversation::Inspection,
+    raw_messages: bool,
+    translation: conversation::TranslationUi,
     search: Entity<InputState>,
     settings_search: Entity<InputState>,
     transcript: ListState,
@@ -102,6 +107,7 @@ pub struct Desktop {
     network: network::NetworkUi,
     model_editor: Option<settings::ModelEditor>,
     gateway_editor: Option<gateway::Editor>,
+    ax_panel: Option<ax::Panel>,
     disclosures: std::collections::HashMap<String, bool>,
     show_runs: bool,
     open_run: Option<String>,
@@ -139,6 +145,10 @@ impl Desktop {
             listener: None,
             vm: Rc::default(),
             catalog: Rc::default(),
+            session_menu: None,
+            inspection: Default::default(),
+            raw_messages: false,
+            translation: Default::default(),
             search,
             settings_search,
             term: terminal::Panel::new(window, cx),
@@ -152,6 +162,7 @@ impl Desktop {
             network: Default::default(),
             model_editor: None,
             gateway_editor: None,
+            ax_panel: None,
             form: None,
             disclosures: Default::default(),
             show_runs: false,
@@ -205,6 +216,7 @@ impl Desktop {
         self.cards = Default::default();
         self.model_editor = None;
         self.gateway_editor = None;
+        self.ax_panel = None;
         self.network = Default::default();
         self.tasks = Default::default();
         self.form = None;
@@ -216,6 +228,9 @@ impl Desktop {
         }
         self.vm = Rc::default();
         self.catalog = Rc::default();
+        self.session_menu = None;
+        self.inspection = Default::default();
+        self.translation = Default::default();
         self.term = terminal::Panel::new(window, cx);
         self.connection = None;
         self.fault = None;
@@ -341,6 +356,13 @@ impl Desktop {
             self.settings_search
                 .update(cx, |i, cx| i.set_value("", window, cx));
         }
+        if self
+            .session_menu
+            .as_ref()
+            .is_some_and(|m| !m.persists(&self.vm, &vm))
+        {
+            self.session_menu = None;
+        }
         if vm.agents != self.vm.agents {
             self.catalog = Rc::new(directory::entries(vm.agents.as_ref()));
         }
@@ -357,6 +379,7 @@ impl Desktop {
         self.sync_grid(&vm);
         self.sync_network(&vm, window, cx);
         self.sync_gateway(&vm);
+        self.sync_ax(&vm);
         self.update_form(&vm, window, cx);
         self.update_chat(&vm, window, cx);
         self.tasks.sync(&vm);
@@ -397,16 +420,33 @@ impl Desktop {
             intent = composer.with_draft(intent, cx);
         }
         self.picking = false;
+        self.session_menu = None;
         self.notice = None;
+        self.post(intent);
+        cx.notify();
+    }
+
+    fn post(&mut self, intent: app::Intent) {
         if let Some(client) = &self.connection {
             client.core().intent(intent);
         } else {
             #[cfg(test)]
             self.sent.push(intent);
         }
-        cx.notify();
     }
 
+    fn rendering_toggle(&self, cx: &Context<Self>) -> Button {
+        Button::new("raw-messages")
+            .small()
+            .ghost()
+            .label(t("Source", "原文源码"))
+            .when(self.raw_messages, |b| b.primary())
+            .on_click(cx.listener(|d, _, _, cx| {
+                d.raw_messages = !d.raw_messages;
+                d.transcript.remeasure();
+                cx.notify()
+            }))
+    }
     fn toolbar(&self, cx: &Context<Self>) -> Div {
         let vm = &self.vm;
         let current = vm.workspace();
@@ -650,6 +690,19 @@ impl Render for Desktop {
         };
         root.child(self.toolbar(cx))
             .child(self.status(cx))
+            .when_some(self.session_menu.as_ref(), |root, m| {
+                root.child(m.panel(cx))
+            })
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.session_menu.is_some()
+                    && matches!(event.keystroke.key.as_str(), "escape" | "enter")
+                {
+                    this.session_menu = None;
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
     }
 }

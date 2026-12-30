@@ -3,6 +3,7 @@ use gpui_kit::test::TestWindowExt;
 use gpui_kit::{App, AppContext, ElementId, TestAppContext, base, px, size};
 use muster_app_core::preview::{Page, Preview};
 use muster_proto::v1;
+mod navigation;
 
 fn chat(mut chat: app::ChatView, key: &str) -> app::ViewModel {
     chat.draft = Some(app::ChatDraft {
@@ -140,6 +141,10 @@ fn virtual_list_keeps_the_visible_message_on_prepend(cx: &mut TestAppContext) {
         });
         w.render_frame(cx);
         assert_eq!(anchor(cx), before);
+        w.click("tab-trace", cx);
+        w.click("tab-chat", cx);
+        w.render_frame(cx);
+        assert_eq!(anchor(cx), before);
         w.click("settings", cx);
         let Some(It::ComposerAction(a)) = app.read(cx).sent.last().unwrap().it.as_ref() else {
             panic!("missing draft")
@@ -264,9 +269,34 @@ fn sidebar_and_settings_send_typed_intents_without_optimistic_writes(cx: &mut Te
         let Some(It::GatewaySettings(edit)) = &app.read(cx).sent.last().unwrap().it else {
             panic!("missing edit")
         };
-        let mut expected = vm.gateway.unwrap().config.unwrap();
+        let mut expected = vm.gateway.as_ref().unwrap().config.clone().unwrap();
         expected.translation_gateway = "lan".into();
         assert!(edit.keys.is_empty());
+        assert_eq!(edit.config.as_ref(), Some(&expected));
+        vm.gateway.as_mut().unwrap().config = Some(expected.clone());
+        app.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        w.click(("edit-model", 0usize), cx);
+        assert!(w.try_find("x-api-key").is_none());
+        w.click(("gateway", 0usize), cx);
+        w.click("x-api-key", cx);
+        w.click("save-model", cx);
+        let Some(It::GatewaySettings(edit)) = &app.read(cx).sent.last().unwrap().it else {
+            panic!()
+        };
+        expected.ax_gateway = "lan".into();
+        expected.ax_api_key_header = true;
+        assert_eq!(edit.config.as_ref(), Some(&expected));
+        vm.gateway.as_mut().unwrap().config = Some(expected.clone());
+        app.update(cx, |d, cx| d.apply(vm, w, cx));
+        w.render_frame(cx);
+        w.click(("edit-model", 0usize), cx);
+        w.click("default-gateway", cx);
+        w.click("save-model", cx);
+        let Some(It::GatewaySettings(edit)) = &app.read(cx).sent.last().unwrap().it else {
+            panic!()
+        };
+        expected.ax_gateway.clear();
         assert_eq!(edit.config.as_ref(), Some(&expected));
     })
     .unwrap()

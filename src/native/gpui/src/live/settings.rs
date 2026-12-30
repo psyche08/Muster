@@ -53,8 +53,8 @@ fn description(section: Section) -> &'static str {
             "管理本机应用控制权限，或选择成员查看其访问权限。",
         ),
         Section::Integrations => t(
-            "Check and request system permissions on this device.",
-            "检查本机系统权限，按需发起授权。",
+            "Manage local integrations and system permissions.",
+            "管理本机集成服务，检查系统权限并按需授权。",
         ),
         Section::ProviderRoutes => t(
             "Manage providers, route priority and recent usage.",
@@ -123,10 +123,43 @@ fn purpose_label(p: Purpose) -> &'static str {
 
 pub(super) struct ModelEditor {
     revision: String,
+    ax_api_key_header: bool,
     purpose: Purpose,
     gateway: String,
     model: Entity<InputState>,
     voice: Option<Entity<InputState>>,
+}
+
+fn gateway_label(c: &LlmConfig, purpose: Purpose) -> &str {
+    let (gateway, _) = purpose.fields(c);
+    c.gateways
+        .iter()
+        .find(|g| g.id == *gateway)
+        .map(|g| g.name.as_str())
+        .or_else(|| {
+            c.routes
+                .iter()
+                .find(|r| r.id == *gateway)
+                .map(|r| r.name.as_str())
+        })
+        .unwrap_or_else(|| {
+            if !gateway.is_empty() {
+                gateway.as_str()
+            } else if matches!(purpose, Purpose::Ax) {
+                t("Custom endpoint", "自定义端点")
+            } else {
+                t("Default", "默认")
+            }
+        })
+}
+
+pub(super) fn ax_route(c: &LlmConfig) -> String {
+    let name = gateway_label(c, Purpose::Ax);
+    if c.ax_gateway.is_empty() || c.ax_model.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name}  ·  {}", c.ax_model)
+    }
 }
 
 impl Desktop {
@@ -196,7 +229,9 @@ impl Desktop {
                         Section::LlmApi => {
                             "AX Agent ASR TTS gateway voice translation 网关 语音 朗读 翻译"
                         }
-                        Section::Appearance => "steps replies commands 过程 命令 步骤",
+                        Section::Appearance => {
+                            "steps replies commands markdown source raw 过程 命令 步骤 源码 原文"
+                        }
                         Section::General => "IP relay 中继",
                         Section::ProviderRoutes => {
                             "API URL keys gateway provider usage token 网关 模型 服务商 用量 密钥"
@@ -209,7 +244,7 @@ impl Desktop {
                         }
                         Section::ThisDevice => "version services 版本 服务",
                         Section::Integrations => {
-                            "accessibility screen Multica 辅助功能 屏幕录制 容器"
+                            "AX Agent allowlist recovery apps endpoint accessibility screen Multica 应用 白名单 恢复 截图 辅助功能 屏幕录制 容器"
                         }
                         _ => "",
                     };
@@ -263,6 +298,8 @@ impl Desktop {
             content = content.child(editor.render(self, cx));
         } else if let Some(review) = &self.network.review {
             content = content.child(review.render(self, cx));
+        } else if let Some(panel) = &self.ax_panel {
+            content = content.child(panel.render(self, cx));
         } else {
             match section {
                 Section::Appearance => content = content.child(self.appearance(cx)),
@@ -374,6 +411,9 @@ impl Desktop {
                     }
                 }
                 Section::Integrations => {
+                    if let Some(ax) = self.ax_settings(cx) {
+                        content = content.child(ax);
+                    }
                     if let Some(m) = vm.multica.as_ref().filter(|m| m.supported) {
                         content = content.child(self.task_settings(m, cx));
                     }
@@ -554,6 +594,7 @@ impl Desktop {
                     self.network.editor.is_some()
                         || self.network.review.is_some()
                         || self.gateway_editor.is_some()
+                        || self.ax_panel.is_some()
                         || self.voice.editor.is_some()
                 ))
                 .flex()
@@ -568,7 +609,12 @@ impl Desktop {
         )
     }
     fn appearance(&self, cx: &Context<Self>) -> Div {
-        let mut group = col().gap_3();
+        let mut group = col().gap_3().child(card().child(row().py_1()
+            .child(col().gap_1().flex_1()
+                .child(title(t("Message source","查看消息源码")))
+                .child(subtle(t("Show selectable Markdown in this window. Turn off to restore formatting.",
+                    "在当前窗口显示可选中的 Markdown 源码，关闭后恢复排版。"))))
+            .child(self.rendering_toggle(cx))));
         if let Some(view) = &self.vm.work_display {
             for (completed, current, heading) in [
                 (false, view.working(), t("While working", "进行中")),
@@ -644,15 +690,31 @@ impl Desktop {
             if let Some(c) = &g.config {
                 if g.supported {
                     body = body.child(
-                        row().justify_end().child(
-                            action(
-                                "open-providers",
-                                t("Manage providers", "管理服务商与路由"),
-                                setting(Section::ProviderRoutes),
-                                cx,
+                        row()
+                            .justify_end()
+                            .when(
+                                self.vm.ax_agent.as_ref().is_some_and(|a| a.supported),
+                                |r| {
+                                    r.child(
+                                        action(
+                                            "ax-permissions",
+                                            t("AX Agent access", "AX Agent 访问范围"),
+                                            setting(Section::Integrations),
+                                            cx,
+                                        )
+                                        .disabled(self.model_editor.is_some()),
+                                    )
+                                },
                             )
-                            .disabled(self.model_editor.is_some()),
-                        ),
+                            .child(
+                                action(
+                                    "open-providers",
+                                    t("Manage providers", "管理服务商与路由"),
+                                    setting(Section::ProviderRoutes),
+                                    cx,
+                                )
+                                .disabled(self.model_editor.is_some()),
+                            ),
                     );
                 }
                 for (i, purpose) in PURPOSES.into_iter().enumerate() {
@@ -663,18 +725,7 @@ impl Desktop {
                         continue;
                     }
                     let (gateway, model) = purpose.fields(c);
-                    let name = c
-                        .gateways
-                        .iter()
-                        .find(|g| g.id == *gateway)
-                        .map(|g| g.name.as_str())
-                        .or_else(|| {
-                            c.routes
-                                .iter()
-                                .find(|r| r.id == *gateway)
-                                .map(|r| r.name.as_str())
-                        })
-                        .unwrap_or(t("Default", "默认"));
+                    let name = gateway_label(c, purpose);
                     let mut entry = card().child(
                         row()
                             .py_1()
@@ -684,15 +735,22 @@ impl Desktop {
                                     .min_w_0()
                                     .child(title(purpose_label(purpose)))
                                     .child(
-                                        subtle(format!(
-                                            "{}  ·  {}",
-                                            name,
-                                            if model.is_empty() {
-                                                t("No model", "未设置模型")
+                                        subtle(
+                                            if matches!(purpose, Purpose::Ax) && gateway.is_empty()
+                                            {
+                                                ax_route(c)
                                             } else {
-                                                model
-                                            }
-                                        ))
+                                                format!(
+                                                    "{}  ·  {}",
+                                                    name,
+                                                    if model.is_empty() {
+                                                        t("No model", "未设置模型")
+                                                    } else {
+                                                        model
+                                                    }
+                                                )
+                                            },
+                                        )
                                         .truncate(),
                                     ),
                             )
@@ -713,6 +771,7 @@ impl Desktop {
                                         let (gateway, model) = purpose.fields(c);
                                         this.model_editor = Some(ModelEditor {
                                             purpose,
+                                            ax_api_key_header: c.ax_api_key_header,
                                             revision: c.revision.clone(),
                                             gateway: gateway.clone(),
                                             voice: matches!(purpose, Purpose::Speak).then(|| {
@@ -742,7 +801,11 @@ impl Desktop {
                         let mut choices = row().flex_wrap().child(
                             Button::new("default-gateway")
                                 .small()
-                                .label(t("Default", "默认"))
+                                .label(if matches!(purpose, Purpose::Ax) {
+                                    t("Custom endpoint", "自定义端点")
+                                } else {
+                                    t("Default", "默认")
+                                })
                                 .when(edit.gateway.is_empty(), |b| b.primary())
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(e) = &mut this.model_editor {
@@ -779,9 +842,30 @@ impl Desktop {
                             );
                         }
                         let conflict = edit.revision != c.revision;
+                        let custom = matches!(purpose, Purpose::Ax) && edit.gateway.is_empty();
+                        let header = matches!(purpose, Purpose::Ax)
+                            && !custom
+                            && c.gateways.iter().any(|g| g.id == edit.gateway);
                         entry = entry
                             .child(choices)
-                            .child(Input::new(&edit.model))
+                            .when(custom, |d|d.child(subtle(t(
+                                "After saving, edit the standalone model and key under Integrations.",
+                                "保存后，在「系统集成」中编辑自定义端点的模型与密钥。"))))
+                            .when(!custom,|d|d.child(Input::new(&edit.model)))
+                            .when(header, |d| {
+                                let mut auth=row().child(subtle(t("Authentication","认证方式")));
+                                for (use_key,label) in [(false,"Bearer"),(true,"x-api-key")] {
+                                    auth=auth.child(Button::new(label).small().label(label)
+                                        .when(use_key==edit.ax_api_key_header, |b|b.primary())
+                                        .on_click(cx.listener(move|d,_,_,cx|{
+                                            if let Some(editor)=&mut d.model_editor {
+                                                editor.ax_api_key_header=use_key;
+                                                cx.notify();
+                                            }
+                                        })));
+                                }
+                                d.child(auth)
+                            })
                             .when_some(edit.voice.as_ref(), |d, v| {
                                 d.child(subtle(t("Voice", "音色"))).child(Input::new(v))
                             })
@@ -833,11 +917,19 @@ impl Desktop {
                                                     }
                                                     c.voice = v.read(cx).value().trim().into();
                                                 }
-                                                editor.purpose.change(
-                                                    &mut c,
-                                                    editor.gateway.clone(),
-                                                    editor.model.read(cx).value().to_string(),
-                                                );
+                                                if matches!(editor.purpose,Purpose::Ax) && editor.gateway.is_empty(){
+                                                    c.ax_gateway.clear();
+                                                } else {
+                                                    if matches!(editor.purpose,Purpose::Ax)
+                                                        && c.gateways.iter().any(|g|g.id==editor.gateway) {
+                                                        c.ax_api_key_header=editor.ax_api_key_header;
+                                                    }
+                                                    editor.purpose.change(
+                                                        &mut c,
+                                                        editor.gateway.clone(),
+                                                        editor.model.read(cx).value().trim().to_owned(),
+                                                    );
+                                                }
                                                 this.dispatch(
                                                     It::GatewaySettings(app::GatewaySettings {
                                                         config: Some(c),
@@ -905,7 +997,37 @@ impl Desktop {
                     ),
                 );
             }
-            body = body.child(options);
+            use app::translation_preferences::ExcludedLanguage;
+            let mut exclude = row()
+                .flex_wrap()
+                .child(subtle(t("Skip translation for", "跳过翻译的语言")));
+            for (i, (value, label)) in [
+                (
+                    ExcludedLanguage::SameAsTarget,
+                    t("Target language", "目标语言"),
+                ),
+                (ExcludedLanguage::Chinese, t("Chinese", "中文")),
+                (ExcludedLanguage::English, t("English", "英文")),
+                (ExcludedLanguage::Japanese, t("Japanese", "日文")),
+                (ExcludedLanguage::Korean, t("Korean", "韩文")),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                exclude = exclude.child(
+                    action(
+                        ("exclude-language", i),
+                        label,
+                        It::TranslationPreferences(app::TranslationPreferences {
+                            excluded_language: value as i32,
+                            ..prefs
+                        }),
+                        cx,
+                    )
+                    .when(prefs.excluded_language() == value, |b| b.primary()),
+                );
+            }
+            body = body.child(options.child(exclude.py_2()));
         }
         body
     }

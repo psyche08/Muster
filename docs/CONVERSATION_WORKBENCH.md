@@ -28,6 +28,21 @@ and [interactive terminals](TERMINAL_DEV.md#experimental-gpui-viewer). When the
 connection fails, reconnect and reopen the same conversation to recover
 the in-memory editor by its opaque key.
 
+Use the session menu for pinning, archiving, opening a parent or ending a
+process where offered. Check the host and session before confirming.
+Return and Escape cancel the confirmation. In an open conversation, switch
+between Conversation, Trace, Subagents and Sessions without losing the
+draft or reading position. Filter the trace by event type and select a row
+to inspect its details. A blank duration means the provider did not supply
+enough evidence. Expand a turn summary to inspect its recorded changes.
+
+Use Source to read the original Markdown and any raw translation in this
+window. File links in original prose use the owning workspace. Translated
+links are inert. Use Translate again to retry a reply or Adjust term to
+provide the original term and preferred translation. A changed source or
+session closes that editor. The local glossary and per-conversation
+corrections follow the same AppCore rules as the installed clients.
+
 Return submits the live draft. Shift+Return inserts a newline. Select
 regular files with Attach, then review the names and sizes before sending.
 The viewer limits reads to the current session allowance. An open picker
@@ -81,6 +96,13 @@ Under Access, choose which desktop apps on this device can be controlled.
 Review the list, then save it on this device. Cancel returns to the draft.
 A changed local policy or draft closes the review. Selecting a network
 member opens its separate grant editor.
+
+Under Integrations, AX Agent shows the local service's application list,
+restriction switch and optional recovery image control. Review each change
+before applying it. Choose a named route in Models & translation, or save
+Custom endpoint there to manage the separate model and key in Integrations.
+Testing the stored endpoint may incur charges. See the
+[AX Agent guide](../addons/ax-agent/README.md).
 
 Provider and route editors use the current configuration revision. The
 provider form takes a write-only API key and clears that field on submission.

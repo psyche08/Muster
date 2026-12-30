@@ -104,6 +104,15 @@ impl Handler for Fixture {
                         text: "Workshop notes".into(),
                     })
                 }
+                Req::AxAgent(r) if r == v1::AxAgentRequest::default() => {
+                    Resp::AxAgent(v1::AxAgentStatus {
+                        supported: true,
+                        allowlist_enabled: Some(true),
+                        recovery_images: Some(false),
+                        apps: vec!["com.example.Workshop".into()],
+                        ..Default::default()
+                    })
+                }
                 Req::Llm(_) => Resp::Llm(v1::LlmReply {
                     config: Some(Box::new(v1::LlmConfig {
                         gateways: vec![v1::LlmGateway {
@@ -263,6 +272,13 @@ impl Handler for Fixture {
                                 id: r.session,
                                 title: "Workshop".into(),
                                 provider: "codex".into(),
+                                subagents: vec![v1::AgentSession {
+                                    id: "reviewer".into(),
+                                    title: "Review the release notes".into(),
+                                    state: "idle".into(),
+                                    provider: "codex".into(),
+                                    ..Default::default()
+                                }],
                                 state: "idle".into(),
                                 ..Default::default()
                             })),
@@ -274,12 +290,40 @@ impl Handler for Fixture {
                 Req::AgentMessages(r) => Resp::AgentMessages(v1::AgentMessagePage {
                     session: r.session,
                     messages: vec![v1::AgentMessage {
+                        id:"question".into(), role:"user".into(),kind:"text".into(),
+                        text:"Check the release notes for the desktop preview.".into(),
+                        ts_unix:1_800_000_000,
+                        ..Default::default()
+                    },v1::AgentMessage {
+                        id:"read".into(),role:"assistant".into(),kind:"tool_call".into(),
+                        tool_name:"Read".into(), tool_call_id:"open".into(),
+                        text:"docs/preview.md".into(), ts_unix:1_800_000_001,
+                        ..Default::default()
+                    },v1::AgentMessage {
+                        id:"result".into(),role:"tool".into(),kind:"tool_result".into(),
+                        tool_name:"Read".into(), tool_call_id:"open".into(), tool_status:"completed".into(),
+                        text:"Preview guide".into(), ts_unix:1_800_000_003,
+                        ..Default::default()
+                    },v1::AgentMessage {
                         id: "reply".into(),
                         role: "assistant".into(),
                         kind: "text".into(),
-                        text: "Sample transcript".into(),
+                        phase:"final_answer".into(), ts_unix:1_800_000_008,
+                        text: "Updated the **desktop preview** notes in [preview.md](docs/preview.md).".into(),
                         preview_jpegs: vec![sample_thumbnail()],
                         ..Default::default()
+                    },v1::AgentMessage {
+                        id:"summary".into(),role:"system".into(),kind:"turn_summary".into(),
+                        ts_unix:1_800_000_009,
+                        usage:Some(v1::TurnUsage {
+                            tokens_known:true, input_tokens:1650, output_tokens:340,
+                            changes:vec![v1::TurnFileChange{
+                                path:"docs/preview.md".into(),kind:"update".into(),
+                                additions:2,deletions:1, counts_known:true,
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        }), ..Default::default()
                     }],
                     ..Default::default()
                 }),
