@@ -669,6 +669,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             can_paste: terminal.accepts_input(),
             input_modes: terminal.input_modes(),
             paste_review,
+            mouse: terminal.mouse.view(),
             desktop_attach_command: terminal.desktop_attach_command.clone(),
             iterm2_attach_command: terminal.iterm2_attach_command.clone(),
             native_sources: terminal.native_sources.clone(),
@@ -1590,6 +1591,7 @@ mod tests {
             cursor_hidden: false,
             history: Default::default(),
             paste_review: None,
+            mouse: Default::default(),
         });
         state.screen = app::Screen::Agents;
         assert!(project(&state, false).terminal.is_none());

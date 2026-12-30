@@ -11,6 +11,7 @@ pub mod commands;
 pub mod ghostty;
 pub mod grid;
 pub mod iterm2;
+pub mod mouse;
 pub mod pty;
 #[cfg(any(unix, windows))]
 pub mod runs;

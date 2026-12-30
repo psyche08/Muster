@@ -215,6 +215,51 @@ fn musterd_pty_scrollback_through_desktop_socket() {
         *writes.lock().unwrap(),
         b"\x1b[200~one\rtwo\x1b[201~\x1bOA\r\x1b[?1;2004l\r\x1b[Afinished\r"
     );
+    // Negotiate mouse mode through the real VT parser, then check exactly
+    // what reached the PTY, including ordering with ordinary text.
+    use app::terminal_mouse_action::{Button, Kind};
+    writes.lock().unwrap().clear();
+    type_text("\x1b[?1002;1006h\r".into());
+    let mode = wait_for(&client, &rx, |v| {
+        v.terminal
+            .as_ref()
+            .and_then(|t| t.mouse)
+            .is_some_and(|m| m.sending && m.drag)
+    })
+    .terminal
+    .unwrap()
+    .mouse
+    .unwrap();
+    let mouse = |kind: Kind, button: Button, column, steps| {
+        dispatch(It::TerminalMouse(app::TerminalMouseAction {
+            token: mode.token,
+            kind: kind as i32,
+            button: button as i32,
+            column,
+            row: 2,
+            steps,
+            ..Default::default()
+        }))
+    };
+    mouse(Kind::Press, Button::Left, 1, 0);
+    mouse(Kind::Move, Button::Left, 3, 0);
+    mouse(Kind::Release, Button::Left, 3, 0);
+    mouse(Kind::WheelDown, Button::None, 3, 2);
+    type_text("\r\x1b[?1002;1006l\r".into());
+    wait_for(&client, &rx, |v| {
+        v.terminal.as_ref().is_some_and(|t| t.mouse.is_none())
+    });
+    mouse(Kind::Press, Button::Left, 1, 0);
+    type_text("mouse-done\r".into());
+    wait_for(&client, &rx, |v| {
+        v.terminal
+            .as_ref()
+            .is_some_and(|t| t.lines.iter().any(|l| l.text.contains("mouse-done")))
+    });
+    assert_eq!(
+        *writes.lock().unwrap(),
+        b"\x1b[?1002;1006h\r\x1b[<0;2;3M\x1b[<32;4;3M\x1b[<0;4;3m\x1b[<65;4;3M\x1b[<65;4;3M\r\x1b[?1002;1006l\rmouse-done\r"
+    );
     runtime.block_on(async {
         let Resp::TerminalLines(all) = control
             .call(Req::TerminalHistory(v1::TerminalHistoryRequest {

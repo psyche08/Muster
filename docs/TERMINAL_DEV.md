@@ -37,6 +37,12 @@ and plain paste. A program can still act on bracketed input.
 Fit window requests a resize only on demand for a resizable source.
 Changing the attached terminal resets the editor, focus and confirmation.
 
+When a program requests mouse input, click or drag in the grid and use the
+wheel as the program allows. Hold Shift while dragging to select text for
+copying. Choose **Select text** to keep mouse actions local for this
+attachment. **Send mouse** restores program control. Older hosts that
+omit mouse modes always use local selection.
+
 In conversations that offer a managed shell, return to the conversation
 to leave the shell running. Restart and End require confirmation.
 The canvas uses the projected cell widths, theme, cursor and the shared
@@ -119,12 +125,21 @@ than 64 KiB pending stops the queue and drops the rest; reopen the view to
 continue. Nothing is replayed. Going to the background discards queued input.
 
 The optional `TerminalFrame.input_modes` accompanies both full frames and
-deltas. A change to DECCKM or DECSET 2004 can produce a delta without any
+deltas. A change to DECCKM, DECSET 2004 or mouse mode can produce a delta without any
 row changes. AppCore uses the current modes from this attachment or the
 local SSH grid. Unmodified application arrows and Home/End use SS3.
 Modified keys keep the CSI modifier. A bracketed paste includes the opening
 and closing delimiters in the remote 64 KiB limit. A single paste too large
 for the limit is rejected before touching the queue.
+
+VT mouse tracking supports press only (9), buttons (1000), drag (1002)
+and motion (1003). Classic coordinates reach cell 223 and UTF-8 (1005)
+reaches 2015 on each axis. SGR (1006) and urxvt (1015) use decimal
+coordinates. Highlight tracking (1001) and pixel coordinates (1016)
+stay local. GPUI converts trackpad pixels to rows, carries fractional
+ticks and limits a wheel event to eight ticks. AppCore drops duplicate
+motion in the same cell and dismisses a gesture on resize, review,
+backgrounding, mode change or detach.
 
 ### Frames and appearance
 
@@ -238,6 +253,7 @@ The dev bundle is built separately with `scripts/dev-terminal.sh --build-only`.
 | Managed shell reconnect/service recreation, detach, restart/end, stale generation, cwd and code runs | Three opt-in `tmux::tests::real_*` tests and the native managed-window RPC test |
 | PTY output scheduling, lag recovery, resize, VT alternate screen, styles, terminal query replies | `pty::tests`, `grid::tests`; SSH transport fixture in `muster-terminal/tests/ssh.rs` |
 | Input modes, cancelled subscriptions, single-use paste review, bracketed paste and normal arrows after reset | `grid::tests::vt_input_modes_publish_without_rows_and_survive_subscription_resync`, `muster-app-core::update::terminal_paste::tests`, GPUI `musterd_pty_scrollback_through_desktop_socket` |
+| Mouse tracking, encodings, stale gestures, Shift selection, local override and wheel | `muster-terminal::mouse::tests`, `muster-app-core::update::terminal_mouse::tests`, GPUI `terminal_mouse_keeps_shift_and_override_local` and `musterd_pty_scrollback_through_desktop_socket` |
 
 This matrix covers the implemented simulated behavior, not every possible OS
 behavior. Native GUI opening/focus, macOS grants, actual iTerm2/Ghostty rendering,

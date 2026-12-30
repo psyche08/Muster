@@ -122,6 +122,7 @@ message Intent {
     TerminalPaste terminal_paste = 48;
     TerminalHistoryAction terminal_history = 426;
     TerminalPasteAction terminal_paste_action = 428;
+    TerminalMouseAction terminal_mouse = 429;
     SessionTerminalAction session_terminal_action = 49;
     RequestTerminalAuthorization request_terminal_authorization = 134;
     CodeAction code_action = 132;
@@ -752,6 +753,41 @@ message TerminalPasteReview {
 message TerminalResize {
   uint32 cols = 1;
   uint32 rows = 2;
+}
+// Intent from the live grid. An event identifies neither a peer nor a
+// terminal. AppCore accepts only the latest foreground mouse revision.
+message TerminalMouseAction {
+  enum Kind {
+    UNKNOWN = 0;
+    PRESS = 1;
+    RELEASE = 2;
+    MOVE = 3;
+    WHEEL_UP = 4;
+    WHEEL_DOWN = 5;
+    SELECT_LOCALLY = 6;
+    SEND_TO_PROGRAM = 7;
+  }
+  enum Button {
+    NONE = 0;
+    LEFT = 1;
+    MIDDLE = 2;
+    RIGHT = 3;
+  }
+  uint64 token = 1;
+  Kind kind = 2;
+  Button button = 3;
+  uint32 column = 4; // zero-based display cell
+  uint32 row = 5;
+  bool alt = 6;
+  bool control = 7;
+  uint32 steps = 8; // wheel ticks only
+}
+message TerminalMouseView {
+  uint64 token = 1;
+  bool sending = 2;
+  bool drag = 3;
+  bool motion = 4;
+  bool wheel = 5;
 }
 // An in-app SSH session over a forward stream (phones).
 message OpenSsh {
@@ -1685,6 +1721,7 @@ message TerminalView {
   TerminalHistoryView history = 19; // Present only during read-only review.
   TerminalPasteReview paste_review = 20;
   muster.v1.TerminalInputModes input_modes = 21;
+  TerminalMouseView mouse = 22;
 }
 
 message FilesView {

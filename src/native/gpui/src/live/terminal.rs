@@ -2,6 +2,7 @@
 //! ordering, byte encoding, process lifetime and leases belong to AppCore.
 mod grid;
 mod history;
+mod mouse;
 mod paste;
 mod selection;
 use super::*;
@@ -14,6 +15,7 @@ pub(super) struct Panel {
     focus: FocusHandle,
     surface: Rc<grid::Surface>,
     selection: selection::Selection,
+    pointer: mouse::Pointer,
     blink: Option<Task<()>>,
     show_cursor: bool,
     confirm: Option<Action>,
@@ -43,6 +45,7 @@ impl Panel {
             focus: cx.focus_handle(),
             surface: Rc::default(),
             selection: Default::default(),
+            pointer: Default::default(),
             blink: None,
             show_cursor: true,
             confirm: None,
@@ -188,6 +191,9 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.sync_history(vm, w, cx);
+        self.term
+            .pointer
+            .sync(vm.terminal.as_ref().and_then(|t| t.mouse));
         if let (Some(old), Some(new)) = (&self.vm.terminal, &vm.terminal) {
             if old.cols != new.cols
                 || old.rows != new.rows
@@ -390,6 +396,9 @@ impl Desktop {
                 controls = controls.child(subtle(t("Bracketed paste", "括号粘贴")));
             }
         }
+        if let Some(m) = term.mouse {
+            controls = controls.child(mouse::toggle(m, cx));
+        }
         if term.history_token != 0 {
             controls = controls.child(history::open(term.history_token, cx));
         }
@@ -494,22 +503,28 @@ impl Desktop {
                 .track_focus(&self.term.focus)
                 .focus(|s| s.border_1().border_color(rgb(ACCENT)))
                 .cursor_text()
-                .on_mouse_down(MouseButton::Left, cx.listener(Self::select_start))
-                .on_mouse_move(cx.listener(|d, e: &MouseMoveEvent, _, cx| {
-                    if e.pressed_button == Some(MouseButton::Left) {
-                        d.select_move(e.position, false, cx)
+                .map(|mut grid| {
+                    for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
+                        grid = grid
+                            .on_mouse_down(button, cx.listener(Self::pointer_down))
+                            .on_mouse_up(button, cx.listener(Self::pointer_up))
+                            .on_mouse_up_out(button, cx.listener(Self::pointer_up));
                     }
-                }))
-                .on_mouse_up(MouseButton::Left, cx.listener(Self::select_end))
-                .on_mouse_up_out(MouseButton::Left, cx.listener(Self::select_end))
+                    grid
+                })
+                .on_mouse_move(cx.listener(Self::pointer_move))
+                .on_scroll(cx.listener(Self::pointer_scroll))
                 .on_key_down(cx.listener(Self::direct))
                 .test_support(),
         );
         if !term.ended {
-            let mut keys = row()
-                .flex_wrap()
-                .flex_none()
-                .child(subtle(t("Click the grid to type", "点击终端直接输入")));
+            let mut keys = row().flex_wrap().flex_none().child(subtle(
+                if term.mouse.is_some_and(|m| m.sending) {
+                    t("Shift+drag to select", "按住 Shift 拖动选取")
+                } else {
+                    t("Click the grid to type", "点击终端直接输入")
+                },
+            ));
             for (name, label) in [
                 ("escape", "Esc"),
                 ("tab", "Tab"),

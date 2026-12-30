@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 
+use muster_proto::v1::terminal_input_modes::{MouseEncoding, MouseTracking};
 use muster_proto::v1::{TerminalFrame, TerminalInputModes, TerminalLine};
 use unicode_width::UnicodeWidthChar;
 use vte::{Params, Perform};
@@ -281,6 +282,8 @@ pub struct Grid {
     pending_wrap: bool,
     pub bracketed_paste: bool,
     pub app_cursor_keys: bool,
+    mouse_tracking: MouseTracking,
+    mouse_encoding: MouseEncoding,
     input_modes_dirty: bool,
     pub title: String,
     parser: vte::Parser,
@@ -311,6 +314,8 @@ impl Grid {
             pending_wrap: false,
             bracketed_paste: false,
             app_cursor_keys: false,
+            mouse_tracking: MouseTracking::Off,
+            mouse_encoding: MouseEncoding::Classic,
             input_modes_dirty: false,
             title: String::new(),
             parser: vte::Parser::new(),
@@ -335,6 +340,8 @@ impl Grid {
         TerminalInputModes {
             application_cursor_keys: self.app_cursor_keys,
             bracketed_paste: self.bracketed_paste,
+            mouse_tracking: self.mouse_tracking as i32,
+            mouse_encoding: self.mouse_encoding as i32,
         }
     }
 
@@ -746,6 +753,24 @@ impl Grid {
             }
             7 => self.autowrap = on,
             25 => self.cursor_visible = on,
+            9 | 1000..=1003 => {
+                // Highlight tracking (1001) requires an application handshake.
+                // Keep input local while that unsupported mode is selected.
+                let kind = MouseTracking::try_from(i32::from(mode)).unwrap_or_default();
+                if on || self.mouse_tracking == kind {
+                    let next = if on { kind } else { MouseTracking::Off };
+                    self.input_modes_dirty |= self.mouse_tracking != next;
+                    self.mouse_tracking = next;
+                }
+            }
+            1005 | 1006 | 1015 | 1016 => {
+                let encoding = MouseEncoding::try_from(i32::from(mode)).unwrap_or_default();
+                if on || self.mouse_encoding == encoding {
+                    let next = if on { encoding } else { MouseEncoding::Classic };
+                    self.input_modes_dirty |= self.mouse_encoding != next;
+                    self.mouse_encoding = next;
+                }
+            }
             2004 => {
                 self.input_modes_dirty |= self.bracketed_paste != on;
                 self.bracketed_paste = on;
@@ -1370,6 +1395,7 @@ mod tests {
         let modes = TerminalInputModes {
             application_cursor_keys: true,
             bracketed_paste: true,
+            ..Default::default()
         };
         assert_eq!(grid.snapshot("pty").input_modes, Some(modes));
         let delta = grid.frame("pty").unwrap();

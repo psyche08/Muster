@@ -115,7 +115,14 @@ the decisions in force and why.
   A mode report cannot generate input, authorize a write or supply bytes.
   Drop frames from a cancelled subscription even when the same session is
   reopened. The SSH grid is local. Old hosts and adapters without mode
-  information retain normal cursor keys and plain paste.
+  information retain normal cursor keys, plain paste and local selection.
+- Report VT mouse tracking and coordinate encoding with the same frames.
+  A program can request mouse input only inside its terminal grid. GPUI
+  sends typed button and wheel events with display cells. AppCore checks
+  the current attachment, mode, bounds and gesture before encoding reports
+  onto the same ordered queue as keys. Rotate the revision on resize, mode
+  change, local override or loss of input eligibility. Ordinary screen
+  updates retain it so an application can repaint during a drag.
 - Use SS3 for unmodified application cursor keys, Home and End. Keep
   modifiers explicit. Strip unsafe control characters before adding
   paste delimiters. Count delimiters toward the remote input limit and
@@ -159,6 +166,9 @@ the decisions in force and why.
   projection as the renderer. Clear selection when the grid changes. Keep
   Ctrl+C available as terminal input. Blink a visible cursor only while the
   window is active and the source requests it.
+- Preserve Shift+drag and a per-attachment local selection override even
+  when a program requests mouse input. Only a focused grid in the active
+  window can send hover motion. Keep unknown and unsupported modes local.
 - Review scrollback through the current attachment. AppCore binds each read
   to a foreground viewer and a short-lived revision. It chooses the device
   and session from the attachment and uses the existing authorized history
@@ -358,6 +368,11 @@ the decisions in force and why.
 | [0484](archive/0484-terminal-resize-history.md) | Preserve terminal history when shrinking a viewport | In force: §5 |
 
 ## Amendments
+
+- 2026-12-31. Support VT mouse requests in the GPUI grid (§4–5) so a
+  terminal editor can position its cursor without losing local selection.
+  Verify mode changes, stale gestures, encoding limits, local overrides
+  and the byte stream in a private musterd PTY.
 
 - 2026-12-31. Carry cursor and paste modes from VT sources into AppCore
   (§4–5). A fixed key encoding broke application navigation and a normal

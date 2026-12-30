@@ -116,6 +116,7 @@ pub(super) fn open_terminal(state: &mut State, ctx: &Ctx, session: String) {
         cursor_hidden: false,
         history: Default::default(),
         paste_review: None,
+        mouse: Default::default(),
     });
     state.go(Screen::Terminal);
     attach(state, ctx, device, session, token);
@@ -586,6 +587,7 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
         cursor_hidden: false,
         history: Default::default(),
         paste_review: None,
+        mouse: Default::default(),
     });
     state.go(Screen::Terminal);
     let backend = ctx.backend.clone();
@@ -1285,6 +1287,7 @@ pub(super) fn session_terminal_ready(
                 cursor_hidden: false,
                 history: Default::default(),
                 paste_review: None,
+                mouse: Default::default(),
             });
             state.session_terminal.active = true;
             attach(state, ctx, device, session, token);

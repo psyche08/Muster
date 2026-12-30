@@ -359,6 +359,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
             update::desktop_session::release_hidden(&mut state);
             update::terminal_history::release_hidden(&mut state);
             update::terminal_paste::release_stale(&mut state);
+            update::terminal_mouse::sync(&mut state);
             if state.desktop_session.as_ref().is_some_and(|s| {
                 s.opened_from == app::Screen::Device
                     && (state.screen != app::Screen::Device || state.target() != s.device)

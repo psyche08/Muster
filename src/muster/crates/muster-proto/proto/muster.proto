@@ -1589,6 +1589,24 @@ message TerminalFrame {
 message TerminalInputModes {
   bool application_cursor_keys = 1; // DECCKM
   bool bracketed_paste = 2;        // DECSET 2004
+  // The grid reports a request for terminal cell events. No desktop input
+  // service, pointer coordinates, permissions or automatic input are implied.
+  enum MouseTracking {
+    OFF = 0;
+    PRESS_ONLY = 9;
+    BUTTONS = 1000;
+    DRAG = 1002;
+    MOTION = 1003;
+  }
+  enum MouseEncoding {
+    CLASSIC = 0;
+    UTF8 = 1005;
+    SGR = 1006;
+    URXVT = 1015;
+    PIXELS = 1016; // Do not send cell coordinates in pixel mode.
+  }
+  MouseTracking mouse_tracking = 3;
+  MouseEncoding mouse_encoding = 4;
 }
 
 // A terminal's appearance as its own application draws it. Display only:

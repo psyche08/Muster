@@ -13,7 +13,12 @@ pub(super) struct Geometry {
     pub rows: u32,
 }
 impl Geometry {
-    fn cell(self, position: Point<Pixels>) -> Position {
+    pub(super) fn inside(self, position: Point<Pixels>) -> bool {
+        let p = position - self.origin;
+        (0.0..self.cw * self.cols as f32).contains(&f32::from(p.x))
+            && (0.0..self.lh * self.rows as f32).contains(&f32::from(p.y))
+    }
+    pub(super) fn cell(self, position: Point<Pixels>) -> Position {
         let p = position - self.origin;
         (
             ((f32::from(p.y) / self.lh).floor() as u32).min(self.rows.saturating_sub(1)),

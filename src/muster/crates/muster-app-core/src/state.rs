@@ -388,6 +388,7 @@ pub struct Terminal {
     pub kind: TerminalKind,
     pub history: crate::update::terminal_history::History,
     pub paste_review: Option<app::TerminalPasteReview>,
+    pub mouse: crate::update::terminal_mouse::Mouse,
     /// iterm2 | pty | ssh, as the device reported the session.
     pub source: String,
     pub cols: u32,

@@ -6,6 +6,7 @@ use muster_proto::v1;
 mod navigation;
 mod settings;
 mod terminal_history;
+mod terminal_mouse;
 
 fn chat(mut chat: app::ChatView, key: &str) -> app::ViewModel {
     chat.draft = Some(app::ChatDraft {

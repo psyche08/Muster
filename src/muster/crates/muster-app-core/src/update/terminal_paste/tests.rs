@@ -49,6 +49,7 @@ fn enable() -> v1::TerminalFrame {
         input_modes: Some(v1::TerminalInputModes {
             application_cursor_keys: true,
             bracketed_paste: true,
+            ..Default::default()
         }),
         ..Default::default()
     }

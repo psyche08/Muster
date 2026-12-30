@@ -349,6 +349,7 @@ impl Handler for Fixture {
                             input_modes: (std::env::var("MUSTER_GPUI_TEST_PASTE").as_deref() == Ok("bracketed"))
                                 .then_some(v1::TerminalInputModes {
                                     application_cursor_keys: true, bracketed_paste: true,
+                                    ..Default::default()
                                 }),
                             ..Default::default()
                         }))

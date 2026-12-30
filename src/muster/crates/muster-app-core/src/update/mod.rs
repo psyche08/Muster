@@ -60,6 +60,7 @@ mod settings;
 mod shell;
 mod side_chat;
 pub(crate) mod terminal_history;
+pub(crate) mod terminal_mouse;
 pub(crate) mod terminal_paste;
 mod terminals;
 #[cfg(test)]
@@ -870,6 +871,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::TerminalText(t) => terminal_input(state, ctx, t.text.into_bytes()),
         It::TerminalPaste(p) => terminals::intent_terminal_paste(state, ctx, p),
         It::TerminalPasteAction(a) => terminal_paste::action(state, ctx, a),
+        It::TerminalMouse(a) => terminal_mouse::action(state, ctx, a),
         It::TerminalHistory(a) => terminal_history::action(state, ctx, a),
         It::CodeAction(a) => code_runs::action(state, ctx, a),
         It::SessionTerminalAction(a) => terminals::session_terminal_action(state, ctx, a),
