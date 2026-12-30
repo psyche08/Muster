@@ -49,8 +49,8 @@ fn description(section: Section) -> &'static str {
             "由本机 musterd 提供的设备和服务信息。",
         ),
         Section::Access => t(
-            "Review the selected device and its permissions.",
-            "查看选中设备的身份和访问权限。",
+            "Manage local app control or select a member to review its permissions.",
+            "管理本机应用控制权限，或选择成员查看其访问权限。",
         ),
         Section::Integrations => t(
             "Check and request system permissions on this device.",
@@ -201,8 +201,12 @@ impl Desktop {
                         Section::ProviderRoutes => {
                             "API URL keys gateway provider usage token 网关 模型 服务商 用量 密钥"
                         }
-                        Section::Members => "review invite join pair 邀请 加入 审批 配对",
-                        Section::Access => "permissions role 权限 角色",
+                        Section::Members => {
+                            "review invite join pair network mode basic advanced presence 邀请 加入 审批 配对 访问模式 基础 高级 密钥"
+                        }
+                        Section::Access => {
+                            "permissions role application control presence 权限 角色 应用 控制 密钥"
+                        }
                         Section::ThisDevice => "version services 版本 服务",
                         Section::Integrations => {
                             "accessibility screen Multica 辅助功能 屏幕录制 容器"
@@ -257,10 +261,15 @@ impl Desktop {
         let readonly = t("No information available", "暂无信息");
         if let Some(editor) = &self.network.editor {
             content = content.child(editor.render(self, cx));
+        } else if let Some(review) = &self.network.review {
+            content = content.child(review.render(self, cx));
         } else {
             match section {
                 Section::Appearance => content = content.child(self.appearance(cx)),
                 Section::Members => {
+                    if let Some(mode) = vm.network.as_ref().and_then(|n| self.network_mode(n, cx)) {
+                        content = content.child(mode);
+                    }
                     content = content.child(self.invitations(cx));
                     if let Some(network) = &vm.network {
                         for (i, m) in network.members.iter().enumerate() {
@@ -293,6 +302,9 @@ impl Desktop {
                 }
                 Section::Access => {
                     if vm.screen() != Screen::Device {
+                        if let Some(apps) = self.application_access(cx) {
+                            content = content.child(apps);
+                        }
                         content = content.child(
                             card().child(
                                 row()
@@ -323,6 +335,11 @@ impl Desktop {
                                     .child(field(t("Fingerprint", "设备指纹"), &m.fingerprint))
                                     .child(self.member_actions(m, cx)),
                             );
+                            if let Some(enrolled) =
+                                vm.device_actions.as_ref().and_then(|a| a.presence_enrolled)
+                            {
+                                content = content.child(self.presence_controls(m, enrolled, cx));
+                            }
                         }
                         if vm.selected_device_has_services {
                             content = content.child(
@@ -342,7 +359,10 @@ impl Desktop {
                             );
                         }
                     }
-                    if let Some(access) = &vm.device_access {
+                    if vm.screen() == Screen::Device
+                        && vm.device_actions.as_ref().is_some_and(|a| a.show_access)
+                        && let Some(access) = &vm.device_access
+                    {
                         for item in &access.sections {
                             content = content.child(
                                 card()
@@ -532,6 +552,7 @@ impl Desktop {
                 .id(format!(
                     "section-{section:?}-{}",
                     self.network.editor.is_some()
+                        || self.network.review.is_some()
                         || self.gateway_editor.is_some()
                         || self.voice.editor.is_some()
                 ))

@@ -695,6 +695,154 @@ fn roster_controls_follow_projected_capabilities_and_invalidate_stale_edits(
 }
 
 #[gpui_kit::test]
+fn presence_actions_require_current_capability_and_separate_consent(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1150.), px(920.)), |w, cx| {
+        let d = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(d.clone());
+        base::Root::new(d, w, cx)
+    });
+    let root = view.unwrap();
+    cx.update_window(window.into(), |_, w, cx| {
+        let mut vm = app::ViewModel {
+            screen: Screen::Device as i32,
+            selected_device: "peer".into(),
+            device_actions: Some(app::DeviceActions::default()),
+            network: Some(v1::NetworkStatus {
+                members: vec![v1::MemberView {
+                    device_id: "peer".into(),
+                    name: "Studio".into(),
+                    fingerprint: "A1".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        root.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find("presence-enroll").is_none());
+        vm.device_actions.as_mut().unwrap().presence_enrolled = Some(false);
+        root.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find("presence-revoke").is_none());
+        w.click("presence-with-control", cx);
+        assert!(root.read(cx).sent.is_empty());
+        vm.network.as_mut().unwrap().members[0].fingerprint = "B2".into();
+        root.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find("confirm-member").is_none());
+        w.click("presence-enroll", cx);
+        w.click("confirm-member", cx);
+        assert!(
+            matches!(&root.read(cx).sent[0].it,Some(It::SetMemberPresence(r))
+            if r.device_id == "peer" && !r.revoke && !r.grant_locked_control)
+        );
+        w.click("presence-with-control", cx);
+        vm.device_actions.as_mut().unwrap().presence_enrolled = Some(true);
+        root.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find("confirm-member").is_none());
+        w.click("presence-with-control", cx);
+        w.click("confirm-member", cx);
+        assert!(
+            matches!(&root.read(cx).sent[1].it, Some(It::SetMemberPresence(r))
+            if r.device_id == "peer" && !r.revoke && r.grant_locked_control)
+        );
+        w.click("presence-revoke", cx);
+        w.click("confirm-member", cx);
+        assert!(
+            matches!(&root.read(cx).sent[2].it, Some(It::SetMemberPresence(r))
+            if r.device_id == "peer" && r.revoke && !r.grant_locked_control)
+        );
+        w.click("presence-revoke", cx);
+        vm.network.as_mut().unwrap().members[0].role = "member".into();
+        root.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find("confirm-member").is_none());
+        w.click("presence-revoke", cx);
+        vm.device_actions.as_mut().unwrap().presence_enrolled = None;
+        root.update(cx, |d, cx| d.apply(vm, w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find("confirm-member").is_none());
+        assert_eq!(root.read(cx).sent.len(), 3);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn access_mode_and_local_app_reviews_expire_with_their_projections(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1150.), px(920.)), |w, cx| {
+        let d = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(d.clone());
+        base::Root::new(d, w, cx)
+    });
+    let root = view.unwrap();
+    cx.update_window(window.into(), |_, w, cx| {
+        let mut vm = app::ViewModel {
+            screen: Screen::Settings as i32,
+            settings_section: Some(app::SettingsTarget { section: Section::Members as i32,id:1 }),
+            network: Some(v1::NetworkStatus {
+                network_id: "studio".into(), access_mode: "basic".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        root.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("change-network-mode").is_none());
+        vm.can_invite = true;
+        root.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("change-network-mode",cx);
+        assert!(root.read(cx).sent.is_empty());
+        vm.can_invite = false;
+        root.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        assert!(root.read(cx).network.review.is_none());
+        vm.can_invite = true;
+        root.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("change-network-mode",cx);
+        w.click("confirm-access-review",cx);
+        assert!(matches!(&root.read(cx).sent[0].it, Some(It::SetNetworkAccessMode(r)) if r.mode=="advanced"));
+        vm.settings_section = Some(app::SettingsTarget { section:Section::Access as i32,id:2 });
+        vm.policy = Some(v1::Policy {open_ports:vec!["tcp/22".into()],..Default::default()});
+        vm.application_access = Some(app::ApplicationAccessView {
+            agents:vec![app::AgentControlChoice {label:"Editor".into(),bundle_id:"example.editor".into(),
+                ..Default::default()},app::AgentControlChoice {label:"CLI".into(), ..Default::default()}],
+            ..Default::default()
+        });
+        root.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find(("app-control",1usize)).is_none());
+        w.click(("app-control",0usize),cx);
+        assert!(matches!(&root.read(cx).sent[1].it, Some(It::EditApplicationAccess(r))
+            if r.bundle_id=="example.editor" && r.enabled));
+        assert!(w.try_find("review-app-access").is_none());
+        let apps = vm.application_access.as_mut().unwrap();
+        apps.changed = true;
+        apps.agents[0].enabled = true;
+        apps.bundles.push("example.editor".into());
+        root.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("review-app-access",cx);
+        vm.policy.as_mut().unwrap().offer_agent = true;
+        root.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("confirm-access-review").is_none());
+        w.click("review-app-access",cx);
+        w.click("cancel-access-review",cx);
+        assert_eq!(root.read(cx).sent.len(),2);
+        w.click("review-app-access",cx);
+        w.click("confirm-access-review",cx);
+        assert!(matches!(&root.read(cx).sent[2].it,Some(It::SetPolicy(r)) if r.policy==vm.policy));
+    }).unwrap();
+}
+
+#[gpui_kit::test]
 fn terminal_keyboard_resize_paste_and_managed_shell_stay_on_the_visible_grid(
     cx: &mut TestAppContext,
 ) {

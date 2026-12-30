@@ -4,6 +4,24 @@ use super::*;
 use muster_proto::v1;
 use settings::card;
 use std::collections::BTreeSet;
+mod local;
+pub(super) use local::Review;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Presence {
+    Enroll,
+    EnrollAndGrant,
+    Revoke,
+}
+impl Presence {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Enroll => t("Enroll current key", "登记当前密钥"),
+            Self::EnrollAndGrant => t("Enroll and grant locked control", "登记并授予锁屏控制权限"),
+            Self::Revoke => t("Revoke enrollment", "撤销登记"),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
@@ -11,6 +29,7 @@ enum Action {
     Scopes,
     Rename,
     Remove,
+    Presence { enrolled: bool, change: Presence },
 }
 
 #[derive(Clone, PartialEq)]
@@ -19,6 +38,7 @@ struct Subject {
     name: String,
     fingerprint: String,
     role: String,
+    scopes: Vec<String>,
     request: Option<v1::PendingJoin>,
 }
 impl Subject {
@@ -28,6 +48,7 @@ impl Subject {
             name: m.name.clone(),
             fingerprint: m.fingerprint.clone(),
             role: m.role.clone(),
+            scopes: m.scopes.clone(),
             request: None,
         }
     }
@@ -37,6 +58,7 @@ impl Subject {
             name: p.name.clone(),
             fingerprint: p.fingerprint.clone(),
             role: String::new(),
+            scopes: Vec::new(),
             request: Some(p.clone()),
         }
     }
@@ -83,6 +105,10 @@ impl Editor {
                     Action::Scopes => a.can_edit_access && vm.device_access == self.original,
                     Action::Remove => a.can_remove,
                     Action::Rename => a.can_rename,
+                    Action::Presence { enrolled, change } => {
+                        a.presence_enrolled == Some(enrolled)
+                            && (change != Presence::Revoke || enrolled)
+                    }
                     Action::Review => false,
                 })
     }
@@ -91,6 +117,11 @@ impl Editor {
         let device_id = self.who.device.clone();
         let scopes = self.selected.iter().cloned().collect();
         Some(match self.action {
+            Action::Presence { change, .. } => It::SetMemberPresence(v1::NetworkPresenceRequest {
+                device_id,
+                grant_locked_control: change == Presence::EnrollAndGrant,
+                revoke: change == Presence::Revoke,
+            }),
             Action::Remove => It::RemoveDevice(app::RemoveDevice { device_id }),
             Action::Rename => {
                 let input = self.name.as_ref()?.read(cx);
@@ -176,6 +207,26 @@ impl Editor {
                 .child(subtle(self.who.fingerprint.clone())),
         );
         let label = match self.action {
+            Action::Presence { change, .. } => {
+                detail = detail.child(card().gap_2()
+                    .child(title(change.label()))
+                    .child(subtle(match change {
+                        Presence::Enroll => t(
+                            "Check the device fingerprint above. Request enrollment of its current Presence key. Existing grants stay unchanged.",
+                            "请核对上方设备指纹。登记这台设备当前的 Presence 密钥，保留原有权限。"),
+                        Presence::EnrollAndGrant => t(
+                            "Check the device fingerprint above. This also grants locked control. The receiving device must allow it and the relevant service.",
+                            "请核对上方设备指纹。这也会授予锁屏控制权限。接收端仍需允许锁屏控制和对应服务。"),
+                        Presence::Revoke => t(
+                            "Revoke the Presence key enrolled after pairing. This keeps the device paired and leaves other grants, including locked control, unchanged.",
+                            "撤销配对后登记的 Presence 密钥。设备保留配对，包括锁屏控制在内的其他权限保持不变。"),
+                    })));
+                match change {
+                    Presence::Enroll => t("Confirm enrollment", "确认登记"),
+                    Presence::EnrollAndGrant => t("Confirm enrollment and grant", "确认登记并授权"),
+                    Presence::Revoke => t("Confirm revocation", "确认撤销"),
+                }
+            }
             Action::Remove => {
                 detail = detail.child(t("Removing this device revokes its network access. It will need a new invitation to rejoin.",
                     "移除后，这台设备将失去网络访问权限。重新加入需要新邀请。"));
@@ -263,10 +314,19 @@ impl Editor {
                 );
             }
         }
-        let mut buttons = row().flex_wrap().child(
-            self.commit(false, label, d, cx)
-                .when(self.action != Action::Remove, |b| b.primary()),
-        );
+        let mut buttons = row()
+            .flex_wrap()
+            .child(self.commit(false, label, d, cx).when(
+                !matches!(
+                    self.action,
+                    Action::Remove
+                        | Action::Presence {
+                            change: Presence::Revoke,
+                            ..
+                        }
+                ),
+                |b| b.primary(),
+            ));
         if self.action == Action::Review {
             if self.selected.is_empty() {
                 detail = detail.child(subtle(t("An empty list would keep the requested permissions. Select permissions before approving.",
@@ -318,6 +378,45 @@ fn edit(
 }
 
 impl Desktop {
+    pub(super) fn presence_controls(
+        &self,
+        member: &v1::MemberView,
+        enrolled: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut choices = row().flex_wrap();
+        for (id, change) in [
+            ("presence-enroll", Presence::Enroll),
+            ("presence-with-control", Presence::EnrollAndGrant),
+            ("presence-revoke", Presence::Revoke),
+        ] {
+            if change != Presence::Revoke || enrolled {
+                choices = choices.child(
+                    edit(
+                        id,
+                        change.label(),
+                        Subject::member(member),
+                        Action::Presence { enrolled, change },
+                        cx,
+                    )
+                    .disabled(self.vm.busy),
+                );
+            }
+        }
+        card()
+            .gap_2()
+            .child(
+                row()
+                    .child(title(t("Presence key", "Presence 密钥")).flex_1())
+                    .child(subtle(if enrolled {
+                        t("Enrolled", "已登记")
+                    } else {
+                        t("Available to enroll", "可登记")
+                    })),
+            )
+            .child(choices)
+    }
+
     pub(super) fn invitations(&self, cx: &Context<Self>) -> Div {
         let mut rows = col().gap_2();
         if !self.vm.can_invite {

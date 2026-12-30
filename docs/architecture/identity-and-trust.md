@@ -64,6 +64,11 @@ it already holds before decoding any entry. See
 [ADR 0003](../adr/0003-identity-and-access.md) and
 [Presence enrollment](../PRESENCE_ENROLLMENT.md).
 
+The experimental GPUI client can request approval, approval with locked
+control, or revocation for a member when AppCore offers those operations.
+The signed platform app still provides hardware key registration and signing.
+See [GPUI settings](../CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client).
+
 **Scopes** (roster member-level permissions: what this device may do to other devices as an accessor; admins configure each device under Chats / Agents / Terminals):
 
 | Module | Scope | Capability |
@@ -150,6 +155,11 @@ requires every active member to support the entry encoding. A legacy roster
 with only coarse effective grants projects Basic without a new-format entry.
 Receiver-owned rules are stored only on the receiving device, by member ID,
 and only a local owner endpoint changes them; a remote admin cannot.
+
+GPUI shows the projected mode under Members and reviews any network-wide
+change separately from the local desktop app list under Access. Only
+AppCore edits and merges the local application draft. The viewer abandons
+the review when the reviewed settings change.
 See [ADR 0003](../adr/0003-identity-and-access.md).
 
 `net:` authorization establishes only which device is connecting and whether it can reach that port. Application authentication, such as SSH keys and VNC passwords, still applies normally.

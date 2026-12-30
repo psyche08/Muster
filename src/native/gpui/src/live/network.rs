@@ -10,6 +10,7 @@ pub(super) struct NetworkUi {
     relay: Option<Entity<InputState>>,
     invite: Option<Invite>,
     pub(super) editor: Option<super::access::Editor>,
+    pub(super) review: Option<super::access::Review>,
 }
 pub(super) struct Setup {
     pub(super) invite: Entity<InputState>,
@@ -153,10 +154,11 @@ impl Desktop {
                 }),
             });
         }
-        if let Some(editor) = &ui.editor
-            && !editor.current(vm)
+        if ui.editor.as_ref().is_some_and(|e| !e.current(vm))
+            || ui.review.as_ref().is_some_and(|r| !r.current(vm))
         {
             ui.editor = None;
+            ui.review = None;
             if vm.screen() == old.screen()
                 && vm.selected_device == old.selected_device
                 && vm.settings_section == old.settings_section

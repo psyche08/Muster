@@ -69,6 +69,19 @@ snapshot changes. Review the fingerprint on the joining device before
 approval. An empty approval would retain the requested scopes, so the
 viewer requires an explicit nonempty selection for approval.
 
+Under Members, administrators can review a switch between Basic and
+Advanced network access. The change affects all members and retains
+stored port rules. Open a device's details to approve its current
+Presence key, approve it together with locked control, or revoke a
+post-pairing enrollment. Check the device fingerprint and the action
+before confirming. Hardware key registration still requires the signed
+platform app. See [Presence enrollment](PRESENCE_ENROLLMENT.md).
+
+Under Access, choose which desktop apps on this device can be controlled.
+Review the list, then save it on this device. Cancel returns to the draft.
+A changed local policy or draft closes the review. Selecting a network
+member opens its separate grant editor.
+
 Provider and route editors use the current configuration revision. The
 provider form takes a write-only API key and clears that field on submission.
 Review route order, protocols, model features and external access before

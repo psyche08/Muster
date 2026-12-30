@@ -98,6 +98,11 @@ Check session control, membership and current provider policy on use.
   [ADR 0004](0004-locked-use.md). The enrolled key still identifies a
   desktop for that routing. (was 0006; Presence gating of Locked Use was
   removed by records now in [ADR 0004](0004-locked-use.md))
+- The experimental GPUI administrator view offers enrollment only when
+  AppCore supplies the member's enrollment field. Review the fingerprint
+  and the exact operation before submitting it. Enrollment with a locked
+  control grant is a distinct choice. The standalone viewer does not
+  create or sign with hardware keys.
 
 ### 3. Network and device service access
 
@@ -119,6 +124,10 @@ Check session control, membership and current provider policy on use.
   Desktop control also requires the app's bundle in the local policy,
   even on an unlocked host. This defaults to all registered desktop apps.
   Disabling control leaves separately authorized history reads available.
+- In GPUI, separate the network mode review from the local application
+  list. Submit the unchanged local policy for AppCore to merge with its
+  application draft. A changed policy, application draft or loss of the
+  relevant capability invalidates the corresponding review.
 - A controller can request gateway availability, checked draft translation,
   Chinese display translation, speech recognition or speech synthesis on
   the host with Agent control for the named Codex or Claude provider
@@ -331,6 +340,13 @@ Check session control, membership and current provider policy on use.
 | [0519](archive/0519-attach-presence-enrollment-only-with-a-proof.md) | Attach the Presence enrollment only to calls with a presence proof | In force: §2 |
 
 ## Amendments
+
+- 2026-12-30. Bind GPUI administration to the projected member, mode and
+  local policy (§2 and §3). This keeps a stale confirmation from targeting
+  another grant and distinguishes a member approval from a local policy
+  edit. Verify with the GPUI Presence and access review tests and the
+  AppCore application draft and local policy tests. The tests use synthetic
+  members and do not exercise hardware enrollment.
 
 - 2026-12-29. Bound managed CLI selection to the caller to prevent cross-device reuse. Verify scope, stale handles and denied peers in gateway tests.
 
