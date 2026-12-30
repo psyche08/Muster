@@ -17,6 +17,32 @@ final class MacConversationTests: XCTestCase {
         }
         chat.messageCount = UInt32(chat.timeline.count); return chat
     }
+    func testRepeatedBlockAndStepIDsRemainDistinctAcrossRefresh() throws {
+        let controller = MacConversationController()
+        var page = chat(0..<3)
+        let steps = chat(10..<24).timeline
+        page.timeline[0] = .with {
+            $0.kind = "working"; $0.id = "work"; $0.defaultExpanded = true
+            $0.children = steps + [steps[0]]
+        }
+        page.timeline[2] = page.timeline[0]
+        update(controller, page)
+        let first = try XCTUnwrap(controller.path(for: .block("work")))
+        let other = try XCTUnwrap(controller.path(for: .block("work", occurrence: 1)))
+        XCTAssertNotEqual(first, other)
+        let child = try XCTUnwrap(controller.path(for: .step("work", steps[0].id)))
+        let repeatChild = try XCTUnwrap(controller.path(for: .step("work", steps[0].id, occurrence: 1)))
+        let otherChild = try XCTUnwrap(controller.path(for: .step("work", steps[0].id, parentOccurrence: 1)))
+        XCTAssertEqual(Set([child, repeatChild, otherChild]).count, 3)
+        page.timeline[2].children[0].message.text = "Updated"
+        update(controller, page)
+        XCTAssertEqual(controller.path(for: .step("work", steps[0].id, parentOccurrence: 1)), otherChild)
+        page.timeline.removeLast()
+        update(controller, page)
+        XCTAssertNil(controller.path(for: .block("work", occurrence: 1)))
+        XCTAssertEqual(controller.path(for: .block("work")), first)
+    }
+
     func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
     func update(_ c: MacConversationController, _ chat: Muster_App_ChatView, jump: Int = 0, hold: Int = 0, settleAfter: Bool = true) {
         c.update(chat: chat, showsInteractions: false, spacing: 14, columnWidth: 760,

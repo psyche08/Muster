@@ -38,14 +38,14 @@ struct RecycledConversation: NSViewControllerRepresentable {
 }
 
 final class MacConversationController: NSViewController {
-    enum Row: Hashable { case header, block(String), step(String, String), interactions }
+    enum Row: Hashable { case header, block(String, occurrence: Int = 0), step(String, String, parentOccurrence: Int = 0, occurrence: Int = 0), interactions }
     struct Anchor { let row: Row; let offset: CGFloat }
     let disclosures = TranscriptDisclosures()
     let interactionHost = TranscriptHostingView(rootView: AnyView(EmptyView()))
     private(set) var collection: MacConversationCollection!
     private(set) var scroll: MacConversationScrollView!
     private var source: NSCollectionViewDiffableDataSource<Int, Row>!
-    private var blocks: [String: Muster_App_ChatBlock] = [:]
+    private var blocks: [Row: Muster_App_ChatBlock] = [:]
     private var steps: [Row: Muster_App_ChatBlock] = [:]
     var stepEnvironment: EnvironmentValues?
     func path(for row: Row) -> IndexPath? { source.indexPath(for: row) }
@@ -207,10 +207,10 @@ final class MacConversationController: NSViewController {
             let rendered: AnyView
             switch row {
             case .header: rendered = header
-            case .block(let id):
-                guard let block = blocks[id], let content = self.content else { return }
+            case .block:
+                guard let block = blocks[row], let content = self.content else { return }
                 rendered = content(block)
-            case .step(let parent, _):
+            case .step(let parent, _, _, _):
                 guard let step = steps[row] else { return }
                 let item = WorkStep(child: step)
                     .environment(\.transcriptDisclosurePath, [parent])
@@ -259,17 +259,25 @@ final class MacConversationController: NSViewController {
         self.appearance = appearance; self.columnWidth = columnWidth; self.spacing = spacing
         self.header = header; self.content = content
         let old = blocks
-        blocks = Dictionary(chat.timeline.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        blocks = [:]
+        blocks.reserveCapacity(chat.timeline.count)
+        var occurrences = TranscriptOccurrences()
         let oldSteps = steps
         steps = [:]
         var rows: [Row] = [.header]
         for b in chat.timeline {
-            rows.append(.block(b.id))
+            let occurrence = occurrences.next(b.id)
+            let block = Row.block(b.id, occurrence: occurrence)
+            blocks[block] = b
+            rows.append(block)
             guard b.kind == "working", disclosures.recyclesSteps(b.children.count) else { continue }
             let choice = disclosures.choice([b.id, b.completed ? "worked" : "working", b.id])
             choice.changed = { [weak disclosures, id = b.id] in disclosures?.stepLayoutChanged?(id, nil) }
             if choice.override ?? b.defaultExpanded {
+                var childOccurrences = TranscriptOccurrences()
                 for step in b.children {
+                    // Hidden steps must not renumber visible siblings on expansion.
+                    let childOccurrence = childOccurrences.next(step.id)
                     let group = step.stepGroup
                     if !group.id.isEmpty {
                         let merged = disclosures.choice([b.id, "merge", group.id])
@@ -281,7 +289,7 @@ final class MacConversationController: NSViewController {
                             continue
                         }
                     }
-                    let row = Row.step(b.id, step.id)
+                    let row = Row.step(b.id, step.id, parentOccurrence: occurrence, occurrence: childOccurrence)
                     steps[row] = step
                     rows.append(row)
                 }
@@ -292,13 +300,13 @@ final class MacConversationController: NSViewController {
         let changed = rows.filter { row in
             switch row {
             case .header: return restyle || previousChat?.loading != chat.loading || previousChat?.loadError != chat.loadError || previousChat?.hasEarlier_p != chat.hasEarlier_p || previousChat?.hasNewer_p != chat.hasNewer_p || (previousChat?.messageCount == 0) != (chat.messageCount == 0) || previousChat?.session.transcriptNotice != chat.session.transcriptNotice
-            case .block(let id):
-                let formChanged = blocks[id]?.message.questions.isEmpty == false && (
+            case .block:
+                let formChanged = blocks[row]?.message.questions.isEmpty == false && (
                     previousChat?.interactions != chat.interactions ||
                     previousChat?.respondingInteraction != chat.respondingInteraction ||
                     previousChat?.responseError != chat.responseError ||
                     previousChat?.responseUnknown != chat.responseUnknown)
-                return restyle || old[id] != blocks[id] || formChanged
+                return restyle || old[row] != blocks[row] || formChanged
             case .step: return restyle || oldSteps[row] != steps[row]
             case .interactions: return false
             }

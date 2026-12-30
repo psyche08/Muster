@@ -7,6 +7,18 @@ import UIKit
 import AppKit
 #endif
 
+/// A diffable snapshot needs distinct item identifiers even when a history
+/// page repeats a block. Scope the ordinal to siblings with the same ID.
+/// Never rewrite the IDs used by the core for actions or work detail loads.
+struct TranscriptOccurrences {
+    private var counts: [String: Int] = [:]
+
+    mutating func next(_ id: String) -> Int {
+        counts[id, default: 0] += 1
+        return counts[id, default: 0] - 1
+    }
+}
+
 /// Keep the opened conversation's view identity while another content tab is
 /// selected. Reattaching an old controller still discards hosted SwiftUI state.
 struct ConversationTabContent<Content: View>: View {
@@ -85,11 +97,11 @@ struct RecycledConversation: UIViewControllerRepresentable {
 
 final class ConversationCollectionController: UIViewController, UICollectionViewDelegate {
     let disclosures = TranscriptDisclosures()
-    enum Row: Hashable { case header, block(String), interactions }
+    enum Row: Hashable { case header, block(String, occurrence: Int = 0), interactions }
     struct Anchor { let row: Row; let offset: CGFloat }
     private(set) var collection: ConversationCollectionView!
     private var source: UICollectionViewDiffableDataSource<Int, Row>!
-    private var blocks: [String: Muster_App_ChatBlock] = [:]
+    private var blocks: [Row: Muster_App_ChatBlock] = [:]
     private var content: ((Muster_App_ChatBlock) -> AnyView)?
     private var header = AnyView(EmptyView())
     // Unlike transcript cells, this one host keeps unsent question input alive
@@ -156,8 +168,8 @@ final class ConversationCollectionController: UIViewController, UICollectionView
             let rendered: AnyView
             switch row {
             case .header: rendered = self.header
-            case .block(let id):
-                guard let block = self.blocks[id], let content = self.content else { return cell }
+            case .block:
+                guard let block = self.blocks[row], let content = self.content else { return cell }
                 rendered = content(block)
             case .interactions: return cell
             }
@@ -186,20 +198,26 @@ final class ConversationCollectionController: UIViewController, UICollectionView
         self.appearance = appearance; self.columnWidth = columnWidth; rowSpacing = spacing
         self.header = header; self.content = content
         let old = blocks
-        blocks = Dictionary(chat.timeline.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        let ids = chat.timeline.map { Row.block($0.id) }
+        blocks = [:]
+        blocks.reserveCapacity(chat.timeline.count)
+        var occurrences = TranscriptOccurrences()
+        let ids = chat.timeline.map { block in
+            let row = Row.block(block.id, occurrence: occurrences.next(block.id))
+            blocks[row] = block
+            return row
+        }
         let rows: [Row] = [.header] + ids + (showsInteractions && !chat.interactions.isEmpty ? [.interactions] : [])
         let previousRows = source.snapshot().itemIdentifiers
         let changed = rows.filter { row in
             switch row {
             case .header: return restyle || previousChat?.loading != chat.loading || previousChat?.loadError != chat.loadError || previousChat?.hasEarlier_p != chat.hasEarlier_p || previousChat?.messageCount != chat.messageCount || previousChat?.session.transcriptNotice != chat.session.transcriptNotice
-            case .block(let id):
-                let formChanged = blocks[id]?.message.questions.isEmpty == false && (
+            case .block:
+                let formChanged = blocks[row]?.message.questions.isEmpty == false && (
                     previousChat?.interactions != chat.interactions ||
                     previousChat?.respondingInteraction != chat.respondingInteraction ||
                     previousChat?.responseError != chat.responseError ||
                     previousChat?.responseUnknown != chat.responseUnknown)
-                return restyle || old[id] != blocks[id] || formChanged
+                return restyle || old[row] != blocks[row] || formChanged
             case .interactions: return false
             }
         }
