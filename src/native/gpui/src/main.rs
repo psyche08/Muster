@@ -1,4 +1,7 @@
-//! Standalone native desktop preview. Deliberately has no live session route.
+//! Native desktop client. Synthetic data is opt-in and has no daemon connection.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+mod bridge;
+mod live;
 mod strings;
 use gpui_kit::component::{
     Sizable, Theme, ThemeMode,
@@ -292,6 +295,11 @@ impl Render for Workspace {
 fn init(cx: &mut App) {
     gpui_kit::init(cx);
     Theme::change(ThemeMode::Light, None, cx);
+    Theme::update(cx, |theme| {
+        theme.colors.primary = rgb(ACCENT).into();
+        theme.colors.primary_hover = rgb(0x08594b).into();
+        theme.colors.primary_active = rgb(0x06483d).into();
+    });
 }
 
 fn main() {
@@ -302,20 +310,35 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
             init(cx);
+            let samples = std::env::args_os().any(|arg| arg == "--samples");
             let bounds = Bounds::centered(None, size(px(1080.), px(760.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(820.), px(480.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some(labels().window.into()),
+                    title: Some(
+                        if samples {
+                            labels().window
+                        } else {
+                            "Muster · GPUI"
+                        }
+                        .into(),
+                    ),
                     ..Default::default()
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| Workspace::new(window, cx))
-            })
-            .detach_and_log_err(cx);
+            if samples {
+                gpui_kit::open_window(options, cx, |window, cx| {
+                    cx.new(|cx| Workspace::new(window, cx))
+                })
+                .detach_and_log_err(cx);
+            } else {
+                gpui_kit::open_window(options, cx, |window, cx| {
+                    cx.new(|cx| live::Desktop::new(window, cx))
+                })
+                .detach_and_log_err(cx);
+            }
         });
 }
 

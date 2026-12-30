@@ -5445,10 +5445,18 @@ dependencies = [
 name = "muster-gpui"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "gpui-kit",
  "muster-app-core",
  "muster-i18n",
+ "muster-local",
+ "muster-paths",
+ "muster-proto",
+ "muster-rpc",
  "sys-locale",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

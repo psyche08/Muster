@@ -158,17 +158,23 @@ Personal CLI models and managed selections are mutually exclusive.
 
 ### Desktop rendering experiment
 
-Evaluate GPUI and GPUI Kit in a standalone desktop preview. The goal is to
+Evaluate GPUI and GPUI Kit in a standalone desktop client. The goal is to
 share conversation rendering on macOS, Windows and Linux while retaining
-the native mobile clients. The preview uses the native renderer for both
-Markdown and input. Do not add a WebView fallback. Keeping this build outside
-the shipping workspace isolates the renderer's toolchain and dependencies.
+the native mobile clients. Keep native Markdown and input, with no WebView
+fallback. Keep the experiment outside the shipping Cargo workspace so its
+toolchain and dependencies stay local to this build.
 
-Use synthetic conversations and the existing Shared Rust projection and
-paging code so that a renderer comparison exercises the same history limits.
-The preview owns presentation state and unsent, in-memory text only. It has
-no live session, credential, effect or delivery path. Changing the shipping
-shells or connecting a live session requires separate validation.
+Connect the desktop viewer to the installed daemon through AppCore socket
+mode. Reuse the same projections, intents, draft receipt rules and navigation
+as other shells. Keep its writable view cache separate and allow only one
+writer. Deliver the newest complete view to GPUI without dropping outstanding
+platform effect requests. Do not substitute success for an unavailable system
+integration. Display a failed connection, discard stale projections before
+retry and never resend an action on reconnect.
+
+Keep synthetic history available through an explicit samples option for
+repeatable layout checks. Those samples open no connection. The live
+experiment does not change any installed client's release or update path.
 
 ### 3. Apple transcript lists
 
@@ -641,6 +647,12 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-30. Connect the standalone experimental shell to the local daemon
+  to evaluate real catalogs and the workbench. Checked the installed daemon's
+  device, network and catalog views separately from synthetic IPC delivery,
+  reconnect and headless UI tests. Paired provider and AX-08 checks remain
+  outstanding.
 
 - 2026-12-30. Isolate a GPUI desktop preview to compare native rendering
   without replacing a shipped client. Verified bounded history, scroll position

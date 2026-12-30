@@ -1,0 +1,519 @@
+//! All service data comes from the core. GPUI retains editor, focus and layout state.
+mod conversation;
+mod create;
+mod directory;
+mod files;
+mod settings;
+#[cfg(test)]
+mod tests;
+use super::{
+    ACCENT, INK, LINE, MUTED,
+    bridge::{Connection, Event, Fault},
+    labels,
+};
+use conversation::Composer;
+use directory::Entry;
+use gpui_kit::{
+    component::{
+        Disableable, Sizable,
+        button::*,
+        input::{Input, InputEvent, InputState, Textarea, TextareaState},
+        text::TextView,
+    },
+    prelude::*,
+    *,
+};
+use muster_app_core::app::{self, Screen, SettingsSection as Section, intent::It};
+use std::{rc::Rc, time::Duration};
+
+fn t(en: &'static str, zh: &'static str) -> &'static str {
+    match muster_i18n::locale() {
+        muster_i18n::Locale::ZhHans => zh,
+        _ => en,
+    }
+}
+fn row() -> Div {
+    div().flex().items_center().gap_2()
+}
+fn col() -> Div {
+    div().flex().flex_col()
+}
+fn subtle(text: impl Into<SharedString>) -> Div {
+    div().text_xs().text_color(rgb(MUTED)).child(text.into())
+}
+fn title(text: impl Into<SharedString>) -> Div {
+    div().font_weight(FontWeight::SEMIBOLD).child(text.into())
+}
+fn action(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    it: It,
+    cx: &Context<Desktop>,
+) -> Button {
+    Button::new(id)
+        .label(label)
+        .small()
+        .on_click(cx.listener(move |this, _, _, cx| this.dispatch(it.clone(), cx)))
+}
+fn setting(section: Section) -> It {
+    It::OpenSettings(app::OpenSettings {
+        section: section as i32,
+    })
+}
+fn agents(id: &str) -> It {
+    It::OpenAgents(app::OpenAgents {
+        device_id: id.into(),
+    })
+}
+fn terminals(id: &str) -> It {
+    It::OpenTerminals(app::OpenTerminals {
+        device_id: id.into(),
+    })
+}
+
+pub struct Desktop {
+    #[cfg(test)]
+    sent: Vec<app::Intent>,
+    connection: Option<Connection>,
+    ready: bool,
+    fault: Option<Fault>,
+    // Dropping this task cancels the previous connection's receiver on retry.
+    listener: Option<Task<()>>,
+    vm: Rc<app::ViewModel>,
+    catalog: Rc<Vec<Entry>>,
+    search: Entity<InputState>,
+    settings_search: Entity<InputState>,
+    transcript: ListState,
+    composer: Option<Composer>,
+    recovered: Option<Composer>,
+    form: Option<create::Form>,
+    model_editor: Option<settings::ModelEditor>,
+    disclosures: std::collections::HashMap<String, bool>,
+    terminal_input: Entity<InputState>,
+    picking: bool,
+    notice: Option<String>,
+}
+
+impl Desktop {
+    fn empty(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t("Search sessions", "搜索会话")));
+        cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.search_sessions(cx)
+            }
+        })
+        .detach();
+        let settings_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t("Find settings", "搜索设置")));
+        cx.subscribe(&settings_search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify()
+            }
+        })
+        .detach();
+        Self {
+            #[cfg(test)]
+            sent: vec![],
+            connection: None,
+            ready: false,
+            fault: None,
+            listener: None,
+            vm: Rc::default(),
+            catalog: Rc::default(),
+            search,
+            settings_search,
+            terminal_input: cx.new(|cx| {
+                InputState::new(window, cx).placeholder(t("Type terminal input", "输入终端文本"))
+            }),
+            transcript: ListState::new(0, ListAlignment::Top, px(260.)),
+            composer: None,
+            recovered: None,
+            model_editor: None,
+            form: None,
+            disclosures: Default::default(),
+            picking: false,
+            notice: None,
+        }
+    }
+
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::empty(window, cx);
+        this.connect(window, cx);
+        this
+    }
+
+    fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_connection(window, cx);
+        let pending = cx.background_executor().spawn(async { Connection::open() });
+        self.listen(window, cx, pending);
+        cx.notify();
+    }
+
+    fn reset_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.listener = None;
+        self.ready = false;
+        self.model_editor = None;
+        self.form = None;
+        if self.composer.is_some() {
+            self.recovered = self.composer.take();
+        }
+        self.vm = Rc::default();
+        self.catalog = Rc::default();
+        self.terminal_input
+            .update(cx, |i, cx| i.set_value("", window, cx));
+        self.connection = None;
+        self.fault = None;
+        self.notice = None;
+        self.picking = false;
+        self.search.update(cx, |i, cx| i.set_value("", window, cx));
+        self.settings_search
+            .update(cx, |i, cx| i.set_value("", window, cx));
+    }
+
+    fn listen(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        pending: Task<Result<(Connection, async_channel::Receiver<Event>), Fault>>,
+    ) {
+        self.listener = Some(cx.spawn_in(window, async move |weak, cx| {
+            let (connection, rx) = match pending.await {
+                Ok(pair) => pair,
+                Err(e) => {
+                    let _ = weak.update_in(cx, |this, _, cx| {
+                        this.fault = Some(e);
+                        cx.notify()
+                    });
+                    return;
+                }
+            };
+            if weak
+                .update_in(cx, |this, _, cx| {
+                    this.connection = Some(connection);
+                    cx.notify()
+                })
+                .is_err()
+            {
+                return;
+            }
+            // Only the socket lifetime is polled. Content is entirely push-driven.
+            let monitor = weak.clone();
+            let _watch = cx.spawn(async move |cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    if monitor
+                        .update_in(cx, |this, _, cx| {
+                            if this.connection.as_ref().is_some_and(Connection::closed) {
+                                this.fault = Some(Fault::Daemon);
+                                cx.notify();
+                                return false;
+                            }
+                            true
+                        })
+                        .ok()
+                        != Some(true)
+                    {
+                        break;
+                    }
+                }
+            });
+            while let Ok(event) = rx.recv().await {
+                if weak
+                    .update_in(cx, |this, window, cx| this.receive(event, window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
+    }
+
+    fn receive(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(client) = self.connection.as_ref() else {
+            return;
+        };
+        match event {
+            Event::View => {
+                if let Some(vm) = client.take_view() {
+                    self.apply(*vm, window, cx);
+                }
+            }
+            Event::Invalid => self.fault = Some(Fault::Protocol),
+            Event::Effect(id, effect) => {
+                use app::effect::Ef;
+                match effect.ef {
+                    Some(Ef::CopyText(copy)) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy.text));
+                        client.answer(id, None);
+                    }
+                    _ => {
+                        let reason = t(
+                            "This operation needs a system integration not available in the GPUI build.",
+                            "此操作需要系统集成，GPUI 实验版暂不支持。",
+                        );
+                        client.answer(id, Some(reason));
+                        self.notice = Some(reason.to_string());
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn apply(&mut self, vm: app::ViewModel, window: &mut Window, cx: &mut Context<Self>) {
+        self.ready = true;
+        if self.vm.screen() == Screen::Settings && vm.screen() != Screen::Settings {
+            self.settings_search
+                .update(cx, |i, cx| i.set_value("", window, cx));
+        }
+        if vm.agents != self.vm.agents {
+            self.catalog = Rc::new(directory::entries(vm.agents.as_ref()));
+        }
+        if self
+            .vm
+            .terminal
+            .as_ref()
+            .map(|v| (&v.device_id, &v.session))
+            != vm.terminal.as_ref().map(|v| (&v.device_id, &v.session))
+        {
+            self.terminal_input
+                .update(cx, |i, cx| i.set_value("", window, cx));
+        }
+        self.update_form(&vm, window, cx);
+        self.update_chat(&vm, window, cx);
+        self.vm = Rc::new(vm);
+    }
+
+    fn dispatch(&mut self, it: It, cx: &mut Context<Self>) {
+        if !self.ready
+            || self.fault.is_some()
+            || self.connection.as_ref().is_some_and(Connection::closed)
+        {
+            return;
+        }
+        let mut intent = app::Intent { it: Some(it) };
+        if let Some(composer) = &mut self.composer {
+            if composer.input.read(cx).is_composing() {
+                return;
+            }
+            intent = composer.with_draft(intent, cx);
+        }
+        self.picking = false;
+        self.notice = None;
+        if let Some(client) = &self.connection {
+            client.core().intent(intent);
+        } else {
+            #[cfg(test)]
+            self.sent.push(intent);
+        }
+        cx.notify();
+    }
+
+    fn toolbar(&self, cx: &Context<Self>) -> Div {
+        let vm = &self.vm;
+        let current = vm.workspace();
+        let mut bar = row()
+            .px_4()
+            .h(px(58.))
+            .flex_none()
+            .bg(rgb(0xf4f8f7))
+            .border_b_1()
+            .border_color(rgb(LINE))
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(ACCENT))
+                    .mr_4()
+                    .child("Muster"),
+            );
+        let agent_device = vm
+            .agents
+            .as_ref()
+            .map(|a| a.device_id.as_str())
+            .filter(|d| !d.is_empty())
+            .unwrap_or("*");
+        let term_device = vm
+            .terminals
+            .as_ref()
+            .map(|a| a.device_id.as_str())
+            .filter(|d| !d.is_empty())
+            .unwrap_or("*");
+        for (id, label, screen, it) in [
+            (
+                "agents",
+                t("Agents", "智能体"),
+                Screen::Agents,
+                agents(term_device),
+            ),
+            (
+                "chats",
+                t("Chats", "聊天"),
+                Screen::DesktopChats,
+                It::OpenDesktopChats(Default::default()),
+            ),
+            (
+                "terminals",
+                t("Terminals", "终端"),
+                Screen::Terminals,
+                terminals(agent_device),
+            ),
+        ] {
+            bar = bar.child(
+                action(id, label, it, cx)
+                    .when(current == screen && vm.screen() != Screen::Settings, |b| {
+                        b.primary()
+                    }),
+            );
+        }
+        bar.child(div().flex_1())
+            .when(vm.can_go_back, |d| {
+                d.child(action(
+                    "back",
+                    t("Back", "返回"),
+                    It::Navigate(app::Navigate {
+                        back: true,
+                        ..Default::default()
+                    }),
+                    cx,
+                ))
+            })
+            .child(
+                action(
+                    "refresh",
+                    t("Refresh", "刷新"),
+                    It::Refresh(Default::default()),
+                    cx,
+                )
+                .ghost(),
+            )
+            .child(
+                action(
+                    "settings",
+                    t("Settings", "设置"),
+                    setting(Section::General),
+                    cx,
+                )
+                .when(vm.screen() == Screen::Settings, |b| b.primary()),
+            )
+    }
+
+    fn status(&self, cx: &Context<Self>) -> Div {
+        let mut bar = col().flex_none();
+        if let Some(text) = &self.notice {
+            bar = bar.child(
+                row().p_2().bg(rgb(0xfff5e1)).child(text.clone()).child(
+                    Button::new("dismiss-notice")
+                        .label("×")
+                        .ghost()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.notice = None;
+                            cx.notify()
+                        })),
+                ),
+            );
+        }
+        if let Some(toast) = self.vm.toasts.last() {
+            bar = bar.child(
+                row()
+                    .px_4()
+                    .py_1()
+                    .bg(rgb(if toast.error { 0xffeae4 } else { 0xe7f5ed }))
+                    .child(div().flex_1().child(toast.text.clone()))
+                    .child(
+                        action(
+                            "dismiss",
+                            t("Dismiss", "关闭"),
+                            It::Dismiss(app::Dismiss {
+                                toast_id: toast.id.clone(),
+                            }),
+                            cx,
+                        )
+                        .ghost(),
+                    ),
+            );
+        }
+        bar
+    }
+}
+
+impl Render for Desktop {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = col()
+            .size_full()
+            .bg(rgb(0xffffff))
+            .text_sm()
+            .text_color(rgb(INK));
+        if !self.ready || self.fault.is_some() {
+            let text = match self.fault {
+                None => t("Connecting to musterd…", "正在连接 musterd…"),
+                Some(Fault::Daemon) => t(
+                    "Cannot reach musterd. Check the local Muster service.",
+                    "无法连接 musterd，请检查本机 Muster 服务。",
+                ),
+                Some(Fault::Directory) => t(
+                    "Cannot open the private GPUI cache.",
+                    "无法打开 GPUI 私有缓存目录。",
+                ),
+                Some(Fault::InUse) => t(
+                    "Another GPUI window is using this profile.",
+                    "另一个 GPUI 窗口正在使用此配置。",
+                ),
+                Some(Fault::Protocol) => t(
+                    "Cannot decode the core response.",
+                    "无法解析核心返回的数据。",
+                ),
+            };
+            return root
+                .justify_center()
+                .items_center()
+                .gap_4()
+                .child(title("Muster"))
+                .child(text)
+                .when(self.fault.is_some(), |d| {
+                    d.child(
+                        Button::new("retry")
+                            .primary()
+                            .label(t("Reconnect", "重新连接"))
+                            .on_click(cx.listener(|this, _, w, cx| this.connect(w, cx))),
+                    )
+                });
+        }
+        let vm = &self.vm;
+        let body = match vm.screen() {
+            Screen::Files | Screen::File | Screen::Git => self.files(cx).into_any_element(),
+            Screen::Settings | Screen::Device => self.settings(cx).into_any_element(),
+            Screen::Terminals | Screen::Terminal => self.terminals(cx).into_any_element(),
+            Screen::Onboarding => col()
+                .items_center()
+                .justify_center()
+                .size_full()
+                .child(if vm.network.is_none() {
+                    t("Loading devices…", "正在加载设备…")
+                } else {
+                    t("No network yet", "尚未加入网络")
+                })
+                .into_any_element(),
+            _ => {
+                let right = match (
+                    &self.form,
+                    vm.agents.as_ref().and_then(|a| a.new_session.as_ref()),
+                ) {
+                    (Some(form), Some(new)) => self.create_session(form, new, cx),
+                    _ => self.conversation(cx),
+                };
+                row()
+                    .size_full()
+                    .gap_0()
+                    .child(self.directory(cx))
+                    .child(right)
+                    .into_any_element()
+            }
+        };
+        root.child(self.toolbar(cx))
+            .child(self.status(cx))
+            .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+    }
+}

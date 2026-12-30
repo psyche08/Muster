@@ -10,13 +10,25 @@ license = "Apache-2.0"
 [workspace]
 
 [dependencies]
+async-channel = "2"
+uuid = { version = "1", features = ["v4"] }
+muster-paths = { path = "../../muster/crates/muster-paths" }
+muster-proto = { path = "../../muster/crates/muster-proto" }
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
 muster-app-core = { path = "../../muster/crates/muster-app-core", features = ["conversation-preview"] }
 muster-i18n = { path = "../../muster/crates/muster-i18n" }
 sys-locale = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+muster-local = { path = "../../muster/crates/muster-local" }
 
 [dev-dependencies]
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["test-support"] }
 
 [profile.dev]
 debug = 0
+
+[target.'cfg(unix)'.dev-dependencies]
+muster-rpc = { path = "../../muster/crates/muster-rpc" }
+tempfile = "3"
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }

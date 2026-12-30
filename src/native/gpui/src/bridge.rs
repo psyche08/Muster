@@ -1,0 +1,227 @@
+//! A desktop connection owns the local socket client, never the daemon.
+//! View callbacks run on Tokio, outside the UI thread.
+use async_channel::{Receiver, Sender};
+use muster_app_core::{AppConfig, AppCore, Mode, Shell, app};
+use muster_proto::Message;
+use std::{
+    fs::File,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
+pub enum Event {
+    View,
+    Effect(u64, Box<app::Effect>),
+    Invalid,
+}
+
+struct Callbacks {
+    tx: Sender<Event>,
+    // At most one pending full snapshot, even if the window stops drawing.
+    latest: Mutex<Option<Box<app::ViewModel>>>,
+}
+
+impl Shell for Callbacks {
+    fn hw_public_key(&self) -> Option<Vec<u8>> {
+        None
+    }
+    fn hw_sign(&self, _: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn on_view(&self, bytes: &[u8]) {
+        let Ok(vm) = app::ViewModel::decode(bytes) else {
+            let _ = self.tx.try_send(Event::Invalid);
+            return;
+        };
+        if self.latest.lock().unwrap().replace(Box::new(vm)).is_none() {
+            let _ = self.tx.try_send(Event::View);
+        }
+    }
+    fn on_effect(&self, id: u64, bytes: &[u8]) {
+        match app::Effect::decode(bytes) {
+            Ok(effect) if matches!(effect.ef, Some(app::effect::Ef::SendDiagnostic(_))) => {}
+            Ok(effect) => {
+                let _ = self.tx.try_send(Event::Effect(id, Box::new(effect)));
+            }
+            Err(_) => {
+                let _ = self.tx.try_send(Event::Invalid);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Fault {
+    Directory,
+    InUse,
+    Daemon,
+    Protocol,
+}
+
+pub struct Connection {
+    core: Option<AppCore>,
+    _lock: File,
+    callbacks: Arc<Callbacks>,
+}
+impl Connection {
+    pub fn open() -> Result<(Self, Receiver<Event>), Fault> {
+        let state = muster_paths::state_dir().ok_or(Fault::Directory)?;
+        Self::connect(
+            muster_paths::socket_path(&state),
+            state.join("gpui-desktop"),
+        )
+    }
+
+    fn connect(path: PathBuf, dir: PathBuf) -> Result<(Self, Receiver<Event>), Fault> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            if !path.exists() {
+                return Err(Fault::Daemon);
+            }
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&dir)
+                .or_else(|e| {
+                    if e.kind() == std::io::ErrorKind::AlreadyExists && dir.is_dir() {
+                        Ok(())
+                    } else {
+                        Err(e)
+                    }
+                })
+                .map_err(|_| Fault::Directory)?;
+            let meta = dir.symlink_metadata().map_err(|_| Fault::Directory)?;
+            if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
+                return Err(Fault::Directory);
+            }
+        }
+        #[cfg(windows)]
+        muster_local::create_private_directory(&dir).map_err(|_| Fault::Directory)?;
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("viewer.lock"))
+            .map_err(|_| Fault::Directory)?;
+        lock.try_lock().map_err(|_| Fault::InUse)?;
+        let (tx, rx) = async_channel::unbounded();
+        let callbacks = Arc::new(Callbacks {
+            tx,
+            latest: Mutex::default(),
+        });
+        let config = AppConfig {
+            dir,
+            mode: Mode::Socket { path },
+            allow_loopback: false,
+        };
+        let core = AppCore::new(config, callbacks.clone()).map_err(|_| Fault::Daemon)?;
+        Ok((
+            Self {
+                core: Some(core),
+                _lock: lock,
+                callbacks,
+            },
+            rx,
+        ))
+    }
+
+    pub fn core(&self) -> &AppCore {
+        self.core.as_ref().unwrap()
+    }
+    pub fn take_view(&self) -> Option<Box<app::ViewModel>> {
+        self.callbacks.latest.lock().unwrap().take()
+    }
+    pub fn closed(&self) -> bool {
+        self.core().backend().local().is_closed()
+    }
+    pub fn answer(&self, id: u64, error: Option<&str>) {
+        self.core().effect_result(
+            id,
+            app::EffectResult {
+                ok: error.is_none(),
+                error: error.unwrap_or_default().to_string(),
+                ..Default::default()
+            },
+        );
+    }
+}
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if let Some(core) = self.core.take() {
+            core.lifecycle(app::Lifecycle::Terminating);
+            core.shutdown();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn latest_snapshot_does_not_drop_effects() {
+        let (tx, rx) = async_channel::unbounded();
+        let shell = Callbacks {
+            tx,
+            latest: Mutex::default(),
+        };
+        for i in 1..=100 {
+            shell.on_view(
+                &app::ViewModel {
+                    selected_device: i.to_string(),
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+            );
+            if i == 10 {
+                shell.on_effect(3, &app::Effect::default().encode_to_vec());
+            }
+        }
+        assert!(matches!(rx.try_recv(), Ok(Event::View)));
+        assert_eq!(
+            shell.latest.lock().unwrap().take().unwrap().selected_device,
+            "100"
+        );
+        assert!(matches!(rx.try_recv(), Ok(Event::Effect(3, _))));
+        assert!(rx.is_empty());
+    }
+
+    #[test]
+    #[ignore = "reads the running local musterd through its normal desktop socket"]
+    fn installed_daemon_projects_device_and_catalog() {
+        use std::time::{Duration, Instant};
+        let (client, events) =
+            Connection::open().unwrap_or_else(|_| panic!("desktop IPC unavailable"));
+        let deadline = Instant::now() + Duration::from_secs(35);
+        let mut basics = false;
+        while Instant::now() < deadline {
+            match events.try_recv() {
+                Ok(Event::View) => {
+                    let vm = client.take_view().unwrap();
+                    if vm.self_.is_some() && vm.network.is_some() {
+                        if !basics {
+                            println!("Received device and network projections");
+                            basics = true;
+                        }
+                        if let Some(list) = vm.agents.filter(|a| !a.sections.is_empty()) {
+                            println!(
+                                "Projected {} sections, {} sessions",
+                                list.sections.len(),
+                                list.sessions.len()
+                            );
+                            return;
+                        }
+                    }
+                }
+                Ok(Event::Effect(id, _)) => client.answer(id, Some("unsupported")),
+                Ok(Event::Invalid) => panic!("invalid projection"),
+                Err(_) => std::thread::sleep(Duration::from_millis(25)),
+            }
+        }
+        panic!("No nonempty catalog, device and network received: {basics}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod transport;

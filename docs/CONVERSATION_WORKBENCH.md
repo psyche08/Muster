@@ -11,26 +11,44 @@ Chat mode. Session lists, history sources and caches are in
 [CHAT_CATALOG.md](CHAT_CATALOG.md). Message layout limits, turn accounting
 and the provider registry are in [AGENT_INTERFACE.md](AGENT_INTERFACE.md).
 
-## Offline GPUI desktop preview
+## Experimental GPUI desktop client
 
-The [experimental desktop executable](../src/native/gpui/) renders synthetic
-user and assistant text, including Markdown, in a virtual list. Its private
-Cargo workspace opts into `muster-app-core/conversation-preview`. This reuses
-the core's ChatView projection and local history windows without creating an
-AppCore runtime or opening daemon connections. The history sample contains
-10,000 messages. First, Earlier, Newer and Latest navigate the core's bounded
-window. Each sample retains an independent list position and a local multiline
-editor until the process exits. No prompt can be submitted.
+The [standalone desktop client](../src/native/gpui/) starts in live mode.
+It connects through the existing desktop AppCore transport to a running
+local `musterd`. It uses the normal state directory (or `MUSTER_DIR`) for
+endpoint discovery and a private `gpui-desktop` subdirectory for its own
+cache and instance lock. Closing the viewer leaves the daemon running.
+Live commands, messages and saved model settings affect the selected
+Muster service. No action is retried automatically after a disconnect.
 
-From `src/native/gpui`, use Rust 1.101.0 for GPUI 0.3. Run
-`cargo +1.101.0 test --locked` for projection and headless UI checks and
-`cargo +1.101.0 build --locked` for the native executable
-`$CARGO_TARGET_DIR/debug/muster-gpui` (add `.exe` on Windows). For a manual
-check, open Long history, jump to First, scroll, type in the local editor,
-switch sessions and return. Check both the reading position and the text.
-Use the system IME separately to check composition and candidate placement.
-The preview has no installer or update channel. The existing Apple, Windows,
-Android and HarmonyOS clients retain their normal build and runtime paths.
+The shell shows the projected session catalog, search, device selection,
+creation form, desktop chat catalog, virtual transcript, history controls,
+text editor, basic interactions, model choices, file and Git text previews,
+and a basic terminal viewer with explicit text and key controls. When the
+connection fails, reconnect and reopen the same conversation to recover
+the in-memory editor by its opaque key. Settings group device and network
+information, conversation display, model selection and translation.
+Gateway edits use the current configuration revision and leave credential
+fields untouched. Access, routes, integrations and file protection are
+informational here. This build does not provide full platform effects,
+onboarding, remote control, voice, attachments, a native terminal emulator,
+an installer or its own update channel. Existing shipped clients are unchanged.
+
+From `src/native/gpui` use Rust 1.101.0 and GPUI 0.3.
+Run `cargo +1.101.0 build --locked` and launch
+`$CARGO_TARGET_DIR/debug/muster-gpui` (add `.exe` on Windows).
+Pass `--samples` to open the offline transcript examples without AppCore
+or a daemon. Long history has 10,000 synthetic messages. Jump to First,
+scroll, type in the local editor, switch sessions and return. Check both
+the reading position and the text. Check IME candidate placement separately.
+
+Run `cargo +1.101.0 test --locked` for projection, UI and Unix fixture
+checks. On Unix, set `MUSTER_GPUI_TEST_APP` to the built executable and run
+`cargo +1.101.0 test --locked isolated_window -- --ignored` for a manual
+window backed by a temporary synthetic service. The separate ignored test
+`installed_daemon_projects_device_and_catalog` requires a running daemon
+with sessions and prints only counts. Close the GPUI client first.
+Neither check establishes delivery through a real provider.
 
 ## Session chrome
 
