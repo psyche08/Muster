@@ -3,6 +3,7 @@ mod conversation;
 mod create;
 mod directory;
 mod files;
+mod interactions;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -85,6 +86,7 @@ pub struct Desktop {
     settings_search: Entity<InputState>,
     transcript: ListState,
     composer: Option<Composer>,
+    cards: interactions::Cards,
     recovered: Option<Composer>,
     form: Option<create::Form>,
     model_editor: Option<settings::ModelEditor>,
@@ -128,6 +130,7 @@ impl Desktop {
             }),
             transcript: ListState::new(0, ListAlignment::Top, px(260.)),
             composer: None,
+            cards: Default::default(),
             recovered: None,
             model_editor: None,
             form: None,
@@ -153,10 +156,14 @@ impl Desktop {
     fn reset_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.listener = None;
         self.ready = false;
+        self.cards = Default::default();
         self.model_editor = None;
         self.form = None;
         if self.composer.is_some() {
             self.recovered = self.composer.take();
+            if let Some(editor) = &mut self.recovered {
+                editor.importing = None
+            }
         }
         self.vm = Rc::default();
         self.catalog = Rc::default();

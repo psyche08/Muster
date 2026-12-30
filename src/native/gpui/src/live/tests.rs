@@ -352,3 +352,210 @@ fn new_session_and_workspace_paths_follow_the_projected_host(cx: &mut TestAppCon
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn answers_and_queued_actions_are_bound_to_the_projected_interaction(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1080.), px(760.)), |w, cx| {
+        let desktop = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(desktop.clone());
+        base::Root::new(desktop, w, cx)
+    });
+    let app = view.unwrap();
+    let [sample, _, _] = Preview::samples();
+    cx.update_window(window.into(), |_, w, cx| {
+        let mut vm = chat(sample.view(), "one");
+        let question = v1::PendingInteraction {
+            id: "ask".into(),
+            kind: "question".into(),
+            prompt: "Choose".into(),
+            questions: vec![v1::InteractionQuestion {
+                id: "q1".into(),
+                multi_select: true,
+                prompt: "Which?".into(),
+                options: ["alpha", "beta"]
+                    .into_iter()
+                    .map(|name| v1::QuestionOption {
+                        id: name.into(),
+                        label: name.into(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        vm.chat.as_mut().unwrap().interactions.push(question);
+        app.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        w.click("question-ask-0-0", cx);
+        w.click("question-ask-0-1", cx);
+        assert!(app.read(cx).sent.is_empty());
+        w.click("answer-ask", cx);
+        let response = |cx: &App| {
+            let Some(It::ComposerAction(wrap)) = &app.read(cx).sent.last().unwrap().it else {
+                panic!("no draft")
+            };
+            let Some(It::AgentRespond(reply)) = &wrap.action.as_ref().unwrap().it else {
+                panic!("no answer")
+            };
+            reply.clone()
+        };
+        let reply = response(cx);
+        assert_eq!(reply.interaction, "ask");
+        assert_eq!(reply.answers[0].question_id, "q1");
+        assert_eq!(reply.answers[0].option_ids, ["alpha", "beta"]);
+        let c = vm.chat.as_mut().unwrap();
+        c.interactions.clear();
+        c.queue = Some(app::QueuedMessagesView {
+            messages: vec![v1::PendingInteraction {
+                id: "queued".into(),
+                prompt: "Example".into(),
+                actions: vec![v1::InteractionAction {
+                    id: "now".into(),
+                    label: "Send".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        app.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        w.click("respond-queued-now", cx);
+        assert_eq!(response(cx).interaction, "queued");
+        assert_eq!(response(cx).option, "now");
+        vm.chat.as_mut().unwrap().response_unknown = true;
+        app.update(cx, |d, cx| d.apply(vm, w, cx));
+        w.render_frame(cx);
+        w.click("respond-queued-now", cx);
+        assert_eq!(app.read(cx).sent.len(), 2);
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn return_submits_once_shift_return_inserts_a_line_and_retry_is_explicit(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(960.), px(680.)), |w, cx| {
+        let desktop = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(desktop.clone());
+        base::Root::new(desktop, w, cx)
+    });
+    let app = view.unwrap();
+    let [sample, _, _] = Preview::samples();
+    cx.update_window(window.into(), |_, w, cx| {
+        app.update(cx, |d, cx| d.apply(chat(sample.view(), "one"), w, cx));
+        w.render_frame(cx);
+        let input = app.read(cx).composer.as_ref().unwrap().input.entity_id();
+        w.click(ElementId::from(("input", input)), cx);
+        w.input("first", cx);
+        w.press("shift-enter", cx);
+        w.input("second", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, w, cx| {
+        let sent = |cx: &App| {
+            let Some(It::ComposerAction(action)) = &app.read(cx).sent.last().unwrap().it else {
+                panic!("missing snapshot")
+            };
+            let Some(It::AgentSend(s)) = &action.action.as_ref().unwrap().it else {
+                panic!("no send")
+            };
+            s.clone()
+        };
+        assert_eq!(app.read(cx).sent.len(), 1);
+        let send = sent(cx);
+        assert_eq!(send.text, "first\nsecond");
+        let mut vm = chat(sample.view(), "one");
+        vm.chat.as_mut().unwrap().unconfirmed = Some(app::UnconfirmedSend {
+            token: "receipt".into(),
+            ..Default::default()
+        });
+        app.update(cx, |d, cx| d.apply(vm, w, cx));
+        w.render_frame(cx);
+        w.click("retry-send", cx);
+        assert_eq!(app.read(cx).sent.len(), 1);
+        w.click("confirm-retry", cx);
+        let retry = sent(cx);
+        assert_eq!(retry.release_unconfirmed, "receipt");
+        assert_ne!(send.draft_id, retry.draft_id);
+    })
+    .unwrap()
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn picker_result_is_editor_scoped_and_empty_text_is_not_an_upload_receipt(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1080.), px(760.)), |w, cx| {
+        let desktop = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(desktop.clone());
+        base::Root::new(desktop, w, cx)
+    });
+    let app = view.unwrap();
+    let [sample, _, _] = Preview::samples();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("attachment.txt");
+    std::fs::write(&path, b"example").unwrap();
+    let fixture = |key| {
+        let mut vm = chat(sample.view(), key);
+        let c = vm.chat.as_mut().unwrap();
+        c.attachment_count_limit = 1;
+        c.attachment_bytes_limit = 20;
+        vm
+    };
+    cx.update_window(window.into(), |_, w, cx| {
+        app.update(cx, |d, cx| d.apply(fixture("a"), w, cx));
+        w.render_frame(cx);
+        w.click("attach", cx);
+        app.update(cx, |d, cx| d.apply(fixture("b"), w, cx));
+    })
+    .unwrap();
+    cx.simulate_path_prompt_response(|_| Some(vec![path.clone()]));
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find(("detach-file", 0usize)).is_none());
+        w.click("attach", cx);
+    })
+    .unwrap();
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.multiple && options.files && !options.directories);
+        Some(vec![path])
+    });
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert!(app.read(cx).sent.is_empty());
+        assert!(w.find(("detach-file", 0usize)).visible());
+        w.click("send", cx);
+        let Some(It::ComposerAction(snapshot)) = app.read(cx).sent.last().unwrap().it.clone()
+        else {
+            panic!("missing snapshot")
+        };
+        let Some(It::AgentSend(send)) = snapshot.action.unwrap().it else {
+            panic!("no send")
+        };
+        assert!(send.text.is_empty());
+        assert_eq!(send.attachments[0].name, "attachment.txt");
+        assert_eq!(send.attachments[0].data, b"example");
+        let mut vm = fixture("b");
+        vm.chat.as_mut().unwrap().draft = snapshot.draft;
+        vm.chat.as_mut().unwrap().sending = true;
+        app.update(cx, |d, cx| d.apply(vm.clone(), w, cx));
+        w.render_frame(cx);
+        assert!(w.find(("detach-file", 0usize)).visible());
+        vm.chat.as_mut().unwrap().sending = false;
+        vm.chat.as_mut().unwrap().sent_draft_id = send.draft_id;
+        app.update(cx, |d, cx| d.apply(vm, w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find(("detach-file", 0usize)).is_none());
+    })
+    .unwrap();
+}

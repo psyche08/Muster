@@ -11,6 +11,7 @@ license = "Apache-2.0"
 
 [dependencies]
 async-channel = "2"
+mime_guess = "2"
 uuid = { version = "1", features = ["v4"] }
 muster-paths = { path = "../../muster/crates/muster-paths" }
 muster-proto = { path = "../../muster/crates/muster-proto" }

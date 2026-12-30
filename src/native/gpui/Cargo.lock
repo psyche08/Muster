@@ -5447,6 +5447,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "gpui-kit",
+ "mime_guess",
  "muster-app-core",
  "muster-i18n",
  "muster-local",

@@ -23,15 +23,25 @@ Muster service. No action is retried automatically after a disconnect.
 
 The shell shows the projected session catalog, search, device selection,
 creation form, desktop chat catalog, virtual transcript, history controls,
-text editor, basic interactions, model choices, file and Git text previews,
+text editor, questions, queue actions, model choices, file and Git text previews,
 and a basic terminal viewer with explicit text and key controls. When the
 connection fails, reconnect and reopen the same conversation to recover
-the in-memory editor by its opaque key. Settings group device and network
+the in-memory editor by its opaque key.
+
+Return submits the live draft. Shift+Return inserts a newline. Select
+regular files with Attach, then review the names and sizes before sending.
+The viewer limits reads to the current session allowance. An open picker
+cannot add its result to a different editor. Selected files stay in memory
+and do not follow a saved text draft when switching sessions. On uncertain
+delivery, check the destination before using the explicit retry action.
+More exposes suggestions, side chat and draft transfer where offered.
+
+Settings group device and network
 information, conversation display, model selection and translation.
 Gateway edits use the current configuration revision and leave credential
 fields untouched. Access, routes, integrations and file protection are
 informational here. This build does not provide full platform effects,
-onboarding, remote control, voice, attachments, a native terminal emulator,
+onboarding, remote control, voice, a full terminal emulator,
 an installer or its own update channel. Existing shipped clients are unchanged.
 
 From `src/native/gpui` use Rust 1.101.0 and GPUI 0.3.
