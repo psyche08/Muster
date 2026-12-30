@@ -1,7 +1,7 @@
 //! Render bounded bytes already supplied by AppCore. There is no URL,
 //! filesystem or shell fallback in the image path.
 use super::*;
-use gpui_kit::component::label::Label;
+use gpui_kit::component::{ActiveTheme, label::Label};
 use image::{ImageDecoder, ImageFormat as Format, ImageReader};
 use muster_proto::v1::{AgentMessage, TranscriptImage};
 use std::{io::Cursor, sync::Arc};
@@ -251,28 +251,30 @@ impl Source {
         let lines = self.lines.clone();
         let diff = self.diff;
         let active = self.active;
+        let mono = cx.theme().mono_font_family.clone();
         let source = uniform_list("source", lines.len(), move |range, _, _| {
             range
                 .filter_map(|i| {
                     lines.get(i).map(|line| {
-                        let color = if diff && line.starts_with('+') {
-                            0x146743
+                        let (color, background) = if diff && line.starts_with('+') {
+                            (0x146743, Some(0xe8f7ef))
                         } else if diff && line.starts_with('-') {
-                            0xa23431
+                            (0xa23431, Some(0xffefed))
                         } else {
-                            INK
+                            (INK, None)
                         };
                         row()
                             .h(px(22.))
-                            .font_family("monospace")
                             .text_xs()
-                            .text_color(rgb(color))
+                            .when_some(background, |d, bg| d.bg(rgb(bg)))
                             .when(Some(i) == active, |d| d.bg(rgb(0xffefbd)))
                             .child(subtle((i + 1).to_string()).w(px(54.)).flex_none())
                             .child(
                                 div().whitespace_nowrap().child(
                                     Label::new(line.clone())
                                         .id(("source-line", i))
+                                        .font_family(mono.clone())
+                                        .text_color(rgb(color))
                                         .selectable(true),
                                 ),
                             )

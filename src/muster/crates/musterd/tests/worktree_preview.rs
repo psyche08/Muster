@@ -1,5 +1,5 @@
 //! Read session files and a commit through the actual local transport using
-//! a disposable worktree, a synthetic transcript and an independent signer.
+//! disposable worktrees, a synthetic transcript and an independent signer.
 use std::{fs, process::Command, sync::Arc, time::Duration};
 
 use muster_core::SoftSigner;
@@ -8,16 +8,13 @@ use muster_rpc::Client;
 use musterd::{Daemon, DaemonConfig, DefaultPlatform};
 use serde_json::json;
 
-#[tokio::test]
-async fn session_tree_and_git_preview_over_local_rpc() {
-    let dir = tempfile::tempdir().unwrap();
-    let tree = dir.path().join("example repo");
+fn workspace(tree: &std::path::Path, marker: &str) {
     fs::create_dir_all(tree.join("src")).unwrap();
-    fs::write(tree.join("src/example.txt"), b"sample text\n").unwrap();
+    fs::write(tree.join("src/example.txt"), format!("{marker} text\n")).unwrap();
     for args in [
         vec!["init", "-q"],
         vec!["add", "src/example.txt"],
-        vec!["commit", "-qm", "Example change"],
+        vec!["commit", "-qm", marker],
     ] {
         assert!(
             Command::new("git")
@@ -32,12 +29,19 @@ async fn session_tree_and_git_preview_over_local_rpc() {
                     "core.hooksPath=.unused-hooks"
                 ])
                 .args(args)
-                .current_dir(&tree)
+                .current_dir(tree)
                 .status()
                 .unwrap()
                 .success()
         );
     }
+}
+
+#[tokio::test]
+async fn session_tree_and_git_preview_over_local_rpc() {
+    let dir = tempfile::tempdir().unwrap();
+    let tree = dir.path().join("example repo");
+    workspace(&tree, "sample");
     let codex = dir.path().join("codex");
     let day = codex.join("sessions/2026/01/01");
     fs::create_dir_all(&day).unwrap();
@@ -60,12 +64,19 @@ async fn session_tree_and_git_preview_over_local_rpc() {
 
     let mut config = DaemonConfig::new(dir.path().join("node"));
     config.bind = "127.0.0.1:0".parse().unwrap();
+    // Owner startup includes real credential cleanup on macOS. This test
+    // needs one private local RPC connection and no owner integrations.
+    config.listen = false;
     config.cloud = false;
+    config.terminal = None;
     config.agent = Some(muster_agent::AgentConfig {
         cli_runtime: Some(
             muster_agent::cli::runtime::NativeRuntime::with_programs(
                 &dir.path().join("cli"),
-                [("codex".into(), std::env::current_exe().unwrap())].into(),
+                ["codex", "claude"]
+                    .into_iter()
+                    .map(|agent| (agent.into(), std::env::current_exe().unwrap()))
+                    .collect(),
             )
             .unwrap(),
         ),
@@ -84,7 +95,21 @@ async fn session_tree_and_git_preview_over_local_rpc() {
     )
     .await
     .unwrap();
-    let client = Client::new(muster_local::connect(&socket).await.unwrap());
+    let listener = muster_local::Listener::bind(&socket).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let (stream, (peer, _)) =
+        tokio::try_join!(muster_local::connect(&socket), listener.accept()).unwrap();
+    drop(listener);
+    tokio::spawn(muster_rpc::serve(
+        peer,
+        muster_rpc::Principal::Local,
+        Arc::new(musterd::MusterHandler::new(Arc::downgrade(&daemon))),
+    ));
+    let client = Client::new(stream);
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let Resp::AgentSessions(page) = client
@@ -102,26 +127,30 @@ async fn session_tree_and_git_preview_over_local_rpc() {
     })
     .await
     .expect("synthetic session discovery");
-    let cli_id = daemon
-        .agent()
-        .unwrap()
-        .cli_source()
-        .unwrap()
-        .create(
-            tree.to_str().unwrap(),
-            "codex",
-            "create-example",
-            &Default::default(),
-        )
-        .await
-        .unwrap();
-    for session in [id, cli_id.as_str()] {
-        check_previews(&client, session).await;
+    let source = daemon.agent().unwrap().cli_source().unwrap();
+    let mut sessions = vec![(id.to_owned(), "sample")];
+    for provider in ["codex", "claude"] {
+        let root = dir.path().join(format!("{provider} repo"));
+        workspace(&root, provider);
+        let session = source
+            .create(
+                root.to_str().unwrap(),
+                provider,
+                &format!("create-{provider}"),
+                &Default::default(),
+            )
+            .await
+            .unwrap();
+        sessions.push((session, provider));
+    }
+    // All three sessions have the same relative path in different roots.
+    for (session, marker) in sessions {
+        check_previews(&client, &session, marker).await;
     }
     daemon.shutdown().await;
 }
 
-async fn check_previews(client: &Client, id: &str) {
+async fn check_previews(client: &Client, id: &str, marker: &str) {
     let Resp::FileList(list) = client
         .call(Req::AgentFiles(v1::AgentFilesRequest {
             session: id.into(),
@@ -137,14 +166,14 @@ async fn check_previews(client: &Client, id: &str) {
         .call(Req::AgentFile(v1::AgentFileRequest {
             session: id.into(),
             path: "src/example.txt".into(),
-            max_bytes: 6,
+            max_bytes: marker.len() as u64,
         }))
         .await
         .unwrap()
     else {
         panic!("expected file")
     };
-    assert_eq!(read.content, b"sample");
+    assert_eq!(read.content, marker.as_bytes());
     assert!(read.truncated);
     let Resp::GitLog(log) = client
         .call(Req::AgentGit(v1::AgentGitRequest {
@@ -157,7 +186,7 @@ async fn check_previews(client: &Client, id: &str) {
     else {
         panic!("expected log")
     };
-    assert_eq!(log.commits[0].subject, "Example change");
+    assert_eq!(log.commits[0].subject, marker);
     let Resp::GitLog(diff) = client
         .call(Req::AgentGit(v1::AgentGitRequest {
             session: id.into(),
@@ -169,5 +198,5 @@ async fn check_previews(client: &Client, id: &str) {
     else {
         panic!("expected patch")
     };
-    assert!(diff.diff.contains("+sample text"));
+    assert!(diff.diff.contains(&format!("+{marker} text")));
 }

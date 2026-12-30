@@ -112,6 +112,13 @@ text previews have selectable lines, case-insensitive search, previous and
 next matching line, and one-based line navigation. Opening another file
 resets the search and zoom. No image URL is loaded from Markdown.
 
+Choose **Files** in a conversation with a workspace, including a
+[native CLI session](NATIVE_CLI.md). Filter the current directory by
+filename or folder name. **Back** from a file restores the folder filter.
+In **Git history**, filter the loaded commits by subject, author or hash.
+Open a commit to read its diff. Filters run locally and ignore letter case.
+Changing the folder or session clears the corresponding filter.
+
 When offered, choose **Record** and then **Transcribe** to append speech to
 the current draft. Choose **Discard** to drop the in-memory clip. At two
 minutes recording stops and waits for that choice. Leaving the window

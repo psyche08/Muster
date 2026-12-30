@@ -167,7 +167,12 @@ advertises `agent.cli.options.v1`.
 Text prompts, structured questions, approvals, interruption, revisioned history,
 resumption and End process are supported. File listing, preview and Git
 history read the session's working directory, resolved through the owning
-runtime. Attachments are unavailable in this adapter. Ordinary sessions
+runtime. In a Codex CLI or Claude Code CLI conversation with a recorded
+directory, choose **Files**, then a filename or **Git history**. AppCore
+keeps the workspace hidden for read-only sessions, missing directories
+and mismatched provider identities. The host checks each request under
+the existing session grant. Attachments are unavailable in this adapter.
+Ordinary sessions
 use the model in the native CLI's configuration until one is chosen in the
 composer. History is bounded to 10000 items and individual provider frames
 to 8 MiB. Source tests exercise both CLI protocols using a

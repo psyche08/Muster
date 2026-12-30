@@ -122,6 +122,7 @@ pub struct Desktop {
     transcript: ListState,
     voice: voice::State,
     reader: Option<files::Reader>,
+    workspace_filter: Option<files::Filter>,
     composer: Option<Composer>,
     cards: interactions::Cards,
     recovered: Option<Composer>,
@@ -202,6 +203,7 @@ impl Desktop {
             transcript: ListState::new(0, ListAlignment::Top, px(260.)),
             voice: Default::default(),
             reader: None,
+            workspace_filter: None,
             composer: None,
             cards: Default::default(),
             recovered: None,
@@ -280,6 +282,7 @@ impl Desktop {
         #[cfg(target_os = "macos")]
         self.status.invalidate(cx);
         self.close_reader(window);
+        self.workspace_filter = None;
         self.remote = Default::default();
         self.listener = None;
         self.stop_verification();
@@ -515,6 +518,7 @@ impl Desktop {
             self.term = terminal::Panel::new(window, cx);
         }
         self.sync_reader(&vm, window, cx);
+        self.sync_workspace_filter(&vm, window, cx);
         self.sync_grid(&vm, window, cx);
         self.sync_network(&vm, window, cx);
         self.sync_presence(&vm, cx);

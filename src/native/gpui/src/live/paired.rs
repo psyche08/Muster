@@ -16,6 +16,7 @@ struct Fixture {
     device: String,
     session: String,
     directory: String,
+    commit: String,
     reply: String,
     report: PathBuf,
 }
@@ -43,6 +44,8 @@ impl Fixture {
             .unwrap()
             .to_owned();
         let name = lines[0]["fixture"]["marker"].as_str().unwrap();
+        let commit = lines[0]["fixture"]["commit"].as_str().unwrap();
+        assert!(matches!(commit.len(), 40 | 64) && commit.bytes().all(|c| c.is_ascii_hexdigit()));
         assert!(
             name.starts_with("muster-agent-qa-")
                 && directory == format!("/private/tmp/{name}")
@@ -58,6 +61,7 @@ impl Fixture {
             device: get("target"),
             session: get("session"),
             directory,
+            commit: commit.to_owned(),
             reply,
             report: input.with_extension("gpui.jsonl"),
         }
@@ -95,55 +99,78 @@ fn paired_workspace_through_gpui(cx: &mut TestAppContext) {
         base::Root::new(desktop, w, cx)
     });
     let desktop = view.unwrap();
+    let wait = |test: &dyn Fn(&app::ViewModel) -> bool,
+                stage: &str,
+                w: &mut Window,
+                cx: &mut App,
+                mut evidence: Option<&mut File>| {
+        let deadline = Instant::now() + Duration::from_secs(95);
+        while Instant::now() < deadline {
+            match rx.try_recv() {
+                Ok(Event::View) => {
+                    desktop.update(cx, |d, cx| d.receive(Event::View, w, cx));
+                    w.render_frame(cx);
+                    let vm = &desktop.read(cx).vm;
+                    if test(vm) {
+                        println!("Verified {stage}");
+                        return;
+                    }
+                }
+                Ok(Event::Effect(id, request)) => {
+                    if let Some(app::effect::Ef::SendDiagnostic(event)) = request.ef {
+                        if let Some(file) = evidence.as_deref_mut()
+                            && let Ok(row) = serde_json::from_slice::<Value>(&event.json)
+                            && row["operation"] == "send"
+                            && row["op_id"].is_string()
+                        {
+                            writeln!(
+                                file,
+                                "{}",
+                                json!({"operation":row["op_id"],"event":row["event"]})
+                            )
+                            .unwrap();
+                        }
+                    } else if id != 0 {
+                        desktop
+                            .read(cx)
+                            .connection
+                            .as_ref()
+                            .unwrap()
+                            .answer(id, Some("Unavailable in paired harness"));
+                    }
+                }
+                Ok(Event::Alert(_)) => {}
+                Ok(Event::Invalid) => panic!("invalid projection"),
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        panic!("timed out waiting for {stage}")
+    };
+    let draft = |cx: &App| {
+        desktop
+            .read(cx)
+            .composer
+            .as_ref()
+            .unwrap()
+            .input
+            .read(cx)
+            .value()
+    };
+    let filter = |w: &mut Window, cx: &mut App, text: &str| {
+        let field = desktop
+            .read(cx)
+            .workspace_filter
+            .as_ref()
+            .unwrap()
+            .query
+            .clone();
+        w.click(ElementId::from(("input", field.entity_id())), cx);
+        w.input(text, cx);
+        assert!(field.read(cx).value().as_ref() == text);
+    };
+    let marker = fixture.directory.rsplit('/').next().unwrap();
     cx.update_window(window.into(), |_, w, cx| {
         desktop.update(cx, |d, _| d.connection = Some(connection));
-        let wait = |test: &dyn Fn(&app::ViewModel) -> bool,
-                    stage: &str,
-                    w: &mut Window,
-                    cx: &mut App,
-                    mut evidence: Option<&mut File>| {
-            let deadline = Instant::now() + Duration::from_secs(95);
-            while Instant::now() < deadline {
-                match rx.try_recv() {
-                    Ok(Event::View) => {
-                        desktop.update(cx, |d, cx| d.receive(Event::View, w, cx));
-                        w.render_frame(cx);
-                        let vm = &desktop.read(cx).vm;
-                        if test(vm) {
-                            println!("Verified {stage}");
-                            return;
-                        }
-                    }
-                    Ok(Event::Effect(id, request)) => {
-                        if let Some(app::effect::Ef::SendDiagnostic(event)) = request.ef {
-                            if let Some(file) = evidence.as_deref_mut()
-                                && let Ok(row) = serde_json::from_slice::<Value>(&event.json)
-                                && row["operation"] == "send"
-                                && row["op_id"].is_string()
-                            {
-                                writeln!(
-                                    file,
-                                    "{}",
-                                    json!({"operation":row["op_id"],"event":row["event"]})
-                                )
-                                .unwrap();
-                            }
-                        } else if id != 0 {
-                            desktop
-                                .read(cx)
-                                .connection
-                                .as_ref()
-                                .unwrap()
-                                .answer(id, Some("Unavailable in paired harness"));
-                        }
-                    }
-                    Ok(Event::Alert(_)) => {}
-                    Ok(Event::Invalid) => panic!("invalid projection"),
-                    Err(_) => std::thread::sleep(Duration::from_millis(20)),
-                }
-            }
-            panic!("timed out waiting for {stage}")
-        };
         wait(
             &|v| {
                 v.screen() == Screen::Agents
@@ -193,9 +220,10 @@ fn paired_workspace_through_gpui(cx: &mut TestAppContext) {
             fixture.matches(chat),
             "session does not match approved host, provider and directory"
         );
-        let browse = chat.can_browse_files;
-        assert_eq!(w.try_find("files").is_some(), browse);
-        println!("File control offered by AppCore: {browse}");
+        assert!(
+            chat.can_browse_files && w.try_find("files").is_some(),
+            "the verified CLI workspace must be reachable from the conversation"
+        );
         if send {
             assert!(
                 !chat.sending
@@ -253,35 +281,49 @@ fn paired_workspace_through_gpui(cx: &mut TestAppContext) {
             )
             .unwrap();
         }
-        if !browse {
-            return;
+    })
+    .unwrap();
+    let (before, ix) = cx
+        .update_window(window.into(), |_, w, cx| {
+            let before = draft(cx);
+            w.click("files", cx);
+            wait(
+                &|v| {
+                    v.screen() == Screen::Files
+                        && v.files.as_ref().is_some_and(|f| {
+                            !f.loading
+                                && f.path.is_empty()
+                                && f.session == fixture.session
+                                && f.device_id == fixture.device
+                                && f.entries.iter().any(|e| !e.dir && e.name == "sample.txt")
+                        })
+                },
+                "workspace listing",
+                w,
+                cx,
+                None,
+            );
+            let ix = desktop
+                .read(cx)
+                .vm
+                .files
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .position(|e| e.name == "sample.txt")
+                .unwrap();
+            filter(w, cx, "SAMPLE.TXT");
+            (before, ix)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find(("path", ix)).is_some());
+        if ix != 0 {
+            assert!(w.try_find(("path", 0usize)).is_none());
         }
-        w.click("files", cx);
-        wait(
-            &|v| {
-                v.screen() == Screen::Files
-                    && v.files.as_ref().is_some_and(|f| {
-                        !f.loading
-                            && f.session == fixture.session
-                            && f.device_id == fixture.device
-                            && f.entries.iter().any(|e| e.name == "sample.txt")
-                    })
-            },
-            "workspace listing",
-            w,
-            cx,
-            None,
-        );
-        let ix = desktop
-            .read(cx)
-            .vm
-            .files
-            .as_ref()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "sample.txt")
-            .unwrap();
         w.click(("path", ix), cx);
         wait(
             &|v| {
@@ -289,9 +331,11 @@ fn paired_workspace_through_gpui(cx: &mut TestAppContext) {
                     && v.file.as_ref().is_some_and(|f| {
                         !f.loading
                             && f.session == fixture.session
-                            && f.content
-                                == format!("{}\n", fixture.directory.rsplit('/').next().unwrap())
-                                    .as_bytes()
+                            && f.device_id == fixture.device
+                            && f.path == "sample.txt"
+                            && !f.truncated
+                            && f.error.is_empty()
+                            && f.content == format!("{marker}\n").as_bytes()
                     })
             },
             "file bytes",
@@ -299,6 +343,89 @@ fn paired_workspace_through_gpui(cx: &mut TestAppContext) {
             cx,
             None,
         );
+        assert!(matches!(
+            desktop.read(cx).reader,
+            Some(super::files::Reader::Text(_))
+        ));
+        w.click("back", cx);
+        wait(
+            &|v| v.screen() == Screen::Files,
+            "return to folder",
+            w,
+            cx,
+            None,
+        );
+        assert!(w.try_find(("path", ix)).is_some());
+        w.click("git", cx);
+        wait(
+            &|v| {
+                v.screen() == Screen::Git
+                    && v.git.as_ref().is_some_and(|g| {
+                        !g.loading
+                            && g.device_id == fixture.device
+                            && g.session == fixture.session
+                            && g.diff_commit.is_empty()
+                            && g.commits
+                                .first()
+                                .is_some_and(|c| c.hash == fixture.commit && c.subject == marker)
+                    })
+            },
+            "workspace commit",
+            w,
+            cx,
+            None,
+        );
+        filter(w, cx, &fixture.commit[..10]);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click(("commit", 0usize), cx);
+        let addition = format!("+{marker}");
+        wait(
+            &|v| {
+                v.screen() == Screen::Git
+                    && v.git.as_ref().is_some_and(|g| {
+                        !g.loading
+                            && g.device_id == fixture.device
+                            && g.session == fixture.session
+                            && g.diff_commit == fixture.commit
+                            && g.diff.lines().any(|line| line == addition)
+                    })
+            },
+            "workspace diff",
+            w,
+            cx,
+            None,
+        );
+        assert!(matches!(
+            desktop.read(cx).reader,
+            Some(super::files::Reader::Text(_))
+        ));
+        w.click("back", cx);
+        wait(
+            &|v| v.screen() == Screen::Files,
+            "return from Git",
+            w,
+            cx,
+            None,
+        );
+        w.click("back", cx);
+        wait(
+            &|v| {
+                v.screen() == Screen::Chat
+                    && v.chat
+                        .as_ref()
+                        .is_some_and(|c| fixture.matches(c) && has_reply(c, &fixture.reply))
+            },
+            "original conversation after workspace",
+            w,
+            cx,
+            None,
+        );
+        assert!(before == draft(cx), "workspace changed the composer");
+        println!("Verified unchanged composer");
     })
     .unwrap();
 }

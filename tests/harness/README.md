@@ -29,9 +29,11 @@ fixture created directly under `/private/tmp`. Close the experimental viewer.
 From `src/native/gpui`, build the test with `cargo +1.101.0 test --locked --no-run`.
 Run the resulting test executable from internal storage. Set `GPUI_TEST` to
 its path. The default check opens the exact remote session in a headless
-GPUI window, verifies its provider, directory and original reply, and checks
-whether AppCore offers file browsing. Record RPC file access separately
-when no file control is offered.
+GPUI window and verifies its provider, directory and original reply. It
+requires the Files control, filters the directory and verifies the exact
+file bytes. It filters Git history, opens the recorded commit, checks the
+added line, then returns to the same conversation and checks its editor.
+Record this separately from the read-only RPC check above.
 
 ```sh
 MUSTER_GPUI_PAIRED_EVIDENCE="$EVIDENCE" MUSTER_GPUI_ALLOW_SEND= \

@@ -7,6 +7,7 @@ mod navigation;
 mod settings;
 mod terminal_history;
 mod terminal_mouse;
+mod workspace;
 
 fn chat(mut chat: app::ChatView, key: &str) -> app::ViewModel {
     chat.draft = Some(app::ChatDraft {
