@@ -69,6 +69,12 @@ struct ModelRoutes: View {
                     }.buttonStyle(.borderless)
                 } label: {
                     RouteSummary(route: item, providers: draft.gateways, inspection: view.inspection)
+                        #if os(macOS)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+                        }
+                        #endif
                 }
             }
             Button {

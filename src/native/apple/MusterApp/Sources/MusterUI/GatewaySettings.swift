@@ -206,14 +206,15 @@ private struct ProviderList: View {
     @Binding var draft: Muster_V1_LlmConfig
     @Binding var keys: [String: String]
     @State private var query = ""
-    @State private var editing = false
-    @State private var item = Muster_V1_LlmGateway()
-    @State private var secret = ""
+    private struct Selection: Identifiable {
+        let gateway: Muster_V1_LlmGateway
+        var id: String { gateway.id }
+    }
+    @State private var editing: Selection?
     @State private var signIn: Muster_V1_LlmAdapter?
     @State private var showDisabled = false
 
     private var clean: Bool { !view.busy && draft == view.config && keys.isEmpty }
-    private var existing: Bool { draft.gateways.contains { $0.id == item.id } }
     private func extensionFor(_ g: Muster_V1_LlmGateway) -> Muster_V1_LlmAdapter? {
         guard !g.adapter.isEmpty else { return nil }
         return view.inspection.adapters.first { $0.binding == g.adapter }
@@ -222,9 +223,7 @@ private struct ProviderList: View {
         query.isEmpty || ([g.name, g.baseURL] + (extensionFor(g)?.models ?? [])).contains { $0.localizedCaseInsensitiveContains(query) }
     }
     private func edit(_ g: Muster_V1_LlmGateway) {
-        item = g
-        secret = keys[g.id] ?? ""
-        editing = true
+        editing = Selection(gateway: g)
     }
     private func add(_ adapter: Muster_V1_LlmAdapter? = nil) {
         edit(.with {
@@ -271,7 +270,10 @@ private struct ProviderList: View {
                 }
             }.buttonStyle(.borderless).padding(.vertical, 4)
         }
-        .sheet(isPresented: $editing, onDismiss: { secret = "" }) { editor }
+        .sheet(item: $editing) { selected in
+            ProviderEditor(core: core, view: view, draft: $draft, keys: $keys,
+                           item: selected.gateway, secret: keys[selected.id] ?? "")
+        }
         .confirmationDialog("Open the browser to sign in? Signing in again requires reconnecting the provider.", isPresented: Binding(
             get: { signIn != nil }, set: { if !$0 { signIn = nil } }
         )) {
@@ -316,8 +318,21 @@ private struct ProviderList: View {
             Button { edit(g) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain)
         }.padding(.vertical, 3)
     }
+}
 
-    private var editor: some View {
+private struct ProviderEditor: View {
+    let core: MusterCore
+    let view: Muster_App_GatewayView
+    @Binding var draft: Muster_V1_LlmConfig
+    @Binding var keys: [String: String]
+    @State var item: Muster_V1_LlmGateway
+    @State var secret: String
+    @Environment(\.dismiss) private var dismiss
+
+    private var clean: Bool { !view.busy && draft == view.config && keys.isEmpty }
+    private var existing: Bool { draft.gateways.contains { $0.id == item.id } }
+
+    var body: some View {
         VStack {
             Form {
                 TextField("Gateway name", text: $item.name)
@@ -326,7 +341,7 @@ private struct ProviderList: View {
                     if !item.keyless {
                         SecureField("API Key", text: $secret, prompt: existing ? Text("Leave blank to keep the current key") : Text("API Key"))
                     }
-                } else if let a = extensionFor(item) {
+                } else if let a = view.inspection.adapters.first(where: { $0.binding == item.adapter }) {
                     LabeledContent("Provider", value: a.name)
                     LabeledContent("Protocol", value: a.protocol)
                     Text(verbatim: a.models.joined(separator: " · ")).textSelection(.enabled)
@@ -347,19 +362,19 @@ private struct ProviderList: View {
                     Button("Remove gateway", role: .destructive) {
                         keys[item.id] = nil
                         draft.gateways.removeAll { $0.id == item.id }
-                        editing = false
+                        dismiss()
                     }.disabled(GatewaySettings.inUse(item.id, in: draft))
                 }
             }.formStyle(.grouped)
             HStack {
-                Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(existing ? "Done" : "Add this provider") {
                     if let i = draft.gateways.firstIndex(where: { $0.id == item.id }) {
                         draft.gateways[i] = item
                     } else { draft.gateways.append(item) }
                     keys[item.id] = item.keyless || secret.isEmpty ? nil : secret
-                    editing = false
+                    dismiss()
                 }.keyboardShortcut(.defaultAction).disabled(item.name.isEmpty || view.busy)
             }.padding()
         }
