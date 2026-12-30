@@ -320,6 +320,11 @@ mod tests {
     #[test]
     fn desktop_session_prompt_tracks_the_live_request_and_clears_when_connecting() {
         let mut state = State::new(false, None);
+        state.self_info = Some(v1::DeviceInfo {
+            state: Some(v1::DeviceState::default()),
+            ..Default::default()
+        });
+        assert!(state.can_restart_desktop());
         let (watch, _) = state.new_watch();
         state.desktop_session = Some(DesktopSession {
             pointer: None,
@@ -334,6 +339,8 @@ mod tests {
             takeover: None,
             _watch: watch,
         });
+        assert!(!state.can_update_unattended());
+        assert!(!state.can_restart_desktop());
         let occupied = v1::DesktopSessionProgress {
             keyboard: false,
             mouse: false,

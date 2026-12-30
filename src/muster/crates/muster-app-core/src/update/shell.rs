@@ -171,6 +171,19 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
         EffectKind::PrepareUpdate => {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             {
+                // The standalone viewer leaves musterd running. During
+                // lease acquisition the user may have started editing or
+                // opened a stream. Release the fence and retry when idle.
+                if ctx.shell.desktop_product() == crate::desktop_update::Product::Gpui
+                    && ((!result.ok && result.text == "defer") || !state.can_update_unattended())
+                {
+                    state.update_lease = None;
+                    state.desktop_update.status = "deferred".into();
+                    state.desktop_update.can_check = true;
+                    state.desktop_update.can_install = state.update_prepared.is_some();
+                    state.desktop_update.error = result.error;
+                    return;
+                }
                 let prepared = state.update_prepared.clone();
                 spawn(ctx, async move {
                     Msg::UpdateApplied(if result.ok {

@@ -303,43 +303,59 @@ fn init(cx: &mut App) {
 }
 
 fn main() {
+    #[cfg(any(target_os = "macos", windows))]
+    muster_app_core::desktop_update::startup_gpui();
     let tag = sys_locale::get_locale().unwrap_or_default();
     muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag));
-    gpui_kit::application()
+    let background =
+        cfg!(target_os = "macos") && std::env::args_os().any(|arg| arg == "--muster-background");
+    let main_window = Rc::new(std::cell::Cell::new(None::<AnyWindowHandle>));
+    let application = gpui_kit::application()
         .with_assets(assets::Assets)
-        .with_quit_mode(QuitMode::LastWindowClosed)
-        .run(|cx| {
-            init(cx);
-            let samples = std::env::args_os().any(|arg| arg == "--samples");
-            let bounds = Bounds::centered(None, size(px(1080.), px(760.)), cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(820.), px(480.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some(
-                        if samples {
-                            labels().window
-                        } else {
-                            "Muster · GPUI"
-                        }
-                        .into(),
-                    ),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            if samples {
-                gpui_kit::open_window(options, cx, |window, cx| {
-                    cx.new(|cx| Workspace::new(window, cx))
-                })
-                .detach_and_log_err(cx);
-            } else {
-                gpui_kit::open_window(options, cx, |window, cx| {
-                    cx.new(|cx| live::Desktop::new(window, cx))
-                })
-                .detach_and_log_err(cx);
+        .with_quit_mode(QuitMode::LastWindowClosed);
+    if background {
+        let main_window = main_window.clone();
+        application.on_reopen(move |cx| {
+            if let Some(handle) = main_window.get() {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
             }
         });
+    }
+    application.run(move |cx| {
+        init(cx);
+        let samples = std::env::args_os().any(|arg| arg == "--samples");
+        let bounds = Bounds::centered(None, size(px(1080.), px(760.)), cx);
+        let options = WindowOptions {
+            focus: !background,
+            show: !background,
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(820.), px(480.))),
+            titlebar: Some(TitlebarOptions {
+                title: Some(
+                    if samples {
+                        labels().window
+                    } else {
+                        "Muster · GPUI"
+                    }
+                    .into(),
+                ),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        if samples {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            })
+            .detach_and_log_err(cx);
+        } else {
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                main_window.set(Some(window.window_handle()));
+                cx.new(|cx| live::Desktop::new(window, cx))
+            })
+            .detach_and_log_err(cx);
+        }
+    });
 }
 
 #[cfg(test)]

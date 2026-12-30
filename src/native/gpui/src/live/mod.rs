@@ -23,6 +23,7 @@ mod status;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod updates;
 mod voice;
 use super::{
     ACCENT, INK, LINE, MUTED,
@@ -373,6 +374,19 @@ impl Desktop {
             Event::Effect(id, effect) => {
                 use app::effect::Ef;
                 match effect.ef {
+                    Some(Ef::PrepareDesktopUpdate(_)) => {
+                        // The viewer owns no daemon. Preserve unsaved local
+                        // input and tell AppCore whether to reopen hidden.
+                        client
+                            .core()
+                            .effect_result(id, self.prepare_update(window.is_window_active(), cx));
+                    }
+                    Some(Ef::FinishDesktopUpdate(finish)) => {
+                        client.answer(id, None);
+                        if finish.exit {
+                            cx.quit();
+                        }
+                    }
                     Some(Ef::TranscribeSpeech(request)) => self.speech_effect(id, request, cx),
                     Some(ef @ (Ef::SpeakOnDevice(_) | Ef::PlaySpeech(_))) => {
                         self.playback_effect(id, ef, cx)

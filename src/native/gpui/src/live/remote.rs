@@ -23,7 +23,7 @@ fn page(vm: &app::ViewModel) -> Option<&Workspace> {
 
 #[derive(Default)]
 pub(super) struct Ui {
-    draft: Option<Profile>,
+    pub(super) draft: Option<Profile>,
     #[cfg(target_os = "macos")]
     surface: Option<Rc<apple::Surface>>,
     #[cfg(windows)]

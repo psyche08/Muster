@@ -22,6 +22,13 @@ fn nonce() -> String {
 }
 
 impl Composer {
+    pub(super) fn editing(&self, cx: &App) -> bool {
+        let field = self.input.read(cx);
+        field.is_composing()
+            || !field.value().is_empty()
+            || self.importing.is_some()
+            || !self.files.is_empty()
+    }
     fn new(
         mut draft: app::ChatDraft,
         placeholder: String,

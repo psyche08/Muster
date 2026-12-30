@@ -646,10 +646,6 @@ impl State {
                 supported: !embedded && cfg!(any(target_os = "macos", target_os = "windows")),
                 status: "idle".into(),
                 can_check: true,
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                test_updates: (!embedded)
-                    .then(crate::desktop_update::test_updates)
-                    .flatten(),
                 ..Default::default()
             },
             #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -839,6 +835,7 @@ impl State {
     /// privacy cover or during a send, terminal or Locked Use.
     pub fn can_update_unattended(&self) -> bool {
         !self.embedded
+            && self.desktop_session.is_none()
             && self.busy == 0
             && self.presence.is_none()
             && self.locked.is_none()

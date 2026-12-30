@@ -4001,6 +4001,57 @@ async fn automatic_updates_follow_the_shell_choice_and_ignore_stale_ticks() {
     assert!(state.desktop_update.can_check);
 }
 
+#[cfg(any(target_os = "macos", windows))]
+#[tokio::test]
+async fn gpui_disabled_without_package_and_preference_is_durable_and_independent() {
+    use crate::desktop_update::Product;
+    use app::desktop_update_action::Action;
+    struct Viewer;
+    impl crate::Shell for Viewer {
+        fn on_view(&self, _: &[u8]) {}
+        fn on_effect(&self, _: u64, _: &[u8]) {}
+        fn hw_public_key(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn hw_sign(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+        fn desktop_product(&self) -> Product {
+            Product::Gpui
+        }
+    }
+    let (dir, mut ctx, mut state) = phone().await;
+    ctx.shell = std::sync::Arc::new(Viewer);
+    state.desktop_update.supported = true;
+    network::init_desktop_updates(&mut state, &ctx);
+    assert_eq!(state.desktop_update.status, "unpackaged");
+    assert!(!state.desktop_update.supported && !state.desktop_update.can_check);
+    let act = |state: &mut State, ctx: &Ctx, action: Action| {
+        network::desktop_update_intent(
+            state,
+            ctx,
+            app::DesktopUpdateAction {
+                action: action as i32,
+            },
+        );
+    };
+    let stored = || {
+        crate::cache::Cache::new(dir.path().join("cache"))
+            .get::<app::DesktopUpdateAction>("gpui-automatic-updates")
+            .map(|a| a.action())
+    };
+    act(&mut state, &ctx, Action::AutoOn);
+    assert_eq!(stored(), None);
+    state.desktop_update.supported = true;
+    act(&mut state, &ctx, Action::AutoOn);
+    assert_eq!(stored(), Some(Action::AutoOn));
+    act(&mut state, &ctx, Action::AutoOff);
+    assert_eq!(stored(), Some(Action::AutoOff));
+    ctx.shell = std::sync::Arc::new(QuietShell);
+    act(&mut state, &ctx, Action::AutoOn);
+    assert_eq!(stored(), Some(Action::AutoOff));
+}
+
 /// Only on an MSI-managed Windows installation does the choice exist; a change
 /// runs alone, and a declined approval loses nothing (ADR 0021).
 #[cfg(any(target_os = "macos", target_os = "windows"))]

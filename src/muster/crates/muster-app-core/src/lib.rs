@@ -99,6 +99,11 @@ impl From<muster_rpc::Error> for Error {
 
 /// What the platform provides: rendering, effects, and the hardware keys.
 pub trait Shell: Send + Sync + 'static {
+    /// Fixed by the native client. The protocol has no channel selector.
+    #[cfg(any(target_os = "macos", windows))]
+    fn desktop_product(&self) -> desktop_update::Product {
+        desktop_update::Product::Muster
+    }
     /// A new ViewModel (encoded `app.ViewModel`).
     fn on_view(&self, view_model: &[u8]);
     /// Ordered Annex B access unit for the current local Remote lease.

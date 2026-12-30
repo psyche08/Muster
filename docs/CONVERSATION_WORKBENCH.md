@@ -178,14 +178,16 @@ Switching tabs keeps the stream open. Disconnect closes it. On macOS,
 Control+Option+Shift+X releases captured input. Windows embeds the installed
 Moonlight viewer in a child window. Linux has no viewer engine.
 
-This build does not provide full platform effects,
-a full terminal emulator, an installer or its own update channel. Existing
-shipped clients are unchanged.
+**Settings → Overview** includes viewer updates for
+[packaged GPUI builds](DESKTOP_UPDATES.md#experimental-gpui-viewer).
+This experiment still lacks full platform effects, a full terminal
+emulator and an installer. Existing shipped clients use separate channels.
 
 From `src/native/gpui` use Rust 1.101.0 and GPUI 0.3.
 Run `cargo +1.101.0 build --locked` and launch
 `$CARGO_TARGET_DIR/debug/muster-gpui` (add `.exe` on Windows).
-On macOS 14 or later, build with the Xcode command line tools. Run
+On macOS 14 or later, build with the Xcode command line tools. To include
+the updater, install Velopack CLI 1.2.158 and run
 [`scripts/build-macos-debug.sh`](../src/native/gpui/scripts/build-macos-debug.sh)
 with a local output directory and open the resulting ad-hoc signed
 `Muster GPUI.app` for microphone and speech permission prompts. The bare

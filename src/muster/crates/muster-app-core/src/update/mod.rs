@@ -673,6 +673,8 @@ fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
 }
 
 pub fn init(state: &mut State, ctx: &Ctx) {
+    #[cfg(any(target_os = "macos", windows))]
+    network::init_desktop_updates(state, ctx);
     state.work_display = read_work_display(ctx);
     state.translation.preferences = ctx.cache.get(translation::PREFERENCES).unwrap_or_default();
     activate_network(state, ctx);

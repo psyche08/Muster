@@ -37,6 +37,12 @@ fn current(vm: &app::ViewModel) -> Option<(&app::MulticaWorkspaceView, &Page)> {
 }
 
 impl Panel {
+    pub(super) fn editing(&self) -> bool {
+        self.editor.is_some()
+            || self.admin.is_some()
+            || self.share.is_some()
+            || self.submitted.is_some()
+    }
     pub(super) fn sync(&mut self, vm: &app::ViewModel) {
         self.sync_admin(vm);
         if let Some(n) = self.submitted

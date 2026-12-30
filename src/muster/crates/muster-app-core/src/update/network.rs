@@ -170,6 +170,47 @@ pub(super) fn load_pending(ctx: &Ctx) {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+const VIEWER_UPDATES: &str = "gpui-automatic-updates";
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(super) fn init_desktop_updates(state: &mut State, ctx: &Ctx) {
+    use crate::desktop_update::{self, Product};
+    use app::desktop_update_action::Action;
+    if !state.desktop_update.supported {
+        return;
+    }
+    if ctx.shell.desktop_product() == Product::Muster {
+        state.desktop_update.test_updates = desktop_update::test_updates();
+        return;
+    }
+    if let Some(reason) = desktop_update::gpui_unavailable() {
+        state.desktop_update = app::DesktopUpdateView {
+            status: reason.into(),
+            ..Default::default()
+        };
+        return;
+    }
+    let enabled = ctx
+        .cache
+        .get::<app::DesktopUpdateAction>(VIEWER_UPDATES)
+        .is_none_or(|a| a.action() == Action::AutoOn);
+    if enabled {
+        enable_auto_update(state, ctx);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn enable_auto_update(state: &mut State, ctx: &Ctx) {
+    state.desktop_update.automatic = true;
+    let schedule = &mut state.auto_update;
+    schedule.generation += 1;
+    schedule.install_failed = false;
+    let first = crate::desktop_update::auto::FIRST_CHECK;
+    schedule.next_check = Some(std::time::Instant::now() + first);
+    schedule_update_tick(ctx, schedule.generation, first);
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn desktop_update_intent(
     state: &mut State,
     ctx: &Ctx,
@@ -178,6 +219,12 @@ pub(super) fn desktop_update_intent(
     use app::desktop_update_action::Action;
     if !state.desktop_update.supported {
         return;
+    }
+    if matches!(action.action(), Action::AutoOn | Action::AutoOff)
+        && ctx.shell.desktop_product() == crate::desktop_update::Product::Gpui
+        && let Err(error) = ctx.cache.put_durable(VIEWER_UPDATES.into(), &action)
+    {
+        state.toast(error.shown(), true);
     }
     let action = Action::try_from(action.action);
     if matches!(action, Ok(Action::Download | Action::Install)) {
@@ -207,15 +254,7 @@ pub(super) fn desktop_update_intent(
             }
             begin_update_install(state, ctx, false);
         }
-        Ok(Action::AutoOn) if !state.desktop_update.automatic => {
-            state.desktop_update.automatic = true;
-            let schedule = &mut state.auto_update;
-            schedule.generation += 1;
-            schedule.install_failed = false;
-            let first = crate::desktop_update::auto::FIRST_CHECK;
-            schedule.next_check = Some(std::time::Instant::now() + first);
-            schedule_update_tick(ctx, schedule.generation, first);
-        }
+        Ok(Action::AutoOn) if !state.desktop_update.automatic => enable_auto_update(state, ctx),
         Ok(Action::AutoOff) if state.desktop_update.automatic => {
             state.desktop_update.automatic = false;
             state.auto_update.generation += 1;
@@ -308,6 +347,7 @@ pub(super) fn msg_test_updates(state: &mut State, ctx: &Ctx, result: Result<bool
 /// failed earlier is offered again (ADR 0021).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn begin_update_check(state: &mut State, ctx: &Ctx, attended: bool) {
+    let product = ctx.shell.desktop_product();
     state.desktop_update.error.clear();
     state.desktop_update.version.clear();
     state.desktop_update.status = "checking".into();
@@ -318,9 +358,11 @@ fn begin_update_check(state: &mut State, ctx: &Ctx, attended: bool) {
     state.update_prepared = None;
     spawn(ctx, async move {
         Msg::UpdateChecked(
-            tokio::task::spawn_blocking(move || crate::desktop_update::check(attended))
-                .await
-                .unwrap_or_else(|e| Err(e.to_string())),
+            tokio::task::spawn_blocking(move || {
+                crate::desktop_update::check_product(product, attended)
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string())),
         )
     });
 }

@@ -27,6 +27,10 @@ struct Callbacks {
 }
 
 impl Shell for Callbacks {
+    #[cfg(any(target_os = "macos", windows))]
+    fn desktop_product(&self) -> muster_app_core::desktop_update::Product {
+        muster_app_core::desktop_update::Product::Gpui
+    }
     #[cfg(target_os = "macos")]
     fn on_desktop_video(&self, session: u64, unit: &[u8]) {
         // H.264 reference frames cannot be coalesced like snapshots.

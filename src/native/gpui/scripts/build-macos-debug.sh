@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a standalone, ad-hoc signed GPUI debug app with microphone and Speech usage strings.
+# Package the ad-hoc signed viewer and its own updater, never the daemon.
 set -euo pipefail
 if [[ $(uname -s) != Darwin || $# != 1 || -z ${1:-} ]]; then
     echo "Run on macOS with one output directory argument." >&2
@@ -7,12 +7,16 @@ if [[ $(uname -s) != Darwin || $# != 1 || -z ${1:-} ]]; then
 fi
 : "${CARGO_TARGET_DIR:?Use the Cargo cache for this shell}"
 mkdir -p "$1"
-bundle="$(cd "$1" && pwd -P)/Muster GPUI.app"
-if [[ -e "$bundle" ]] && [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Contents/Info.plist" 2>/dev/null || true)" != dev.linsheng.muster.gpui ]]; then
-    echo "Choose a directory without an unrelated app." >&2
+output="$(cd "$1" && pwd -P)"
+if [[ -e "$output/Muster GPUI.app" ]]; then
+    echo "Choose an output directory without an existing app." >&2
     exit 2
 fi
 cd "$(dirname "$0")/.."
+version="${GPUI_VERSION:-0.1.$(git rev-list --count HEAD)}"
+stage="$(mktemp -d)"
+trap 'rm -rf -- "$stage"' EXIT
+bundle="$stage/Muster GPUI.app"
 cargo +1.101.0 build --locked
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/zh-Hans.lproj"
 cp "$CARGO_TARGET_DIR/debug/muster-gpui" "$bundle/Contents/MacOS/muster-gpui"
@@ -43,7 +47,9 @@ cat > "$bundle/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'STRINGS'
 "NSMicrophoneUsageDescription" = "点按录音后采集语音，点按转写后将识别结果追加到当前草稿。";
 "NSSpeechRecognitionUsageDescription" = "将录音转写为草稿。所选语言不支持离线识别时，Apple 可能会处理音频。";
 STRINGS
+plutil -replace CFBundleShortVersionString -string "$version" "$bundle/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$bundle/Contents/Info.plist"
 plutil -lint "$bundle/Contents/Info.plist" "$bundle/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
-codesign --force --sign - --timestamp=none "$bundle"
-codesign --verify --strict --verbose=2 "$bundle"
-printf '%s\n' "$bundle"
+python3 scripts/pack-viewer.py "$bundle" "$version" "$output"
+codesign --verify --deep --strict --verbose=2 "$output/Muster GPUI.app"
+printf '%s\n' "$output/Muster GPUI.app"

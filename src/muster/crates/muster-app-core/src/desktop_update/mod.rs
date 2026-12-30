@@ -5,12 +5,16 @@
 pub mod auto;
 #[cfg(target_os = "macos")]
 mod background;
+#[cfg(test)]
+mod gpui_tests;
 pub mod msi;
+mod product;
 use muster_i18n::t;
 use p256::{
     ecdsa::{Signature, VerifyingKey, signature::Verifier},
     pkcs8::DecodePublicKey,
 };
+pub use product::{Product, gpui_version, startup_gpui};
 use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, path::Path, sync::mpsc::Sender, time::Duration};
 use velopack::{
@@ -20,12 +24,21 @@ use velopack::{
 };
 
 const OTA_HOST: &str = env!("MUSTER_OTA_HOST");
-const PACKAGE_ID: &str = "Muster";
 const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
 const PUBLIC_KEY: &str = include_str!("release-public.pem");
 /// Signs test versions for Windows PCs whose administrator allows them (ADR
 /// 0021). An empty file means that this build has no test channel.
 const TEST_PUBLIC_KEY: &str = include_str!("test-public.pem");
+
+pub(crate) fn gpui_unavailable() -> Option<&'static str> {
+    if gpui_version().is_none() {
+        Some("unpackaged")
+    } else if OTA_HOST.is_empty() {
+        Some("unconfigured")
+    } else {
+        None
+    }
+}
 
 pub fn startup() {
     // Installation hooks run before creating windows/runtime on Windows.
@@ -101,6 +114,7 @@ impl Drop for Lease {
 /// inside Rust; the shell sees only the version.
 pub enum Candidate {
     Velopack {
+        product: Product,
         manager: UpdateManager,
         update: Box<UpdateInfo>,
     },
@@ -108,6 +122,7 @@ pub enum Candidate {
 }
 pub enum Prepared {
     Velopack {
+        product: Product,
         manager: UpdateManager,
         update: Box<UpdateInfo>,
     },
@@ -122,13 +137,21 @@ impl Candidate {
     }
     pub fn download(self) -> Result<Prepared, String> {
         match self {
-            Self::Velopack { manager, update } => {
+            Self::Velopack {
+                product,
+                manager,
+                update,
+            } => {
                 manager
                     .download_updates(&update, None)
                     .map_err(|e| e.to_string())?;
                 // SDK skips verification when a file already exists. Always verify it.
-                verify_cached(&update.TargetFullRelease)?;
-                Ok(Prepared::Velopack { manager, update })
+                verify_cached(product, &update.TargetFullRelease)?;
+                Ok(Prepared::Velopack {
+                    product,
+                    manager,
+                    update,
+                })
             }
             Self::Msi(candidate) => candidate.download().map(Prepared::Msi),
         }
@@ -146,18 +169,30 @@ impl Prepared {
     /// The shell then shuts down cleanly.
     pub fn apply(&self, _foreground: bool) -> Result<(), String> {
         match self {
-            Self::Velopack { manager, update } => {
-                let _locator = verify_cached(&update.TargetFullRelease)?;
+            Self::Velopack {
+                product,
+                manager,
+                update,
+            } => {
+                let _locator = verify_cached(*product, &update.TargetFullRelease)?;
+                let menu_bar = *product == Product::Gpui
+                    && cfg!(target_os = "macos")
+                    && std::env::args_os().any(|arg| arg == "--menu-bar");
                 #[cfg(target_os = "macos")]
                 if !_foreground {
-                    return background::install(&_locator, &update.TargetFullRelease.FileName);
+                    return background::install(
+                        &_locator,
+                        &update.TargetFullRelease.FileName,
+                        *product,
+                        menu_bar,
+                    );
                 }
                 manager
                     .wait_exit_then_apply_updates(
                         update.as_ref(),
                         false,
                         true,
-                        ["--muster-updated"],
+                        std::iter::once("--muster-updated").chain(menu_bar.then_some("--menu-bar")),
                     )
                     .map_err(|e| e.to_string())
             }
@@ -167,13 +202,21 @@ impl Prepared {
 }
 /// `attended`: the person pressed Check, rather than the hourly schedule.
 pub fn check(attended: bool) -> Result<Option<Candidate>, String> {
+    check_product(Product::Muster, attended)
+}
+pub(crate) fn check_product(product: Product, attended: bool) -> Result<Option<Candidate>, String> {
     // An MSI installation is serviced only through MusterUpdate; the
     // Velopack feed would replace files Windows Installer owns.
-    if let Some(installed) = msi::installed()? {
+    if product == Product::Muster
+        && let Some(installed) = msi::installed()?
+    {
         return msi::check(installed, attended).map(|found| found.map(Candidate::Msi));
     }
+    if product == Product::Gpui {
+        product::gpui_locator().map_err(|_| t!(desktop_update::INVALID_CHANNEL))?;
+    }
     let manager = UpdateManager::new(
-        SignedDohSource,
+        SignedDohSource(product),
         Some(UpdateOptions {
             AllowVersionDowngrade: false,
             MaximumDeltasBeforeFallback: -1,
@@ -183,7 +226,11 @@ pub fn check(attended: bool) -> Result<Option<Candidate>, String> {
     )
     .map_err(|e| t!(desktop_update::NOT_UPDATABLE, error = e))?;
     match manager.check_for_updates().map_err(|e| e.to_string())? {
-        UpdateCheck::UpdateAvailable(update) => Ok(Some(Candidate::Velopack { manager, update })),
+        UpdateCheck::UpdateAvailable(update) => Ok(Some(Candidate::Velopack {
+            product,
+            manager,
+            update,
+        })),
         UpdateCheck::NoUpdateAvailable => Ok(None),
         UpdateCheck::RemoteIsEmpty => Err(t!(desktop_update::NO_RELEASE)),
     }
@@ -212,9 +259,16 @@ pub fn set_test_updates(on: bool) -> Result<bool, String> {
     #[cfg(not(windows))]
     Err(format!("no test versions here: {on}"))
 }
-fn verify_cached(asset: &VelopackAsset) -> Result<velopack::locator::VelopackLocator, String> {
-    let locator =
-        auto_locate_app_manifest(LocationContext::FromCurrentExe).map_err(|e| e.to_string())?;
+fn verify_cached(
+    product: Product,
+    asset: &VelopackAsset,
+) -> Result<velopack::locator::VelopackLocator, String> {
+    validate_asset(product, asset).map_err(|e| e.to_string())?;
+    let locator = match product {
+        Product::Muster => auto_locate_app_manifest(LocationContext::FromCurrentExe),
+        Product::Gpui => product::gpui_locator(),
+    }
+    .map_err(|e| e.to_string())?;
     verify_file(&locator.get_packages_dir().join(&asset.FileName), asset)
         .map_err(|e| e.to_string())?;
     Ok(locator)
@@ -243,15 +297,6 @@ fn verify_digest(path: &Path, size: u64, sha256: &str) -> Result<(), Error> {
         Err(Error::Other(t!(desktop_update::CHECKSUM_MISMATCH)))
     }
 }
-fn expected_channel() -> &'static str {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => "osx-arm64",
-        ("macos", "x86_64") => "osx-x64",
-        ("windows", "aarch64") => "win-arm64",
-        ("windows", "x86_64") => "win-x64",
-        _ => "unsupported",
-    }
-}
 fn safe_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 180
@@ -260,8 +305,16 @@ fn safe_name(name: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
-fn validate_asset(asset: &VelopackAsset) -> Result<(), Error> {
-    if asset.PackageId != PACKAGE_ID
+fn validate_asset(product: Product, asset: &VelopackAsset) -> Result<(), Error> {
+    if asset.PackageId != product.id()
+        || product == Product::Gpui
+            && asset.FileName
+                != format!(
+                    "{}-{}-{}-full.nupkg",
+                    product.id(),
+                    asset.Version,
+                    product.channel()
+                )
         || !safe_name(&asset.FileName)
         || !asset.FileName.ends_with("-full.nupkg")
         || asset.Type != "Full"
@@ -283,15 +336,19 @@ fn verify_signature(name: &str, bytes: &[u8], signature: &[u8], key: &str) -> Re
         .map_err(|_| t!(desktop_update::INVALID_SIGNATURE))
 }
 fn verify_feed(
+    product: Product,
     name: &str,
     bytes: &[u8],
     signature: &[u8],
     key: &str,
 ) -> Result<VelopackAssetFeed, Error> {
+    if product == Product::Gpui && name != format!("releases.{}.json", product.channel()) {
+        return Err(Error::Other(t!(desktop_update::INVALID_CHANNEL)));
+    }
     verify_signature(name, bytes, signature, key).map_err(Error::Other)?;
     let feed: VelopackAssetFeed = serde_json::from_slice(bytes)?;
     for asset in &feed.Assets {
-        validate_asset(asset)?;
+        validate_asset(product, asset)?;
     }
     Ok(feed)
 }
@@ -301,15 +358,15 @@ impl reqwest::dns::Resolve for NoSystemDns {
         Box::pin(async { Err(std::io::Error::other("system DNS disabled").into()) })
     }
 }
-struct SignedDohSource;
+struct SignedDohSource(Product);
 impl UpdateSource for SignedDohSource {
     fn get_release_feed(
         &self,
         channel: &str,
-        _: &bundle::Manifest,
+        manifest: &bundle::Manifest,
         _: &str,
     ) -> Result<VelopackAssetFeed, Error> {
-        if channel != expected_channel() {
+        if channel != self.0.channel() || !self.0.matches_manifest(manifest) {
             return Err(Error::Other(t!(desktop_update::INVALID_CHANNEL)));
         }
         let name = format!("releases.{channel}.json");
@@ -317,7 +374,7 @@ impl UpdateSource for SignedDohSource {
         rt.block_on(async {
             let feed = fetch(&name, 1024 * 1024).await?;
             let sig = fetch(&format!("{name}.sig"), 256).await?;
-            verify_feed(&name, &feed, &sig, PUBLIC_KEY)
+            verify_feed(self.0, &name, &feed, &sig, PUBLIC_KEY)
         })
     }
     fn download_release_entry(
@@ -326,7 +383,7 @@ impl UpdateSource for SignedDohSource {
         path: &Path,
         _: Option<Sender<i16>>,
     ) -> Result<(), Error> {
-        validate_asset(asset)?;
+        validate_asset(self.0, asset)?;
         runtime()?.block_on(async {
             download_to(&asset.FileName, path, asset.Size).await?;
             verify_file(path, asset)
@@ -525,6 +582,7 @@ mod tests {
             key.sign(&[b"releases.osx-arm64.json\n".as_slice(), feed].concat());
         assert!(
             verify_feed(
+                Product::Muster,
                 "releases.osx-arm64.json",
                 feed,
                 signature.to_der().as_bytes(),
@@ -534,6 +592,7 @@ mod tests {
         );
         assert!(
             verify_feed(
+                Product::Muster,
                 "releases.osx-arm64.json",
                 b"{}",
                 signature.to_der().as_bytes(),
@@ -555,15 +614,15 @@ mod tests {
     #[test]
     #[ignore = "downloads the signed public release through DoH"]
     fn published_release_download_verifies() {
-        let feed_name = format!("releases.{}.json", expected_channel());
+        let feed_name = format!("releases.{}.json", Product::Muster.channel());
         let feed = runtime().unwrap().block_on(async {
             let bytes = fetch(&feed_name, 1024 * 1024).await.unwrap();
             let signature = fetch(&format!("{feed_name}.sig"), 256).await.unwrap();
-            verify_feed(&feed_name, &bytes, &signature, PUBLIC_KEY).unwrap()
+            verify_feed(Product::Muster, &feed_name, &bytes, &signature, PUBLIC_KEY).unwrap()
         });
         let asset = feed.Assets.first().expect("published package");
         let package = tempfile::NamedTempFile::new().unwrap();
-        SignedDohSource
+        SignedDohSource(Product::Muster)
             .download_release_entry(asset, package.path(), None)
             .unwrap();
         verify_file(package.path(), asset).unwrap();
@@ -584,7 +643,7 @@ mod tests {
             SHA256: hex::encode(Sha256::digest(b"abc")),
             ..Default::default()
         };
-        assert!(validate_asset(&asset).is_ok());
+        assert!(validate_asset(Product::Muster, &asset).is_ok());
         assert!(verify_file(file.path(), &asset).is_ok());
         std::fs::write(file.path(), b"abd").unwrap();
         assert!(verify_file(file.path(), &asset).is_err());
