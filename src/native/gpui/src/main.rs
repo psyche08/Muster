@@ -1,4 +1,5 @@
 //! Standalone native desktop preview. Deliberately has no live session route.
+mod strings;
 use gpui_kit::component::{
     Sizable, Theme, ThemeMode,
     button::*,
@@ -11,6 +12,7 @@ use muster_app_core::{
     preview::{Page, Preview},
 };
 use std::rc::Rc;
+use strings::labels;
 
 const INK: u32 = 0x182d32;
 const MUTED: u32 = 0x576b72;
@@ -66,7 +68,7 @@ impl Tab {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(if user { ACCENT } else { MUTED }))
                                 .child(if user {
-                                    "You".to_string()
+                                    labels().you.to_string()
                                 } else {
                                     view.provider_label.clone()
                                 }),
@@ -95,7 +97,7 @@ impl Workspace {
             let draft = cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .rows(3)
-                    .placeholder("Write a local draft…")
+                    .placeholder(labels().placeholder)
             });
             Tab {
                 sample,
@@ -150,7 +152,7 @@ impl Workspace {
                     .px_2()
                     .text_xs()
                     .text_color(rgb(0xa4c2c6))
-                    .child("SAMPLE SESSIONS"),
+                    .child(labels().samples),
             );
         for (index, tab) in self.tabs.iter().enumerate() {
             let selected = self.active == index;
@@ -175,8 +177,10 @@ impl Workspace {
                             .child(tab.title().to_owned()),
                     )
                     .child(div().text_xs().text_color(rgb(0xb6d3d1)).child(format!(
-                        "{}  ·  {} messages",
-                        tab.view.provider_label, tab.view.message_count
+                        "{}  ·  {}{}",
+                        tab.view.provider_label,
+                        tab.view.message_count,
+                        labels().messages
                     )))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.active = index;
@@ -190,7 +194,7 @@ impl Workspace {
                 .px_2()
                 .text_xs()
                 .text_color(rgb(0x8de3c5))
-                .child("GPUI   /   Offline preview"),
+                .child(labels().offline),
         )
     }
 
@@ -212,10 +216,15 @@ impl Workspace {
                     .child(tab.title().to_owned()),
             );
         for (id, label, page, visible) in [
-            ("first", "First", Page::First, tab.view.has_earlier),
-            ("earlier", "Earlier", Page::Earlier, tab.view.has_earlier),
-            ("newer", "Newer", Page::Newer, tab.view.has_newer),
-            ("latest", "Latest", Page::Latest, true),
+            ("first", labels().first, Page::First, tab.view.has_earlier),
+            (
+                "earlier",
+                labels().earlier,
+                Page::Earlier,
+                tab.view.has_earlier,
+            ),
+            ("newer", labels().newer, Page::Newer, tab.view.has_newer),
+            ("latest", labels().latest, Page::Latest, true),
         ] {
             if visible {
                 header = header.child(Button::new(id).small().label(label).on_click(cx.listener(
@@ -271,12 +280,10 @@ impl Render for Workspace {
                             .child(
                                 Textarea::new(&tab.draft)
                                     .accessibility_id("draft")
-                                    .aria_label("Local draft")
+                                    .aria_label(labels().draft)
                                     .h(px(82.)),
                             )
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(
-                                "Drafts stay in this window. Nothing is sent or saved to disk.",
-                            )),
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(labels().hint)),
                     ),
             )
     }
@@ -288,6 +295,8 @@ fn init(cx: &mut App) {
 }
 
 fn main() {
+    let tag = sys_locale::get_locale().unwrap_or_default();
+    muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag));
     gpui_kit::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -298,7 +307,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(820.), px(480.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Muster — GPUI Preview".into()),
+                    title: Some(labels().window.into()),
                     ..Default::default()
                 }),
                 ..Default::default()

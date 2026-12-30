@@ -12,6 +12,8 @@ license = "Apache-2.0"
 [dependencies]
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
 muster-app-core = { path = "../../muster/crates/muster-app-core", features = ["conversation-preview"] }
+muster-i18n = { path = "../../muster/crates/muster-i18n" }
+sys-locale = "0.3"
 
 [dev-dependencies]
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["test-support"] }

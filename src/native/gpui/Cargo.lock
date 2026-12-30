@@ -5447,6 +5447,8 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "muster-app-core",
+ "muster-i18n",
+ "sys-locale",
 ]
 
 [[package]]

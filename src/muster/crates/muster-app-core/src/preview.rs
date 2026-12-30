@@ -18,42 +18,39 @@ impl Preview {
     pub fn samples() -> [Self; 3] {
         let reading = [
             (
-                "How should the reader behave when a reply grows?",
-                "Keep the **first visible message** in place. If the reader is following the conversation, stay at the latest reply.",
+                "How should the reader behave when a reply grows?", // i18n: verbatim transcript fixture
+                "Keep the **first visible message** in place. If the reader is following the conversation, stay at the latest reply.", // i18n: verbatim transcript fixture
             ),
             (
-                "What happens when I switch sessions?",
-                "Each session keeps its own reading position and local draft while the preview is open.\n\n\
-                 - Scroll up in the history sample.\n- Type a draft, switch sessions and return.",
+                "What happens when I switch sessions?", // i18n: verbatim transcript fixture
+                "Each session keeps its own reading position and local draft while the preview is open.\n\n- Scroll up in the history sample.\n- Type a draft, switch sessions and return.", // i18n: verbatim transcript fixture
             ),
             (
-                "Show me the check for a stable anchor.",
-                "Compare the same message before and after layout.\n\n\
-                 ```rust\nassert_eq!(before.id, after.id);\nassert!((before.y - after.y).abs() < 1.0);\n```",
+                "Show me the check for a stable anchor.", // i18n: verbatim transcript fixture
+                "Compare the same message before and after layout.\n\n```rust\nassert_eq!(before.id, after.id);\nassert!((before.y - after.y).abs() < 1.0);\n```", // i18n: verbatim transcript fixture
             ),
         ];
         let language = [
             (
-                "检查中文和英文混排。",
-                "切换到 **Muster** 后，输入法应保留候选词，确认候选词时不发送消息。",
+                "检查中文和英文混排。", // i18n: verbatim transcript fixture
+                "切换到 **Muster** 后，输入法应保留候选词，确认候选词时不发送消息。", // i18n: verbatim transcript fixture
             ),
             (
-                "如何验证换行？",
-                "缩小窗口，检查中文标点、English words 和行内代码 `ScrollOffset` 的换行。\n\n\
-                 在下方输入两段文字，切换会话后再回来查看。",
+                "如何验证换行？", // i18n: verbatim transcript fixture
+                "缩小窗口，检查中文标点、English words 和行内代码 `ScrollOffset` 的换行。\n\n在下方输入两段文字，切换会话后再回来查看。", // i18n: verbatim transcript fixture
             ),
         ];
         let history = (1..=5000).map(|i| {
-            let paragraph = "Variable height text for the scrolling check. ".repeat(i % 5 + 1);
+            let paragraph = "Variable height text for the scrolling check. ".repeat(i % 5 + 1); // i18n: verbatim transcript fixture
             (
-                format!("Inspect sample {i}"),
+                format!("Inspect sample {i}"), // i18n: verbatim transcript fixture
                 format!("**Record pair {i}**\n\n{paragraph}"),
             )
         });
         [
-            Self::new("reading", "Reading position", "codex", reading),
-            Self::new("language", "多语言排版", "claude", language),
-            Self::new("history", "Long history", "codex", history),
+            Self::new("reading", "Reading position", "codex", reading), // i18n: verbatim transcript fixture
+            Self::new("language", "多语言排版", "claude", language), // i18n: verbatim transcript fixture
+            Self::new("history", "Long history", "codex", history), // i18n: verbatim transcript fixture
         ]
     }
 
