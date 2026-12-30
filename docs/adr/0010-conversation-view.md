@@ -172,6 +172,14 @@ platform effect requests. Do not substitute success for an unavailable system
 integration. Display a failed connection, discard stale projections before
 retry and never resend an action on reconnect.
 
+Use the default audio devices through CPAL and rodio in the GPUI shell.
+Keep one capture in memory and require a separate Transcribe action. Bind
+the worker to the current editor and retire it on focus loss, session change
+or disconnect. Leave route selection, transcript acceptance, chargeable
+requests and the choice of prose for playback in Shared Rust. Use system
+speech APIs only for the effects AppCore requests. On macOS require a bundle
+with the microphone and speech recognition usage strings before recording.
+
 Keep synthetic history available through an explicit samples option for
 repeatable layout checks. Those samples open no connection. The live
 experiment does not change any installed client's release or update path.
@@ -495,8 +503,8 @@ is a miss. A hit returns text only and confers no delivery authority.
   multipart boundary, mapped status errors, key redaction and a transcript
   capped at 20,000 characters. musterd sends without redirects, with a 90 s
   budget, and keeps at most 1 MiB of reply. (was 0377)
-- **The clip.** One 16 kHz mono 16-bit WAV of at most 120 s, kept in a
-  temporary file until read once. A transcript reaches only the chat and
+- **The clip.** One 16 kHz mono 16-bit WAV of at most 120 s. Keep it in
+  memory in GPUI or in a temporary file until read once in native shells. A transcript reaches only the chat and
   recording it answers and is appended to the draft. (was 0377)
 - **Keys and settings.** The key is write-only and stored on the device
   that transcribes: in its keychain, or in a sealed file on Windows
@@ -647,6 +655,13 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-30. Add voice input and read aloud to the GPUI experiment (§6).
+  Keep the clip in memory and cancel the worker when the editor changes so
+  delayed audio cannot enter another conversation. Verified synthetic WAV
+  conversion, AppCore IPC, draft and settings isolation, focus loss and
+  playback cancellation. No physical microphone, speaker or live speech
+  service was used.
 
 - 2026-12-30. Connect the standalone experimental shell to the local daemon
   to evaluate real catalogs and the workbench. Checked the installed daemon's

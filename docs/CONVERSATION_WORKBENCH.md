@@ -36,6 +36,22 @@ and do not follow a saved text draft when switching sessions. On uncertain
 delivery, check the destination before using the explicit retry action.
 More exposes suggestions, side chat and draft transfer where offered.
 
+When offered, choose **Record** and then **Transcribe** to append speech to
+the current draft. Choose **Discard** to drop the in-memory clip. At two
+minutes recording stops and waits for that choice. Leaving the window
+before transcription discards the recording. After submission, **Ignore
+result** suppresses insertion and cannot recall a service request. A
+transcript never triggers Send. **Read aloud** asks AppCore for the
+selected reply by ID. Use **Stop reading** in the header to stop playback.
+
+Under Settings → Models & translation → Speech recognition, choose a preset
+or a gateway and enable the composer button. An independent service and a
+host gateway can both send audio off the device. Apple's recognizer prefers
+local recognition and may use Apple's servers for unsupported languages.
+Testing a saved service sends a silent clip and may incur charges. Confirm
+before testing or removing a saved key. Select a TTS model and voice under
+Read aloud. The host can supply speech where system voices are unavailable.
+
 An unpaired desktop can paste an invitation or create a network. Settings
 group relay configuration, membership, system permissions, conversation
 display, model selection and translation. Administrators can generate
@@ -60,13 +76,18 @@ another change. Configure the local container and runtime routes under
 Settings → Integrations. Installation requires confirmation and continues
 after leaving the page. Sharing uses the host's selected workspaces.
 
-This build does not provide full platform effects, remote control, voice,
+This build does not provide full platform effects, remote control,
 a full terminal emulator, an installer or its own update channel. Existing
 shipped clients are unchanged.
 
 From `src/native/gpui` use Rust 1.101.0 and GPUI 0.3.
 Run `cargo +1.101.0 build --locked` and launch
 `$CARGO_TARGET_DIR/debug/muster-gpui` (add `.exe` on Windows).
+On macOS, run [`scripts/build-macos-debug.sh`](../src/native/gpui/scripts/build-macos-debug.sh)
+with a local output directory and open the resulting ad-hoc signed
+`Muster GPUI.app` for microphone and speech permission prompts. The bare
+executable declines recording without those usage strings. Linux builds
+need the ALSA development headers (`libasound2-dev` on Ubuntu).
 Pass `--samples` to open the offline transcript examples without AppCore
 or a daemon. Long history has 10,000 synthetic messages. Jump to First,
 scroll, type in the local editor, switch sessions and return. Check both

@@ -14,6 +14,7 @@ async-channel = "2"
 mime_guess = "2"
 uuid = { version = "1", features = ["v4"] }
 muster-terminal = { path = "../../muster/crates/muster-terminal" }
+muster-agent = { path = "../../muster/crates/muster-agent" }
 muster-paths = { path = "../../muster/crates/muster-paths" }
 muster-proto = { path = "../../muster/crates/muster-proto" }
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
@@ -21,6 +22,11 @@ muster-app-core = { path = "../../muster/crates/muster-app-core", features = ["c
 muster-i18n = { path = "../../muster/crates/muster-i18n" }
 sys-locale = "0.3"
 qrcode = { version = "0.14", default-features = false }
+rodio = { version = "0.20.1", default-features = false, features = ["wav", "mp3"] }
+hound = "3.5"
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
 
 [target.'cfg(windows)'.dependencies]
 muster-local = { path = "../../muster/crates/muster-local" }

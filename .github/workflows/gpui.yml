@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libfontconfig1-dev libfreetype6-dev libwayland-dev \
             libxkbcommon-x11-dev libx11-xcb-dev libxcb-xkb-dev libxfixes-dev libxrandr-dev \
-            fonts-noto-cjk
+            fonts-noto-cjk libasound2-dev
       - run: cargo build --locked
       # Only synthetic IPC and GPUI tests. Installed-device checks stay opt-in.
       - run: cargo test --locked

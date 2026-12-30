@@ -126,6 +126,7 @@ pub(super) struct ModelEditor {
     purpose: Purpose,
     gateway: String,
     model: Entity<InputState>,
+    voice: Option<Entity<InputState>>,
 }
 
 impl Desktop {
@@ -530,7 +531,9 @@ impl Desktop {
             div()
                 .id(format!(
                     "section-{section:?}-{}",
-                    self.network.editor.is_some() || self.gateway_editor.is_some()
+                    self.network.editor.is_some()
+                        || self.gateway_editor.is_some()
+                        || self.voice.editor.is_some()
                 ))
                 .flex()
                 .justify_center()
@@ -603,6 +606,16 @@ impl Desktop {
 
     fn models(&self, cx: &Context<Self>) -> Div {
         let mut body = col().gap_3();
+        let local = self.vm.voice_input.as_ref().filter(|s| s.supported);
+        if let Some(s) = local
+            && (self.vm.gateway.as_ref().is_none_or(|g| g.config.is_none())
+                || self.voice.editor.is_some())
+        {
+            body = body.child(self.asr_card(s, cx));
+            if self.voice.editor.is_some() {
+                return body;
+            }
+        }
         if let Some(g) = &self.vm.gateway {
             if !g.error.is_empty() {
                 body = body.child(subtle(g.error.clone()))
@@ -622,6 +635,12 @@ impl Desktop {
                     );
                 }
                 for (i, purpose) in PURPOSES.into_iter().enumerate() {
+                    if matches!(purpose, Purpose::Listen)
+                        && let Some(s) = local
+                    {
+                        body = body.child(self.asr_card(s, cx));
+                        continue;
+                    }
                     let (gateway, model) = purpose.fields(c);
                     let name = c
                         .gateways
@@ -675,6 +694,15 @@ impl Desktop {
                                             purpose,
                                             revision: c.revision.clone(),
                                             gateway: gateway.clone(),
+                                            voice: matches!(purpose, Purpose::Speak).then(|| {
+                                                network::input(
+                                                    &c.voice,
+                                                    t("Voice ID (optional)", "音色名称（可选）"),
+                                                    false,
+                                                    window,
+                                                    cx,
+                                                )
+                                            }),
                                             model: cx.new(|cx| {
                                                 InputState::new(window, cx)
                                                     .default_value(model.clone())
@@ -733,6 +761,9 @@ impl Desktop {
                         entry = entry
                             .child(choices)
                             .child(Input::new(&edit.model))
+                            .when_some(edit.voice.as_ref(), |d, v| {
+                                d.child(subtle(t("Voice", "音色"))).child(Input::new(v))
+                            })
                             .when(conflict, |d| {
                                 d.child(subtle(t(
                                     "Settings changed. Reopen the editor.",
@@ -774,6 +805,12 @@ impl Desktop {
                                                     || editor.model.read(cx).is_composing()
                                                 {
                                                     return;
+                                                }
+                                                if let Some(v) = &editor.voice {
+                                                    if v.read(cx).is_composing() {
+                                                        return;
+                                                    }
+                                                    c.voice = v.read(cx).value().trim().into();
                                                 }
                                                 editor.purpose.change(
                                                     &mut c,

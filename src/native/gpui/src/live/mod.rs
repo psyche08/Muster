@@ -14,6 +14,7 @@ mod settings;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod voice;
 use super::{
     ACCENT, INK, LINE, MUTED,
     bridge::{Connection, Event, Fault},
@@ -92,6 +93,7 @@ pub struct Desktop {
     search: Entity<InputState>,
     settings_search: Entity<InputState>,
     transcript: ListState,
+    voice: voice::State,
     composer: Option<Composer>,
     cards: interactions::Cards,
     recovered: Option<Composer>,
@@ -138,6 +140,7 @@ impl Desktop {
             term: terminal::Panel::new(window, cx),
             tasks: Default::default(),
             transcript: ListState::new(0, ListAlignment::Top, px(260.)),
+            voice: Default::default(),
             composer: None,
             cards: Default::default(),
             recovered: None,
@@ -153,7 +156,18 @@ impl Desktop {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::empty(window, cx);
-        cx.observe_window_visibility(window, |d, visible, _, _| {
+        cx.observe_window_activation(window, |d, w, cx| {
+            if !w.is_window_active() {
+                d.voice.blur();
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.observe_window_visibility(window, |d, visible, _, cx| {
+            if !visible.is_visible() {
+                d.voice.hide();
+                cx.notify();
+            }
             if let Some(c) = &d.connection {
                 c.core().lifecycle(if visible.is_visible() {
                     app::Lifecycle::Foreground
@@ -176,6 +190,7 @@ impl Desktop {
 
     fn reset_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.listener = None;
+        self.voice = Default::default();
         self.ready = false;
         self.cards = Default::default();
         self.model_editor = None;
@@ -236,6 +251,7 @@ impl Desktop {
                         .update_in(cx, |this, _, cx| {
                             if this.connection.as_ref().is_some_and(Connection::closed) {
                                 this.fault = Some(Fault::Daemon);
+                                this.voice = Default::default();
                                 cx.notify();
                                 return false;
                             }
@@ -270,10 +286,17 @@ impl Desktop {
                     self.apply(*vm, window, cx);
                 }
             }
-            Event::Invalid => self.fault = Some(Fault::Protocol),
+            Event::Invalid => {
+                self.voice = Default::default();
+                self.fault = Some(Fault::Protocol)
+            }
             Event::Effect(id, effect) => {
                 use app::effect::Ef;
                 match effect.ef {
+                    Some(Ef::TranscribeSpeech(request)) => self.speech_effect(id, request, cx),
+                    Some(ef @ (Ef::SpeakOnDevice(_) | Ef::PlaySpeech(_))) => {
+                        self.playback_effect(id, ef, cx)
+                    }
                     // This standalone executable embeds no extension and
                     // has no signed XPC adapter. The corresponding default
                     // FileGuardFacts encodes to an empty data field.
@@ -332,6 +355,7 @@ impl Desktop {
         };
         let check = protection(&vm) && !protection(&self.vm);
         self.vm = Rc::new(vm);
+        self.sync_voice(window, cx);
         if check {
             self.dispatch(
                 It::FileGuard(app::FileGuardAction {

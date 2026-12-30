@@ -58,6 +58,37 @@ impl Handler for Fixture {
                 }),
                 Req::NetworkPending(_) => Resp::PendingJoins(Default::default()),
                 Req::PolicyGet(_) => Resp::Policy(Default::default()),
+                Req::VoiceInput(_) => Resp::VoiceInput(v1::VoiceInputStatus {
+                    supported: true,
+                    enabled: true,
+                    api_format: "openai".into(),
+                    language: "zh".into(),
+                    base_url: "https://example.invalid/v1".into(),
+                    model: "Studio ASR".into(),
+                    key_stored: true,
+                    presets: muster_agent::voice::offered(cfg!(target_os = "macos"))
+                        .map(|p| v1::VoiceInputPreset {
+                            id: p.id.into(),
+                            api_format: p.format.name().into(),
+                            on_device: p.format.on_device(),
+                            base_url: p.base_url.into(),
+                            model: p.model.into(),
+                            label: p.id.into(),
+                            hint: "".into(),
+                            label_text: p.label_text().display_text(),
+                            hint_text: p.hint_text().display_text(),
+                        })
+                        .collect(),
+                    ..Default::default()
+                }),
+                Req::Transcribe(r)
+                    if r.media_type == "audio/wav"
+                        && r.audio == muster_agent::voice::silence_wav(100) =>
+                {
+                    Resp::Transcript(v1::Transcript {
+                        text: "Workshop notes".into(),
+                    })
+                }
                 Req::Llm(_) => Resp::Llm(v1::LlmReply {
                     config: Some(Box::new(v1::LlmConfig {
                         gateways: vec![v1::LlmGateway {
@@ -310,11 +341,35 @@ fn connect_send_receive_disconnect_and_reconnect_without_replay() {
         })),
     });
     let view = wait_for(&client, &rx, |v| {
-        v.chat
-            .as_ref()
-            .is_some_and(|c| !c.loading && !c.timeline.is_empty() && c.draft.is_some())
+        v.chat.as_ref().is_some_and(|c| {
+            !c.loading
+                && !c.timeline.is_empty()
+                && c.draft.is_some()
+                && c.voice.as_ref().is_some_and(|v| v.available)
+        })
     });
     let mut draft = view.chat.unwrap().draft.unwrap();
+    draft.revision = "revision-voice".into();
+    client.core().intent(app::Intent {
+        it: Some(It::ComposerAction(Box::new(app::ComposerAction {
+            draft: Some(draft.clone()),
+            action: Some(Box::new(app::Intent {
+                it: Some(It::VoiceTranscribe(app::VoiceTranscribe {
+                    id: "voice-1".into(),
+                    audio: muster_agent::voice::silence_wav(100),
+                    media_type: "audio/wav".into(),
+                })),
+            })),
+        }))),
+    });
+    let view = wait_for(&client, &rx, |v| {
+        v.chat
+            .as_ref()
+            .and_then(|c| c.voice.as_ref())
+            .is_some_and(|r| !r.transcribing && r.transcript_id == "voice-1")
+    });
+    assert_eq!(view.chat.unwrap().voice.unwrap().text, "Workshop notes");
+    assert!(server.sends.lock().unwrap().is_empty());
     draft.revision = "revision-1".into();
     draft.text = "fixture text".into();
     let send = app::AgentSend {

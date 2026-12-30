@@ -50,6 +50,25 @@ impl Composer {
             confirm_retry: None,
         }
     }
+    pub(super) fn append_dictation(
+        &mut self,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Desktop>,
+    ) -> bool {
+        if self.input.read(cx).is_composing() {
+            return false;
+        }
+        let mut value = self.input.read(cx).value().to_string();
+        if !value.is_empty() && !value.ends_with('\n') {
+            value.push('\n')
+        }
+        value.push_str(text);
+        self.input.update(cx, |i, cx| i.set_value(value, w, cx));
+        self.read(cx);
+        true
+    }
+
     fn read(&mut self, cx: &App) {
         let text = self.input.read(cx).value();
         if self.draft.text != text.as_ref() {
@@ -129,7 +148,7 @@ impl Composer {
     }
 }
 
-fn editable(chat: &app::ChatView) -> bool {
+pub(super) fn editable(chat: &app::ChatView) -> bool {
     chat.draft.is_some()
         && !chat.sending
         && !chat.completing
@@ -152,6 +171,9 @@ fn markdown(id: String, text: String) -> impl IntoElement {
 
 impl Desktop {
     fn submit(&mut self, cx: &mut Context<Self>) {
+        if self.voice.pending() {
+            return;
+        }
         let Some(chat) = self.vm.chat.as_ref().filter(|c| can_send(c)) else {
             return;
         };
@@ -166,6 +188,9 @@ impl Desktop {
     }
 
     fn retry(&mut self, token: &str, cx: &mut Context<Self>) {
+        if self.voice.pending() {
+            return;
+        }
         let Some(chat) = self.vm.chat.as_ref().filter(|c| editable(c)) else {
             return;
         };
@@ -450,6 +475,9 @@ impl Desktop {
                         .child(diff.patch.clone()),
                 );
         }
+        if let Some(button) = self.speak_action(block, cx) {
+            content = content.child(row().child(button));
+        }
         for child in &block.children {
             content = content.child(self.block(child, cx))
         }
@@ -473,6 +501,7 @@ impl Desktop {
             return self.terminal_body(Some(terminal), cx);
         }
         let mut head = row()
+            .when_some(self.playback_control(cx), |d, b| d.child(b))
             .px_4()
             .h(px(52.))
             .flex_none()
@@ -786,6 +815,12 @@ impl Desktop {
                         )
                     },
                 )
+                .when_some(
+                    chat.voice
+                        .as_ref()
+                        .filter(|v| v.setup || v.available || self.voice.pending()),
+                    |d, v| d.child(self.microphone(v, cx)),
+                )
                 .when(chat.can_interrupt, |d| {
                     d.child(action(
                         "stop",
@@ -799,7 +834,10 @@ impl Desktop {
                         .primary()
                         .label(t("Send", "发送"))
                         .disabled(
-                            !can_send(chat) || editor.importing.is_some() || !editor.fits(chat),
+                            self.voice.pending()
+                                || !can_send(chat)
+                                || editor.importing.is_some()
+                                || !editor.fits(chat),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                 );

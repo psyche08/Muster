@@ -371,6 +371,7 @@ impl Desktop {
         if vm.screen() != Screen::Settings || vm.settings_section != self.vm.settings_section {
             self.gateway_editor = None;
             self.model_editor = None;
+            self.reset_voice_editor();
         } else if self.gateway_editor.as_ref().is_some_and(|e| e.saving)
             && let Some(g) = vm
                 .gateway
