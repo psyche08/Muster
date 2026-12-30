@@ -882,6 +882,16 @@ Displays are no longer a separate right (ADR 0017): every Mac this Mac shares wi
 
 ## 7. Displays and brightness
 
+The [GPUI desktop experiment](../CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client)
+renders **Settings → Displays** for a supported local Mac. The slider uses
+the projected pending target or verified percentage. A blocked display
+keeps its state text and disables adjustment. Continuous previews coalesce
+to the latest drag position. Release cancels a held preview and sends
+the final value. The DDC/CI switch, dimming preference and display actions
+follow the core's offers. A disconnect opens a confirmation with the
+display name. Changing the display or withdrawing the offer cancels it.
+The signed app's menu bar and display helper are unchanged.
+
 ### 7.1 Identity
 
 - **Persistent key.** The persistent key is the display UUID (`CGDisplayCreateUUIDFromDisplayID`). Across Macs the key is `(DeviceId, uuid)`, passed to the UI as an opaque string `key`.

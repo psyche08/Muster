@@ -82,8 +82,9 @@ impl Target {
             .small()
             .label("⋯")
             .tooltip(t("Session actions", "会话操作"))
-            .on_click(cx.listener(move |d, _, _, cx| {
+            .on_click(cx.listener(move |d, _, w, cx| {
                 if target.offered(&d.vm) {
+                    d.review_focus.focus(w, cx);
                     d.session_menu = Some(Menu {
                         target: target.clone(),
                         confirm: None,

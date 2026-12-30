@@ -398,6 +398,13 @@ in force.
   slider (previews throttled, committed on release), control method, the
   "Use DDC/CI" switch, Disconnect…, Refresh and Try Again; disconnected
   displays with Reconnect and Forget; and "Ask before dimming". (was 0438)
+- The experimental GPUI desktop exposes Displays when the local core
+  supplies this view. A slider takes its apply mode and preview interval
+  from the row. Retire the slider and its held preview on removal, blocked
+  input or a changed control. Revalidate the offered action and confirmation
+  when the panel changes. Give the confirmation keyboard focus, with
+  Return and Escape both cancelling. The viewer issues no monitor RPC
+  directly and adds no remote display operations.
 - Text is Rust's, from the `desk` and `monitors` catalogs in English and
   Simplified Chinese; Swift keeps only static titles in the String Catalog.
   (was 0436, 0437, 0438)
@@ -559,6 +566,12 @@ focus fix of [archived 0501](archive/0501-desk-fixes-and-file-access-policy-prof
 (§7).
 
 ## Amendments
+
+- 2026-12-30. Expose the local display controls in experimental GPUI
+  settings (§7). The existing projection avoids duplicating hardware policy
+  or racing a stale disconnect. Verify the release and preview paths,
+  cancellation, hotplug and the targeted IPC round trip with synthetic
+  panels. Physical DDC and disconnect checks remain separate.
 
 - 2026-12-24. Bound the source heartbeat pause to the pending entry (§6)
   to keep a pre-admission heartbeat from releasing a newly admitted seat.

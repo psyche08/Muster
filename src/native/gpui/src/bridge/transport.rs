@@ -113,6 +113,38 @@ impl Handler for Fixture {
                         ..Default::default()
                     })
                 }
+                Req::Monitors(r) => {
+                    use v1::monitors_request::Op;
+                    let mut status = v1::MonitorsStatus {
+                        listed:true, rev:1, ask_before_dim:true,
+                        panels:vec![
+                            v1::MonitorPanel {
+                                uuid:"internal".into(), name:"Retina".into(), built_in:true, main:true,
+                                method:v1::MonitorMethod::DisplayServices as i32,
+                                has_level:true, level:0.65, pixels_w:3024,pixels_h:1964,refresh_hz:120.,
+                                disconnect:v1::MonitorDisconnect::Allowed as i32,..Default::default()
+                            },
+                            v1::MonitorPanel {
+                                uuid:"desk".into(),name:"Studio".into(),
+                                method:v1::MonitorMethod::Ddc as i32,ddc_available:true,ddc_enabled:true,
+                                has_level:true, level:0.42, pixels_w:5120,pixels_h:2880,refresh_hz:60.,
+                                disconnect:v1::MonitorDisconnect::Allowed as i32,..Default::default()
+                            },
+                        ], ..Default::default()
+                    };
+                    if let Some(Op::SetLevel(level))=&r.op
+                        && level.commit
+                        && let Some(panel)=status.panels.iter_mut().find(|p|p.uuid==level.uuid)
+                    {
+                        panel.level=level.level;
+                        status.rev+=1;
+                    }
+                    if matches!(r.op,Some(Op::Watch(true))) {
+                        let _=events.send(v1::event::Ev::Monitors(status.clone())).await;
+                        events.cancelled().cancelled().await;
+                    }
+                    Resp::Monitors(status)
+                }
                 Req::Llm(_) => Resp::Llm(v1::LlmReply {
                     config: Some(Box::new(v1::LlmConfig {
                         gateways: vec![v1::LlmGateway {
@@ -361,6 +393,52 @@ fn wait_for(
         }
     }
     panic!("projection timeout")
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn display_slider_commit_reaches_only_the_selected_synthetic_panel() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("displays.sock");
+    let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path).unwrap() });
+    let (client, rx) =
+        Connection::connect(path, temp.path().join("cache")).unwrap_or_else(|_| panic!("connect"));
+    let (stream, _) = runtime.block_on(listener.accept()).unwrap();
+    runtime.spawn(muster_rpc::serve(
+        stream,
+        Principal::Local,
+        Arc::new(Fixture::default()),
+    ));
+    let projected = wait_for(&client, &rx, |v| {
+        v.monitors.as_ref().is_some_and(|m| !m.groups.is_empty())
+    });
+    let displays = &projected.monitors.as_ref().unwrap().groups[0].rows;
+    assert_eq!(displays[0].apply(), app::ApplyMode::Continuous);
+    assert_eq!(displays[1].apply(), app::ApplyMode::OnRelease);
+    assert_eq!(displays[1].applied_percent, 42);
+    client.core().intent(app::Intent {
+        it: Some(It::Monitors(app::MonitorsIntent {
+            op: Some(app::monitors_intent::Op::SetLevel(app::SetLevel {
+                key: displays[1].key.clone(),
+                percent: 57,
+                commit: true,
+            })),
+        })),
+    });
+    let echo = wait_for(&client, &rx, |v| {
+        v.monitors.as_ref().is_some_and(|m| {
+            m.groups
+                .iter()
+                .flat_map(|g| &g.rows)
+                .any(|r| r.key == displays[1].key && r.applied_percent == 57)
+        })
+    });
+    assert_eq!(echo.monitors.unwrap().groups[0].rows[0].applied_percent, 65);
 }
 
 #[test]

@@ -4,6 +4,7 @@ mod ax;
 mod conversation;
 mod create;
 mod directory;
+mod displays;
 mod files;
 mod gateway;
 mod interactions;
@@ -108,6 +109,8 @@ pub struct Desktop {
     model_editor: Option<settings::ModelEditor>,
     gateway_editor: Option<gateway::Editor>,
     ax_panel: Option<ax::Panel>,
+    displays: displays::Displays,
+    review_focus: FocusHandle,
     disclosures: std::collections::HashMap<String, bool>,
     show_runs: bool,
     open_run: Option<String>,
@@ -163,6 +166,8 @@ impl Desktop {
             model_editor: None,
             gateway_editor: None,
             ax_panel: None,
+            displays: Default::default(),
+            review_focus: cx.focus_handle(),
             form: None,
             disclosures: Default::default(),
             show_runs: false,
@@ -217,6 +222,7 @@ impl Desktop {
         self.model_editor = None;
         self.gateway_editor = None;
         self.ax_panel = None;
+        self.displays = Default::default();
         self.network = Default::default();
         self.tasks = Default::default();
         self.form = None;
@@ -380,6 +386,7 @@ impl Desktop {
         self.sync_network(&vm, window, cx);
         self.sync_gateway(&vm);
         self.sync_ax(&vm);
+        self.sync_displays(&vm, window, cx);
         self.update_form(&vm, window, cx);
         self.update_chat(&vm, window, cx);
         self.tasks.sync(&vm);
@@ -421,6 +428,7 @@ impl Desktop {
         }
         self.picking = false;
         self.session_menu = None;
+        self.displays.review = None;
         self.notice = None;
         self.post(intent);
         cx.notify();
@@ -624,6 +632,7 @@ impl Desktop {
 impl Render for Desktop {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = col()
+            .track_focus(&self.review_focus)
             .size_full()
             .bg(rgb(0xffffff))
             .text_sm()
@@ -694,10 +703,15 @@ impl Render for Desktop {
                 root.child(m.panel(cx))
             })
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.session_menu.is_some()
+                let ax_confirm = matches!(this.ax_panel, Some(ax::Panel::Confirm(..)));
+                if (this.session_menu.is_some() || this.displays.review.is_some() || ax_confirm)
                     && matches!(event.keystroke.key.as_str(), "escape" | "enter")
                 {
                     this.session_menu = None;
+                    this.displays.review = None;
+                    if ax_confirm {
+                        this.ax_panel = None;
+                    }
                     window.prevent_default();
                     cx.stop_propagation();
                     cx.notify();

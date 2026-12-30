@@ -31,6 +31,7 @@ fn label(section: Section) -> &'static str {
         Section::Access => t("Access", "访问权限"),
         Section::ThisDevice => t("This device", "本机信息"),
         Section::Integrations => t("Integrations", "系统集成"),
+        Section::Displays => t("Displays", "显示器"),
         Section::FileProtection => t("File protection", "文件保护"),
         Section::LlmApi => t("Models & translation", "模型与翻译"),
         Section::Appearance => t("Conversations", "会话显示"),
@@ -55,6 +56,10 @@ fn description(section: Section) -> &'static str {
         Section::Integrations => t(
             "Manage local integrations and system permissions.",
             "管理本机集成服务，检查系统权限并按需授权。",
+        ),
+        Section::Displays => t(
+            "Adjust brightness and manage displays connected to this Mac.",
+            "调节亮度，管理连接到这台 Mac 的显示器。",
         ),
         Section::ProviderRoutes => t(
             "Manage providers, route priority and recent usage.",
@@ -207,6 +212,7 @@ impl Desktop {
                 t("System", "系统"),
                 &[
                     Section::ThisDevice,
+                    Section::Displays,
                     Section::Integrations,
                     Section::FileProtection,
                 ][..],
@@ -214,6 +220,9 @@ impl Desktop {
         ] {
             let mut first = true;
             for &item in sections {
+                if item == Section::Displays && !vm.monitors.as_ref().is_some_and(|m| m.supported) {
+                    continue;
+                }
                 if item == Section::ProviderRoutes
                     && !vm.gateway.as_ref().is_some_and(|g| g.supported)
                 {
@@ -243,6 +252,9 @@ impl Desktop {
                             "permissions role application control presence 权限 角色 应用 控制 密钥"
                         }
                         Section::ThisDevice => "version services 版本 服务",
+                        Section::Displays => {
+                            "monitor brightness dim DDC/CI screen reconnect 显示器 亮度 屏幕 重连"
+                        }
                         Section::Integrations => {
                             "AX Agent allowlist recovery apps endpoint accessibility screen Multica 应用 白名单 恢复 截图 辅助功能 屏幕录制 容器"
                         }
@@ -303,6 +315,7 @@ impl Desktop {
         } else {
             match section {
                 Section::Appearance => content = content.child(self.appearance(cx)),
+                Section::Displays => content = content.child(self.display_settings(cx)),
                 Section::Members => {
                     if let Some(mode) = vm.network.as_ref().and_then(|n| self.network_mode(n, cx)) {
                         content = content.child(mode);
@@ -595,6 +608,7 @@ impl Desktop {
                         || self.network.review.is_some()
                         || self.gateway_editor.is_some()
                         || self.ax_panel.is_some()
+                        || self.displays.review.is_some()
                         || self.voice.editor.is_some()
                 ))
                 .flex()

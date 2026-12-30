@@ -42,7 +42,8 @@ fn button(
     Button::new(id)
         .small()
         .label(label)
-        .on_click(cx.listener(move |d, _, _, cx| {
+        .on_click(cx.listener(move |d, _, w, cx| {
+            d.review_focus.focus(w, cx);
             d.ax_panel = Some(Panel::Confirm(req.clone(), warning.clone()));
             cx.notify();
         }))

@@ -104,6 +104,11 @@ Custom endpoint there to manage the separate model and key in Integrations.
 Testing the stored endpoint may incur charges. See the
 [AX Agent guide](../addons/ax-agent/README.md).
 
+On supported Macs, [Displays](architecture/desk-and-displays.md#7-displays-and-brightness)
+shows local brightness, control methods and display actions. DDC/CI slider
+changes commit on release. Review the display name before disconnecting.
+Return or Escape cancels the confirmation.
+
 Provider and route editors use the current configuration revision. The
 provider form takes a write-only API key and clears that field on submission.
 Review route order, protocols, model features and external access before
