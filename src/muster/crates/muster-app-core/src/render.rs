@@ -10,7 +10,7 @@ use muster_agent::route::Capability;
 use muster_agent::session_ref::Domain;
 use muster_i18n::{k, t};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "conversation-preview"))]
 pub fn view_model(state: &State) -> app::ViewModel {
     let mut vm = project(state, true);
     crate::daemon_text::view(&mut vm);

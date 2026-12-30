@@ -156,6 +156,20 @@ Personal CLI models and managed selections are mutually exclusive.
 - **Interactions are independent.** Pending cards and the composer stay
   available whatever part of history is shown. (was 0029)
 
+### Desktop rendering experiment
+
+Evaluate GPUI and GPUI Kit in a standalone desktop preview. The goal is to
+share conversation rendering on macOS, Windows and Linux while retaining
+the native mobile clients. The preview uses the native renderer for both
+Markdown and input. Do not add a WebView fallback. Keeping this build outside
+the shipping workspace isolates the renderer's toolchain and dependencies.
+
+Use synthetic conversations and the existing Shared Rust projection and
+paging code so that a renderer comparison exercises the same history limits.
+The preview owns presentation state and unsent, in-memory text only. It has
+no live session, credential, effect or delivery path. Changing the shipping
+shells or connecting a live session requires separate validation.
+
 ### 3. Apple transcript lists
 
 - **Recycled rows.** iOS uses `UICollectionView` and macOS
@@ -627,6 +641,11 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-30. Isolate a GPUI desktop preview to compare native rendering
+  without replacing a shipped client. Verified bounded history, scroll position
+  and editor isolation in the preview tests, and inspected the macOS Metal
+  rendering. Paired AX-08 remains unverified until there is a live viewer.
 
 - 2026-12-29. Use shared managed selections to prevent account fallback. Verify form state and platform build checks. Hardware acceptance remains separate.
 

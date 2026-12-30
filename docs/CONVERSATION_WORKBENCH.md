@@ -11,6 +11,27 @@ Chat mode. Session lists, history sources and caches are in
 [CHAT_CATALOG.md](CHAT_CATALOG.md). Message layout limits, turn accounting
 and the provider registry are in [AGENT_INTERFACE.md](AGENT_INTERFACE.md).
 
+## Offline GPUI desktop preview
+
+The [experimental desktop executable](../src/native/gpui/) renders synthetic
+user and assistant text, including Markdown, in a virtual list. Its private
+Cargo workspace opts into `muster-app-core/conversation-preview`. This reuses
+the core's ChatView projection and local history windows without creating an
+AppCore runtime or opening daemon connections. The history sample contains
+10,000 messages. First, Earlier, Newer and Latest navigate the core's bounded
+window. Each sample retains an independent list position and a local multiline
+editor until the process exits. No prompt can be submitted.
+
+From `src/native/gpui`, use Rust 1.101.0 for GPUI 0.3. Run
+`cargo +1.101.0 test --locked` for projection and headless UI checks and
+`cargo +1.101.0 build --locked` for the native executable
+`$CARGO_TARGET_DIR/debug/muster-gpui` (add `.exe` on Windows). For a manual
+check, open Long history, jump to First, scroll, type in the local editor,
+switch sessions and return. Check both the reading position and the text.
+Use the system IME separately to check composition and candidate placement.
+The preview has no installer or update channel. The existing Apple, Windows,
+Android and HarmonyOS clients retain their normal build and runtime paths.
+
 ## Session chrome
 
 Conversation pages use the shared session chrome with direct tabs:

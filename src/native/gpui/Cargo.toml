@@ -1,0 +1,20 @@
+[package]
+name = "muster-gpui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+license = "Apache-2.0"
+
+# Keep the desktop experiment out of mobile and shipping daemon builds.
+[workspace]
+
+[dependencies]
+gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
+muster-app-core = { path = "../../muster/crates/muster-app-core", features = ["conversation-preview"] }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.2.0", default-features = false, features = ["test-support"] }
+
+[profile.dev]
+debug = 0

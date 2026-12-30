@@ -20,6 +20,8 @@ mod locked_use_auth;
 mod merge_groups;
 #[cfg(target_os = "macos")]
 mod orca_history;
+#[cfg(feature = "conversation-preview")]
+pub mod preview;
 mod render;
 mod send_diagnostics;
 mod session_diagnostics;
