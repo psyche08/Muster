@@ -233,6 +233,13 @@ Personal CLI models and managed selections are mutually exclusive.
   `values-zh-rCN`; HarmonyOS `base` and `zh_CN`; Windows `Strings.resx` and
   `Strings.zh-Hans.resx`. The Apple choice lives in `AppleLanguages`; the
   Windows choice in `HKCU\Software\Muster\Desktop\Language`. (was 0412)
+- The experimental GPUI viewer stores `system`, `en` or `zh-Hans` in
+  `gpui-desktop/display-language`. Shared Rust resolves the choice and
+  atomically replaces the file under the viewer lock. Apply the choice to
+  GPUI Kit, Rust strings and AppCore (`SetLocale`) only after a successful
+  save. Leave translation preferences and other clients unchanged.
+  Settings search accepts terms from either language and ranks matching
+  page names first. Return opens only a visible result outside IME composition.
 - Shells never branch on display text; meaning travels in fields such as
   `ChatBlock.tone`. Not translated: Accessibility labels used for matching,
   protocol literals, logs, errors below `muster-agent`, and glossary terms
@@ -328,6 +335,11 @@ or diagnostics refresh does not send draft keys. See [ADR 0033](0033-model-gatew
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-31. Allow a per-viewer language and bilingual search so users
+  can find settings even when the system language differs. Verified profile
+  isolation and write failures in Rust, filtered navigation in GPUI and
+  both overrides across macOS window restarts.
 
 - 2026-12-30. Separated local providers and routing from Agent service
   assignments so owners can manage accounts independently. Verify sidebar

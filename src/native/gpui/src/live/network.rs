@@ -11,6 +11,8 @@ pub(super) struct NetworkUi {
     invite: Option<Invite>,
     pub(super) editor: Option<super::access::Editor>,
     pub(super) review: Option<super::access::Review>,
+    #[cfg(target_os = "macos")]
+    pub(super) orca_installed: bool,
     pub(super) port: Option<Entity<InputState>>,
     pub(super) selector: Option<Entity<InputState>>,
 }
@@ -118,6 +120,22 @@ impl Desktop {
         let ui = &mut self.network;
         if identity(vm) != identity(old) {
             *ui = NetworkUi::default();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            fn bundle(v: &app::ViewModel) -> Option<&str> {
+                v.application_access
+                    .as_ref()
+                    .map(|a| a.orca_bundle_id.as_str())
+            }
+            if identity(vm) != identity(old) || bundle(vm) != bundle(old) {
+                // One Launch Services lookup per settings visit. Never launch an app.
+                ui.orca_installed = vm.application_access.as_ref().is_some_and(|a| {
+                    !a.orca_bundle_id.is_empty()
+                        && muster_platform::macos::automation::installed(&a.orca_bundle_id)
+                            == Some(true)
+                });
+            }
         }
         let previous = old.receiver.as_deref();
         if let Some(v) = vm.receiver.as_deref().filter(|v| v.custom_ports) {

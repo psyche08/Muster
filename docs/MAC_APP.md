@@ -124,6 +124,14 @@ it on quit. The daemon knows nothing about it.
 
 ## Settings
 
+In the [experimental GPUI viewer](CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client),
+choose System, English or 简体中文 in Settings → Overview. This takes
+effect immediately. System uses the Mac language at launch. The choice
+is stored in `gpui-desktop/display-language` under the viewer's data
+directory. It leaves the native Mac client and message translation alone.
+Search accepts English and Chinese together and can open the first
+available page with Return.
+
 `MusterUI/Settings/SettingsCategory.swift` lists the categories. They include General, Appearance, Provider & Route, Agent,
 members, access to this device, this device, shared Macs,
 displays, integrations and file protection. Each maps to a Rust settings

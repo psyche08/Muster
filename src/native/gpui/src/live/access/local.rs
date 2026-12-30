@@ -6,6 +6,8 @@ use super::*;
 pub(in crate::live) enum Review {
     #[cfg(any(target_os = "macos", windows))]
     LockedUse(locked_use::Review),
+    #[cfg(target_os = "macos")]
+    OrcaHistory { bundle: String, enabled: bool },
     Network {
         network: String,
         from: &'static str,
@@ -32,6 +34,15 @@ impl Review {
             && match self {
                 #[cfg(any(target_os = "macos", windows))]
                 Self::LockedUse(review) => review.current(vm),
+                #[cfg(target_os = "macos")]
+                Self::OrcaHistory { bundle, enabled } => {
+                    section == Some(Section::Access)
+                        && !vm.embedded
+                        && !bundle.is_empty()
+                        && vm.application_access.as_ref().is_some_and(|a| {
+                            a.orca_bundle_id == *bundle && a.orca_separate_history == *enabled
+                        })
+                }
                 Self::Network { network, from, .. } => {
                     section == Some(Section::Members)
                         && vm.can_invite
@@ -53,6 +64,8 @@ impl Review {
         match self {
             #[cfg(any(target_os = "macos", windows))]
             Self::LockedUse(review) => review.intent(),
+            #[cfg(target_os = "macos")]
+            Self::OrcaHistory { enabled, .. } => It::SetOrcaSeparateHistory(!enabled),
             Self::Network { to, .. } => {
                 It::SetNetworkAccessMode(v1::NetworkSetAccessModeRequest { mode: to.into() })
             }
@@ -66,6 +79,28 @@ impl Review {
     pub(in crate::live) fn render(&self, d: &Desktop, cx: &Context<Desktop>) -> Div {
         let mut panel = card().gap_3().py_4();
         let save = match self {
+            #[cfg(target_os = "macos")]
+            Self::OrcaHistory { enabled, .. } => {
+                panel = panel.child(title(t(
+                    "Orca CLI history on this Mac",
+                    "本机 Orca 命令行历史",
+                )));
+                if *enabled {
+                    panel = panel.child(subtle(t(
+                        "New Orca terminals will use the usual CLI locations. The startup rule remains inactive in ~/.zshrc. Existing history and open terminals are unchanged.",
+                        "新开的 Orca 终端将使用常规历史目录。~/.zshrc 中的规则会保留并停用。已有记录和打开的终端不受影响。",
+                    )));
+                    t("Turn off separation", "关闭独立历史")
+                } else {
+                    panel = panel.child(subtle(t(
+                        "The first time you enable this, Muster adds a rule to ~/.zshrc for new interactive Orca terminals. Existing sessions, history and credentials stay in place.",
+                        "首次启用会在 ~/.zshrc 中添加一段规则，只影响新开的 Orca 交互式终端。已有会话、历史记录和凭据不会迁移。",
+                    )))
+                    .child("Codex   ·   ~/.orca/codex")
+                    .child("Claude Code   ·   ~/.orca/claude");
+                    t("Enable separate history", "启用独立历史")
+                }
+            }
             #[cfg(any(target_os = "macos", windows))]
             Self::LockedUse(review) => {
                 panel = panel.child(review.details());
@@ -132,6 +167,54 @@ impl Review {
 }
 
 impl Desktop {
+    pub(in crate::live) fn orca_history_available(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            !self.vm.embedded
+                && self.network.orca_installed
+                && self
+                    .vm
+                    .application_access
+                    .as_ref()
+                    .is_some_and(|a| !a.orca_bundle_id.is_empty())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(in crate::live) fn orca_history_card(&self, cx: &Context<Self>) -> Option<Div> {
+        if !self.orca_history_available() {
+            return None;
+        }
+        let apps = self.vm.application_access.as_ref()?;
+        let enabled = apps.orca_separate_history;
+        let review = Review::OrcaHistory {
+            bundle: apps.orca_bundle_id.clone(),
+            enabled,
+        };
+        Some(card().py_3()
+            .child(row().child(title(t("Separate Orca CLI history", "Orca 命令行独立历史")).flex_1())
+                .child(Button::new("settings-orca-separate-history")
+                    .small()
+                    .disabled(self.vm.busy)
+                    .label(if enabled {t("On", "已开启")} else {t("Off", "已关闭")})
+                    .when(enabled, |b| b.primary())
+                    .on_click(cx.listener(move |d, _, w, cx| {
+                        if !d.vm.busy && d.orca_history_available() && review.current(&d.vm) {
+                            d.network.review = Some(review.clone());
+                            d.review_focus.focus(w, cx);
+                            cx.notify();
+                        }
+                    }))))
+            .child(subtle(t(
+                "Keep Codex and Claude Code history in separate folders for new Orca terminals on this Mac.",
+                "仅在本机新开的 Orca 终端中，分别存放 Codex 和 Claude Code 的历史记录。",
+            ))))
+    }
+
     pub(in crate::live) fn network_mode(
         &self,
         n: &v1::NetworkStatus,

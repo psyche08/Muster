@@ -1,6 +1,8 @@
 use super::*;
 use app::work_display::Style;
 use muster_proto::v1::LlmConfig;
+mod language;
+mod navigation;
 
 pub(super) fn card() -> Div {
     col()
@@ -25,21 +27,7 @@ fn field(label: &str, value: &str) -> Div {
             value.to_owned()
         }))
 }
-fn label(section: Section) -> &'static str {
-    match section {
-        Section::Members => t("Members", "网络成员"),
-        Section::Access => t("Access", "访问权限"),
-        Section::ThisDevice => t("This device", "本机信息"),
-        Section::Integrations => t("Integrations", "系统集成"),
-        Section::Displays => t("Displays", "显示器"),
-        Section::SharedMacs => t("Shared Macs", "Mac 共享"),
-        Section::FileProtection => t("File protection", "文件保护"),
-        Section::LlmApi => t("Models & translation", "模型与翻译"),
-        Section::Appearance => t("Conversations", "会话显示"),
-        Section::ProviderRoutes => t("Provider routes", "模型路由"),
-        _ => t("Overview", "概览"),
-    }
-}
+use navigation::label;
 fn description(section: Section) -> &'static str {
     match section {
         Section::Members => t(
@@ -184,139 +172,7 @@ impl Desktop {
                 .filter(|s| *s != Section::Unspecified)
                 .unwrap_or(Section::General)
         };
-        let query = self.settings_search.read(cx).value().trim().to_lowercase();
-        let mut found = false;
-        let mut nav = col()
-            .w(px(212.))
-            .h_full()
-            .flex_none()
-            .bg(rgb(0xf1f6f5))
-            .border_r_1()
-            .border_color(rgb(LINE))
-            .p_4()
-            .gap_1()
-            .child(title(t("Settings", "设置")).text_xl().mb_3())
-            .child(Input::new(&self.settings_search).small())
-            .id("preferences")
-            .overflow_y_scroll();
-        for (group, sections) in [
-            (
-                t("Workspace", "工作区"),
-                &[
-                    Section::General,
-                    Section::Appearance,
-                    Section::LlmApi,
-                    Section::ProviderRoutes,
-                ][..],
-            ),
-            (
-                t("Network", "网络"),
-                &[Section::Members, Section::Access][..],
-            ),
-            (
-                t("System", "系统"),
-                &[
-                    Section::ThisDevice,
-                    Section::SharedMacs,
-                    Section::Displays,
-                    Section::Integrations,
-                    Section::FileProtection,
-                ][..],
-            ),
-        ] {
-            let mut first = true;
-            for &item in sections {
-                if item == Section::SharedMacs && !vm.desk.as_ref().is_some_and(|d| d.supported) {
-                    continue;
-                }
-                if item == Section::Displays && !vm.monitors.as_ref().is_some_and(|m| m.supported) {
-                    continue;
-                }
-                if item == Section::ProviderRoutes
-                    && !vm.gateway.as_ref().is_some_and(|g| g.supported)
-                {
-                    continue;
-                }
-                if item == Section::FileProtection
-                    && !vm.file_guard.as_ref().is_some_and(|g| g.visible)
-                {
-                    continue;
-                }
-                if !query.is_empty() {
-                    let extra = match item {
-                        Section::LlmApi => {
-                            "AX Agent ASR TTS gateway voice translation 网关 语音 朗读 翻译"
-                        }
-                        Section::Appearance => {
-                            "steps replies commands markdown source raw 过程 命令 步骤 源码 原文"
-                        }
-                        Section::General => {
-                            "IP relay report logs support updates version notifications alerts 中继 反馈 报告 问题 日志 升级 更新 版本 通知 提醒"
-                        }
-                        Section::ProviderRoutes => {
-                            "API URL keys gateway provider usage token 网关 模型 服务商 用量 密钥"
-                        }
-                        Section::Members => {
-                            "review invite join pair network mode basic advanced presence locked use 邀请 加入 审批 配对 访问模式 基础 高级 密钥 锁定使用 锁屏"
-                        }
-                        Section::Access => {
-                            "permissions role application control presence agent terminal desktop service network port tasks 权限 角色 应用 控制 密钥 智能体 终端 桌面 服务 网络 端口 任务"
-                        }
-                        Section::ThisDevice => {
-                            "version services locked use authentication touch id windows hello presence hardware signing key 版本 服务 锁定使用 锁屏 身份验证 硬件 密钥 签名 公钥"
-                        }
-                        Section::FileProtection => {
-                            "MSanta policy rules path import export audit block allow 策略 规则 路径 导入 导出 审计 拦截 允许"
-                        }
-                        Section::SharedMacs => {
-                            "desk keyboard mouse clipboard arrangement layout monitors permissions lock relay 键盘 鼠标 剪贴板 辅助功能 权限 排列 布局 联动锁屏 中继"
-                        }
-                        Section::Displays => {
-                            "monitor brightness dim DDC/CI screen reconnect 显示器 亮度 屏幕 重连"
-                        }
-                        Section::Integrations => {
-                            "Chrome browser extension AX Agent allowlist recovery apps endpoint accessibility screen Multica 浏览器 扩展 应用 白名单 恢复 截图 辅助功能 屏幕录制 容器"
-                        }
-                        _ => "",
-                    };
-                    if !format!("{} {} {extra}", group, label(item))
-                        .to_lowercase()
-                        .contains(&query)
-                    {
-                        continue;
-                    }
-                }
-                if first {
-                    nav = nav.child(subtle(group).mt_3().mb_1().pl_2());
-                    found = true;
-                    first = false;
-                }
-                let selected = item == section;
-                nav = nav.child(
-                    div()
-                        .id(format!("settings-{item:?}"))
-                        .flex_none()
-                        .rounded_md()
-                        .px_3()
-                        .py_2()
-                        .cursor_pointer()
-                        .when(selected, |s| {
-                            s.bg(rgb(0xd8eee6))
-                                .text_color(rgb(ACCENT))
-                                .font_weight(FontWeight::SEMIBOLD)
-                        })
-                        .when(!selected, |s| s.hover(|s| s.bg(rgb(0xe5eeec))))
-                        .child(label(item))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.dispatch(setting(item), cx)),
-                        )
-                        .test_support(),
-                );
-            }
-        }
-        if !found {
-            nav = nav.child(subtle(t("No matching settings", "未找到相关设置")).mt_3());
-        }
+        let nav = self.settings_sidebar(section, cx);
         let mut content = col()
             .w_full()
             .max_w(px(790.))
@@ -411,6 +267,10 @@ impl Desktop {
                 }
                 Section::Access => {
                     if vm.screen() != Screen::Device {
+                        #[cfg(target_os = "macos")]
+                        if let Some(orca) = self.orca_history_card(cx) {
+                            content = content.child(orca);
+                        }
                         if let Some(services) = self.receiver_services(cx) {
                             content = content.child(services);
                         }
@@ -628,6 +488,7 @@ impl Desktop {
                         }
                     }
                     if section == Section::General {
+                        content = content.child(self.language_card(cx));
                         content = content.child(self.notification_card(cx));
                         if let Some(updates) = &vm.desktop_update {
                             content = content.child(self.update_card(updates, cx));

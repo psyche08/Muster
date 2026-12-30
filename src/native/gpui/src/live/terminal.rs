@@ -16,17 +16,18 @@ pub(super) struct Panel {
     confirm: Option<Action>,
 }
 impl Panel {
+    pub(super) fn hint() -> &'static str {
+        t(
+            "Compose text, then type it into the terminal",
+            "在此编辑文本，再输入到终端",
+        )
+    }
     pub(super) fn stop_blink(&mut self) {
         self.blink = None;
         self.show_cursor = true;
     }
     pub(super) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> Self {
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t(
-                "Compose text, then type it into the terminal",
-                "在此编辑文本，再输入到终端",
-            ))
-        });
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(Self::hint()));
         cx.subscribe_in(&input, window, |d, field, e: &InputEvent, w, cx| {
             if field == &d.term.input && matches!(e, InputEvent::PressEnter { .. }) {
                 d.type_text(w, cx);

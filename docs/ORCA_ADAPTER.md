@@ -252,6 +252,11 @@ owner's Accessibility diagnostics (`muster debug ax-dump`, `ax-windows`,
   fragment to the user's zsh startup file, active while a private marker
   exists. It applies to new interactive Orca panes. Turning it off removes
   the marker only.
+  On a Mac with Orca installed, the experimental GPUI viewer offers
+  **Settings → Access → Separate Orca CLI history**. Review the effects
+  on `~/.zshrc`, `~/.orca/codex` and `~/.orca/claude` and confirm
+  separately from application access. Return and Escape cancel. Existing
+  terminals and history stay in place.
 - **Orca's runtime Codex home.** The Codex watcher also reads
   `codex-runtime-home/home` in Orca's data directory and publishes a row
   only with a local Codex identity. For duplicate IDs the original history

@@ -28,6 +28,14 @@ and [interactive terminals](TERMINAL_DEV.md#experimental-gpui-viewer). When the
 connection fails, reconnect and reopen the same conversation to recover
 the in-memory editor by its opaque key.
 
+In Settings, search for a page or feature in English or Chinese. You
+can combine terms such as `ASR 翻译`. Press Return to open the first
+match. Clear the query to see all available pages.
+
+Under **Overview → Display language**, choose System, English or 简体中文.
+This changes the viewer immediately and persists across launches.
+Message translation has a separate setting under Models & translation.
+
 Under Settings → Overview, turn on Background notifications to request
 system banners while the window is inactive. This setting starts off and
 is saved only in this viewer's private directory. On macOS use the app
@@ -138,6 +146,10 @@ Below the services, choose which desktop apps on this device can be controlled.
 Review the list, then save it on this device. Cancel returns to the draft.
 A changed local policy or draft closes the review. Selecting a network
 member opens its separate grant editor.
+
+On a Mac with Orca installed, Access also offers
+[separate CLI history](ORCA_ADAPTER.md) for new Orca terminals. Review
+the change to `~/.zshrc` before enabling it. Return or Escape cancels.
 
 Under Integrations, AX Agent shows the local service's application list,
 restriction switch and optional recovery image control. Review each change

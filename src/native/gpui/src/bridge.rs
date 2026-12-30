@@ -98,6 +98,7 @@ pub enum Fault {
 
 pub struct Connection {
     pub alerts: desktop_alerts::Preference,
+    pub language: muster_app_core::desktop_language::Preference,
     core: Option<AppCore>,
     _lock: File,
     callbacks: Arc<Callbacks>,
@@ -155,6 +156,7 @@ impl Connection {
             latest: Mutex::default(),
         });
         let alerts = desktop_alerts::Preference::load(&dir);
+        let language = muster_app_core::desktop_language::Preference::load(&dir);
         let config = AppConfig {
             dir,
             mode: Mode::Socket { path },
@@ -164,6 +166,7 @@ impl Connection {
         Ok((
             Self {
                 alerts,
+                language,
                 core: Some(core),
                 _lock: lock,
                 callbacks,

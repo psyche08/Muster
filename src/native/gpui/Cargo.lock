@@ -5603,6 +5603,7 @@ dependencies = [
  "muster-i18n",
  "muster-local",
  "muster-paths",
+ "muster-platform",
  "muster-proto",
  "muster-rpc",
  "muster-terminal",

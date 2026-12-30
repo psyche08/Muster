@@ -157,11 +157,17 @@ impl Desktop {
         .detach();
         let settings_search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("Find settings", "搜索设置")));
-        cx.subscribe(&settings_search, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify()
-            }
-        })
+        cx.subscribe_in(
+            &settings_search,
+            window,
+            |d, field, event: &InputEvent, w, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { shift: false, .. } if !field.read(cx).is_composing() => {
+                    d.open_settings_match(w, cx)
+                }
+                _ => {}
+            },
+        )
         .detach();
         Self {
             #[cfg(test)]
@@ -223,7 +229,7 @@ impl Desktop {
             } else {
                 d.voice.blur();
                 d.blur_presence();
-                d.cancel_lease_review();
+                d.cancel_local_review();
                 d.interrupt_desk_drag(w, cx);
                 cx.notify();
             }
@@ -334,13 +340,11 @@ impl Desktop {
                     return;
                 }
             };
-            if weak
-                .update(cx, |this, cx| {
-                    this.connection = Some(connection);
-                    cx.notify()
-                })
-                .is_err()
-            {
+            if !Self::in_main(&weak, cx, |this, w, cx| {
+                this.connection = Some(connection);
+                this.apply_language(w, cx);
+                cx.notify();
+            }) {
                 return;
             }
             // Only the socket lifetime is polled. Content is entirely push-driven.
@@ -526,7 +530,15 @@ impl Desktop {
         }
     }
 
-    fn cancel_lease_review(&mut self) -> bool {
+    fn cancel_local_review(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        if matches!(
+            self.network.review,
+            Some(access::Review::OrcaHistory { .. })
+        ) {
+            self.network.review = None;
+            return true;
+        }
         #[cfg(any(target_os = "macos", windows))]
         if matches!(self.network.review, Some(access::Review::LockedUse(_))) {
             self.network.review = None;
@@ -551,7 +563,7 @@ impl Desktop {
         }
         self.picking = false;
         self.session_menu = None;
-        self.cancel_lease_review();
+        self.cancel_local_review();
         self.displays.review = None;
         self.desk.review = None;
         self.notice = None;
@@ -847,7 +859,7 @@ impl Render for Desktop {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let ax_confirm = matches!(this.ax_panel, Some(ax::Panel::Confirm(..)));
                 if matches!(event.keystroke.key.as_str(), "escape" | "enter")
-                    && (this.cancel_lease_review()
+                    && (this.cancel_local_review()
                         || this.session_menu.is_some()
                         || this.displays.review.is_some()
                         || this.desk.review.is_some()

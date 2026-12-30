@@ -12,6 +12,7 @@ mod catalog;
 mod chat_hosts;
 mod daemon_text;
 pub mod desktop_alerts;
+pub mod desktop_language;
 mod desktop_preferences;
 pub mod desktop_presence;
 pub mod desktop_startup;

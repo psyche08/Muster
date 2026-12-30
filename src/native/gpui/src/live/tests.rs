@@ -4,6 +4,7 @@ use gpui_kit::{App, AppContext, ElementId, TestAppContext, base, px, size};
 use muster_app_core::preview::{Page, Preview};
 use muster_proto::v1;
 mod navigation;
+mod settings;
 
 fn chat(mut chat: app::ChatView, key: &str) -> app::ViewModel {
     chat.draft = Some(app::ChatDraft {
