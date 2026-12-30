@@ -4,6 +4,8 @@ mod create;
 mod directory;
 mod files;
 mod interactions;
+#[cfg(all(test, unix))]
+mod paired;
 mod settings;
 #[cfg(test)]
 mod tests;

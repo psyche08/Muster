@@ -5454,6 +5454,7 @@ dependencies = [
  "muster-paths",
  "muster-proto",
  "muster-rpc",
+ "serde_json",
  "sys-locale",
  "tempfile",
  "tokio",

@@ -22,6 +22,30 @@ python3 tests/harness/agent_workspace.py run "$TARGET" "$FIXTURE_JSON" "$EVIDENC
 
 The runner creates one session, checks its ID and directory, sends a unique marker, polls for the exact assistant reply and delivery status, then reads the directory, file bytes, commit hash and diff under that same ID. A nonzero exit fails the case. To recheck the same ID after a daemon update, run `python3 tests/harness/agent_workspace.py verify-existing "$TARGET" "$EVIDENCE"`. This reads the original provider reply and fixture through the recorded host and session. Keep the fixture until the second viewer has read it. On a physical iPhone open that exact session under the target host, verify the first marker, send a fresh marker and confirm the second reply on the phone and in history read by the Mac viewer. Reopen the same conversation and verify both turns remain. If a host lacks a supported native provider, record the returned reason and continue its supported cases.
 
+### Experimental GPUI viewer on Mac
+
+Use the completed CLI regression's private JSONL as `EVIDENCE` and a host
+fixture created directly under `/private/tmp`. Close the experimental viewer.
+From `src/native/gpui`, build the test with `cargo +1.101.0 test --locked --no-run`.
+Run the resulting test executable from internal storage. Set `GPUI_TEST` to
+its path. The default check opens the exact remote session in a headless
+GPUI window, verifies its provider, directory and original reply, and checks
+whether AppCore offers file browsing. Record RPC file access separately
+when no file control is offered.
+
+```sh
+MUSTER_GPUI_PAIRED_EVIDENCE="$EVIDENCE" MUSTER_GPUI_ALLOW_SEND= \
+  "$GPUI_TEST" --ignored --nocapture paired_workspace_through_gpui
+```
+
+Only with approval for a second synthetic provider turn, repeat the command
+with `MUSTER_GPUI_ALLOW_SEND=once`. The test requires an empty editor and
+reserves a private sibling report with extension `.gpui.jsonl` before clicking
+Send. It checks the draft receipt, the exact new reply and the cleared editor.
+Keep that report even on timeout. Check the recorded operation and the single
+matching user and assistant turns independently on the host and viewer. This
+case covers CLI delivery. Native Accessibility and phone checks remain separate.
+
 ## Native Accessibility cases
 
 Start the paired native transcript and routing checks from the viewing Mac. Use the host fixture from the preceding case and a separate evidence file per provider.

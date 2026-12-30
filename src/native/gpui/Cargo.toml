@@ -24,6 +24,7 @@ sys-locale = "0.3"
 muster-local = { path = "../../muster/crates/muster-local" }
 
 [dev-dependencies]
+serde_json = "1"
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["test-support"] }
 
 [profile.dev]

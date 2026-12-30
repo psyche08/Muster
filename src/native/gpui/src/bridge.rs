@@ -40,7 +40,9 @@ impl Shell for Callbacks {
     }
     fn on_effect(&self, id: u64, bytes: &[u8]) {
         match app::Effect::decode(bytes) {
-            Ok(effect) if matches!(effect.ef, Some(app::effect::Ef::SendDiagnostic(_))) => {}
+            Ok(effect)
+                if !cfg!(test) && matches!(effect.ef, Some(app::effect::Ef::SendDiagnostic(_))) => {
+            }
             Ok(effect) => {
                 let _ = self.tx.try_send(Event::Effect(id, Box::new(effect)));
             }
