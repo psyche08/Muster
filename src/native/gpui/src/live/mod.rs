@@ -17,6 +17,7 @@ mod network;
 mod notifications;
 #[cfg(all(test, unix))]
 mod paired;
+pub(crate) mod presence;
 mod protection;
 mod receiver;
 mod remote;
@@ -141,6 +142,7 @@ pub struct Desktop {
     picking: bool,
     notice: Option<String>,
     alerts: notifications::Banners,
+    presence: presence::Panel,
 }
 
 impl Desktop {
@@ -207,6 +209,7 @@ impl Desktop {
             picking: false,
             notice: None,
             alerts: Default::default(),
+            presence: Default::default(),
         }
     }
 
@@ -219,6 +222,7 @@ impl Desktop {
                 d.alerts.clear(cx);
             } else {
                 d.voice.blur();
+                d.blur_presence();
                 d.cancel_lease_review();
                 d.interrupt_desk_drag(w, cx);
                 cx.notify();
@@ -263,6 +267,7 @@ impl Desktop {
         self.remote = Default::default();
         self.listener = None;
         self.stop_verification();
+        self.presence = Default::default();
         self.voice = Default::default();
         self.ready = false;
         self.cards = Default::default();
@@ -417,6 +422,7 @@ impl Desktop {
                         }
                     }
                     Some(Ef::TranscribeSpeech(request)) => self.speech_effect(id, request, cx),
+                    Some(Ef::Authenticate(auth)) => self.authenticate(id, auth, window, cx),
                     #[cfg(any(target_os = "macos", windows))]
                     Some(Ef::LocalAuth(auth)) => self.verify_owner(id, auth.reason, window, cx),
                     Some(ef @ (Ef::SpeakOnDevice(_) | Ef::PlaySpeech(_))) => {
@@ -476,6 +482,7 @@ impl Desktop {
         self.sync_reader(&vm, window, cx);
         self.sync_grid(&vm);
         self.sync_network(&vm, window, cx);
+        self.sync_presence(&vm, cx);
         self.sync_report(vm.report.as_ref(), window, cx);
         self.sync_browser(&vm, window, cx);
         self.sync_gateway(&vm);
@@ -512,6 +519,7 @@ impl Desktop {
     }
 
     fn stop_verification(&mut self) {
+        self.cancel_presence();
         #[cfg(any(target_os = "macos", windows))]
         {
             self.verification = None;
@@ -794,6 +802,12 @@ impl Render for Desktop {
                             .on_click(cx.listener(|this, _, w, cx| this.connect(w, cx))),
                     )
                 });
+        }
+        if let Some(review) = self.presence_review(cx) {
+            return review
+                .track_focus(&self.review_focus)
+                .text_sm()
+                .text_color(rgb(INK));
         }
         let vm = &self.vm;
         if let (Some(v), Some(form)) = (&vm.report, &self.report) {

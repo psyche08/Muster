@@ -13,6 +13,7 @@ mod chat_hosts;
 mod daemon_text;
 pub mod desktop_alerts;
 mod desktop_preferences;
+pub mod desktop_presence;
 pub mod desktop_startup;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod desktop_update;
@@ -381,17 +382,8 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
 /// Check the two canonical challenge encodings the app core hands to a
 /// desktop presence signer. The OS shell still authorizes every signature.
 pub fn is_presence_challenge(message: &[u8]) -> bool {
-    use muster_proto::Message;
-    if let Some(payload) = message.strip_prefix(b"MUSTER-PRESENCE-V1") {
-        let Some((id, body)) = payload.split_at_checked(8) else {
-            return false;
-        };
-        let Ok(request) = muster_proto::v1::Request::decode(body) else {
-            return false;
-        };
-        let Some(op) = request.req else { return false };
-        return muster_proto::presence_message(u64::from_be_bytes(id.try_into().unwrap()), &op)
-            == message;
+    if desktop_presence::canonical_rpc(message).is_some() {
+        return true;
     }
     let Some(payload) = message.strip_prefix(b"MUSTER-LOCKED-USE-V1\0") else {
         return false;

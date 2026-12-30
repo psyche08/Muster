@@ -5606,6 +5606,7 @@ dependencies = [
  "muster-proto",
  "muster-rpc",
  "muster-terminal",
+ "muster-windows-tpm",
  "qrcode",
  "raw-window-handle",
  "rodio",

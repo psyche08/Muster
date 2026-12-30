@@ -38,6 +38,8 @@ fn remote_video() {
         _ => panic!("Unsupported macOS architecture"),
     };
     let sources = [
+        "../apple/MusterApp/Sources/MusterCore/Keys.swift",
+        "src/live/presence/Presence.swift",
         "../apple/MusterApp/Sources/MusterCore/RemoteVideo.swift",
         "../apple/MusterApp/Sources/MusterCore/Input/RemoteKeys.swift",
         "../apple/MusterApp/Sources/MusterUI/MacRemoteSurface.swift",

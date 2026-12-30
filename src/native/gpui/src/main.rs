@@ -303,6 +303,8 @@ fn init(cx: &mut App) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    live::presence::windows::worker();
     #[cfg(any(target_os = "macos", windows))]
     muster_app_core::desktop_update::startup_gpui();
     let tag = sys_locale::get_locale().unwrap_or_default();

@@ -101,8 +101,27 @@ Check session control, membership and current provider policy on use.
 - The experimental GPUI administrator view offers enrollment only when
   AppCore supplies the member's enrollment field. Review the fingerprint
   and the exact operation before submitting it. Enrollment with a locked
-  control grant is a distinct choice. The standalone viewer does not
-  create or sign with hardware keys.
+  control grant is a distinct choice.
+- For the standalone GPUI viewer, opening This device reads only
+  the local daemon's candidate and enrollment. Registration is explicit.
+  Check for a missing candidate before asking the OS to create a key
+  and again before publishing its public point. Stop on a different
+  registered candidate. The existing daemon RPC has no atomic condition
+  on replacement. Serialize registration with the installed client.
+- A provisioned GPUI Mac app may use the installed client's Presence item
+  in the same team's exact Muster access group. Require the separate
+  viewer identifier, Developer ID application signature and absence of
+  debugging and library-validation exceptions. Never create or load the
+  daemon device key. Ad-hoc builds can only inspect enrollment. Windows
+  uses the existing protected TPM key and the prompt rules in §5.
+- Show the reason before any signing request and require explicit
+  confirmation. Limit the review and hardware operation together to
+  30 seconds. Shared Rust accepts only canonical administration and
+  browser RPCs, verifies the signature against the approved point and
+  checks enrollment again after the prompt. Hiding or disconnecting
+  cancels the pending review. Never reuse the local Locked Use check
+  or retry a failed signature. The target still checks the proof and
+  its current roster for every call.
 
 ### 3. Network and device service access
 
@@ -353,6 +372,13 @@ Check session control, membership and current provider policy on use.
 | [0519](archive/0519-attach-presence-enrollment-only-with-a-proof.md) | Attach the Presence enrollment only to calls with a presence proof | In force: §2 |
 
 ## Amendments
+
+- 2026-12-31. Connect GPUI to the existing platform Presence keys so
+  approval of a member and this viewer's ability to sign stay distinct.
+  Verify registration, candidate mismatch, revocation, exact forwarded
+  signatures, stale replies and prompt cancellation using isolated keys.
+  Check the installed daemon read-only. Provisioned macOS and physical
+  Windows TPM enrollment and signing require separate acceptance.
 
 - 2026-12-30. Add revision-bound incoming service edits and a conditional
   local policy write (§3) so a stale editor cannot silently overwrite a

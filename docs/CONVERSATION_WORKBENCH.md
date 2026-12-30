@@ -103,8 +103,15 @@ Advanced network access. The change affects all members and retains
 stored port rules. Open a device's details to approve its current
 Presence key, approve it together with locked control, or revoke a
 post-pairing enrollment. Check the device fingerprint and the action
-before confirming. Hardware key registration still requires the signed
-platform app. See [Presence enrollment](PRESENCE_ENROLLMENT.md).
+before confirming.
+
+Under **This device → Hardware verification**, refresh the local
+candidate, fingerprint and approval status. A provisioned Mac or a
+Windows viewer can register a missing public key. Approve it separately
+from another administrator. The network can have an approved key even
+when the current viewer cannot sign. Read the reason for each protected
+operation before choosing Continue. Return or Escape cancels. See
+[Presence enrollment](PRESENCE_ENROLLMENT.md#experimental-gpui-viewer).
 
 On macOS and Windows, Members also offers [Locked Use](LOCKED_USE.md#experimental-gpui-desktop)
 for paired Macs. Review the target and its current status before starting

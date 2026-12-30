@@ -84,16 +84,31 @@ public final class SecureEnclaveKeys: MusterKeys {
             // such a key; the device key still works and presence proofs
             // are refused until one exists.
             do {
-                let access = try Self.accessControl([.privateKeyUsage, .userPresence])
-                let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
-                try Self.write(key.dataRepresentation, service: service, account: Self.presenceAccount)
-                presenceBlob = key.dataRepresentation
+                presenceBlob = try Self.createPresence(service)
             } catch {
                 NSLog("muster: no presence key on this device: %@", "\(error)")
                 presenceBlob = nil
             }
         }
     }
+
+    private static func createPresence(_ service: String) throws -> Data {
+        let access = try accessControl([.privateKeyUsage, .userPresence])
+        let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
+        try write(key.dataRepresentation, service: service, account: presenceAccount)
+        return key.dataRepresentation
+    }
+
+    #if MUSTER_GPUI
+    // Socket clients never load or create the device key. Only manual
+    // registration may create a Presence item. Signing is read-only.
+    static func viewerPresence(create: Bool) throws -> Data {
+        let service = "dev.linsheng.muster"
+        if let blob = try read(service: service, account: presenceAccount) { return blob }
+        guard create else { throw MusterKeyError.unavailable("no presence key") }
+        return try createPresence(service)
+    }
+    #endif
 
     public var devicePublicKey: Data? {
         device?.publicKey.x963Representation
@@ -117,7 +132,10 @@ public final class SecureEnclaveKeys: MusterKeys {
         guard let blob = presenceBlob else {
             throw MusterKeyError.unavailable("no presence key")
         }
-        let context = LAContext()
+        return try await Self.signPresence(blob: blob, message: message, reason: reason, context: LAContext())
+    }
+
+    static func signPresence(blob: Data, message: Data, reason: String, context: LAContext) async throws -> Data {
         context.localizedReason = reason
         // The Secure Enclave runs the prompt when the key is used; evaluating
         // first gives a clear cancel path and a reason string on every OS.

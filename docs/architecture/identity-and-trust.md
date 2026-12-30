@@ -66,7 +66,12 @@ it already holds before decoding any entry. See
 
 The experimental GPUI client can request approval, approval with locked
 control, or revocation for a member when AppCore offers those operations.
-The signed platform app still provides hardware key registration and signing.
+Under This device, the desktop viewer reads the local candidate and its
+enrollment from the connected daemon. Provisioned macOS and Windows
+viewers offer explicit hardware registration if the candidate is absent.
+The viewer verifies protected requests using the existing Presence key.
+The portable ad-hoc Mac build has no access to that key. See
+[viewer signing and checks](../PRESENCE_ENROLLMENT.md#experimental-gpui-viewer).
 See [GPUI settings](../CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client).
 
 **Scopes** (roster member-level permissions: what this device may do to other devices as an accessor; admins configure each device under Chats / Agents / Terminals):

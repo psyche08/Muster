@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 mod desk;
 #[cfg(target_os = "macos")]
 mod locked_use;
+mod presence;
 #[cfg(target_os = "macos")]
 mod protection;
 mod receiver;
@@ -30,6 +31,7 @@ fn sample_thumbnail() -> Vec<u8> {
 #[derive(Default)]
 struct Fixture {
     question: bool,
+    approved: Option<Vec<u8>>,
     remote: Option<remote::Service>,
     desk: desk::Service,
     receiver: receiver::Service,
@@ -97,6 +99,14 @@ impl Handler for Fixture {
                         + 300,
                 }),
                 Req::NetworkPending(_) => Resp::PendingJoins(Default::default()),
+                Req::DevicePresence(registration) => {
+                    assert!(registration.public_key.is_empty());
+                    Resp::PresenceInfo(v1::PresenceInfo {
+                        public_key: self.approved.clone().unwrap_or_default(),
+                        enrolled: self.approved.is_some(),
+                        ..Default::default()
+                    })
+                }
                 Req::PolicyGet(_) => Resp::Policy(self.receiver.policy.lock().unwrap().clone()),
                 Req::PolicySet(r) => Resp::Policy(self.receiver.save(r)),
                 Req::BrowserSetup(r) => {
@@ -753,6 +763,10 @@ fn isolated_window() {
     let path = muster_paths::socket_path(temp.path());
     let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path).unwrap() });
     let server: Arc<dyn Handler> = Arc::new(Fixture {
+        approved: std::env::var_os("MUSTER_GPUI_TEST_PRESENCE").map(|_| {
+            use muster_core::{HwSigner, SoftSigner};
+            SoftSigner::generate().public_key().raw().to_vec()
+        }),
         remote: std::env::var_os("MUSTER_GPUI_TEST_REMOTE").map(|_| remote::Service::default()),
         ..Default::default()
     });

@@ -263,7 +263,7 @@ impl Desktop {
                             "permissions role application control presence agent terminal desktop service network port tasks 权限 角色 应用 控制 密钥 智能体 终端 桌面 服务 网络 端口 任务"
                         }
                         Section::ThisDevice => {
-                            "version services locked use authentication touch id windows hello 版本 服务 锁定使用 锁屏 身份验证"
+                            "version services locked use authentication touch id windows hello presence hardware signing key 版本 服务 锁定使用 锁屏 身份验证 硬件 密钥 签名 公钥"
                         }
                         Section::FileProtection => {
                             "MSanta policy rules path import export audit block allow 策略 规则 路径 导入 导出 审计 拦截 允许"
@@ -619,6 +619,9 @@ impl Desktop {
                                 .child(field(t("Services", "服务"), &device.services.join(" · ")));
                         }
                         content = content.child(info);
+                        if section == Section::ThisDevice {
+                            content = content.child(self.presence_card(cx));
+                        }
                         #[cfg(any(target_os = "macos", windows))]
                         if section == Section::ThisDevice {
                             content = content.child(self.lease_preference(device, cx));

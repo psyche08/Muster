@@ -72,3 +72,42 @@ name (currently `Muster Developer ID Presence G2`). This selects the profile on
 the macOS app target only; a global `PROVISIONING_PROFILE_SPECIFIER` incorrectly
 applies to Swift package resource bundles. Match the profile's certificate to
 the actual signing identity, including the Developer ID G2 certificate type.
+
+## Experimental GPUI viewer
+
+Open Settings → This device → Hardware verification. Refresh asks only
+the connected local daemon for its public candidate and verified network
+enrollment. This works in the ad-hoc Mac viewer and on Linux too. An
+approved key can belong to the installed client even if the viewer lacks
+the OS rights needed for signing.
+
+If no candidate is present, a supported viewer offers Register key.
+Review the request and choose Continue. The OS can create a missing
+hardware key. Only its public point goes to the daemon. Registration
+alone grants no access. Ask an administrator to approve that key under
+Members and refresh the local status afterwards. A known different
+candidate stops registration. Avoid concurrent registrations from
+another client because the daemon's existing registration RPC does
+not compare the previous value under a lock. If registration is
+interrupted, refresh before taking any further action.
+
+The Mac viewer needs a Developer ID profile for
+`dev.linsheng.muster.gpui` authorizing the same team's
+`dev.linsheng.muster` keychain group. The app must declare exactly that
+group. Validate the signed bundle with
+`swift src/muster/deploy/desktop/check-presence-signing.swift "Muster GPUI.app" --gpui-viewer`.
+The standard release check without this option requires the shipping
+app identifier. The viewer uses only the Secure Enclave Presence item.
+The ad-hoc debug bundle does not qualify and cannot create or use keys.
+
+Windows uses the existing Microsoft Platform Crypto Provider key.
+The viewer checks the curve, signing-only use, export and UI policies
+and requires an independent silent probe to report that UI is necessary.
+The worker is limited to one operation in a separate process.
+
+For a protected administrative or browser request, read the reason
+and choose Continue within 30 seconds. The same deadline applies to
+the system prompt. Return, Escape or hiding the viewer cancels the
+review. The viewer checks the exact signed message and fresh candidate
+status before returning the signature to AppCore. A failed prompt
+does not trigger a retry. The target applies its normal checks.
