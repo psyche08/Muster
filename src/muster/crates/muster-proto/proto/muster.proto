@@ -2783,6 +2783,8 @@ message LlmGateway {
   LlmDeviceTarget device = 4; // mutually exclusive with a URL
   bool api_key_header = 5; // managed routes only
   bool keyless = 6; // explicit loopback model server
+  string adapter = 7; // opaque local account binding, mutually exclusive with URL/device/key
+  bool disabled = 8; // skip this provider without deleting its routes
 }
 message LlmDeviceTarget {
   string network = 1;
@@ -2830,7 +2832,18 @@ message LlmAttempt {
   uint64 first_byte_ms = 12;
   uint64 queued_ms = 13;
 }
+message LlmAdapter {
+  string id = 1; // installation identifier, never an executable path
+  string name = 2;
+  string binding = 3; // empty until the adapter registers a session
+  string protocol = 4;
+  repeated string models = 5;
+  bool tools = 6;
+  bool sso = 7;
+  string revision = 8; // pins login to the displayed installation
+}
 message LlmInspection {
+  repeated LlmAdapter adapters = 13;
   repeated LlmDeviceOption devices = 1;
   repeated LlmAttempt attempts = 2;
   string provider = 3;
@@ -2891,6 +2904,7 @@ message LlmRequest {
     TEST_ROUTE = 13;
     CLEAR_DIAGNOSTICS = 14;
     SAVE_CLI_ROUTES = 15;
+    PROVIDER_LOGIN = 16; // owner only, text is an installation revision
   }
   Action action = 1;
   LlmConfig config = 2;

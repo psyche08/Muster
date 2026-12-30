@@ -197,12 +197,12 @@ Personal CLI models and managed selections are mutually exclusive.
   editors use the existing Shared Rust intents and daemon authorization,
   keep unedited policy fields, and offer explicit removal of retained
   port grants. (was 0315)
-- Agent follows Appearance. Shared Rust routes both previous LLM API and
-  AX Agent destinations to one section. Apple viewers show translation
-  preferences there even without host services. Embedded viewers do not
-  expose desktop configuration. On desktop keep profiles,
-  service routes and the glossary together so Save gateway settings applies
-  the configuration ([ADR 0010](0010-conversation-view.md#5a-gateway-routes-and-bilingual-translation)).
+- On a local Mac host, Provider & Route follows Appearance. It manages
+  endpoints, installed adapters, login and ordered groups. Agent follows it
+  and assigns services, models, glossary and voice settings. Both edit the
+  same revision through Shared Rust. Keep previous LLM API and AX Agent
+  links pointing to Agent. Embedded viewers only see translation preferences
+  there. See [ADR 0033](0033-model-gateway.md).
 - General holds the relay address. Route old Network links to General.
   Appearance holds conversation styling, message types, merge choices and
   layout. The group editor previews the exact current draft before Save.
@@ -328,6 +328,10 @@ or diagnostics refresh does not send draft keys. See [ADR 0033](0033-model-gatew
 | [0412](archive/0412-display-strings-in-english-and-chinese.md) | Display strings in English and Simplified Chinese | In force: §8 (applies to every shell) |
 
 ## Amendments
+
+- 2026-12-30. Separated local providers and routing from Agent service
+  assignments so owners can manage accounts independently. Verify sidebar
+  order, legacy links and embedded visibility with SettingsNavigationTests.
 
 - 2026-12-29. Use shared managed selections to prevent account fallback. Verify form state and platform build checks. Hardware acceptance remains separate.
 

@@ -145,7 +145,7 @@ struct AxAgentSettings: View {
                     Toggle("Use x-api-key for AX", isOn: $config.axApiKeyHeader)
                 }
                 if config.axGateway != gateways.config.axGateway {
-                    Text("Save gateway settings to use this selection for new AX sessions.")
+                    Text("Save changes to use this selection for new AX sessions.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

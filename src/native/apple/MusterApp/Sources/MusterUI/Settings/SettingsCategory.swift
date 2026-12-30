@@ -8,6 +8,7 @@ import SwiftUI
 enum SettingsCategory: CaseIterable, Hashable {
     case general
     case appearance
+    case providers
     case agent
     case members
     case sharing
@@ -22,6 +23,7 @@ enum SettingsCategory: CaseIterable, Hashable {
         switch self {
         case .general: .general
         case .appearance: .appearance
+        case .providers: .providerRoutes
         case .agent: .llmApi
         case .members: .members
         case .sharing: .access
@@ -46,6 +48,7 @@ enum SettingsCategory: CaseIterable, Hashable {
         switch self {
         case .general: String(localized: "General")
         case .appearance: String(localized: "Appearance")
+        case .providers: String(localized: "Provider & Route")
         case .agent: String(localized: "Agent")
         case .members: String(localized: "Member permissions")
         case .sharing: String(localized: "Access to this device")
@@ -61,6 +64,7 @@ enum SettingsCategory: CaseIterable, Hashable {
         switch self {
         case .general: "gearshape.fill"
         case .appearance: "paintpalette.fill"
+        case .providers: "point.3.connected.trianglepath.dotted"
         case .agent: "cpu.fill"
         case .members: "person.2.fill"
         case .sharing: "lock.shield.fill"
@@ -76,6 +80,7 @@ enum SettingsCategory: CaseIterable, Hashable {
         switch self {
         case .general: .gray
         case .appearance: .indigo
+        case .providers: .indigo
         case .agent: .teal
         case .members: .blue
         case .sharing: .green
@@ -90,6 +95,7 @@ enum SettingsCategory: CaseIterable, Hashable {
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
+            case .providers: !vm.embedded && vm.gateway.supported
             case .agent: vm.hasTranslationPreferences || (!vm.embedded && (vm.gateway.supported || AxAgentSettings.shows(vm)))
             case .sharing: vm.localDeviceHasServices
             case .sharedMacs: vm.desk.supported

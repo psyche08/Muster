@@ -14,7 +14,7 @@ final class SettingsNavigationTests: XCTestCase {
     func testSharedMacsAndDisplaysSitAfterThisDeviceAndBeforeIntegrations() {
         let order = SettingsCategory.allCases
         XCTAssertEqual(order, [
-            .general, .appearance, .agent, .members, .sharing, .device,
+            .general, .appearance, .providers, .agent, .members, .sharing, .device,
             .sharedMacs, .displays, .integrations, .fileProtection,
         ])
     }
@@ -95,7 +95,8 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.agent))
         vm.gateway.supported = true
         let visible = SettingsCategory.visible(vm)
-        XCTAssertEqual(Array(visible.prefix(2)), [.general, .agent])
+        XCTAssertEqual(Array(visible.prefix(3)), [.general, .providers, .agent])
+        XCTAssertEqual(SettingsCategory(section: .providerRoutes), .providers)
         var navigation = SettingsNavigation()
         XCTAssertEqual(navigation.choose(.agent), .llmApi)
         navigation.apply(target(.llmApi, 1))
@@ -146,6 +147,7 @@ final class SettingsNavigationTests: XCTestCase {
         var vm = ViewModel()
         vm.embedded = true
         vm.translationPreferences = .init()
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.providers))
         XCTAssertEqual(SettingsCategory.visible(vm).filter { $0 == .agent }.count, 1)
         XCTAssertFalse(SettingsCategory.visible(vm).contains(.appearance))
         XCTAssertFalse(AxAgentSettings.shows(vm))

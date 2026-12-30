@@ -347,6 +347,7 @@ pub(super) fn configure(
     }
     let voice = edit
         .as_mut()
+        .filter(|e| e.provider_login.is_empty())
         .filter(|e| {
             !e.clear
                 && !e.clear_diagnostics
@@ -369,7 +370,8 @@ pub(super) fn configure(
     view.supported = true;
     view.error.clear();
     let edited = edit.as_ref().is_some_and(|e| {
-        (e.config.is_some() || e.clear)
+        e.provider_login.is_empty()
+            && (e.config.is_some() || e.clear)
             && !e.clear_diagnostics
             && e.discover.is_empty()
             && e.test_route.is_empty()
@@ -381,12 +383,26 @@ pub(super) fn configure(
     };
     let managed = |c: &v1::LlmConfig| {
         !c.routes.is_empty()
-            || c.gateways
-                .iter()
-                .any(|g| g.device.is_some() || g.keyless || g.api_key_header)
+            || c.gateways.iter().any(|g| {
+                g.device.is_some()
+                    || g.keyless
+                    || g.api_key_header
+                    || !g.adapter.is_empty()
+                    || g.disabled
+            })
     };
     let request = match edit {
         None => LlmRequest::default(),
+        Some(e) if !e.provider_login.is_empty() => LlmRequest {
+            action: Action::ProviderLogin as i32,
+            text: e.provider_login,
+            revision: view
+                .config
+                .as_ref()
+                .map(|c| c.revision.clone())
+                .unwrap_or_default(),
+            ..Default::default()
+        },
         Some(e) if e.clear_diagnostics => LlmRequest {
             action: Action::ClearDiagnostics as i32,
             ..Default::default()

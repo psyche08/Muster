@@ -1,5 +1,68 @@
 # Connect a private model provider
 
+## Built-in provider module
+
+On the host Mac open Settings → Provider & Route. Choose Custom API for
+a compatible HTTP endpoint or select an installed provider. The Providers
+tab searches names, addresses and advertised models. Disabled entries
+remain editable. For a direct service assignment, switch the service in
+Agent before disabling its only provider. Save changes after editing.
+
+For SSO choose Sign in and confirm the browser launch. The extension
+owns the authorization flow and stores its credentials. Select the
+registered account after sign-in. Use Reconnect provider on an old
+binding after changing accounts. No request can select a new account by
+name. In Routing add the provider to a group and explicitly allow external
+access. Test the saved route. A model listing only reports declared IDs.
+In Agent choose the group for each service. Chat providers can serve
+translation. AX needs tool support and Chat or Messages.
+
+### Third-party adapter contract
+
+Install only code you trust to run as your local account and see the
+prompts sent to it. The Unix host reads up to 64 directories in
+`~/.config/muster/providers`. The root and each registration directory
+must belong to the desktop owner with mode 0700. Choose an ID of 1–128
+ASCII letters, digits, underscores or hyphens. Place a regular owner-only
+`provider.json` in the directory. Use at most 32 KiB and 128 model IDs.
+
+```json
+{
+  "name": "Example service",
+  "protocol": "chat",
+  "models": ["example-text"],
+  "tools": false,
+  "sso": true,
+  "request": "request-session-one"
+}
+```
+
+- Use one of `chat`, `messages` or `responses`. The model list and tools
+  capability must match the service. The adapter accepts text and optional
+  client tools. Images and token counting are unavailable.
+- For SSO install an owner-only executable named `login`. Before the first
+  login omit `request`. Login receives no arguments or prompt. It has 330
+  seconds to finish, atomically replace the manifest with one containing
+  a new account-specific request name, and exit zero. Change this name
+  whenever the account changes. The directory ID and exact manifest bytes
+  identify the binding. Keep them stable during ordinary token renewal.
+- Install the request executable in the same directory. Its name follows
+  the ID rules. A link to an owner-controlled executable is allowed.
+  Executables must belong to the user and must not be writable by others.
+  Bind each request entry to one account and reject a stale login.
+  A provider with its own authentication can omit `sso` and `login`.
+- musterd executes the request program directly with no arguments,
+  a minimal environment and a single JSON document on stdin. Return the
+  selected protocol's JSON or SSE on stdout. Exit zero on success. An
+  unsuccessful exit ends the attempt without retrying another account.
+  The daemon ignores stderr. Do not put credentials on either stream.
+  The [gateway limits](MODEL_GATEWAY.md) apply to responses.
+- To remove an extension, change affected service selections and routes,
+  remove the provider, then uninstall the local directory. Revoke its
+  upstream login separately. Never put credentials in the manifest.
+
+## Standalone bridge compatibility
+
 Use a [regular provider](MODEL_GATEWAY.md#configure-and-roll-back) when
 the service accepts a long-lived bearer or API key at a compatible API root.
 For an existing CLI login, a short-lived SSO token or a private wire format,

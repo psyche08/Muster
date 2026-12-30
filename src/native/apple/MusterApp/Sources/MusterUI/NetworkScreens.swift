@@ -632,6 +632,8 @@ struct SettingsView: View {
         Form {
             switch group {
             case .general: generalSettings
+            case .providers:
+                GatewaySettings(core: core, view: vm.gateway, voice: vm.voiceInput, ax: vm.axAgent, providersOnly: true)
             case .agent:
                 if vm.hasTranslationPreferences {
                     translationSettings

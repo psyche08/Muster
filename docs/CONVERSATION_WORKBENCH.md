@@ -258,11 +258,11 @@ translation and Mac AX. Keep private groups limited to loopback or paired
 devices. Draft review stays on the generating member. Route groups skip
 the persistent translation cache. ASR and TTS select single providers.
 
-In Settings → Agent on the Mac hosting the session, or in Settings → LLM API
-on a Windows PC hosting it, add named API roots and keys under API gateways.
+In Settings → Provider & Route on the Mac hosting the session, or in Settings → LLM API
+on a Windows PC hosting it, add named API roots and keys.
 On Windows, Service models holds the gateway and model ID of each service,
 Save applies the page, and Default keeps the standalone voice settings.
-On a Mac, expand a profile to edit it. Choose routes and models
+On a Mac, click a provider to edit it, then save. In Agent choose routes and models
 independently for AX, translation, voice input (ASR) and read aloud (TTS).
 The translation section also holds the glossary. Save gateway settings applies the form.
 The voice service picker lists the device recognizer, standalone presets

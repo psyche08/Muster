@@ -101,6 +101,7 @@ fn owner_only_revision_and_private_members() {
     for action in [
         Action::SaveRoutes,
         Action::SaveCliRoutes,
+        Action::ProviderLogin,
         Action::DiscoverModels,
         Action::TestRoute,
     ] {
@@ -449,4 +450,22 @@ async fn provider_bridge_needs_external_consent_and_keeps_credentials_separate()
     assert!(remote[0].starts_with("POST /muster-provider/v1/chat/completions "));
     assert!(remote[0].contains("Bearer test-secret-1"));
     assert!(!remote[0].contains("test-secret-0"));
+}
+
+#[tokio::test]
+async fn disabled_provider_keeps_key_but_never_receives_traffic() {
+    let (a, first) = mock(vec![(200, OK)]).await;
+    let (b, second) = mock(vec![(200, OK)]).await;
+    let engine = Engine::default();
+    let s = settings(&[&a, &b]);
+    let mut c = s.config.clone();
+    c.gateways[0].disabled = true;
+    let updated = s.updated(c, &HashMap::new()).unwrap();
+    assert_eq!(updated.keys, s.keys);
+    let session = engine
+        .session(Arc::new(updated), Weak::new(), "group", "alias")
+        .unwrap();
+    session.probe().await.unwrap();
+    assert!(first.lock().unwrap().is_empty());
+    assert_eq!(second.lock().unwrap().len(), 1);
 }

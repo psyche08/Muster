@@ -68,7 +68,13 @@ struct ModelRoutes: View {
                         }.disabled(GatewaySettings.inUse(id, in: draft))
                     }.buttonStyle(.borderless)
                 } label: {
-                    Text(verbatim: item.name.isEmpty ? String(localized: "New route") : item.name)
+                    RouteSummary(route: item, providers: draft.gateways, inspection: view.inspection)
+                        #if os(macOS)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+                        }
+                        #endif
                 }
             }
             Button {
@@ -122,6 +128,38 @@ struct ModelRoutes: View {
     }
 }
 
+/// Show the last observed attempt on each hop, never a predicted outcome.
+private struct RouteSummary: View {
+    let route: Muster_V1_LlmRoute
+    let providers: [Muster_V1_LlmGateway]
+    let inspection: Muster_V1_LlmInspection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(verbatim: route.name.isEmpty ? String(localized: "New route") : route.name).fontWeight(.semibold)
+            ForEach(Array(route.members.enumerated()), id: \.offset) { index, m in
+                let provider = providers.first { $0.id == m.gateway }
+                HStack(spacing: 8) {
+                    Text(verbatim: String(index + 1)).font(.caption).monospacedDigit()
+                        .frame(width: 20, height: 20).background(.quaternary, in: Circle())
+                    Text(verbatim: provider?.name ?? m.gateway).lineLimit(1)
+                    Text(verbatim: m.model).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer()
+                    if provider?.disabled == true {
+                        Text("Off").font(.caption)
+                    } else if let last = inspection.attempts.first(where: {
+                        $0.route == route.name && $0.provider == provider?.name && $0.model == m.model && $0.protocol == m.protocol
+                    }) {
+                        Circle().fill(last.result == "ok" ? Color.green : Color.orange).frame(width: 7, height: 7)
+                        Text(verbatim: "\(last.elapsedMs) ms").monospacedDigit().font(.caption)
+                    }
+                }.padding(.horizontal, 8).padding(.vertical, 4)
+                 .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+            }
+        }.padding(.vertical, 5)
+    }
+}
+
 private struct RouteFields: View {
     @Binding var route: Muster_V1_LlmRoute
     let providers: [Muster_V1_LlmGateway]
@@ -129,20 +167,39 @@ private struct RouteFields: View {
 
     var body: some View {
         TextField("Route name", text: $route.name)
-        Toggle("Allow external HTTPS providers", isOn: $route.allowExternal)
-        Toggle("Codex CLI", isOn: $route.codex)
-        Toggle("Claude CLI", isOn: $route.claude)
-        Toggle("Paired CLI controllers", isOn: $route.remoteCli)
-        Toggle("Multica tasks", isOn: $route.multica)
-        Toggle("Pause new bindings", isOn: $route.paused)
-        Text("Removing a route or member can stop sessions and tasks that use it. Pause new bindings to let existing work continue.").font(.footnote).foregroundStyle(.secondary)
+        Toggle("Allow external providers and adapters", isOn: $route.allowExternal)
+        DisclosureGroup("CLI and task access") {
+            Toggle("Codex CLI", isOn: $route.codex)
+            Toggle("Claude CLI", isOn: $route.claude)
+            Toggle("Paired CLI controllers", isOn: $route.remoteCli)
+            Toggle("Multica tasks", isOn: $route.multica)
+            Toggle("Pause new bindings", isOn: $route.paused)
+            Text("Removing a route or member can stop sessions and tasks that use it. Pause new bindings to let existing work continue.").font(.footnote).foregroundStyle(.secondary)
+        }
         TextField("First content timeout (seconds)", value: $route.firstContentSeconds, format: .number)
         ForEach(Array(route.members.indices), id: \.self) { i in
             member(i)
         }
         Button("Add member") {
-            route.members.append(.with { $0.gateway = providers.first?.id ?? ""; $0.protocol = "chat" })
+            guard let p = providers.first(where: { candidate in
+                !route.members.contains(where: { $0.gateway == candidate.id })
+            }) ?? providers.first else { return }
+            route.members.append(initial(p))
         }.disabled(providers.isEmpty).buttonStyle(.borderless)
+    }
+
+    private func adapter(_ id: String) -> Muster_V1_LlmAdapter? {
+        guard let p = providers.first(where: { $0.id == id }), !p.adapter.isEmpty else { return nil }
+        return inspection.adapters.first { $0.binding == p.adapter }
+    }
+    private func initial(_ p: Muster_V1_LlmGateway) -> Muster_V1_LlmMember {
+        let a = adapter(p.id)
+        return .with {
+            $0.gateway = p.id
+            $0.model = a?.models.first ?? ""
+            $0.protocol = a?.protocol ?? "chat"
+            $0.tools = a?.tools ?? false
+        }
     }
 
     @ViewBuilder private func member(_ i: Int) -> some View {
@@ -154,34 +211,52 @@ private struct RouteFields: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(verbatim: "#\(i + 1)").monospacedDigit()
-                Picker("Gateway", selection: binding.gateway) {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                    .draggable(route.id + "/" + String(i))
+                Picker("Gateway", selection: Binding(get: { binding.wrappedValue.gateway }, set: { id in
+                    if let p = providers.first(where: { $0.id == id }) { binding.wrappedValue = initial(p) }
+                })) {
                     ForEach(providers, id: \.id) { p in Text(verbatim: p.name).tag(p.id) }
                 }
                 Button { route.members.swapAt(i, i - 1) } label: { Image(systemName: "arrow.up") }.disabled(i == 0)
                 Button { route.members.swapAt(i, i + 1) } label: { Image(systemName: "arrow.down") }.disabled(i + 1 >= route.members.count)
                 Button(role: .destructive) { route.members.remove(at: i) } label: { Image(systemName: "minus.circle") }
             }.buttonStyle(.borderless)
-            HStack {
-                TextField("Model", text: binding.model)
-                if inspection.provider == binding.wrappedValue.gateway && !inspection.models.isEmpty {
-                    Menu("Models") {
-                        ForEach(inspection.models, id: \.self) { id in
-                            Button { binding.wrappedValue.model = id } label: { Text(verbatim: id) }
+            if let a = adapter(binding.wrappedValue.gateway) {
+                Picker("Model", selection: binding.model) {
+                    ForEach(a.models, id: \.self) { model in Text(verbatim: model).tag(model) }
+                }
+                LabeledContent("Protocol", value: a.protocol)
+            } else {
+                HStack {
+                    TextField("Model", text: binding.model)
+                    if inspection.provider == binding.wrappedValue.gateway && !inspection.models.isEmpty {
+                        Menu("Models") {
+                            ForEach(inspection.models, id: \.self) { id in
+                                Button { binding.wrappedValue.model = id } label: { Text(verbatim: id) }
+                            }
                         }
                     }
                 }
-            }
-            Picker("Protocol", selection: binding.protocol) {
-                ForEach(["chat", "messages", "responses"], id: \.self) { p in
-                    Text(verbatim: p.capitalized).tag(p)
+                Picker("Protocol", selection: binding.protocol) {
+                    ForEach(["chat", "messages", "responses"], id: \.self) { p in
+                        Text(verbatim: p.capitalized).tag(p)
+                    }
                 }
             }
             HStack {
-                Toggle("Tool calls", isOn: binding.tools)
-                Toggle("Image input", isOn: binding.images)
+                Toggle("Tool calls", isOn: binding.tools).disabled(adapter(binding.wrappedValue.gateway)?.tools == false)
+                Toggle("Image input", isOn: binding.images).disabled(adapter(binding.wrappedValue.gateway) != nil)
                 Toggle("Reasoning content", isOn: binding.reasoningContent)
             }.toggleStyle(.switch).controlSize(.small)
         }.padding(.vertical, 5)
+        .dropDestination(for: String.self) { items, _ in
+            guard let value = items.first, value.hasPrefix(route.id + "/"),
+                  let from = Int(value.dropFirst(route.id.count + 1)),
+                  route.members.indices.contains(from), route.members.indices.contains(i) else { return false }
+            route.members.move(fromOffsets: IndexSet(integer: from), toOffset: i > from ? i + 1 : i)
+            return true
+        }
     }
 }
 #endif

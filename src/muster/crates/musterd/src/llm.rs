@@ -92,6 +92,8 @@ fn normalize(mut c: LlmConfig) -> Result<LlmConfig, Error> {
         // Device-bound and keyless endpoints require a managed route.
         if gateway.device.is_some()
             || gateway.keyless
+            || !gateway.adapter.is_empty()
+            || gateway.disabled
             || gateway.api_key_header
             || plan::bridge(gateway)
         {
@@ -166,7 +168,7 @@ impl Settings {
         }
         saved.config = normalize(saved.config)?;
         for provider in &saved.config.gateways {
-            if !provider.keyless && !retired(&provider.base_url) {
+            if provider.adapter.is_empty() && !provider.keyless && !retired(&provider.base_url) {
                 saved.route(&provider.id)?;
             }
         }
@@ -180,7 +182,7 @@ impl Settings {
             .iter()
             .find(|g| g.id == id)
             .ok_or_else(invalid)?;
-        if retired(&g.base_url) {
+        if !g.adapter.is_empty() || retired(&g.base_url) {
             return Err(invalid());
         }
         let key = self
@@ -202,7 +204,7 @@ impl Settings {
         let mut config = normalize(config)?;
         let mut keys = HashMap::new();
         for g in &config.gateways {
-            if g.keyless {
+            if g.keyless || !g.adapter.is_empty() {
                 if supplied.get(&g.id).is_some_and(|k| !k.trim().is_empty()) {
                     return Err(credential());
                 }
@@ -224,6 +226,7 @@ impl Settings {
                         .find(|old| old.id == g.id)
                         .ok_or_else(credential)?;
                     if root != g.base_url
+                        || !old.adapter.is_empty()
                         || g.device != old.device
                         || old.api_key_header != g.api_key_header
                         || old.keyless
@@ -412,6 +415,10 @@ async fn change(daemon: Arc<Daemon>, r: LlmRequest, clear: bool) -> Result<LlmCo
                 .map(|(id, _)| id.clone()),
         );
         for g in &next.config.gateways {
+            if !g.adapter.is_empty() {
+                provider::validate(g, &next.config, &current.config)?;
+                continue;
+            }
             if retired(&g.base_url)
                 || (url::Url::parse(&g.base_url)
                     .is_ok_and(|u| u.host_str() == Some("localhost") || !plan::external(g))
@@ -513,6 +520,7 @@ pub(crate) fn retired(base: &str) -> bool {
 }
 
 mod plan;
+mod provider;
 mod transport;
 pub(super) use cache::Cache;
 
@@ -589,8 +597,25 @@ pub(super) async fn request(
     }
     if matches!(
         action,
-        Action::Get | Action::DiscoverModels | Action::TestRoute | Action::ClearDiagnostics
+        Action::Get
+            | Action::DiscoverModels
+            | Action::TestRoute
+            | Action::ClearDiagnostics
+            | Action::ProviderLogin
     ) {
+        if action == Action::ProviderLogin {
+            if settings.config.revision != r.revision {
+                return Err(changed());
+            }
+            provider::login(&r.text).await?;
+            // Login may have taken several minutes. Return the current local record.
+            let config = read(&daemon.config.dir).await?.config;
+            return Ok(LlmReply {
+                inspection: Some(Box::new(daemon.model_gateway.inspect(daemon, &config))),
+                config: Some(Box::new(config)),
+                ..Default::default()
+            });
+        }
         let mut models = vec![];
         if action == Action::ClearDiagnostics {
             daemon.model_gateway.clear_diagnostics();
