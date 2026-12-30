@@ -11,6 +11,8 @@ pub(super) struct NetworkUi {
     invite: Option<Invite>,
     pub(super) editor: Option<super::access::Editor>,
     pub(super) review: Option<super::access::Review>,
+    pub(super) port: Option<Entity<InputState>>,
+    pub(super) selector: Option<Entity<InputState>>,
 }
 pub(super) struct Setup {
     pub(super) invite: Entity<InputState>,
@@ -116,6 +118,20 @@ impl Desktop {
         let ui = &mut self.network;
         if identity(vm) != identity(old) {
             *ui = NetworkUi::default();
+        }
+        let previous = old.receiver.as_deref();
+        if let Some(v) = vm.receiver.as_deref().filter(|v| v.custom_ports) {
+            if ui.port.is_none()
+                || previous.is_some_and(|p| p.open_ports.len() < v.open_ports.len())
+            {
+                ui.port = Some(input("", "tcp/443", false, w, cx));
+            }
+            if ui.selector.is_none() || previous.is_some_and(|p| p.rules.len() < v.rules.len()) {
+                ui.selector = Some(input("", "net:tcp/443", false, w, cx));
+            }
+        } else {
+            ui.port = None;
+            ui.selector = None;
         }
         if vm.screen() == Screen::Onboarding && vm.network.is_some() && vm.self_.is_some() {
             ui.setup.get_or_insert_with(|| Setup {

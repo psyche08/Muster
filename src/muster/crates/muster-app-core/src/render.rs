@@ -356,6 +356,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         }),
         terminal: None,
         policy: state.policy.clone(),
+        receiver: crate::update::receiver::view(state).map(Box::new),
         application_access: state
             .policy
             .as_ref()

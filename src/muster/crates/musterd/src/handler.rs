@@ -2432,7 +2432,7 @@ async fn dispatch(
                     daemon_errors::POLICY_REQUIRED
                 )));
             };
-            daemon.set_policy(&policy)?;
+            daemon.set_policy_if_current(&policy, r.expected.as_deref())?;
             // A window that cannot be opened is reported to whoever asked for
             // it, but the policy it was asked for stands.
             daemon.sync_web_window().await?;

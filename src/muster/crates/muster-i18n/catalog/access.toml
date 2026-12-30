@@ -5,6 +5,26 @@
 en = "View an unlocked desktop"
 zh-Hans = "查看已解锁的桌面"
 
+[incoming_invalid_port]
+en = "Enter a network selector such as net:tcp/443, net:udp/53 or net:tcp/*."
+zh-Hans = "请填写有效的网络规则，例如 net:tcp/443、net:udp/53 或 net:tcp/*。"
+
+[incoming_invalid_open_port]
+en = "Enter a port such as tcp/443 or udp/53. Use * for all ports."
+zh-Hans = "请填写有效端口，例如 tcp/443 或 udp/53。用 * 表示全部端口。"
+
+[incoming_duplicate]
+en = "This rule is already listed."
+zh-Hans = "已有这条规则。"
+
+[incoming_changed]
+en = "Access settings changed. Review the current rules before trying again."
+zh-Hans = "访问权限已变化，请核对最新规则后重试。"
+
+[incoming_empty]
+en = "Select at least one device for each rule or remove the unused rule."
+zh-Hans = "请为每条规则至少选择一台设备，或移除不用的规则。"
+
 [desktop_mouse]
 en = "View and control an unlocked desktop (mouse and keyboard)"
 zh-Hans = "查看并控制已解锁的桌面（鼠标和键盘）"

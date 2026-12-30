@@ -128,6 +128,19 @@ Check session control, membership and current provider policy on use.
   list. Submit the unchanged local policy for AppCore to merge with its
   application draft. A changed policy, application draft or loss of the
   relevant capability invalidates the corresponding review.
+- For incoming services, AppCore owns a single-service draft on the local
+  Access page. Bind its confirmation to a revision, receiver, network,
+  paired identities, access mode and writable policy. A shell supplies
+  individual edits and a confirmation. It cannot name a destination for
+  this operation. Retain detailed selectors in Basic. Clearing stored
+  host ports is a separate, reviewed choice. Only a Desktop edit sets
+  `manages_desktop` (see [ADR 0016](0016-remote-desktop.md)).
+- Re-read the local policy before sending a reviewed change. The optional
+  `PolicySetRequest.expected` carries the same writable projection. Compare
+  under the daemon's policy write lock before applying the change. Desk is
+  independently managed and excluded from the comparison. Older callers
+  omit the guard. Older daemons ignore it, leaving a race between the
+  preflight read and the write. Admission stays local-owner only.
 - A controller can request gateway availability, checked draft translation,
   Chinese display translation, speech recognition or speech synthesis on
   the host with Agent control for the named Codex or Claude provider
@@ -340,6 +353,12 @@ Check session control, membership and current provider policy on use.
 | [0519](archive/0519-attach-presence-enrollment-only-with-a-proof.md) | Attach the Presence enrollment only to calls with a presence proof | In force: §2 |
 
 ## Amendments
+
+- 2026-12-30. Add revision-bound incoming service edits and a conditional
+  local policy write (§3) so a stale editor cannot silently overwrite a
+  newer policy on an updated daemon. Verify with AppCore receiver tests,
+  the daemon's stale-write test and the GPUI local socket fixture. Installed
+  device checks read the service overview without changing grants.
 
 - 2026-12-30. Bind GPUI administration to the projected member, mode and
   local policy (§2 and §3). This keeps a stale confirmation from targeting

@@ -52,6 +52,7 @@ pub(crate) mod native_create;
 mod network;
 pub(crate) mod new_session;
 mod operations;
+pub(crate) mod receiver;
 mod remote_type;
 pub(crate) mod report;
 mod send_recovery;
@@ -111,6 +112,7 @@ pub enum Msg {
     DeviceState(v1::DeviceState),
     Pending(Vec<v1::PendingJoin>),
     Policy(Result<v1::Policy, Error>),
+    ReceiverCheck(u64, Result<v1::Policy, Error>),
     Invite(Result<v1::InviteText, Error>),
     JoinProgress(String, String),
     JoinDone(Result<v1::NetworkStatus, Error>),
@@ -795,6 +797,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             let _ = enabled;
         }
         It::SetPolicy(p) => network::intent_set_policy(state, ctx, p),
+        It::Receiver(action) => receiver::action(state, ctx, action),
         It::SelectDevice(s) => network::intent_select_device(state, s),
         It::SetDeviceLockedUse(r) => manual_locked_use::set(state, ctx, r),
         It::CancelLockedUse(_) => {
@@ -1063,6 +1066,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             state.policy = Some(policy);
         }
         Msg::Policy(Err(error)) => log::debug!("policy: {error}"),
+        Msg::ReceiverCheck(revision, result) => receiver::checked(state, ctx, revision, result),
         Msg::Invite(result) => network::msg_invite(state, result),
         Msg::JoinProgress(phase, message) => state.join = app::JoinView { phase, message },
         Msg::JoinDone(result) => network::msg_join_done(state, ctx, result),

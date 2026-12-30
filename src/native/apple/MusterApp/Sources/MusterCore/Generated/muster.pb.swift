@@ -5225,11 +5225,23 @@ public nonisolated struct Muster_V1_PolicySetRequest: Sendable {
   /// Clears the value of `policy`. Subsequent reads from it will return its default value.
   public mutating func clearPolicy() {self._policy = nil}
 
+  /// Optional optimistic concurrency guard. Compare the writable projection
+  /// (no Desk) while holding the policy write lock. Older daemons ignore it.
+  public var expected: Muster_V1_Policy {
+    get {_expected ?? Muster_V1_Policy()}
+    set {_expected = newValue}
+  }
+  /// Returns true if `expected` has been explicitly set.
+  public var hasExpected: Bool {self._expected != nil}
+  /// Clears the value of `expected`. Subsequent reads from it will return its default value.
+  public mutating func clearExpected() {self._expected = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _policy: Muster_V1_Policy? = nil
+  fileprivate var _expected: Muster_V1_Policy? = nil
 }
 
 /// Keyboard-and-mouse sharing between Macs (ADR 0017). Each Mac decides who
@@ -18941,7 +18953,7 @@ nonisolated extension Muster_V1_WebWindow: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PolicySetRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}expected\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -18950,6 +18962,7 @@ nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftPr
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._policy) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._expected) }()
       default: break
       }
     }
@@ -18963,11 +18976,15 @@ nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._policy {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
     } }()
+    try { if let v = self._expected {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_PolicySetRequest, rhs: Muster_V1_PolicySetRequest) -> Bool {
     if lhs._policy != rhs._policy {return false}
+    if lhs._expected != rhs._expected {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

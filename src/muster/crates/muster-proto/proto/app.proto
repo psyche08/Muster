@@ -38,6 +38,7 @@ message Intent {
     muster.v1.NetworkSetAccessModeRequest set_network_access_mode = 155;
     SetPolicy set_policy = 16;
     EditApplicationAccess edit_application_access = 157;
+    ReceiverAction receiver = 425;
     // Local Mac only. Applies immediately to the next Orca terminal.
     bool set_orca_separate_history = 182;
     SelectDevice select_device = 17;
@@ -316,6 +317,75 @@ message ApplicationAccessView {
 }
 message SetPolicy {
   muster.v1.Policy policy = 1;
+}
+
+// Incoming services on the local device (ADR 0003). A draft belongs to
+// AppCore. The shell never submits a replacement Policy or an entire roster.
+enum ReceiverService {
+  RECEIVER_SERVICE_UNSPECIFIED = 0;
+  RECEIVER_SERVICE_AGENTS = 1;
+  RECEIVER_SERVICE_TERMINALS = 2;
+  RECEIVER_SERVICE_DESKTOP = 3;
+  RECEIVER_SERVICE_NETWORK = 4;
+  RECEIVER_SERVICE_TASKS = 5;
+}
+enum ReceiverAudience {
+  RECEIVER_AUDIENCE_UNSPECIFIED = 0;
+  RECEIVER_AUDIENCE_INHERIT = 1;
+  RECEIVER_AUDIENCE_ALL = 2;
+  RECEIVER_AUDIENCE_ASSIGNED = 3;
+}
+message ReceiverAction {
+  enum Kind {
+    UNSPECIFIED = 0;
+    BEGIN = 1;
+    CANCEL = 2;
+    OFFER = 3;
+    AUDIENCE = 4;
+    ADD = 5;
+    REMOVE = 6;
+    ASSIGN = 7;
+    REVIEW = 8;
+    EDIT = 9;
+    SAVE = 10;
+    OPEN_PORT = 11;
+    CLOSE_PORT = 12;
+    CLEAR_SAVED_PORTS = 13;
+  }
+  Kind kind = 1;
+  ReceiverService service = 2;
+  uint64 revision = 3; // echoed for every operation on an open draft
+  bool enabled = 4; // OFFER or ASSIGN
+  ReceiverAudience audience = 5;
+  string scope = 6; // selector for ADD/REMOVE/ASSIGN or port rule for OPEN_PORT/CLOSE_PORT
+  string device_id = 7; // ASSIGN
+}
+message ReceiverRow {
+  ReceiverService service = 1;
+  optional bool offered = 2; // absent for desktop or a legacy network policy
+  ReceiverAudience audience = 3; // unspecified when no rule set applies
+}
+message ReceiverMember {
+  string device_id = 1;
+  string name = 2;
+  string fingerprint = 3;
+}
+message ReceiverView {
+  repeated ReceiverRow services = 1;
+  bool editable = 2;
+  ReceiverRow draft = 3;
+  uint64 revision = 4;
+  bool reviewing = 5;
+  bool changed = 6;
+  repeated AccessItem choices = 7; // scope and label, granted when a rule exists
+  repeated muster.v1.DeviceGrant rules = 8;
+  repeated ReceiverMember members = 9;
+  bool custom_ports = 10;
+  uint32 retained_rules = 11; // hidden port selectors in Basic
+  string error = 12;
+  repeated string open_ports = 13; // visible in Advanced only
+  uint32 saved_ports = 14; // retained in Basic
+  bool clearing_saved_ports = 15;
 }
 // Which remote device the agent/terminal screens act on.
 message SelectDevice {
@@ -1108,6 +1178,7 @@ message ViewModel {
   TerminalView terminal = 13;
   muster.v1.Policy policy = 15;
   ApplicationAccessView application_access = 43;
+  ReceiverView receiver = 425;
   bool embedded = 16;  // the core runs its own link (phone) rather than a daemon's
   FilesView files = 17;
   FileView file = 18;

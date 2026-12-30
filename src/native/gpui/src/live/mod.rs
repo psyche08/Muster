@@ -1,6 +1,7 @@
 //! All service data comes from the core. GPUI retains editor, focus and layout state.
 mod access;
 mod ax;
+mod browser;
 mod conversation;
 mod create;
 mod desk;
@@ -13,6 +14,8 @@ mod multica;
 mod network;
 #[cfg(all(test, unix))]
 mod paired;
+mod receiver;
+mod report;
 mod settings;
 #[cfg(target_os = "macos")]
 mod status;
@@ -109,6 +112,8 @@ pub struct Desktop {
     recovered: Option<Composer>,
     form: Option<create::Form>,
     network: network::NetworkUi,
+    report: Option<report::Form>,
+    browser: Option<browser::Panel>,
     model_editor: Option<settings::ModelEditor>,
     gateway_editor: Option<gateway::Editor>,
     ax_panel: Option<ax::Panel>,
@@ -169,6 +174,8 @@ impl Desktop {
             cards: Default::default(),
             recovered: None,
             network: Default::default(),
+            report: None,
+            browser: None,
             model_editor: None,
             gateway_editor: None,
             ax_panel: None,
@@ -241,6 +248,8 @@ impl Desktop {
         self.displays = Default::default();
         self.desk = desk::Ui::new(cx);
         self.network = Default::default();
+        self.report = None;
+        self.browser = None;
         self.tasks = Default::default();
         self.form = None;
         if self.composer.is_some() {
@@ -423,6 +432,8 @@ impl Desktop {
         self.sync_reader(&vm, window, cx);
         self.sync_grid(&vm);
         self.sync_network(&vm, window, cx);
+        self.sync_report(vm.report.as_ref(), window, cx);
+        self.sync_browser(&vm, window, cx);
         self.sync_gateway(&vm);
         self.sync_ax(&vm);
         self.sync_displays(&vm, window, cx);
@@ -567,7 +578,7 @@ impl Desktop {
             ),
             (
                 "terminals",
-                t("Terminals", "终端"),
+                t("Terminals", "Terminal"),
                 Screen::Terminals,
                 terminals(agent_device),
             ),
@@ -716,10 +727,14 @@ impl Render for Desktop {
                 });
         }
         let vm = &self.vm;
+        if let (Some(v), Some(form)) = (&vm.report, &self.report) {
+            return root.child(form.render(v, cx));
+        }
         let body = match vm.screen() {
             Screen::Multica => self.multica(cx).into_any_element(),
             Screen::Files | Screen::File | Screen::Git => self.files(cx).into_any_element(),
             Screen::Settings | Screen::Device => self.settings(cx).into_any_element(),
+            Screen::Browser => self.browser_panel(cx).into_any_element(),
             Screen::Terminals | Screen::Terminal => self.terminals(cx).into_any_element(),
             Screen::Onboarding | Screen::Invite | Screen::Join => {
                 self.network_screen(cx).into_any_element()

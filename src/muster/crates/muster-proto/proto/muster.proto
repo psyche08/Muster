@@ -908,6 +908,9 @@ message WebWindow {
 
 message PolicySetRequest {
   Policy policy = 1;
+  // Optional optimistic concurrency guard. Compare the writable projection
+  // (no Desk) while holding the policy write lock. Older daemons ignore it.
+  Policy expected = 2;
 }
 
 // ------------------------------------------------------------------- desk

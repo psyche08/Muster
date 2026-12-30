@@ -1244,6 +1244,7 @@ async fn main() -> anyhow::Result<()> {
                 if let Resp::Policy(p) = client
                     .call(Req::PolicySet(v1::PolicySetRequest {
                         policy: Some(policy.clone()),
+                        expected: None,
                     }))
                     .await?
                 {

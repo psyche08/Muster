@@ -1336,6 +1336,7 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
     });
     let owner_request = Req::PolicySet(v1::PolicySetRequest {
         policy: Some(owner_policy),
+        expected: None,
     });
     assert!(unauthorized(&remote.call(owner_request.clone()).await));
     assert!(matches!(

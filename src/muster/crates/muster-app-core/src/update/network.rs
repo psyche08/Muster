@@ -672,7 +672,10 @@ pub(super) fn intent_set_policy(state: &mut State, ctx: &Ctx, mut p: app::SetPol
         ctx,
         "policy",
         state.self_id.clone(),
-        Req::PolicySet(v1::PolicySetRequest { policy: p.policy }),
+        Req::PolicySet(v1::PolicySetRequest {
+            policy: p.policy,
+            expected: None,
+        }),
     );
 }
 

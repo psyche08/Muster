@@ -299,6 +299,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
                 Loop::Lifecycle(event) => update::lifecycle(&mut state, &ctx, event),
                 Loop::Shutdown => break 'running,
             }
+            update::receiver::retire_stale(&mut state);
             if state.desktop_session.as_ref().is_some_and(|s| {
                 s.opened_from == app::Screen::Device
                     && (state.screen != app::Screen::Device || state.target() != s.device)

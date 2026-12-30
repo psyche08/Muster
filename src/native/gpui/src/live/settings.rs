@@ -51,8 +51,8 @@ fn description(section: Section) -> &'static str {
             "由本机 musterd 提供的设备和服务信息。",
         ),
         Section::Access => t(
-            "Manage local app control or select a member to review its permissions.",
-            "管理本机应用控制权限，或选择成员查看其访问权限。",
+            "Choose what this device shares and review individual members’ permissions.",
+            "设置本机对外提供的服务，或选择成员核对权限。",
         ),
         Section::Integrations => t(
             "Manage local integrations and system permissions.",
@@ -250,7 +250,7 @@ impl Desktop {
                         Section::Appearance => {
                             "steps replies commands markdown source raw 过程 命令 步骤 源码 原文"
                         }
-                        Section::General => "IP relay 中继",
+                        Section::General => "IP relay report logs support 中继 反馈 报告 问题 日志",
                         Section::ProviderRoutes => {
                             "API URL keys gateway provider usage token 网关 模型 服务商 用量 密钥"
                         }
@@ -258,7 +258,7 @@ impl Desktop {
                             "review invite join pair network mode basic advanced presence 邀请 加入 审批 配对 访问模式 基础 高级 密钥"
                         }
                         Section::Access => {
-                            "permissions role application control presence 权限 角色 应用 控制 密钥"
+                            "permissions role application control presence agent terminal desktop service network port tasks 权限 角色 应用 控制 密钥 智能体 终端 桌面 服务 网络 端口 任务"
                         }
                         Section::ThisDevice => "version services 版本 服务",
                         Section::SharedMacs => {
@@ -268,7 +268,7 @@ impl Desktop {
                             "monitor brightness dim DDC/CI screen reconnect 显示器 亮度 屏幕 重连"
                         }
                         Section::Integrations => {
-                            "AX Agent allowlist recovery apps endpoint accessibility screen Multica 应用 白名单 恢复 截图 辅助功能 屏幕录制 容器"
+                            "Chrome browser extension AX Agent allowlist recovery apps endpoint accessibility screen Multica 浏览器 扩展 应用 白名单 恢复 截图 辅助功能 屏幕录制 容器"
                         }
                         _ => "",
                     };
@@ -315,10 +315,18 @@ impl Desktop {
             .max_w(px(790.))
             .gap_3()
             .pb_6()
-            .child(title(label(section)).text_2xl())
+            .child(
+                row()
+                    .child(title(label(section)).text_2xl().flex_1())
+                    .when(section == Section::General, |r| {
+                        r.child(super::report::entry(cx))
+                    }),
+            )
             .child(subtle(description(section)).mb_2());
         let readonly = t("No information available", "暂无信息");
-        if let Some(editor) = &self.network.editor {
+        if let Some(editor) = self.receiver_editor(cx) {
+            content = content.child(editor);
+        } else if let Some(editor) = &self.network.editor {
             content = content.child(editor.render(self, cx));
         } else if let Some(review) = &self.network.review {
             content = content.child(review.render(self, cx));
@@ -395,6 +403,9 @@ impl Desktop {
                 }
                 Section::Access => {
                     if vm.screen() != Screen::Device {
+                        if let Some(services) = self.receiver_services(cx) {
+                            content = content.child(services);
+                        }
                         if let Some(apps) = self.application_access(cx) {
                             content = content.child(apps);
                         }
@@ -445,10 +456,11 @@ impl Desktop {
                                     ))
                                     .child(action(
                                         "member-terminals",
-                                        t("Terminals", "终端"),
+                                        t("Terminals", "Terminal"),
                                         terminals(device),
                                         cx,
-                                    )),
+                                    ))
+                                    .child(super::browser::entry(device, cx)),
                             );
                         }
                     }
@@ -467,6 +479,10 @@ impl Desktop {
                     }
                 }
                 Section::Integrations => {
+                    if let Some(local) = vm.self_.as_ref().filter(|_| vm.local_device_has_services)
+                    {
+                        content = content.child(super::browser::settings(&local.device_id, cx));
+                    }
                     if let Some(ax) = self.ax_settings(cx) {
                         content = content.child(ax);
                     }
@@ -646,7 +662,10 @@ impl Desktop {
         row().gap_0().size_full().child(nav).child(
             div()
                 .id(format!(
-                    "section-{section:?}-{}",
+                    "section-{section:?}-{:?}-{}",
+                    vm.receiver
+                        .as_ref()
+                        .and_then(|v| v.draft.map(|_| v.reviewing)),
                     self.network.editor.is_some()
                         || self.network.review.is_some()
                         || self.gateway_editor.is_some()

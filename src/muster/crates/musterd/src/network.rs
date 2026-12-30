@@ -966,6 +966,12 @@ impl Daemon {
 
     pub fn policy_view(&self) -> v1::Policy {
         let policy = self.policy().read().unwrap();
+        let mut view = Self::writable_policy(&policy);
+        view.desk = Some(Box::new(crate::desk::view(&policy.desk, self.desk.held())));
+        view
+    }
+
+    fn writable_policy(policy: &LocalPolicy) -> v1::Policy {
         v1::Policy {
             open_ports: policy.open_ports.iter().map(port_rule_str).collect(),
             allow_locked_control: policy.allow_locked_control,
@@ -978,7 +984,7 @@ impl Daemon {
             web_window: policy.web_window.as_ref().map(|window| v1::WebWindow {
                 origin: window.origin.clone(),
             }),
-            desk: Some(Box::new(crate::desk::view(&policy.desk, self.desk.held()))),
+            desk: None,
             standing: Some(v1::StandingUnlock {
                 enabled: policy.standing.enabled,
                 delay_seconds: policy.standing.delay_secs,
@@ -998,8 +1004,25 @@ impl Daemon {
     }
 
     pub fn set_policy(&self, view: &v1::Policy) -> Result<(), Error> {
+        self.set_policy_if_current(view, None)
+    }
+
+    pub(crate) fn set_policy_if_current(
+        &self,
+        view: &v1::Policy,
+        expected: Option<&v1::Policy>,
+    ) -> Result<(), Error> {
         let roster = self.roster().read().unwrap();
         let mut current = self.policy().write().unwrap();
+        if let Some(expected) = expected {
+            let mut baseline = expected.clone();
+            baseline.desk = None;
+            if Self::writable_policy(&current) != baseline {
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::POLICY_CHANGED_BEFORE_SAVE
+                )));
+            }
+        }
         let mut service_grants = view
             .service_grants
             .as_ref()
@@ -1263,6 +1286,38 @@ pub fn port_rule_str(rule: &PortRule) -> String {
 #[cfg(test)]
 mod label_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn conditional_policy_save_rejects_stale_settings_without_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = crate::DaemonConfig::new(dir.path());
+        config.listen = false;
+        config.agent = None;
+        config.cloud = false;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        let daemon = Daemon::start_with(
+            config,
+            Arc::new(crate::DefaultPlatform),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap();
+        let mut before = daemon.policy_view();
+        let mut current = before.clone();
+        current.offer_terminal = !before.offer_terminal;
+        before.desk = None;
+        daemon
+            .set_policy_if_current(&current, Some(&before))
+            .unwrap();
+        let mut stale = before.clone();
+        stale.offer_agent = !before.offer_agent;
+        assert!(daemon.set_policy_if_current(&stale, Some(&before)).is_err());
+        assert_eq!(daemon.policy_view(), current);
+        current.offer_tasks = !current.offer_tasks;
+        daemon.set_policy(&current).unwrap();
+        assert_eq!(daemon.policy_view(), current);
+        daemon.shutdown().await;
+    }
 
     #[test]
     fn member_links_read_as_the_lists_show_them() {

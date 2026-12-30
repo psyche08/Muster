@@ -5,6 +5,7 @@ use muster_proto::v1;
 use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal};
 use std::time::{Duration, Instant};
 mod desk;
+mod receiver;
 
 // First-party test pixels exercise the old-host thumbnail fallback and
 // distinguish swapped red/blue channels during native window inspection.
@@ -24,6 +25,8 @@ fn sample_thumbnail() -> Vec<u8> {
 #[derive(Default)]
 struct Fixture {
     desk: desk::Service,
+    receiver: receiver::Service,
+    reports: Mutex<Vec<v1::ReportSubmitRequest>>,
     sends: Mutex<Vec<(String, String)>>,
     keys: Mutex<Vec<u8>>,
 }
@@ -41,7 +44,7 @@ impl Handler for Fixture {
                     version: "0.1.0".into(),
                     platform: "macos".into(),
                     relay: "relay.example.org:9443".into(),
-                    services: vec!["agent".into()],
+                    services: vec!["agent".into(), muster_proto::REPORTS.into()],
                     state: Some(v1::DeviceState {
                         vip: "192.0.2.12".into(),
                         relay: "registered".into(),
@@ -51,6 +54,9 @@ impl Handler for Fixture {
                 }),
                 Req::NetworkStatus(_) => Resp::NetworkStatus(v1::NetworkStatus {
                     has_network: true,
+                    self_id: "local".into(),
+                    network_id: "studio-network".into(),
+                    access_mode: "advanced".into(),
                     name: "Design Lab".into(),
                     vnet_cidr: "192.0.2.0/24".into(),
                     relay: "relay.example.org:9443".into(),
@@ -62,6 +68,13 @@ impl Handler for Fixture {
                         fingerprint: "ABCD-1234".into(),
                         role: "admin".into(),
                         scopes: vec!["agents".into(), "agents:codex".into()],
+                        ..Default::default()
+                    }, v1::MemberView {
+                        device_id: "phone".into(),
+                        name: "Studio Mobile".into(),
+                        fingerprint: "ABCD-5678".into(),
+                        kind: "phone".into(),
+                        role: "member".into(),
                         ..Default::default()
                     }],
                     ..Default::default()
@@ -75,7 +88,27 @@ impl Handler for Fixture {
                         + 300,
                 }),
                 Req::NetworkPending(_) => Resp::PendingJoins(Default::default()),
-                Req::PolicyGet(_) => Resp::Policy(Default::default()),
+                Req::PolicyGet(_) => Resp::Policy(self.receiver.policy.lock().unwrap().clone()),
+                Req::PolicySet(r) => Resp::Policy(self.receiver.save(r)),
+                Req::BrowserSetup(r) => {
+                    assert!(!r.install);
+                    Resp::BrowserStatus(v1::BrowserStatus{
+                        connected:true,installed:true,..Default::default()
+                    })
+                }
+                Req::BrowserCall(r) if r.json==r#"{"op":"ping"}"# => Resp::OpResult(v1::OpResult{
+                    status:v1::op_result::Status::Applied as i32,result_id:"Pong".into(),..Default::default()
+                }),
+                Req::ReportPrepare(_) => Resp::ReportPrepared(v1::ReportPrepared {
+                    report:"fixture-preview".into(),
+                    files:vec![v1::ReportFile {
+                        name:"session-1.md".into(),bytes:32,excerpt:"Workshop note. Device [redacted].".into()
+                    }], ..Default::default()
+                }),
+                Req::ReportSubmit(r) => {
+                    self.reports.lock().unwrap().push(r);
+                    Resp::ReportFiled(v1::ReportFiled {issue_url:"https://example.invalid/issues/1".into()})
+                }
                 Req::VoiceInput(_) => Resp::VoiceInput(v1::VoiceInputStatus {
                     supported: true,
                     enabled: true,
@@ -396,6 +429,62 @@ fn wait_for(
         }
     }
     panic!("projection timeout")
+}
+
+#[test]
+fn report_preview_never_publishes_until_the_user_submits() {
+    use app::{ReportAction, report_action::Kind};
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("report.sock");
+    let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path).unwrap() });
+    let (client, rx) =
+        Connection::connect(path, temp.path().join("cache")).unwrap_or_else(|_| panic!("connect"));
+    let (stream, _) = runtime.block_on(listener.accept()).unwrap();
+    let server = Arc::new(Fixture::default());
+    runtime.spawn(muster_rpc::serve(stream, Principal::Local, server.clone()));
+    wait_for(&client, &rx, |v| v.self_.is_some() && v.network.is_some());
+    let dispatch = |a| {
+        client.core().intent(app::Intent {
+            it: Some(It::Report(a)),
+        })
+    };
+    dispatch(ReportAction {
+        kind: Kind::Open as i32,
+        ..Default::default()
+    });
+    let v = wait_for(&client, &rx, |v| v.report.is_some())
+        .report
+        .unwrap();
+    assert_eq!(v.device_id, "local");
+    dispatch(ReportAction {
+        kind: Kind::Prepare as i32,
+        logs: true,
+        device_id: v.device_id,
+        ..Default::default()
+    });
+    wait_for(&client, &rx, |v| {
+        v.report.as_ref().is_some_and(|r| !r.files.is_empty())
+    });
+    assert!(server.reports.lock().unwrap().is_empty());
+    dispatch(ReportAction {
+        kind: Kind::Submit as i32,
+        title: "Workshop feedback".into(),
+        ..Default::default()
+    });
+    wait_for(&client, &rx, |v| {
+        v.report.as_ref().is_some_and(|r| {
+            r.issue_url == "https://example.invalid/issues/1" && r.files.is_empty()
+        })
+    });
+    let writes = server.reports.lock().unwrap();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].report, "fixture-preview");
+    assert_eq!(writes[0].title, "Workshop feedback");
 }
 
 #[cfg(target_os = "macos")]

@@ -92,7 +92,20 @@ post-pairing enrollment. Check the device fingerprint and the action
 before confirming. Hardware key registration still requires the signed
 platform app. See [Presence enrollment](PRESENCE_ENROLLMENT.md).
 
-Under Access, choose which desktop apps on this device can be controlled.
+Under Access, choose a service to change what this device offers. Review
+the settings and save on this device. Agent sessions, terminals and remote
+desktop can follow member permissions or use local assignments. Selecting
+all paired desktops grants control on the unlocked desktop. Select phones
+individually. An empty selection denies access in the current mode.
+The external task runtime has an independent on/off switch.
+
+Network services also require the signed member grant. In Advanced, set
+the host's open ports (for example `tcp/443`) and, for assigned devices,
+choose the matching selector (for example `net:tcp/443`). Basic retains
+these detailed rules. Clearing saved ports changes the host port list
+only. A change to the paired identities or policy closes a stale review.
+
+Below the services, choose which desktop apps on this device can be controlled.
 Review the list, then save it on this device. Cancel returns to the draft.
 A changed local policy or draft closes the review. Selecting a network
 member opens its separate grant editor.
@@ -103,6 +116,18 @@ before applying it. Choose a named route in Models & translation, or save
 Custom endpoint there to manage the separate model and key in Integrations.
 Testing the stored endpoint may incur charges. See the
 [AX Agent guide](../addons/ax-agent/README.md).
+
+Under Integrations, open **Chrome extension** to check the native host
+and the connection. Review setup on the local desktop, copy the extensions
+address and load the folder in Chrome. Chrome owns the approval prompt.
+Open a member's Chrome extension page to check that device. The request
+presets fill a plain text editor. Review the request and target before
+running it. Remote operations require the platform Presence integration,
+which is unavailable in the standalone build.
+
+In General, [Report a problem](DIAGNOSTICS.md#problem-reports) lists
+devices that accept reports. Select logs or sessions and review the file
+excerpts before publishing. Logs start unchecked.
 
 On supported Macs, [Shared Macs](architecture/desk-and-displays.md#510-shared-layout-without-an-arbiter)
 shows each direction of keyboard, mouse and clipboard sharing. Review the
@@ -167,7 +192,9 @@ checks. On Unix, set `MUSTER_GPUI_TEST_APP` to the built executable and run
 `cargo +1.101.0 test --locked isolated_window -- --ignored` for a manual
 window backed by a temporary synthetic service. The separate ignored test
 `installed_daemon_projects_device_and_catalog` requires a running daemon
-with sessions and prints only counts. Close the GPUI client first.
+with sessions and prints only counts. On a paired desktop,
+`installed_receiver_projection_without_writes` reads the local Access page
+and counts its services without saving. Close the GPUI client first.
 Neither check establishes delivery through a real provider. For that use the
 [paired GPUI workspace check](../tests/harness/README.md#experimental-gpui-viewer-on-mac).
 The [Linux desktop workflow](../.github/workflows/gpui.yml) builds the
