@@ -36,13 +36,20 @@ and do not follow a saved text draft when switching sessions. On uncertain
 delivery, check the destination before using the explicit retry action.
 More exposes suggestions, side chat and draft transfer where offered.
 
-Settings group device and network
-information, conversation display, model selection and translation.
+An unpaired desktop can paste an invitation or create a network. Settings
+group relay configuration, membership, system permissions, conversation
+display, model selection and translation. Administrators can generate
+single-use QR invitations, review requests, rename or remove devices and
+edit projected roles and grants. Reopen a draft if its member or permission
+snapshot changes. Review the fingerprint on the joining device before
+approval. An empty approval would retain the requested scopes, so the
+viewer requires an explicit nonempty selection for approval.
+
 Gateway edits use the current configuration revision and leave credential
-fields untouched. Access, routes, integrations and file protection are
-informational here. This build does not provide full platform effects,
-onboarding, remote control, voice, a full terminal emulator,
-an installer or its own update channel. Existing shipped clients are unchanged.
+fields untouched. Routes and file protection are informational here.
+This build does not provide full platform effects, remote control, voice,
+a full terminal emulator, an installer or its own update channel. Existing
+shipped clients are unchanged.
 
 From `src/native/gpui` use Rust 1.101.0 and GPUI 0.3.
 Run `cargo +1.101.0 build --locked` and launch

@@ -18,7 +18,8 @@ impl Handler for Fixture {
                     name: "Studio".into(),
                     kind: "desktop".into(),
                     version: "0.1.0".into(),
-                    platform: "macOS".into(),
+                    platform: "macos".into(),
+                    relay: "relay.example.org:9443".into(),
                     services: vec!["agent".into()],
                     state: Some(v1::DeviceState {
                         vip: "192.0.2.12".into(),
@@ -31,15 +32,26 @@ impl Handler for Fixture {
                     has_network: true,
                     name: "Design Lab".into(),
                     vnet_cidr: "192.0.2.0/24".into(),
-                    relay: "relay.example.org".into(),
+                    relay: "relay.example.org:9443".into(),
                     members: vec![v1::MemberView {
                         device_id: "local".into(),
                         name: "Studio".into(),
                         kind: "desktop".into(),
                         is_self: true,
+                        fingerprint: "ABCD-1234".into(),
+                        role: "admin".into(),
+                        scopes: vec!["agents".into(), "agents:codex".into()],
                         ..Default::default()
                     }],
                     ..Default::default()
+                }),
+                Req::NetworkInvite(_) => Resp::InviteText(v1::InviteText {
+                    text: "Muster synthetic invitation".into(),
+                    expires_unix: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs()
+                        + 300,
                 }),
                 Req::NetworkPending(_) => Resp::PendingJoins(Default::default()),
                 Req::PolicyGet(_) => Resp::Policy(Default::default()),

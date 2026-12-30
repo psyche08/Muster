@@ -1,9 +1,11 @@
 //! All service data comes from the core. GPUI retains editor, focus and layout state.
+mod access;
 mod conversation;
 mod create;
 mod directory;
 mod files;
 mod interactions;
+mod network;
 #[cfg(all(test, unix))]
 mod paired;
 mod settings;
@@ -91,6 +93,7 @@ pub struct Desktop {
     cards: interactions::Cards,
     recovered: Option<Composer>,
     form: Option<create::Form>,
+    network: network::NetworkUi,
     model_editor: Option<settings::ModelEditor>,
     disclosures: std::collections::HashMap<String, bool>,
     terminal_input: Entity<InputState>,
@@ -134,6 +137,7 @@ impl Desktop {
             composer: None,
             cards: Default::default(),
             recovered: None,
+            network: Default::default(),
             model_editor: None,
             form: None,
             disclosures: Default::default(),
@@ -160,6 +164,7 @@ impl Desktop {
         self.ready = false;
         self.cards = Default::default();
         self.model_editor = None;
+        self.network = Default::default();
         self.form = None;
         if self.composer.is_some() {
             self.recovered = self.composer.take();
@@ -290,6 +295,7 @@ impl Desktop {
             self.terminal_input
                 .update(cx, |i, cx| i.set_value("", window, cx));
         }
+        self.sync_network(&vm, window, cx);
         self.update_form(&vm, window, cx);
         self.update_chat(&vm, window, cx);
         self.vm = Rc::new(vm);
@@ -338,6 +344,30 @@ impl Desktop {
                     .mr_4()
                     .child("Muster"),
             );
+        if matches!(vm.screen(), Screen::Onboarding | Screen::Join) {
+            return bar
+                .child(div().flex_1())
+                .when(vm.can_go_back, |r| {
+                    r.child(action(
+                        "back",
+                        t("Back", "返回"),
+                        It::Navigate(app::Navigate {
+                            back: true,
+                            ..Default::default()
+                        }),
+                        cx,
+                    ))
+                })
+                .child(
+                    action(
+                        "refresh",
+                        t("Refresh", "刷新"),
+                        It::Refresh(Default::default()),
+                        cx,
+                    )
+                    .ghost(),
+                );
+        }
         let agent_device = vm
             .agents
             .as_ref()
@@ -378,6 +408,14 @@ impl Desktop {
             );
         }
         bar.child(div().flex_1())
+            .when(vm.can_invite && !vm.pending.is_empty(), |r| {
+                r.child(action(
+                    "pending-joins",
+                    format!("{} ({})", t("Requests", "待审批"), vm.pending.len()),
+                    setting(Section::Members),
+                    cx,
+                ))
+            })
             .when(vm.can_go_back, |d| {
                 d.child(action(
                     "back",
@@ -495,16 +533,9 @@ impl Render for Desktop {
             Screen::Files | Screen::File | Screen::Git => self.files(cx).into_any_element(),
             Screen::Settings | Screen::Device => self.settings(cx).into_any_element(),
             Screen::Terminals | Screen::Terminal => self.terminals(cx).into_any_element(),
-            Screen::Onboarding => col()
-                .items_center()
-                .justify_center()
-                .size_full()
-                .child(if vm.network.is_none() {
-                    t("Loading devices…", "正在加载设备…")
-                } else {
-                    t("No network yet", "尚未加入网络")
-                })
-                .into_any_element(),
+            Screen::Onboarding | Screen::Invite | Screen::Join => {
+                self.network_screen(cx).into_any_element()
+            }
             _ => {
                 let right = match (
                     &self.form,

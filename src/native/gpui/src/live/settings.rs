@@ -2,7 +2,7 @@ use super::*;
 use app::work_display::Style;
 use muster_proto::v1::LlmConfig;
 
-fn card() -> Div {
+pub(super) fn card() -> Div {
     col()
         .w_full()
         .flex_none()
@@ -48,10 +48,17 @@ fn description(section: Section) -> &'static str {
             "Device and service information from musterd.",
             "由本机 musterd 提供的设备和服务信息。",
         ),
-        Section::Integrations
-        | Section::FileProtection
-        | Section::ProviderRoutes
-        | Section::Access => t("Read-only in this build.", "此实验版仅展示当前配置。"),
+        Section::Access => t(
+            "Review the selected device and its permissions.",
+            "查看选中设备的身份和访问权限。",
+        ),
+        Section::Integrations => t(
+            "Check and request system permissions on this device.",
+            "检查本机系统权限，按需发起授权。",
+        ),
+        Section::FileProtection | Section::ProviderRoutes => {
+            t("Read-only in this build.", "此实验版仅展示当前配置。")
+        }
         Section::LlmApi => t(
             "Choose a gateway and a model for each task.",
             "每项任务可以独立选择网关和模型。",
@@ -185,6 +192,8 @@ impl Desktop {
                         }
                         Section::Appearance => "steps replies commands 过程 命令 步骤",
                         Section::General => "IP relay 中继",
+                        Section::Members => "review invite join pair 邀请 加入 审批 配对",
+                        Section::Access => "permissions role 权限 角色",
                         Section::ThisDevice => "version services 版本 服务",
                         Section::Integrations => "accessibility screen 辅助功能 屏幕录制",
                         _ => "",
@@ -235,258 +244,301 @@ impl Desktop {
             .child(title(label(section)).text_2xl())
             .child(subtle(description(section)).mb_2());
         let readonly = t("No information available", "暂无信息");
-        match section {
-            Section::Appearance => content = content.child(self.appearance(cx)),
-            Section::Members => {
-                if let Some(network) = &vm.network {
-                    for (i, m) in network.members.iter().enumerate() {
-                        content = content.child(
-                            card().child(
-                                row()
-                                    .py_1()
-                                    .child(
-                                        col()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(title(m.name.clone()).truncate())
-                                            .child(subtle(format!(
-                                                "{}   {}   {}",
-                                                m.role, m.vip, m.link
-                                            ))),
-                                    )
-                                    .child(action(
-                                        ("member", i),
-                                        t("Details", "详情"),
-                                        It::SelectDevice(app::SelectDevice {
-                                            device_id: m.device_id.clone(),
-                                        }),
-                                        cx,
-                                    )),
-                            ),
-                        );
-                    }
-                }
-            }
-            Section::Access => {
-                if vm.screen() != Screen::Device {
-                    content = content.child(
-                        card().child(
-                            row()
-                                .py_2()
-                                .child(title(t("Device access", "设备访问")).flex_1())
-                                .child(action(
-                                    "view-members",
-                                    t("Choose member", "选择成员"),
-                                    setting(Section::Members),
-                                    cx,
-                                )),
-                        ),
-                    );
-                } else {
-                    let device = &vm.selected_device;
-                    if let Some(m) = vm
-                        .network
-                        .iter()
-                        .flat_map(|n| &n.members)
-                        .find(|m| m.device_id == *device || device.is_empty() && m.is_self)
-                    {
-                        content = content.child(
-                            card()
-                                .child(title(m.name.clone()))
-                                .child(field(t("Connection", "连接"), &m.link))
-                                .child(field(t("Address", "地址"), &m.vip))
-                                .child(field(t("Version", "版本"), &m.version)),
-                        );
-                    }
-                    if vm.selected_device_has_services {
-                        content = content.child(
-                            row()
-                                .child(action(
-                                    "member-agents",
-                                    t("Agents", "智能体"),
-                                    agents(device),
-                                    cx,
-                                ))
-                                .child(action(
-                                    "member-terminals",
-                                    t("Terminals", "终端"),
-                                    terminals(device),
-                                    cx,
-                                )),
-                        );
-                    }
-                }
-                if let Some(access) = &vm.device_access {
-                    for item in &access.sections {
-                        content = content.child(
-                            card()
-                                .child(title(item.title.clone()))
-                                .child(subtle(item.summary.clone()))
-                                .child(subtle(item.footer.clone())),
-                        );
-                    }
-                }
-            }
-            Section::Integrations => {
-                if let Some(setup) = &vm.desktop_setup {
-                    let state = |ready| {
-                        if ready {
-                            t("Ready", "已就绪")
-                        } else {
-                            t("Not ready", "未就绪")
-                        }
-                    };
-                    content = content.child(
-                        card()
-                            .child(field(
-                                t("Accessibility", "辅助功能"),
-                                state(setup.accessibility_ready),
-                            ))
-                            .child(field(
-                                t("Screen capture", "屏幕录制"),
-                                state(setup.screen_recording_ready),
-                            ))
-                            .child(field(t("Plugin", "插件"), &setup.plugin_message))
-                            .child(subtle(setup.error.clone())),
-                    );
-                } else {
-                    content = content.child(subtle(readonly))
-                }
-            }
-            Section::FileProtection => {
-                if let Some(guard) = &vm.file_guard {
-                    content = content.child(
-                        card()
-                            .child(title(guard.status.clone()))
-                            .child(subtle(guard.detail.clone()))
-                            .child(subtle(guard.message.clone())),
-                    );
-                }
-            }
-            Section::ProviderRoutes => {
-                if let Some(config) = vm.gateway.as_ref().and_then(|g| g.config.as_ref()) {
-                    for route in &config.routes {
-                        content = content.child(
-                            card()
-                                .child(title(route.name.clone()))
-                                .child(field(
-                                    t("Members", "成员"),
-                                    &route.members.len().to_string(),
-                                ))
-                                .child(field(
-                                    t("Status", "状态"),
-                                    if route.paused {
-                                        t("Paused", "已暂停")
-                                    } else {
-                                        t("Enabled", "已启用")
-                                    },
-                                )),
-                        );
-                    }
-                    if config.routes.is_empty() {
-                        content = content.child(subtle(t("No saved routes", "尚未配置路由")))
-                    }
-                }
-            }
-            Section::LlmApi => content = content.child(self.models(cx)),
-            _ => {
-                if let Some(device) = &vm.self_ {
-                    let mut info = card().child(
-                        row()
-                            .py_2()
-                            .child(
-                                col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(title(device.name.clone()).text_lg().truncate())
-                                    .child(subtle(format!(
-                                        "{}  ·  musterd {}",
-                                        device.platform, device.version
-                                    ))),
-                            )
-                            .when(section == Section::General, |s| {
-                                s.child(action(
-                                    "about",
-                                    t("Details", "详情"),
-                                    setting(Section::ThisDevice),
-                                    cx,
-                                ))
-                            }),
-                    );
-                    if let Some(state) = &device.state {
-                        info = info
-                            .child(field(t("Virtual address", "虚拟地址"), &state.vip))
-                            .child(field(
-                                t("Relay", "中继状态"),
-                                match state.relay.as_str() {
-                                    "registered" => t("Registered", "已注册"),
-                                    "connecting" => t("Connecting…", "连接中…"),
-                                    "unconfigured" => t("Not configured", "未配置"),
-                                    _ => &state.relay,
-                                },
-                            ));
-                    }
-                    if section == Section::ThisDevice {
-                        info = info
-                            .child(field(t("Build", "构建版本"), &device.commit))
-                            .child(field(t("Key storage", "密钥存储"), &device.key_label))
-                            .child(field(t("Services", "服务"), &device.services.join(" · ")));
-                    }
-                    content = content.child(info);
-                }
-                if section == Section::General {
-                    if let Some(net) = &vm.network {
-                        content = content.child(
-                            card()
-                                .child(
+        if let Some(editor) = &self.network.editor {
+            content = content.child(editor.render(self, cx));
+        } else {
+            match section {
+                Section::Appearance => content = content.child(self.appearance(cx)),
+                Section::Members => {
+                    content = content.child(self.invitations(cx));
+                    if let Some(network) = &vm.network {
+                        for (i, m) in network.members.iter().enumerate() {
+                            content = content.child(
+                                card().child(
                                     row()
-                                        .py_2()
-                                        .child(title(net.name.clone()).flex_1().truncate())
+                                        .py_1()
+                                        .child(
+                                            col()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(title(m.name.clone()).truncate())
+                                                .child(subtle(format!(
+                                                    "{}   {}   {}",
+                                                    m.role, m.vip, m.link
+                                                ))),
+                                        )
                                         .child(action(
-                                            "network-members",
-                                            format!(
-                                                "{} ({})",
-                                                label(Section::Members),
-                                                net.members.len()
-                                            ),
-                                            setting(Section::Members),
+                                            ("member", i),
+                                            t("Details", "详情"),
+                                            It::SelectDevice(app::SelectDevice {
+                                                device_id: m.device_id.clone(),
+                                            }),
                                             cx,
                                         )),
-                                )
-                                .child(field(t("Network range", "虚拟网段"), &net.vnet_cidr))
-                                .child(field(t("Relay server", "中继服务器"), &net.relay)),
-                        );
+                                ),
+                            );
+                        }
                     }
-                    for item in [Section::Appearance, Section::LlmApi] {
+                }
+                Section::Access => {
+                    if vm.screen() != Screen::Device {
                         content = content.child(
                             card().child(
                                 row()
                                     .py_2()
-                                    .child(
-                                        col()
-                                            .flex_1()
-                                            .gap_1()
-                                            .child(title(label(item)))
-                                            .child(subtle(description(item))),
-                                    )
-                                    .child(
-                                        action(
-                                            format!("go-{item:?}"),
-                                            t("Configure", "配置"),
-                                            setting(item),
-                                            cx,
-                                        )
-                                        .ghost(),
-                                    ),
+                                    .child(title(t("Device access", "设备访问")).flex_1())
+                                    .child(action(
+                                        "view-members",
+                                        t("Choose member", "选择成员"),
+                                        setting(Section::Members),
+                                        cx,
+                                    )),
                             ),
                         );
+                    } else {
+                        let device = &vm.selected_device;
+                        if let Some(m) = vm
+                            .network
+                            .iter()
+                            .flat_map(|n| &n.members)
+                            .find(|m| m.device_id == *device || device.is_empty() && m.is_self)
+                        {
+                            content = content.child(
+                                card()
+                                    .child(title(m.name.clone()))
+                                    .child(field(t("Connection", "连接"), &m.link))
+                                    .child(field(t("Address", "地址"), &m.vip))
+                                    .child(field(t("Version", "版本"), &m.version))
+                                    .child(field(t("Fingerprint", "设备指纹"), &m.fingerprint))
+                                    .child(self.member_actions(m, cx)),
+                            );
+                        }
+                        if vm.selected_device_has_services {
+                            content = content.child(
+                                row()
+                                    .child(action(
+                                        "member-agents",
+                                        t("Agents", "智能体"),
+                                        agents(device),
+                                        cx,
+                                    ))
+                                    .child(action(
+                                        "member-terminals",
+                                        t("Terminals", "终端"),
+                                        terminals(device),
+                                        cx,
+                                    )),
+                            );
+                        }
+                    }
+                    if let Some(access) = &vm.device_access {
+                        for item in &access.sections {
+                            content = content.child(
+                                card()
+                                    .child(title(item.title.clone()))
+                                    .child(subtle(item.summary.clone()))
+                                    .child(subtle(item.footer.clone())),
+                            );
+                        }
+                    }
+                }
+                Section::Integrations => {
+                    if let Some(setup) = &vm.desktop_setup {
+                        let state = |ready| {
+                            if ready {
+                                t("Ready", "已就绪")
+                            } else {
+                                t("Not ready", "未就绪")
+                            }
+                        };
+                        content = content.child(
+                            card()
+                                .child(field(
+                                    t("Accessibility", "辅助功能"),
+                                    state(setup.accessibility_ready),
+                                ))
+                                .child(field(
+                                    t("Screen capture", "屏幕录制"),
+                                    state(setup.screen_recording_ready),
+                                ))
+                                .child(field(t("Plugin", "插件"), &setup.plugin_message))
+                                .child(subtle(setup.screen_recording_message.clone()))
+                                .child(subtle(setup.error.clone()))
+                                .child(
+                                    row()
+                                        .flex_wrap()
+                                        .when(!setup.accessibility_ready, |r| {
+                                            r.child(action(
+                                                "request-accessibility",
+                                                t("Request Accessibility", "申请辅助功能权限"),
+                                                It::RequestAccessibility(Default::default()),
+                                                cx,
+                                            ))
+                                        })
+                                        .when(!setup.screen_recording_ready, |r| {
+                                            r.child(action(
+                                                "request-screen",
+                                                t("Request Screen Recording", "申请屏幕录制权限"),
+                                                It::RequestScreenRecording(Default::default()),
+                                                cx,
+                                            ))
+                                        })
+                                        .child(
+                                            action(
+                                                "setup-check",
+                                                t("Check again", "重新检查"),
+                                                It::DesktopSetupAction(app::DesktopSetupAction {
+                                                    action: app::desktop_setup_action::Action::Check
+                                                        as i32,
+                                                }),
+                                                cx,
+                                            )
+                                            .disabled(setup.checking),
+                                        ),
+                                ),
+                        );
+                    } else {
+                        content = content.child(subtle(readonly))
+                    }
+                }
+                Section::FileProtection => {
+                    if let Some(guard) = &vm.file_guard {
+                        content = content.child(
+                            card()
+                                .child(title(guard.status.clone()))
+                                .child(subtle(guard.detail.clone()))
+                                .child(subtle(guard.message.clone())),
+                        );
+                    }
+                }
+                Section::ProviderRoutes => {
+                    if let Some(config) = vm.gateway.as_ref().and_then(|g| g.config.as_ref()) {
+                        for route in &config.routes {
+                            content = content.child(
+                                card()
+                                    .child(title(route.name.clone()))
+                                    .child(field(
+                                        t("Members", "成员"),
+                                        &route.members.len().to_string(),
+                                    ))
+                                    .child(field(
+                                        t("Status", "状态"),
+                                        if route.paused {
+                                            t("Paused", "已暂停")
+                                        } else {
+                                            t("Enabled", "已启用")
+                                        },
+                                    )),
+                            );
+                        }
+                        if config.routes.is_empty() {
+                            content = content.child(subtle(t("No saved routes", "尚未配置路由")))
+                        }
+                    }
+                }
+                Section::LlmApi => content = content.child(self.models(cx)),
+                _ => {
+                    if let Some(device) = &vm.self_ {
+                        let mut info = card().child(
+                            row()
+                                .py_2()
+                                .child(
+                                    col()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(title(device.name.clone()).text_lg().truncate())
+                                        .child(subtle(format!(
+                                            "{}  ·  musterd {}",
+                                            device.platform, device.version
+                                        ))),
+                                )
+                                .when(section == Section::General, |s| {
+                                    s.child(action(
+                                        "about",
+                                        t("Details", "详情"),
+                                        setting(Section::ThisDevice),
+                                        cx,
+                                    ))
+                                }),
+                        );
+                        if let Some(state) = &device.state {
+                            info = info
+                                .child(field(t("Virtual address", "虚拟地址"), &state.vip))
+                                .child(field(
+                                    t("Relay", "中继状态"),
+                                    match state.relay.as_str() {
+                                        "registered" => t("Registered", "已注册"),
+                                        "connecting" => t("Connecting…", "连接中…"),
+                                        "unconfigured" => t("Not configured", "未配置"),
+                                        _ => &state.relay,
+                                    },
+                                ));
+                        }
+                        if section == Section::ThisDevice {
+                            info = info
+                                .child(field(t("Build", "构建版本"), &device.commit))
+                                .child(field(t("Key storage", "密钥存储"), &device.key_label))
+                                .child(field(t("Services", "服务"), &device.services.join(" · ")));
+                        }
+                        content = content.child(info);
+                    }
+                    if section == Section::General {
+                        if let Some(net) = &vm.network {
+                            content = content.child(
+                                card()
+                                    .child(
+                                        row()
+                                            .py_2()
+                                            .child(title(net.name.clone()).flex_1().truncate())
+                                            .child(action(
+                                                "network-members",
+                                                format!(
+                                                    "{} ({})",
+                                                    label(Section::Members),
+                                                    net.members.len()
+                                                ),
+                                                setting(Section::Members),
+                                                cx,
+                                            )),
+                                    )
+                                    .child(field(t("Network range", "虚拟网段"), &net.vnet_cidr))
+                                    .child(self.relay(cx)),
+                            );
+                        }
+                        for item in [Section::Appearance, Section::LlmApi] {
+                            content = content.child(
+                                card().child(
+                                    row()
+                                        .py_2()
+                                        .child(
+                                            col()
+                                                .flex_1()
+                                                .gap_1()
+                                                .child(title(label(item)))
+                                                .child(subtle(description(item))),
+                                        )
+                                        .child(
+                                            action(
+                                                format!("go-{item:?}"),
+                                                t("Configure", "配置"),
+                                                setting(item),
+                                                cx,
+                                            )
+                                            .ghost(),
+                                        ),
+                                ),
+                            );
+                        }
                     }
                 }
             }
         }
         row().gap_0().size_full().child(nav).child(
             div()
-                .id(format!("section-{section:?}"))
+                .id(format!(
+                    "section-{section:?}-{}",
+                    self.network.editor.is_some()
+                ))
                 .flex()
                 .justify_center()
                 .h_full()

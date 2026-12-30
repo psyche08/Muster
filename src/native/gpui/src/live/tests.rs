@@ -559,3 +559,137 @@ fn picker_result_is_editor_scoped_and_empty_text_is_not_an_upload_receipt(cx: &m
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn onboarding_uses_the_local_device_and_drops_the_invite_when_leaving(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1000.), px(800.)), |w, cx| {
+        let d = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(d.clone());
+        base::Root::new(d, w, cx)
+    });
+    let app = view.unwrap();
+    cx.update_window(window.into(), |_, w, cx| {
+        let mut vm = app::ViewModel {
+            screen: Screen::Onboarding as i32,
+            self_: Some(v1::DeviceInfo { device_id: "one".into(), name: "Studio".into(), kind: "desktop".into(), ..Default::default() }),
+            ..Default::default()
+        };
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("setup-submit").is_none());
+        vm.network = Some(Default::default());
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        let field = app.read(cx).network.setup.as_ref().unwrap().invite.clone();
+        assert!(field.read(cx).context_menu_capabilities().is_masked());
+        w.click(ElementId::from(("input", field.entity_id())), cx);
+        w.input("  synthetic-invite  ", cx);
+        w.click("setup-submit", cx);
+        let Some(It::JoinNetwork(join)) = app.read(cx).sent.last().unwrap().it.as_ref() else {panic!()};
+        assert_eq!(join.invite_text, "synthetic-invite");
+        assert_eq!((join.device_name.as_str(),join.device_kind.as_str()), ("Studio","desktop"));
+        vm.screen = Screen::Join as i32;
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        assert!(app.read(cx).network.setup.is_none());
+        vm.screen = Screen::Onboarding as i32;
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(app.read(cx).network.setup.as_ref().unwrap().invite.read(cx).value().is_empty());
+        w.click("setup-create",cx);
+        let name = &app.read(cx).network.setup.as_ref().unwrap().name;
+        w.click(ElementId::from(("input",name.entity_id())),cx);
+        w.input("Studio network",cx);
+        w.click("setup-submit",cx);
+        assert!(matches!(&app.read(cx).sent[1].it, Some(It::CreateNetwork(c)) if c.name=="Studio network" && c.vnet_cidr.is_empty()));
+        vm.screen = Screen::Invite as i32;
+        vm.invite = Some(app::InviteView { text: "synthetic".into(), expires_unix: u64::MAX });
+        app.update(cx,|d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("copy-invite").is_none());
+        vm.can_invite = true;
+        app.update(cx,|d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.find("copy-invite").visible());
+        vm.invite.as_mut().unwrap().expires_unix=1;
+        app.update(cx,|d,cx| d.apply(vm,w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("copy-invite").is_none());
+        assert_eq!(app.read(cx).sent.len(),2);
+    }).unwrap()
+}
+
+#[gpui_kit::test]
+fn roster_controls_follow_projected_capabilities_and_invalidate_stale_edits(
+    cx: &mut TestAppContext,
+) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1090.), px(820.)), |w, cx| {
+        let d = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(d.clone());
+        base::Root::new(d, w, cx)
+    });
+    let app = view.unwrap();
+    cx.update_window(window.into(), |_, w, cx| {
+        let access = app::AccessView {
+            sections: vec![app::AccessSection {
+                title: "Agents".into(),
+                toggle: Some(app::AccessItem {scope:"agents".into(), label:"Enabled".into(),granted:true,..Default::default()}),
+                items: vec![app::AccessItem {scope:"agents:codex".into(),label:"Codex".into(),granted:true,requires_toggle:true}],
+                ..Default::default()
+            }], ..Default::default()
+        };
+        let mut vm=app::ViewModel {
+            screen: Screen::Settings as i32,
+            settings_section: Some(app::SettingsTarget {section:Section::Members as i32,id:1}),
+            pending: vec![v1::PendingJoin {device_id:"two".into(),invite_id:"first".into(),name:"Tablet".into(),fingerprint:"A1".into(),..Default::default()}],
+            join_access: Some(access.clone()), network:Some(Default::default()),
+            ..Default::default()
+        };
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("invite-device").is_none());
+        vm.can_invite=true;
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click(("review-join",0usize),cx);
+        vm.pending[0].invite_id="second".into();
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(app.read(cx).network.editor.is_none());
+        assert!(app.read(cx).sent.is_empty());
+        w.click(("review-join",0usize),cx);
+        w.click("grant-0-1",cx);
+        w.click("grant-0-0",cx);
+        w.click("confirm-member",cx);
+        assert!(app.read(cx).sent.is_empty(), "empty scopes would accept requested grants");
+        w.click("grant-0-0",cx);
+        w.click("confirm-member",cx);
+        assert!(matches!(&app.read(cx).sent[0].it, Some(It::DecideJoin(j)) if j.approve && j.device_id=="two" && j.scopes==["agents"]));
+        vm.screen=Screen::Device as i32;
+        vm.selected_device="three".into();
+        vm.network.as_mut().unwrap().members=vec![v1::MemberView {device_id: "three".into(), name:"Laptop".into(),role:"member".into(),..Default::default()}];
+        vm.device_access=Some(access);
+        vm.device_actions=Some(app::DeviceActions {can_edit_access:true,can_remove:true,..Default::default()});
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("edit-grants",cx);
+        vm.device_access.as_mut().unwrap().sections[0].items[0].granted=false;
+        app.update(cx, |d,cx| d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(app.read(cx).network.editor.is_none());
+        w.click("remove-device",cx);
+        w.click("cancel-member",cx);
+        assert_eq!(app.read(cx).sent.len(),1);
+        w.click("edit-grants",cx);
+        w.click("grant-0-1",cx);
+        w.click("confirm-member",cx);
+        assert!(matches!(&app.read(cx).sent[1].it, Some(It::SetScopes(s)) if s.device_id=="three" && s.role.is_empty() && s.scopes==["agents","agents:codex"]));
+        vm.device_actions = None;
+        app.update(cx, |d,cx| d.apply(vm,w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("edit-grants").is_none() && w.try_find("remove-device").is_none());
+    }).unwrap()
+}
