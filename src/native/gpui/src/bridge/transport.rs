@@ -5,6 +5,8 @@ use muster_proto::v1;
 use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal};
 use std::time::{Duration, Instant};
 mod desk;
+#[cfg(target_os = "macos")]
+mod protection;
 mod receiver;
 mod remote;
 

@@ -27,6 +27,10 @@ struct Callbacks {
 }
 
 impl Shell for Callbacks {
+    #[cfg(target_os = "macos")]
+    fn file_guard_documents_only(&self) -> bool {
+        true
+    }
     #[cfg(any(target_os = "macos", windows))]
     fn desktop_product(&self) -> muster_app_core::desktop_update::Product {
         muster_app_core::desktop_update::Product::Gpui

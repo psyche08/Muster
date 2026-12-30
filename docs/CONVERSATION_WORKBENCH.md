@@ -159,9 +159,10 @@ Provider and route editors use the current configuration revision. The
 provider form takes a write-only API key and clears that field on submission.
 Review route order, protocols, model features and external access before
 saving. A route test needs separate confirmation and can incur charges.
-See [Model gateway](MODEL_GATEWAY.md). The standalone executable has no
-embedded file protection extension and no signed XPC adapter. Open File
-Protection in the signed Muster app to view or manage its rules.
+See [Model gateway](MODEL_GATEWAY.md). On macOS, the
+[File protection editor](FILE_PROTECTION.md#standalone-gpui-editor-on-macos)
+creates, validates and exports local policy drafts. Review and apply the
+export in signed Muster. The portable has no extension or XPC access.
 
 The [Multica workbench](architecture/multica.md#local-workbench) appears
 when AppCore offers it. Connected peers are read-only. On the host, select

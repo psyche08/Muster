@@ -836,6 +836,7 @@ impl State {
     pub fn can_update_unattended(&self) -> bool {
         !self.embedded
             && self.desktop_session.is_none()
+            && !self.file_guard.has_unsaved_document()
             && self.busy == 0
             && self.presence.is_none()
             && self.locked.is_none()

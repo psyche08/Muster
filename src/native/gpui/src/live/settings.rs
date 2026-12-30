@@ -71,8 +71,8 @@ fn description(section: Section) -> &'static str {
             "管理模型服务商、路由顺序和近期用量。",
         ),
         Section::FileProtection => t(
-            "Use the signed Muster app to manage system extension rules.",
-            "请在已签名的 Muster 应用中管理系统扩展规则。",
+            "Choose the paths, operations and programs a policy covers.",
+            "设置策略适用的文件路径、操作和程序。",
         ),
         Section::LlmApi => t(
             "Choose a gateway and a model for each task.",
@@ -263,6 +263,9 @@ impl Desktop {
                             "permissions role application control presence agent terminal desktop service network port tasks 权限 角色 应用 控制 密钥 智能体 终端 桌面 服务 网络 端口 任务"
                         }
                         Section::ThisDevice => "version services 版本 服务",
+                        Section::FileProtection => {
+                            "MSanta policy rules path import export audit block allow 策略 规则 路径 导入 导出 审计 拦截 允许"
+                        }
                         Section::SharedMacs => {
                             "desk keyboard mouse clipboard arrangement layout monitors permissions lock relay 键盘 鼠标 剪贴板 辅助功能 权限 排列 布局 联动锁屏 中继"
                         }
@@ -563,17 +566,8 @@ impl Desktop {
                     }
                 }
                 Section::FileProtection => {
-                    if let Some(guard) = &vm.file_guard {
-                        content = content.child(
-                            card()
-                                .child(title(guard.status.clone()))
-                                .child(subtle(guard.detail.clone()))
-                                .child(subtle(guard.message.clone()))
-                                .child(subtle(t(
-                                    "This separate build cannot read or change the extension’s rules. In Muster, go to Settings → File Protection.",
-                                    "此独立实验版无法读取或修改扩展规则。请打开 Muster → 设置 → 文件保护。",
-                                ))),
-                        );
+                    if let Some(guard) = vm.file_guard.as_ref().filter(|g| g.visible) {
+                        content = content.child(self.protection_page(guard, cx));
                     }
                 }
                 Section::ProviderRoutes => content = content.child(self.gateways(cx)),
@@ -693,6 +687,7 @@ impl Desktop {
                         || (section == Section::SharedMacs
                             && vm.desk.as_ref().is_some_and(|d| d.draft.is_some()))
                         || self.voice.editor.is_some()
+                        || (section == Section::FileProtection && self.protection.editing())
                 ))
                 .flex()
                 .justify_center()

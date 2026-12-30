@@ -29,6 +29,9 @@ mod state;
 mod timeline;
 mod trace;
 mod update;
+#[cfg(target_os = "macos")]
+pub use update::file_guard::documents::is_policy_export_folder;
+pub use update::file_guard::documents::read_policy_document;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -99,6 +102,12 @@ impl From<muster_rpc::Error> for Error {
 
 /// What the platform provides: rendering, effects, and the hardware keys.
 pub trait Shell: Send + Sync + 'static {
+    /// A standalone editor can exchange policy documents but has no
+    /// extension adapter. Only the embedding shell chooses this at launch.
+    #[cfg(target_os = "macos")]
+    fn file_guard_documents_only(&self) -> bool {
+        false
+    }
     /// Fixed by the native client. The protocol has no channel selector.
     #[cfg(any(target_os = "macos", windows))]
     fn desktop_product(&self) -> desktop_update::Product {

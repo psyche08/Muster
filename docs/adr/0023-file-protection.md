@@ -264,6 +264,24 @@ file access policy profile is decided here.
   Muster rule set in `~/Downloads/Muster File Protection Policy.json`,
   readable by its owner alone, and shows it in Finder. (amended 2026-12-21)
 
+#### Standalone macOS editor
+
+The GPUI portable has its own bundle identity and no entitlement to the
+extension service. Its shell selects document editing at AppCore startup.
+This choice is fixed for the session. No action, imported document or OS
+reply can turn the editor into an extension client. In this mode AppCore
+offers the usual editor, path resolution, validation and policy exchange.
+It never sends an extension request, reads active rules or events, writes a
+profile or authorizes enforcement. The signed app remains responsible for
+review and apply under the same account checks as before.
+
+The editor works in memory. Export saves a new owner-only file in Downloads,
+leaving existing exports intact. A successful export becomes the local
+discard point. Failed saves retain the input. An open editor or an
+unexported change defers a viewer restart. A program picker reads the
+selected executable and display name. Only a request for a team entry
+reads team metadata. These are suggestions for the draft.
+
 ### 9. Logs off the decision path
 
 - The `denied` and `audited` counters count on the decision path as atomic
@@ -461,6 +479,14 @@ file access policy profile is decided here.
 | [0526](archive/0526-file-protection-logs-off-the-decision-path.md) | File protection logs off the decision path | In force: §9 |
 
 ## Amendments
+
+### 2026-12-30 — Author policies in the standalone viewer
+
+Reuse AppCore's editor so the GPUI client can prepare a policy without
+extending the extension's XPC allowlist. Check stale picker results, the
+document action boundary, private no-clobber export and import through
+the signed client's reducer. These checks do not install a profile or
+prove Endpoint Security enforcement on a device.
 
 - 2026-12-21. The policy profile names a policy file instead of carrying
   the rules, so changing the rules no longer means installing a profile

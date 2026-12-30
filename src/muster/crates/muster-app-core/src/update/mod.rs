@@ -673,6 +673,10 @@ fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
 }
 
 pub fn init(state: &mut State, ctx: &Ctx) {
+    #[cfg(target_os = "macos")]
+    if !state.embedded && ctx.shell.file_guard_documents_only() {
+        state.file_guard = file_guard::FileGuard::documents();
+    }
     #[cfg(any(target_os = "macos", windows))]
     network::init_desktop_updates(state, ctx);
     state.work_display = read_work_display(ctx);

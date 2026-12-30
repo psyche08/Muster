@@ -49,6 +49,7 @@ impl Desktop {
             || self.gateway_editor.is_some()
             || self.model_editor.is_some()
             || self.ax_panel.is_some()
+            || self.protection.pending()
             || self.remote.draft.is_some()
             || self.tasks.editing()
             || self

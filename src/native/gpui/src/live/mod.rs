@@ -14,6 +14,7 @@ mod multica;
 mod network;
 #[cfg(all(test, unix))]
 mod paired;
+mod protection;
 mod receiver;
 mod remote;
 mod report;
@@ -119,6 +120,7 @@ pub struct Desktop {
     model_editor: Option<settings::ModelEditor>,
     gateway_editor: Option<gateway::Editor>,
     ax_panel: Option<ax::Panel>,
+    protection: protection::Ui,
     displays: displays::Displays,
     desk: desk::Ui,
     #[cfg(target_os = "macos")]
@@ -183,6 +185,7 @@ impl Desktop {
             model_editor: None,
             gateway_editor: None,
             ax_panel: None,
+            protection: Default::default(),
             displays: Default::default(),
             desk: desk::Ui::new(cx),
             #[cfg(target_os = "macos")]
@@ -250,6 +253,7 @@ impl Desktop {
         self.model_editor = None;
         self.gateway_editor = None;
         self.ax_panel = None;
+        self.protection = Default::default();
         self.displays = Default::default();
         self.desk = desk::Ui::new(cx);
         self.network = Default::default();
@@ -391,21 +395,14 @@ impl Desktop {
                     Some(ef @ (Ef::SpeakOnDevice(_) | Ef::PlaySpeech(_))) => {
                         self.playback_effect(id, ef, cx)
                     }
-                    // This standalone executable embeds no extension and
-                    // has no signed XPC adapter. The corresponding default
-                    // FileGuardFacts encodes to an empty data field.
-                    Some(Ef::FileGuard(request))
-                        if request.action == app::file_guard_effect::Action::Status as i32 =>
-                    {
-                        client.answer(id, None);
-                    }
                     Some(Ef::CopyText(copy)) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.text));
                         client.answer(id, None);
                     }
                     #[cfg(target_os = "macos")]
                     Some(Ef::OpenUrl(open))
-                        if open.url.starts_with("x-apple.systempreferences:") =>
+                        if open.url.starts_with("x-apple.systempreferences:")
+                            || muster_app_core::is_policy_export_folder(&open.url) =>
                     {
                         cx.open_url(&open.url);
                         client.answer(id, None);
@@ -470,6 +467,7 @@ impl Desktop {
                 && v.file_guard.as_ref().is_some_and(|g| g.visible)
         };
         let check = protection(&vm) && !protection(&self.vm);
+        self.protection.sync(&vm, &self.vm, window, cx);
         self.vm = Rc::new(vm);
         #[cfg(target_os = "macos")]
         self.update_status(window, cx);
