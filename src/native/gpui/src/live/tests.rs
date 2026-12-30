@@ -768,3 +768,147 @@ fn terminal_keyboard_resize_paste_and_managed_shell_stay_on_the_visible_grid(
         assert!(matches!(&app.read(cx).sent[7].it,Some(It::SessionTerminalAction(a)) if a.action()==app::session_terminal_action::Action::Detach));
     }).unwrap()
 }
+
+#[gpui_kit::test]
+fn task_edits_are_local_revision_bound_and_never_replay_uncertain_results(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1140.), px(860.)), |w, cx| {
+        let desktop = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(desktop.clone());
+        base::Root::new(desktop, w, cx)
+    });
+    let desktop = view.unwrap();
+    cx.update_window(window.into(),|_,w,cx|{
+        let issue=v1::MulticaIssue{id:"issue".into(),title:"Synthetic issue".into(),revision:"rev-a".into(),..Default::default()};
+        let mut vm=app::ViewModel{
+            screen:Screen::Multica as i32,
+            multica_workspace:Some(app::MulticaWorkspaceView{
+                visible:true,selected_device:"studio".into(),
+                devices:vec![app::MulticaDevice{device_id:"studio".into(),name:"Studio".into(),connected:true,
+                    service:Some(v1::MulticaService{can_view:true,..Default::default()})}],
+                ..Default::default()
+            }),
+            multica_page:Some(v1::MulticaPage{
+                workspace_id:"work".into(),offset:12,issues:vec![issue.clone()],runs:vec![v1::MulticaRun{id:"run-5".into(),can_cancel:true,..Default::default()}],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("new-task").is_none());
+        w.click(("issue",0usize),cx);
+        assert!(matches!(&desktop.read(cx).sent[0].it,Some(It::MulticaBrowse(q)) if q.workspace_id=="work" && q.offset==12 && q.issue_id=="issue"));
+        vm.multica_page.as_mut().unwrap().issue=Some(issue);
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("task-edit").is_none());
+        vm.multica_workspace.as_mut().unwrap().selected_is_local=true;
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("task-edit",cx);
+        w.render_frame(cx);
+        assert!(w.try_find("confirm-task").is_some());
+        vm.multica_page.as_mut().unwrap().issue.as_mut().unwrap().revision="rev-b".into();
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("confirm-task").is_none());
+        w.click(("stop-run",0usize),cx);
+        w.render_frame(cx);
+        assert_eq!(desktop.read(cx).sent.len(),1);
+        w.click("confirm-task",cx);
+        w.render_frame(cx);
+        let Some(It::MulticaMutation(m))=&desktop.read(cx).sent[1].it else{panic!()};
+        assert!(m.op_id.is_empty() && m.workspace_id=="work");
+        assert!(matches!(&m.action,Some(v1::multica_mutation::Action::IssueAction(a)) if a.kind()==v1::multica_issue_action::Kind::Cancel && a.id=="issue" && a.revision=="rev-b" && a.value=="run-5"));
+        assert!(w.try_find("task-edit").is_none());
+        let workspace=vm.multica_workspace.as_mut().unwrap();
+        workspace.mutation_uncertain=true;
+        workspace.mutation_message="Check result".into();
+        workspace.mutation_result=1;
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("task-edit").is_none());
+        w.click("review-task-receipt",cx);
+        assert!(matches!(desktop.read(cx).sent[2].it,Some(It::MulticaMutationAcknowledge(true))));
+        vm.multica_workspace.as_mut().unwrap().devices[0].connected=false;
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("task-list").is_none());
+        vm.screen=Screen::Settings as i32;
+        vm.settings_section=Some(app::SettingsTarget{section:Section::FileProtection as i32,id:1});
+        vm.file_guard=Some(app::FileGuardView{visible:true,..Default::default()});
+        desktop.update(cx,|d,cx|{d.apply(vm.clone(),w,cx);d.apply(vm,w,cx)});
+        assert_eq!(desktop.read(cx).sent.len(),4);
+        assert!(matches!(&desktop.read(cx).sent[3].it,Some(It::FileGuard(a)) if a.action()==app::file_guard_action::Action::Refresh));
+    }).unwrap();
+}
+
+#[gpui_kit::test]
+fn local_multica_setup_requires_confirmation_and_preserves_other_routes(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let mut view = None;
+    let window = cx.open_window(size(px(1100.), px(1040.)), |w, cx| {
+        let d = cx.new(|cx| Desktop::empty(w, cx));
+        view = Some(d.clone());
+        base::Root::new(d, w, cx)
+    });
+    let desktop = view.unwrap();
+    cx.update_window(window.into(),|_,w,cx|{
+        let mut vm=app::ViewModel{
+            screen:Screen::Settings as i32,
+            settings_section:Some(app::SettingsTarget{section:Section::Integrations as i32,id:1}),
+            multica:Some(v1::MulticaStatus{supported:true,container_name:"lab".into(),data_dir:"/samples/lab".into(),..Default::default()}),
+            ..Default::default()
+        };
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("multica-config",cx);
+        w.render_frame(cx);
+        assert!(w.try_find("install-now").is_none());
+        w.click("keep-running",cx);
+        w.click("review-install",cx);
+        w.render_frame(cx);
+        assert!(desktop.read(cx).sent.is_empty());
+        w.click("install-now",cx);
+        assert!(matches!(&desktop.read(cx).sent[0].it,Some(It::Multica(r)) if r.action()==v1::multica_request::Action::Install && r.keep_alive && r.container_name=="lab" && r.route.is_none()));
+        let s=vm.multica.as_mut().unwrap();
+        s.installed=true;
+        s.routes.push(v1::MulticaRouteStatus{provider:"example".into(),title:"Example".into(),
+            choices:vec![v1::MulticaRouteChoice{kind:v1::multica_route::Kind::MusterGateway as i32,title:"Gateway".into(),available:true,..Default::default()}],
+            gateways:vec![v1::GatewayOption{version:"version-1".into(),name:"Example".into(),..Default::default()}],
+            ..Default::default()});
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click(("task-route",0usize),cx);
+        w.render_frame(cx);
+        w.click(("route-kind",0usize),cx);
+        w.render_frame(cx);
+        w.click(("task-model",0usize),cx);
+        w.render_frame(cx);
+        w.click("save-task-route",cx);
+        assert!(matches!(&desktop.read(cx).sent[1].it,Some(It::Multica(r)) if r.action()==v1::multica_request::Action::Route && r.data_dir.is_empty() && r.route.as_ref().is_some_and(|a|a.provider=="example" && a.gateway_version=="version-1")));
+        vm.screen=Screen::Multica as i32;
+        vm.multica_workspace=Some(app::MulticaWorkspaceView{visible:true,selected_device:"test".into(),selected_is_local:true,
+            devices:vec![app::MulticaDevice{device_id:"test".into(),connected:true,..Default::default()}],
+            local_service:Some(v1::MulticaService{can_manage:true,workspaces:vec!["existing".into()],..Default::default()}),
+            ..Default::default()});
+        vm.multica_page=Some(v1::MulticaPage{workspaces:vec![v1::MulticaWorkspace{id:"new".into(),name:"Studio".into()}],..Default::default()});
+        desktop.update(cx,|d,cx|d.apply(vm.clone(),w,cx));
+        w.render_frame(cx);
+        w.click("task-sharing",cx);
+        w.render_frame(cx);
+        w.click("offer-tasks",cx);
+        w.click(("share-space",0usize),cx);
+        w.render_frame(cx);
+        w.click("save-sharing",cx);
+        assert!(matches!(&desktop.read(cx).sent[2].it,Some(It::MulticaService(s)) if s.offered && s.workspaces==["existing","new"]));
+        w.render_frame(cx);
+        w.click("task-sharing",cx);
+        vm.multica_workspace.as_mut().unwrap().selected_is_local=false;
+        desktop.update(cx,|d,cx|d.apply(vm,w,cx));
+        w.render_frame(cx);
+        assert!(w.try_find("save-sharing").is_none() && w.try_find("task-sharing").is_none());
+    }).unwrap();
+}

@@ -49,7 +49,17 @@ Provider and route editors use the current configuration revision. The
 provider form takes a write-only API key and clears that field on submission.
 Review route order, protocols, model features and external access before
 saving. A route test needs separate confirmation and can incur charges.
-See [Model gateway](MODEL_GATEWAY.md). File protection is informational here.
+See [Model gateway](MODEL_GATEWAY.md). The standalone executable has no
+embedded file protection extension and no signed XPC adapter. Open File
+Protection in the signed Muster app to view or manage its rules.
+
+The [Multica workbench](architecture/multica.md#local-workbench) appears
+when AppCore offers it. Connected peers are read-only. On the host, select
+an issue or agent to edit it. Review uncertain submissions before allowing
+another change. Configure the local container and runtime routes under
+Settings → Integrations. Installation requires confirmation and continues
+after leaving the page. Sharing uses the host's selected workspaces.
+
 This build does not provide full platform effects, remote control, voice,
 a full terminal emulator, an installer or its own update channel. Existing
 shipped clients are unchanged.

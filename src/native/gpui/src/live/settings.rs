@@ -60,7 +60,10 @@ fn description(section: Section) -> &'static str {
             "Manage providers, route priority and recent usage.",
             "管理模型服务商、路由顺序和近期用量。",
         ),
-        Section::FileProtection => t("Read-only in this build.", "此实验版仅展示当前配置。"),
+        Section::FileProtection => t(
+            "Use the signed Muster app to manage system extension rules.",
+            "请在已签名的 Muster 应用中管理系统扩展规则。",
+        ),
         Section::LlmApi => t(
             "Choose a gateway and a model for each task.",
             "每项任务可以独立选择网关和模型。",
@@ -200,7 +203,9 @@ impl Desktop {
                         Section::Members => "review invite join pair 邀请 加入 审批 配对",
                         Section::Access => "permissions role 权限 角色",
                         Section::ThisDevice => "version services 版本 服务",
-                        Section::Integrations => "accessibility screen 辅助功能 屏幕录制",
+                        Section::Integrations => {
+                            "accessibility screen Multica 辅助功能 屏幕录制 容器"
+                        }
                         _ => "",
                     };
                     if !format!("{} {} {extra}", group, label(item))
@@ -348,6 +353,9 @@ impl Desktop {
                     }
                 }
                 Section::Integrations => {
+                    if let Some(m) = vm.multica.as_ref().filter(|m| m.supported) {
+                        content = content.child(self.task_settings(m, cx));
+                    }
                     if let Some(setup) = &vm.desktop_setup {
                         let state = |ready| {
                             if ready {
@@ -412,7 +420,11 @@ impl Desktop {
                             card()
                                 .child(title(guard.status.clone()))
                                 .child(subtle(guard.detail.clone()))
-                                .child(subtle(guard.message.clone())),
+                                .child(subtle(guard.message.clone()))
+                                .child(subtle(t(
+                                    "This separate build cannot read or change the extension’s rules. In Muster, go to Settings → File Protection.",
+                                    "此独立实验版无法读取或修改扩展规则。请打开 Muster → 设置 → 文件保护。",
+                                ))),
                         );
                     }
                 }

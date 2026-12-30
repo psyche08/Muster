@@ -6,6 +6,7 @@ mod directory;
 mod files;
 mod gateway;
 mod interactions;
+mod multica;
 mod network;
 #[cfg(all(test, unix))]
 mod paired;
@@ -100,6 +101,7 @@ pub struct Desktop {
     gateway_editor: Option<gateway::Editor>,
     disclosures: std::collections::HashMap<String, bool>,
     term: terminal::Panel,
+    tasks: multica::Panel,
     picking: bool,
     notice: Option<String>,
 }
@@ -134,6 +136,7 @@ impl Desktop {
             search,
             settings_search,
             term: terminal::Panel::new(window, cx),
+            tasks: Default::default(),
             transcript: ListState::new(0, ListAlignment::Top, px(260.)),
             composer: None,
             cards: Default::default(),
@@ -178,6 +181,7 @@ impl Desktop {
         self.model_editor = None;
         self.gateway_editor = None;
         self.network = Default::default();
+        self.tasks = Default::default();
         self.form = None;
         if self.composer.is_some() {
             self.recovered = self.composer.take();
@@ -270,6 +274,14 @@ impl Desktop {
             Event::Effect(id, effect) => {
                 use app::effect::Ef;
                 match effect.ef {
+                    // This standalone executable embeds no extension and
+                    // has no signed XPC adapter. The corresponding default
+                    // FileGuardFacts encodes to an empty data field.
+                    Some(Ef::FileGuard(request))
+                        if request.action == app::file_guard_effect::Action::Status as i32 =>
+                    {
+                        client.answer(id, None);
+                    }
                     Some(Ef::CopyText(copy)) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.text));
                         client.answer(id, None);
@@ -310,7 +322,25 @@ impl Desktop {
         self.sync_gateway(&vm);
         self.update_form(&vm, window, cx);
         self.update_chat(&vm, window, cx);
+        self.tasks.sync(&vm);
+        let protection = |v: &app::ViewModel| {
+            v.screen() == Screen::Settings
+                && v.settings_section
+                    .as_ref()
+                    .is_some_and(|s| s.section() == Section::FileProtection)
+                && v.file_guard.as_ref().is_some_and(|g| g.visible)
+        };
+        let check = protection(&vm) && !protection(&self.vm);
         self.vm = Rc::new(vm);
+        if check {
+            self.dispatch(
+                It::FileGuard(app::FileGuardAction {
+                    action: app::file_guard_action::Action::Refresh as i32,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        }
     }
 
     fn dispatch(&mut self, it: It, cx: &mut Context<Self>) {
@@ -417,6 +447,20 @@ impl Desktop {
                     .when(current == screen && vm.screen() != Screen::Settings, |b| {
                         b.primary()
                     }),
+            );
+        }
+        if vm.multica_workspace.as_ref().is_some_and(|m| m.visible) {
+            bar = bar.child(
+                action(
+                    "multica",
+                    "Multica",
+                    It::Navigate(app::Navigate {
+                        screen: Screen::Multica as i32,
+                        ..Default::default()
+                    }),
+                    cx,
+                )
+                .when(vm.screen() == Screen::Multica, |b| b.primary()),
             );
         }
         bar.child(div().flex_1())
@@ -542,6 +586,7 @@ impl Render for Desktop {
         }
         let vm = &self.vm;
         let body = match vm.screen() {
+            Screen::Multica => self.multica(cx).into_any_element(),
             Screen::Files | Screen::File | Screen::Git => self.files(cx).into_any_element(),
             Screen::Settings | Screen::Device => self.settings(cx).into_any_element(),
             Screen::Terminals | Screen::Terminal => self.terminals(cx).into_any_element(),

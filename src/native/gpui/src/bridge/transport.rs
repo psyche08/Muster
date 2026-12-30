@@ -76,6 +76,53 @@ impl Handler for Fixture {
                     })),
                     ..Default::default()
                 }),
+                Req::Multica(_) => Resp::Multica(v1::MulticaStatus {
+                    supported: true,
+                    installed: true,
+                    running: true,
+                    version: "1.0".into(),
+                    container_name: "studio".into(),
+                    ..Default::default()
+                }),
+                Req::MulticaService(_) => Resp::MulticaService(v1::MulticaService {
+                    version: 1,
+                    can_view: true,
+                    can_manage: true,
+                    ..Default::default()
+                }),
+                Req::MulticaBrowse(q) => {
+                    let sample = v1::MulticaIssue {
+                        id: "typeset".into(),
+                        identifier: "LAB-12".into(),
+                        title: "Check multilingual terminal alignment".into(),
+                        description: "Compare full-width characters with the host grid.".into(),
+                        status: "In progress".into(),
+                        priority: "Normal".into(),
+                        revision: "example".into(),
+                        ..Default::default()
+                    };
+                    Resp::MulticaPage(v1::MulticaPage {
+                        workspaces: vec![v1::MulticaWorkspace {
+                            id: "lab".into(),
+                            name: "Design Lab".into(),
+                        }],
+                        workspace_id: "lab".into(),
+                        issues: vec![sample.clone()],
+                        issue: (q.issue_id == sample.id).then_some(sample),
+                        agents: vec![v1::MulticaAgent {
+                            id: "agent".into(),
+                            name: "Editor".into(),
+                            ..Default::default()
+                        }],
+                        runtimes: vec![v1::MulticaRuntime {
+                            name: "Studio".into(),
+                            provider: "CLI".into(),
+                            status: "Ready".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                }
                 Req::TerminalSessions(_) => Resp::TerminalSessions(v1::TerminalSessionList {
                     sessions: vec![v1::TerminalSession {
                         id: "pty:sample".into(),
