@@ -123,6 +123,7 @@ message Intent {
     TerminalHistoryAction terminal_history = 426;
     TerminalPasteAction terminal_paste_action = 428;
     TerminalMouseAction terminal_mouse = 429;
+    TerminalCommit terminal_commit = 430;
     SessionTerminalAction session_terminal_action = 49;
     RequestTerminalAuthorization request_terminal_authorization = 134;
     CodeAction code_action = 132;
@@ -708,6 +709,12 @@ message TerminalKey {
 }
 message TerminalText {
   string text = 1;
+}
+// Native text services commit against the live view's history_token.
+// Never include intermediate composition or terminal output.
+message TerminalCommit {
+  uint64 token = 1;
+  string text = 2;
 }
 message TerminalCreate {
   string profile = 1;

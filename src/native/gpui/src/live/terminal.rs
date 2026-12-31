@@ -2,6 +2,7 @@
 //! ordering, byte encoding, process lifetime and leases belong to AppCore.
 mod grid;
 mod history;
+mod ime;
 mod mouse;
 mod paste;
 mod selection;
@@ -13,6 +14,8 @@ pub(super) struct Panel {
     pub(super) input: Entity<InputState>,
     pub(super) reader: Option<history::Reader>,
     focus: FocusHandle,
+    _blur: Subscription,
+    pub(super) composition: ime::Composition,
     surface: Rc<grid::Surface>,
     selection: selection::Selection,
     pointer: mouse::Pointer,
@@ -39,10 +42,17 @@ impl Panel {
             }
         })
         .detach();
+        let focus = cx.focus_handle();
+        let blur = cx.on_blur(&focus, window, |d, _, cx| {
+            d.term.composition.cancel();
+            cx.notify();
+        });
         Self {
             input,
             reader: None,
-            focus: cx.focus_handle(),
+            focus,
+            _blur: blur,
+            composition: Default::default(),
             surface: Rc::default(),
             selection: Default::default(),
             pointer: Default::default(),
@@ -69,13 +79,16 @@ fn keystroke(k: &Keystroke) -> Option<It> {
     if m.platform {
         return None;
     }
+    // Leave printable characters for the platform text handler. A single
+    // physical key may be a dead key or just the start of a composition.
     if !m.control
         && !m.alt
-        && let Some(text) = &k.key_char
-        && !text.is_empty()
-        && !text.chars().any(char::is_control)
+        && (k.key.chars().count() == 1
+            || k.key_char
+                .as_ref()
+                .is_some_and(|s| !s.is_empty() && !s.chars().any(char::is_control)))
     {
-        return Some(It::TerminalText(app::TerminalText { text: text.clone() }));
+        return None;
     }
     let mut name = String::new();
     if m.control {
@@ -191,6 +204,9 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.sync_history(vm, w, cx);
+        if ime::token(vm) != ime::token(&self.vm) {
+            self.term.composition.cancel();
+        }
         self.term
             .pointer
             .sync(vm.terminal.as_ref().and_then(|t| t.mouse));
@@ -243,20 +259,15 @@ impl Desktop {
         }
     }
     fn type_text(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .vm
-            .terminal
-            .as_ref()
-            .is_none_or(|t| t.ended || t.history.is_some() || t.paste_review.is_some())
-        {
+        let Some(token) = ime::token(&self.vm) else {
             return;
-        }
+        };
         let field = self.term.input.read(cx);
         if field.is_composing() || field.value().is_empty() {
             return;
         }
         let text = field.value().to_string();
-        self.dispatch(It::TerminalText(app::TerminalText { text }), cx);
+        self.dispatch(It::TerminalCommit(app::TerminalCommit { token, text }), cx);
         self.term.input.update(cx, |v, cx| v.set_value("", w, cx));
     }
     fn direct(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -270,6 +281,9 @@ impl Desktop {
             return;
         }
         let k = &event.keystroke;
+        if self.term.composition.active() || event.prefer_character_input {
+            return;
+        }
         let shortcut = k.modifiers.platform || k.modifiers.control && k.modifiers.shift;
         if k.key == "c" && shortcut {
             self.copy_cells(cx)
@@ -483,12 +497,20 @@ impl Desktop {
         let vm = self.vm.clone();
         let output = self.term.surface.clone();
         let selected = self.term.selection;
-        let cursor = self.term.show_cursor;
+        let cursor = self.term.show_cursor && !self.term.composition.active();
+        let handler = ime::token(&self.vm).map(|token| {
+            self.term
+                .composition
+                .handler(token, self.term.focus.clone(), cx.weak_entity())
+        });
         let surface = canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
                 if let Some(term) = &vm.terminal {
-                    grid::paint(term, bounds, &output, selected, cursor, window, cx);
+                    let caret = grid::paint(term, bounds, &output, selected, cursor, window, cx);
+                    if let Some(handler) = handler {
+                        handler.paint(bounds, caret, window, cx);
+                    }
                 }
             },
         )

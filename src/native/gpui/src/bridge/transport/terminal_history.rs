@@ -184,6 +184,27 @@ fn musterd_pty_scrollback_through_desktop_socket() {
     type_text("\x1b[?1;2004h\r".into());
     let enabled = modes(true);
     writes.lock().unwrap().clear();
+    // A completed composition is ordinary UTF-8 even in bracketed mode.
+    // A pending callback from before history opened must never be replayed.
+    let commit = |token, text: &str| {
+        dispatch(It::TerminalCommit(app::TerminalCommit {
+            token,
+            text: text.into(),
+        }))
+    };
+    assert_ne!(enabled.history_token, term.history_token);
+    commit(term.history_token, "stale");
+    commit(enabled.history_token, "输入🙂e\u{301}");
+    dispatch(It::TerminalKey(app::TerminalKey {
+        key: "enter".into(),
+    }));
+    wait_for(&client, &rx, |v| {
+        v.terminal
+            .as_ref()
+            .is_some_and(|t| t.lines.iter().any(|l| l.text.contains("输入🙂e\u{301}")))
+    });
+    assert_eq!(*writes.lock().unwrap(), "输入🙂e\u{301}\r".as_bytes());
+    writes.lock().unwrap().clear();
     paste(enabled.history_token, Edit::Prepare("one\r\ntwo\n".into()));
     let preview = wait_for(&client, &rx, |v| {
         v.terminal

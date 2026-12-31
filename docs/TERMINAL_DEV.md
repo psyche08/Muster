@@ -19,8 +19,11 @@ projected frames and forward intents.
 
 In the [desktop experiment](CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client),
 open Terminals and choose a device and session or a new shell source.
-Click the grid for direct keys. For composed text, use the editor below it
-and choose Type. Enter in that editor types the text. Use the separate Enter
+Click the grid to type, including with an input method. The underlined
+composition stays at the cursor until you select a candidate or cancel.
+Only the committed text goes to the terminal. Moving focus away discards
+unfinished input. You can also compose in the editor below the grid
+and choose **Type**. Enter in that editor types the text. Use the separate Enter
 button to send a return. Use **Paste**, Command+V or Ctrl+Shift+V on the grid.
 AppCore filters controls and treats CRLF as one Return. Single-line text
 without a tab goes straight to the terminal. Otherwise check the destination,
@@ -34,6 +37,10 @@ The toolbar indicates when a VT source reports application cursor keys
 or bracketed paste. The matching musterd is needed for remote mode
 reporting. Older daemons and sources without a VT grid keep normal keys
 and plain paste. A program can still act on bracketed input.
+Typing a candidate does not add paste delimiters. A text service that
+commits tabs or line breaks goes through paste review. The handler reports
+only the active composition to the operating system and uses UTF-16
+offsets for it. It cannot replace text previously sent to the terminal.
 Fit window requests a resize only on demand for a resizable source.
 Changing the attached terminal resets the editor, focus and confirmation.
 
@@ -72,13 +79,21 @@ uses a private socket, a software identity and a PTY running only
 `/bin/cat`. The daemon handles the terminal RPCs. A fixture answers other
 startup calls so this test never needs a user's credentials or shell.
 
+For a focused window check, run the ignored GPUI `isolated_window` test
+with `MUSTER_GPUI_TEST_APP` pointing to the viewer and
+`MUSTER_GPUI_TEST_IME=1`. In the synthetic Workshop terminal, focus the
+grid, type `Rust`, compose and commit `输入`, insert `🙂`, then press Up
+and close the window. The fixture checks the exact ordered UTF-8 bytes
+and cursor sequence without logging the input. It has no shell or echo.
+The real PTY test above covers echoed text separately.
+
 Choose **Review command** on a shell block offered by AppCore. Check the
 device, directory and full command. **Run only** leaves delivery manual.
 **Run and return result** requests delivery to this conversation when
 the provider is ready. Open **Runs** for the host's records, exit status
 and output. Return a result manually only when AppCore offers it. An unknown
-delivery offers no retry. Native IME behavior and testing against installed
-terminal adapters remain open.
+delivery offers no retry. Exercise actual system input methods and installed
+terminal adapters separately from the synthetic window and PTY checks.
 
 ### Sources
 
@@ -253,6 +268,7 @@ The dev bundle is built separately with `scripts/dev-terminal.sh --build-only`.
 | Managed shell reconnect/service recreation, detach, restart/end, stale generation, cwd and code runs | Three opt-in `tmux::tests::real_*` tests and the native managed-window RPC test |
 | PTY output scheduling, lag recovery, resize, VT alternate screen, styles, terminal query replies | `pty::tests`, `grid::tests`; SSH transport fixture in `muster-terminal/tests/ssh.rs` |
 | Input modes, cancelled subscriptions, single-use paste review, bracketed paste and normal arrows after reset | `grid::tests::vt_input_modes_publish_without_rows_and_survive_subscription_resync`, `muster-app-core::update::terminal_paste::tests`, GPUI `musterd_pty_scrollback_through_desktop_socket` |
+| Native composition, UTF-16 selection, cancellation, stale callbacks, review and UTF-8 on a PTY | GPUI `terminal_ime_*`, `musterd_pty_scrollback_through_desktop_socket`, AppCore `native_commits_are_typed_once_on_the_same_attachment_and_review_returns` |
 | Mouse tracking, encodings, stale gestures, Shift selection, local override and wheel | `muster-terminal::mouse::tests`, `muster-app-core::update::terminal_mouse::tests`, GPUI `terminal_mouse_keeps_shift_and_override_local` and `musterd_pty_scrollback_through_desktop_socket` |
 
 This matrix covers the implemented simulated behavior, not every possible OS

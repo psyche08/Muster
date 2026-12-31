@@ -61,6 +61,51 @@ fn review(state: &State) -> app::TerminalPasteReview {
 }
 
 #[tokio::test]
+async fn native_commits_are_typed_once_on_the_same_attachment_and_review_returns() {
+    let (_dir, ctx, mut state) = phone().await;
+    attach(&mut state);
+    let write = |s: &mut State, token, text: &str| {
+        commit(
+            s,
+            &ctx,
+            app::TerminalCommit {
+                token,
+                text: text.into(),
+            },
+        )
+    };
+    let stale = terminal_history::token(&state);
+    attach(&mut state);
+    let live = terminal_history::token(&state);
+    assert_ne!(live, stale);
+    terminals::apply_frame(state.terminal.as_mut().unwrap(), enable());
+    write(&mut state, stale, "old");
+    write(&mut state, 0, "missing");
+    write(&mut state, live, "\x1b[A");
+    write(&mut state, live, &"x".repeat(MAX_PASTE + 1));
+    state.foreground = false;
+    write(&mut state, live, "hidden");
+    state.foreground = true;
+    assert!(pending(&state).is_empty());
+    write(&mut state, live, "输入🙂e\u{301}");
+    write(&mut state, live, "a\tb\r\n");
+    write(&mut state, live, "blocked");
+    let snapshot = review(&state);
+    assert_eq!((snapshot.tabs, snapshot.returns), (1, 1));
+    assert_eq!(pending(&state), "输入🙂e\u{301}".as_bytes());
+    decide(
+        &mut state,
+        &ctx,
+        snapshot.token,
+        Decision::OmitTrailingReturns,
+    );
+    assert_eq!(
+        pending(&state),
+        "输入🙂e\u{301}\x1b[200~a\tb\x1b[201~".as_bytes()
+    );
+}
+
+#[tokio::test]
 async fn mode_deltas_and_replaced_subscriptions_cannot_reinterpret_pending_input() {
     let (_dir, ctx, mut state) = phone().await;
     attach(&mut state);

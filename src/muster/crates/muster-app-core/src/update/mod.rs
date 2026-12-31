@@ -869,6 +869,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::OpenTerminal(o) => terminals::intent_open_terminal(state, ctx, o),
         It::TerminalKey(k) => terminals::intent_terminal_key(state, ctx, k),
         It::TerminalText(t) => terminal_input(state, ctx, t.text.into_bytes()),
+        It::TerminalCommit(t) => terminal_paste::commit(state, ctx, t),
         It::TerminalPaste(p) => terminals::intent_terminal_paste(state, ctx, p),
         It::TerminalPasteAction(a) => terminal_paste::action(state, ctx, a),
         It::TerminalMouse(a) => terminal_mouse::action(state, ctx, a),

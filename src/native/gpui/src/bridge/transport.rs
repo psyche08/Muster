@@ -882,6 +882,12 @@ fn isolated_window() {
         .unwrap();
     service.abort();
     assert!(result.success());
+    if std::env::var_os("MUSTER_GPUI_TEST_IME").is_some() {
+        assert!(
+            *fixture.keys.lock().unwrap() == "Rust输入🙂\x1b[A".as_bytes(),
+            "expected one UTF-8 commit sequence followed by Up"
+        );
+    }
     // Manual driver sequence with synthetic clipboard data only. First
     // cancel, then omit trailing returns, then paste the entire sample.
     if let Ok(mode) = std::env::var("MUSTER_GPUI_TEST_PASTE") {

@@ -238,10 +238,14 @@ impl Desktop {
             d.cursor_timer(w, cx);
             if w.is_window_active() {
                 d.alerts.clear(cx);
+                if d.vm.terminal.is_some() {
+                    cx.notify();
+                }
             } else {
                 #[cfg(target_os = "linux")]
                 d.release_remote();
                 d.voice.blur();
+                d.term.composition.cancel();
                 d.blur_presence();
                 d.cancel_local_review();
                 d.interrupt_desk_drag(w, cx);
@@ -251,6 +255,7 @@ impl Desktop {
         .detach();
         cx.observe_window_visibility(window, |d, visible, _, cx| {
             if !visible.is_visible() {
+                d.term.composition.cancel();
                 #[cfg(target_os = "linux")]
                 d.release_remote();
                 d.stop_verification();

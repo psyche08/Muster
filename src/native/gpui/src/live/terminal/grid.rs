@@ -115,7 +115,7 @@ pub(super) fn paint(
     show_cursor: bool,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> Bounds<Pixels> {
     let empty = TerminalTheme::default();
     let theme = term.theme.as_ref().unwrap_or(&empty);
     let background = rgb_value(theme.background, ANSI[0]);
@@ -152,6 +152,23 @@ pub(super) fn paint(
         theme.font_family.clone().into()
     };
     let draw_cursor = show_cursor && !term.cursor_hidden && !term.ended;
+    // The IME stays at the insertion cell even while the cursor blinks off.
+    // cursor_x is a character offset, not a cell offset.
+    let widths = term
+        .lines
+        .iter()
+        .find(|l| l.index == term.cursor_y)
+        .map(|l| l.cell_widths.as_slice())
+        .unwrap_or_default();
+    let column = (0..term.cursor_x.min(4096) as usize)
+        .map(|i| u32::from(widths.get(i).copied().unwrap_or(1).min(2)))
+        .sum::<u32>()
+        .min(cols - 1);
+    let row = term.cursor_y.min(term.rows.saturating_sub(1));
+    let caret = Bounds::new(
+        bounds.origin + point(px(column as f32 * cw), px(row as f32 * lh)),
+        size(px(cw), px(lh)),
+    );
     let blank = TerminalLine {
         index: term.cursor_y,
         ..Default::default()
@@ -239,6 +256,7 @@ pub(super) fn paint(
             window.paint_quad(fill(bounds, rgba(selection_color << 8 | 0x78)));
         }
     }
+    caret
 }
 
 #[cfg(test)]

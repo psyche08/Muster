@@ -40,6 +40,32 @@ pub(super) fn send(state: &mut State, ctx: &Ctx, text: &str) {
     terminals::terminal_input(state, ctx, bytes);
 }
 
+/// An input method can finish asynchronously, after the original attachment
+/// has gone away. A commit is typed text, not a bracketed clipboard paste.
+pub(super) fn commit(state: &mut State, ctx: &Ctx, input: app::TerminalCommit) {
+    let app::TerminalCommit { token, text } = input;
+    if token == 0
+        || token != terminal_history::token(state)
+        || !state.terminal.as_ref().is_some_and(Terminal::accepts_input)
+        || text.is_empty()
+        || too_large(state, text.len())
+    {
+        return;
+    }
+    if text.contains(['\n', '\r', '\t']) {
+        action(
+            state,
+            ctx,
+            app::TerminalPasteAction {
+                token,
+                edit: Some(Edit::Prepare(text)),
+            },
+        );
+    } else if !text.chars().any(char::is_control) {
+        terminals::terminal_input(state, ctx, text.into_bytes());
+    }
+}
+
 pub(super) fn action(state: &mut State, ctx: &Ctx, a: app::TerminalPasteAction) {
     let live = terminal_history::token(state);
     if live == 0 || a.token == 0 {

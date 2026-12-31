@@ -936,7 +936,7 @@ fn terminal_keyboard_resize_paste_and_managed_shell_stay_on_the_visible_grid(
         w.click(ElementId::from(("input",input.entity_id())),cx);
         w.input("测试文本",cx);
         w.click("type",cx);
-        assert!(matches!(&app.read(cx).sent[6].it,Some(It::TerminalText(r)) if r.text=="测试文本"));
+        assert!(matches!(&app.read(cx).sent[6].it,Some(It::TerminalCommit(r)) if r.token==19 && r.text=="测试文本"));
         w.click(ElementId::from(("input",input.entity_id())),cx);
         w.input("只在旧终端",cx);
         vm.terminal.as_mut().unwrap().paste_review=Some(app::TerminalPasteReview {

@@ -127,6 +127,18 @@ the decisions in force and why.
   modifiers explicit. Strip unsafe control characters before adding
   paste delimiters. Count delimiters toward the remote input limit and
   never split a paste to fit the queue.
+- The focused GPUI grid registers a native text handler. Keep its editable
+  text limited to the pending composition. Neither the terminal buffer nor
+  previously sent keys are available for replacement. Discard the marked
+  text and invalidate the handler on blur, backgrounding, attachment change
+  or review. Anchor composition and candidate geometry to the projected
+  cursor cell even when the cursor is hidden.
+- Send committed text through the local `TerminalCommit` intent, using the
+  live attachment revision already projected for history and paste. AppCore
+  checks that the attachment still accepts input. Plain text joins the
+  ordered queue without paste delimiters. Tabs and line breaks require the
+  same review as clipboard input. A control-only edit cannot synthesize a
+  terminal key. Keep the existing direct text intent for older viewers.
 - GPUI sends a clipboard snapshot for AppCore to prepare on the visible
   attachment. A tab can trigger completion and a line break can run a
   command. For either, display a plain-text review before writing. Keep
@@ -368,6 +380,11 @@ the decisions in force and why.
 | [0484](archive/0484-terminal-resize-history.md) | Preserve terminal history when shrinking a viewport | In force: §5 |
 
 ## Amendments
+
+- 2026-12-31. Support composition in the GPUI terminal (§4). Sending
+  printable key-down events directly could deliver phonetic input before
+  the user selected a candidate. Verify UTF-16 ranges, cancellation, focus
+  changes, stale commits, review and actual PTY bytes in bracketed mode.
 
 - 2026-12-31. Support VT mouse requests in the GPUI grid (§4–5) so a
   terminal editor can position its cursor without losing local selection.
