@@ -244,7 +244,7 @@ fn sidebar_and_settings_send_typed_intents_without_optimistic_writes(cx: &mut Te
     cx.update_window(window.into(), |_, w, cx| {
         let mut vm = app.read(cx).vm.as_ref().clone();
         w.render_frame(cx);
-        assert!(w.find("settings-LlmApi").visible());
+        assert!(w.find("settings-LlmApi-Recognition").visible());
         assert!(w.try_find("settings-Appearance").is_none());
         assert_eq!(app.read(cx).vm.work_display, Some(Default::default()));
         vm.settings_section.as_mut().unwrap().section = Section::LlmApi as i32;

@@ -3,7 +3,10 @@ use app::work_display::Style;
 use muster_proto::v1::LlmConfig;
 mod language;
 mod navigation;
+mod topics;
 mod translation;
+pub(super) use navigation::Navigation;
+use topics::Topic;
 pub(super) mod work;
 
 pub(super) fn card() -> Div {
@@ -175,6 +178,7 @@ impl Desktop {
                 .unwrap_or(Section::General)
         };
         let nav = self.settings_sidebar(section, cx);
+        let jump = &self.navigation;
         let mut content = col()
             .w_full()
             .max_w(px(790.))
@@ -271,13 +275,13 @@ impl Desktop {
                     if vm.screen() != Screen::Device {
                         #[cfg(target_os = "macos")]
                         if let Some(orca) = self.orca_history_card(cx) {
-                            content = content.child(orca);
+                            content = content.child(jump.mark(Topic::Orca, orca));
                         }
                         if let Some(services) = self.receiver_services(cx) {
-                            content = content.child(services);
+                            content = content.child(jump.mark(Topic::Services, services));
                         }
                         if let Some(apps) = self.application_access(cx) {
-                            content = content.child(apps);
+                            content = content.child(jump.mark(Topic::LocalApps, apps));
                         }
                         content = content.child(
                             card().child(
@@ -364,13 +368,17 @@ impl Desktop {
                 Section::Integrations => {
                     if let Some(local) = vm.self_.as_ref().filter(|_| vm.local_device_has_services)
                     {
-                        content = content.child(super::browser::settings(&local.device_id, cx));
+                        content = content.child(jump.mark(
+                            Topic::Browser,
+                            super::browser::settings(&local.device_id, cx),
+                        ));
                     }
                     if let Some(ax) = self.ax_settings(cx) {
-                        content = content.child(ax);
+                        content = content.child(jump.mark(Topic::Ax, ax));
                     }
                     if let Some(m) = vm.multica.as_ref().filter(|m| m.supported) {
-                        content = content.child(self.task_settings(m, cx));
+                        content =
+                            content.child(jump.mark(Topic::Multica, self.task_settings(m, cx)));
                     }
                     if let Some(setup) = &vm.desktop_setup {
                         let state = |ready| {
@@ -380,7 +388,7 @@ impl Desktop {
                                 t("Not ready", "未就绪")
                             }
                         };
-                        content = content.child(
+                        content = content.child(jump.mark(Topic::Permissions,
                             card()
                                 .child(field(
                                     t("Accessibility", "辅助功能"),
@@ -425,7 +433,7 @@ impl Desktop {
                                             .disabled(setup.checking),
                                         ),
                                 ),
-                        );
+                        ));
                     } else {
                         content = content.child(subtle(readonly))
                     }
@@ -482,39 +490,50 @@ impl Desktop {
                         }
                         content = content.child(info);
                         if section == Section::ThisDevice {
-                            content = content.child(self.presence_card(cx));
+                            content =
+                                content.child(jump.mark(Topic::Presence, self.presence_card(cx)));
                         }
                         #[cfg(any(target_os = "macos", windows))]
                         if section == Section::ThisDevice {
-                            content = content.child(self.lease_preference(device, cx));
+                            content = content.child(
+                                jump.mark(Topic::LockedUse, self.lease_preference(device, cx)),
+                            );
                         }
                     }
                     if section == Section::General {
-                        content = content.child(self.language_card(cx));
-                        content = content.child(self.notification_card(cx));
+                        content = content.child(jump.mark(Topic::Language, self.language_card(cx)));
+                        content = content
+                            .child(jump.mark(Topic::Notifications, self.notification_card(cx)));
                         if let Some(updates) = &vm.desktop_update {
-                            content = content.child(self.update_card(updates, cx));
+                            content = content
+                                .child(jump.mark(Topic::Updates, self.update_card(updates, cx)));
                         }
                         if let Some(net) = &vm.network {
                             content = content.child(
-                                card()
-                                    .child(
-                                        row()
-                                            .py_2()
-                                            .child(title(net.name.clone()).flex_1().truncate())
-                                            .child(action(
-                                                "network-members",
-                                                format!(
-                                                    "{} ({})",
-                                                    label(Section::Members),
-                                                    net.members.len()
-                                                ),
-                                                setting(Section::Members),
-                                                cx,
-                                            )),
-                                    )
-                                    .child(field(t("Network range", "虚拟网段"), &net.vnet_cidr))
-                                    .child(self.relay(cx)),
+                                jump.mark(
+                                    Topic::Network,
+                                    card()
+                                        .child(
+                                            row()
+                                                .py_2()
+                                                .child(title(net.name.clone()).flex_1().truncate())
+                                                .child(action(
+                                                    "network-members",
+                                                    format!(
+                                                        "{} ({})",
+                                                        label(Section::Members),
+                                                        net.members.len()
+                                                    ),
+                                                    setting(Section::Members),
+                                                    cx,
+                                                )),
+                                        )
+                                        .child(field(
+                                            t("Network range", "虚拟网段"),
+                                            &net.vnet_cidr,
+                                        ))
+                                        .child(self.relay(cx)),
+                                ),
                             );
                         }
                         for item in [Section::Appearance, Section::LlmApi] {
@@ -570,6 +589,7 @@ impl Desktop {
                 .h_full()
                 .flex_1()
                 .min_w_0()
+                .when_some(jump.scroll(section), |d, h| d.track_scroll(h))
                 .overflow_y_scroll()
                 .bg(rgb(0xfafcfb))
                 .p_6()
@@ -646,7 +666,10 @@ impl Desktop {
             && (self.vm.gateway.as_ref().is_none_or(|g| g.config.is_none())
                 || self.voice.editor.is_some())
         {
-            body = body.child(self.asr_card(s, cx));
+            body = body.child(
+                self.navigation
+                    .mark(Topic::Recognition, self.asr_card(s, cx)),
+            );
             if self.voice.editor.is_some() {
                 return body;
             }
@@ -689,7 +712,10 @@ impl Desktop {
                     if matches!(purpose, Purpose::Listen)
                         && let Some(s) = local
                     {
-                        body = body.child(self.asr_card(s, cx));
+                        body = body.child(
+                            self.navigation
+                                .mark(Topic::Recognition, self.asr_card(s, cx)),
+                        );
                         continue;
                     }
                     let (gateway, model) = purpose.fields(c);
@@ -910,7 +936,13 @@ impl Desktop {
                                     ),
                             );
                     }
-                    body = body.child(entry);
+                    let topic = match purpose {
+                        Purpose::Ax => Topic::AxModel,
+                        Purpose::Translate => Topic::TranslationModel,
+                        Purpose::Listen => Topic::Recognition,
+                        Purpose::Speak => Topic::ReadAloud,
+                    };
+                    body = body.child(self.navigation.mark(topic, entry));
                 }
             } else {
                 body = body.child(

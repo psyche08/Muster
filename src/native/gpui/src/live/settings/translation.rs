@@ -3,36 +3,6 @@
 use super::*;
 use app::{translation_preference_change::Setting, translation_preferences::ExcludedLanguage};
 
-pub(super) fn matches(query: &str) -> bool {
-    let q = query.trim().to_lowercase();
-    matches!(q.as_str(), "translation" | "翻译")
-        || [
-            "preferences",
-            "apple",
-            "system",
-            "on-device",
-            "engine",
-            "draft",
-            "replies",
-            "bilingual",
-            "direction",
-            "翻译偏好",
-            "本机翻译",
-            "系统翻译",
-            "设备端",
-            "引擎",
-            "双语",
-            "原文",
-            "译文",
-            "草稿",
-            "回复",
-            "目标语言",
-            "跳过翻译",
-        ]
-        .iter()
-        .any(|term| q.contains(term))
-}
-
 fn local_supported() -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -107,11 +77,16 @@ impl Desktop {
             }
             return body.child(self.models(cx));
         }
-        body.child(preferences(prefs, local_supported(), cx))
+        body.child(preferences(&self.navigation, prefs, local_supported(), cx))
     }
 }
 
-fn preferences(p: app::TranslationPreferences, local: bool, cx: &Context<Desktop>) -> Div {
+fn preferences(
+    nav: &Navigation,
+    p: app::TranslationPreferences,
+    local: bool,
+    cx: &Context<Desktop>,
+) -> Div {
     let mut engines = options(t("Translation engine", "翻译引擎")).child(choice(
         "translation-gateway",
         t("Host gateway", "主机网关"),
@@ -191,7 +166,7 @@ fn preferences(p: app::TranslationPreferences, local: bool, cx: &Context<Desktop
             cx,
         ));
     }
-    col().gap_3().child(engine).child(directions.child(exclude))
+    col().gap_3().child(nav.mark(Topic::Engine, engine)).child(nav.mark(Topic::Directions, directions.child(exclude)))
         .child(subtle(t("These settings apply on this viewer. Turn automatic translation on or off in each conversation.",
             "这些偏好保存在当前客户端。可在每个会话中单独开关自动翻译。")))
 }

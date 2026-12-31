@@ -118,6 +118,7 @@ pub struct Desktop {
     translation_settings: bool,
     search: Entity<InputState>,
     settings_search: Entity<InputState>,
+    navigation: settings::Navigation,
     work: settings::work::Panel,
     transcript: ListState,
     voice: voice::State,
@@ -168,7 +169,10 @@ impl Desktop {
             &settings_search,
             window,
             |d, field, event: &InputEvent, w, cx| match event {
-                InputEvent::Change => cx.notify(),
+                InputEvent::Change => {
+                    d.navigation.reset_results();
+                    cx.notify();
+                }
                 InputEvent::PressEnter { shift: false, .. } if !field.read(cx).is_composing() => {
                     d.open_settings_match(w, cx)
                 }
@@ -196,6 +200,7 @@ impl Desktop {
             translation_settings: false,
             search,
             settings_search,
+            navigation: Default::default(),
             work: Default::default(),
             term: terminal::Panel::new(window, cx),
             tasks: Default::default(),
@@ -326,6 +331,7 @@ impl Desktop {
         self.translation = Default::default();
         self.reset_device_translations();
         self.translation_settings = false;
+        self.navigation = Default::default();
         self.term = terminal::Panel::new(window, cx);
         self.connection = None;
         self.fault = None;
@@ -545,6 +551,7 @@ impl Desktop {
         self.sync_desk(&vm, window, cx);
         self.sync_remote(&vm, window, cx);
         self.update_form(&vm, window, cx);
+        self.sync_settings_navigation(&vm);
         self.sync_work_display(&vm);
         self.update_chat(&vm, window, cx);
         self.tasks.sync(&vm);
@@ -925,6 +932,8 @@ impl Render for Desktop {
                     window.prevent_default();
                     cx.stop_propagation();
                     cx.notify();
+                } else {
+                    this.settings_key(event, window, cx);
                 }
             }))
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))

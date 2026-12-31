@@ -23,22 +23,11 @@ pub(in crate::live) struct Panel {
 }
 
 impl Panel {
-    pub(super) fn open_match(&mut self, query: &str) {
-        if self.editor.is_some() || query.trim().is_empty() {
-            return;
+    pub(super) fn open_page(&mut self, page: Page) {
+        if self.editor.is_none() {
+            self.choosing = None;
+            self.page = page;
         }
-        self.choosing = None;
-        let query = query.to_lowercase();
-        let contains = |words: &[&str]| words.iter().any(|w| query.contains(w));
-        self.page = if contains(&["组标题", "格式", "heading", "template"]) {
-            Page::Headings
-        } else if contains(&["合并", "merge"]) {
-            Page::Merge
-        } else if contains(&["消息类型", "message type"]) {
-            Page::Types
-        } else {
-            Page::Turns
-        };
     }
 
     pub(super) fn scroll_key(&self) -> (Page, bool) {

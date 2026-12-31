@@ -2,6 +2,7 @@ use super::*;
 mod translation_settings;
 mod work;
 
+mod navigation;
 fn settings(section: Section) -> app::ViewModel {
     app::ViewModel {
         screen: Screen::Settings as i32,
