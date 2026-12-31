@@ -1,6 +1,6 @@
 //! Operating-system socket ownership for a known, still-owned child process.
 //! The caller retains the process handle and checks liveness until teardown.
-#[cfg(any(test, windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos"))]
 use std::net::SocketAddrV4;
 
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]

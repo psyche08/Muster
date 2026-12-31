@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from PIL import Image
+from Xlib import X, Xatom, display
 
 
 def executable(records: Path, test: bool) -> str:
@@ -15,6 +15,30 @@ def executable(records: Path, test: bool) -> str:
         binary, = (r["executable"] for r in map(json.loads, lines)
                    if r.get("executable") and r["profile"]["test"] == test)
     return binary
+
+
+def sample(x11, viewer: str, phase: str) -> None:
+    # GPUI's render_to_image is unavailable on Linux. Read only the test
+    # window, after the driver has acknowledged the preceding wait.
+    atom = x11.intern_atom("_NET_WM_PID")
+    candidates = []
+    for window in x11.screen().root.query_tree().children:
+        owner = window.get_full_property(atom, Xatom.CARDINAL)
+        if owner and window.get_attributes().map_state == X.IsViewable:
+            if Path(f"/proc/{owner.value[0]}/exe").resolve() == Path(viewer).resolve():
+                candidates.append(window)
+    window, = candidates
+    size = window.get_geometry()
+    assert size.depth == 24 and size.width >= 800 and size.height >= 460
+    samples = []
+    for x in (1, 2, 3):
+        pixel = window.get_image(size.width * x // 4, size.height // 2, 1, 1,
+                                 X.ZPixmap, 0xFFFFFF)
+        b, g, r = pixel.data[:3]  # Xvfb 24-bit TrueColor on Linux x64
+        samples.append((r, g, b))
+    print(phase, size.width, size.height, samples, flush=True)
+    assert all((b > 200 and r < 40 and g < 40) == (phase == "video")
+               for r, g, b in samples)
 
 
 def verify(build: Path, home: Path) -> None:
@@ -28,35 +52,41 @@ def verify(build: Path, home: Path) -> None:
     env.pop("MUSTER_GPUI_ALLOW_SEND", None)
     # Only the private fixture grants this connection. Its read-only blue
     # frame is generated from a local bitstream, never a desktop capture.
-    steps = f"""wait 2200
+    steps = """wait 2200
 click id:remote
 wait 600
 click id:remote-device-0
 wait 500
 click id:remote-connect
 wait 800
-screenshot {home}/confirm.png
+sample confirm
 click id:remote-takeover
 wait 2000
-screenshot {home}/video.png
+sample video
 click id:remote-end
 wait 750
-screenshot {home}/ended.png
-quit
+sample ended
 """
-    output = subprocess.run([test, "--ignored", "--nocapture", "isolated_window"],
-                            cwd=home, env=env, input=steps, capture_output=True,
-                            text=True, timeout=60)
-    print(output.stdout, output.stderr)
-    output.check_returncode()
-    assert "1 passed" in output.stdout and '"ok":false' not in output.stdout
-    for name in ("confirm", "video", "ended"):
-        with Image.open(home / f"{name}.png") as im:
-            width, height = im.size
-            samples = [im.getpixel((width * x // 4, height // 2))[:3] for x in (1, 2, 3)]
-            print(name, im.size, samples)
-            assert all((b > 200 and r < 40 and g < 40) == (name == "video")
-                       for r, g, b in samples)
+    x11 = display.Display()
+    with subprocess.Popen([test, "--ignored", "--nocapture", "isolated_window"],
+                          cwd=home, env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as process:
+        for step in steps.splitlines():
+            if step.startswith("sample "):
+                sample(x11, viewer, step.split()[1])
+                continue
+            print(step, file=process.stdin, flush=True)
+            for line in process.stdout:
+                print(line, end="", flush=True)
+                if line.startswith("{"):
+                    assert json.loads(line)["ok"], step
+                    break
+            else:
+                raise RuntimeError(f"Driver stopped during {step}")
+        output, _ = process.communicate("quit\n", timeout=15)
+        print(output)
+        assert process.returncode == 0 and "1 passed" in output
+    x11.close()
 
 
 if __name__ == "__main__":

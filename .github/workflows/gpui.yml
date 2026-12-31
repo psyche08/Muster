@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libfontconfig1-dev libfreetype6-dev libwayland-dev \
             libxkbcommon-x11-dev libx11-xcb-dev libxcb-xkb-dev libxfixes-dev libxrandr-dev \
-            fonts-noto-cjk libasound2-dev libssl-dev nasm xvfb xauth mesa-vulkan-drivers python3-pil
+            fonts-noto-cjk libasound2-dev libssl-dev nasm xvfb xauth mesa-vulkan-drivers python3-xlib
       - name: Build and check the private Linux Moonlight viewer
         run: |
           test "$(uname -m)" = x86_64
@@ -83,4 +83,4 @@ jobs:
       - name: Render a private H.264 session in an X11 window
         run: |
           cargo build --locked --features gpui-kit/driver --message-format=json > "$RUNNER_TEMP/viewer.jsonl"
-          xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 scripts/linux-remote-window.py "$RUNNER_TEMP"
+          timeout 90s xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 scripts/linux-remote-window.py "$RUNNER_TEMP"
