@@ -29,12 +29,14 @@ def sample(x11, viewer: str, phase: str) -> None:
                 candidates.append(window)
     window, = candidates
     size = window.get_geometry()
-    assert size.depth == 24 and size.width >= 800 and size.height >= 460
+    # GPUI prefers a 32-bit ARGB visual even on a 24-bit Xvfb root.
+    print(phase, "window", size.width, size.height, "depth", size.depth, flush=True)
+    assert size.depth in (24, 32) and size.width >= 800 and size.height >= 460
     samples = []
     for x in (1, 2, 3):
         pixel = window.get_image(size.width * x // 4, size.height // 2, 1, 1,
                                  X.ZPixmap, 0xFFFFFF)
-        b, g, r = pixel.data[:3]  # Xvfb 24-bit TrueColor on Linux x64
+        b, g, r = pixel.data[:3]  # Little-endian RGB mask excludes alpha.
         samples.append((r, g, b))
     print(phase, size.width, size.height, samples, flush=True)
     assert all((b > 200 and r < 40 and g < 40) == (phase == "video")
