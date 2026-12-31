@@ -239,6 +239,8 @@ impl Desktop {
             if w.is_window_active() {
                 d.alerts.clear(cx);
             } else {
+                #[cfg(target_os = "linux")]
+                d.release_remote();
                 d.voice.blur();
                 d.blur_presence();
                 d.cancel_local_review();
@@ -249,6 +251,8 @@ impl Desktop {
         .detach();
         cx.observe_window_visibility(window, |d, visible, _, cx| {
             if !visible.is_visible() {
+                #[cfg(target_os = "linux")]
+                d.release_remote();
                 d.stop_verification();
                 d.voice.hide();
                 cx.notify();
@@ -283,6 +287,8 @@ impl Desktop {
         self.status.invalidate(cx);
         self.close_reader(window);
         self.workspace_filter = None;
+        #[cfg(target_os = "linux")]
+        self.drop_remote(window);
         self.remote = Default::default();
         self.listener = None;
         self.stop_verification();
@@ -422,10 +428,14 @@ impl Desktop {
                 if let Some(vm) = client.take_view() {
                     self.apply(*vm, window, cx);
                 }
+                #[cfg(target_os = "linux")]
+                self.present_remote(window);
             }
             Event::Invalid => {
                 self.alerts.clear(cx);
                 self.stop_verification();
+                #[cfg(target_os = "linux")]
+                self.drop_remote(window);
                 self.remote = Default::default();
                 #[cfg(target_os = "macos")]
                 self.status.invalidate(cx);
@@ -528,7 +538,7 @@ impl Desktop {
         self.sync_ax(&vm);
         self.sync_displays(&vm, window, cx);
         self.sync_desk(&vm, window, cx);
-        self.sync_remote(&vm);
+        self.sync_remote(&vm, window, cx);
         self.update_form(&vm, window, cx);
         self.sync_work_display(&vm);
         self.update_chat(&vm, window, cx);

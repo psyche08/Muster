@@ -488,7 +488,11 @@ fn wait_for(
     while Instant::now() < end {
         match rx.try_recv() {
             Ok(Event::View) => {
-                let vm = client.take_view().unwrap();
+                // A completed software video frame wakes the window without
+                // publishing another serialized model.
+                let Some(vm) = client.take_view() else {
+                    continue;
+                };
                 if test(&vm) {
                     return vm;
                 }

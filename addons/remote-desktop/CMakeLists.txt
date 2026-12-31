@@ -42,7 +42,7 @@ if(MUSTER_BUILD_WINDOWS_VIEWER)
     target_link_libraries(muster-viewer-video PUBLIC moonlight-common-c ${FFMPEG_LIBRARIES} user32 gdi32)
 endif()
 
-if(APPLE OR OHOS)
+if(APPLE OR OHOS OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR OHOS)
         add_library(muster-moonlight STATIC viewer/apple.c)
     else()

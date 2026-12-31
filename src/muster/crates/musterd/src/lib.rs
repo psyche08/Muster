@@ -340,9 +340,14 @@ pub struct Daemon {
     desk: desk::Desk,
     #[cfg(any(windows, target_os = "macos"))]
     desktop_occupancy: Arc<desktop_session::occupancy::Occupancy>,
-    #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+    #[cfg(any(target_vendor = "apple", target_env = "ohos", target_os = "linux"))]
     desktop_pointer: desktop_session::native::PointerSlot,
-    #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_env = "ohos",
+        target_vendor = "apple"
+    ))]
     desktop_confirmation: desktop_session::confirmation::Confirmation,
     blackout: Option<blackout::Blackout>,
     /// This Mac's display brightness (ADR 0017): a Desktop that listens.
@@ -662,9 +667,14 @@ impl Daemon {
             desk: desk::Desk::with_feed(desk_feed),
             #[cfg(any(windows, target_os = "macos"))]
             desktop_occupancy: Default::default(),
-            #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+            #[cfg(any(target_vendor = "apple", target_env = "ohos", target_os = "linux"))]
             desktop_pointer: Default::default(),
-            #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
+            #[cfg(any(
+                windows,
+                target_os = "linux",
+                target_env = "ohos",
+                target_vendor = "apple"
+            ))]
             desktop_confirmation: Default::default(),
             blackout,
             monitors,

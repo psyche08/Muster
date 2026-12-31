@@ -256,7 +256,10 @@ connecting. Connect starts a session only when AppCore offers it. If the
 desktop is occupied, review the current controller before taking over.
 Switching tabs keeps the stream open. Disconnect closes it. On macOS,
 Control+Option+Shift+X releases captured input. Windows embeds the installed
-Moonlight viewer in a child window. Linux has no viewer engine.
+Moonlight viewer in a child window. On Linux, the experimental viewer needs
+the [private Moonlight child](../addons/remote-desktop/README.md#linux-viewer)
+beside the local daemon. Click the picture to control it when granted.
+Ctrl+Alt+Shift+X releases input.
 
 **Settings → Overview** includes viewer updates for
 [packaged GPUI builds](DESKTOP_UPDATES.md#experimental-gpui-viewer).
@@ -306,7 +309,8 @@ Close the GPUI client first. Set `MUSTER_GPUI_TEST_REMOTE=1` for
 These checks do not establish provider delivery. For that use the
 [paired GPUI workspace check](../tests/harness/README.md#experimental-gpui-viewer-on-mac).
 The [Linux desktop workflow](../.github/workflows/gpui.yml) builds the
-standalone executable and runs the synthetic tests on x64.
+standalone executable and the separate Moonlight viewer and runs synthetic
+engine, decoding and input tests on x64.
 
 ## Session chrome
 

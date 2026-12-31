@@ -130,6 +130,12 @@ pub trait Shell: Send + Sync + 'static {
     fn on_view(&self, view_model: &[u8]);
     /// Ordered Annex B access unit for the current local Remote lease.
     fn on_desktop_video(&self, _session: u64, _unit: &[u8]) {}
+    /// A synchronous decoder can reject the current stream. Asynchronous
+    /// platform layers keep their existing submission callback.
+    fn submit_desktop_video(&self, session: u64, unit: &[u8]) -> bool {
+        self.on_desktop_video(session, unit);
+        true
+    }
     /// Perform an Effect (encoded `app.Effect`) and answer with `effect_result`.
     fn on_effect(&self, id: u64, effect: &[u8]);
     /// The device key as a 65-byte X9.63 point; `None` uses a software key

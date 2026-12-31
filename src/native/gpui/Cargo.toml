@@ -30,6 +30,13 @@ hound = "3.5"
 serde_json = "1"
 muster-platform = { path = "../../muster/crates/muster-platform" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+openh264 = "=0.9.10"
+
+# Exercise the Linux software decoder with the same bitstream on macOS.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openh264 = "=0.9.10"
+
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = "1"
 

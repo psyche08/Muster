@@ -12,8 +12,8 @@
 ## Context
 
 Remote lets a paired member view or control another member's desktop. A Mac
-or a Windows PC can host; a Mac, a Windows PC, an iPhone or a HarmonyOS
-device can view. The media engines are downstream Sunshine (host) and
+or a Windows PC can host. A Mac, a Windows PC, an iPhone, a HarmonyOS
+device or the experimental Linux GPUI viewer can view. The media engines are downstream Sunshine (host) and
 Moonlight (viewer), kept as source in `addons/remote-desktop`. Muster keeps
 everything about trust: who may connect, what they may do, the transport
 and when a session ends.
@@ -37,7 +37,7 @@ replaces". Building the engines is described in
 - Downstream Sunshine and Moonlight source lives in `addons/remote-desktop`
   with upstream licenses and attribution intact. They are media engines,
   not a trust stack. GPL code stays out of the Apache-licensed Rust and UI
-  targets: the host engine, the macOS viewer and the Windows viewer are
+  targets. The host engine and the macOS, Linux and Windows viewers are
   separate executables. The combined binary and source distribution is
   reviewed before an app that embeds an engine is released. (was 0242, 0280,
   0301)
@@ -91,6 +91,11 @@ replaces". Building the engines is described in
   process (`muster-platform/src/engine_socket.rs`). On Windows, TCP
   TIME_WAIT rows are ignored, and a conflicting live owner is refused.
   (was 0279, 0325, 0333)
+- On Linux the unprivileged viewer daemon checks its retained child's
+  sockets through a process descriptor. A cached descriptor number is
+  only a search hint. Recheck the type and local address on each delivery
+  so descriptor reuse cannot transfer ownership. Missing kernel support,
+  insufficient permission or an absent private engine disables viewing.
 
 ### 3. Authorization
 
@@ -253,6 +258,12 @@ replaces". Building the engines is described in
   cursor) are one local preference, validated by Shared Rust before saving,
   before connecting and at admission. A session keeps the profile it opened
   with. The host's reply sets the input grant. (was 0300, 0408)
+- Linux GPUI uses the desktop Moonlight child and the same ordered H.264
+  access units as the Apple viewer. Software decoding runs off the UI and
+  runtime threads. Only completed images can be replaced by newer ones.
+  Decode failure ends the lease. The local adapter maps the fitted image
+  and focused keys to the session's existing input sink. Loss of focus or
+  capture releases outstanding input. Linux has no host path.
 - Apple: the macOS viewer runs the separate executable `muster-moonlight`;
   iOS embeds the Moonlight core. The display adapter decodes ordered H.264
   access units. HarmonyOS embeds the same core
@@ -400,6 +411,12 @@ replaces". Building the engines is described in
 | [0533](archive/0533-remote-viewer-on-the-locked-mac.md) | A Remote viewer types on the Mac lock screen and reconnects after the standing unlock | In force: §4, §5, §6 |
 
 ## Amendments
+
+- 2026-12-31. Add the experimental Linux viewer to use the existing
+  paired session without a second transport or an embedded GPL engine.
+  Verification covers socket ownership, loss of ownership, ordered
+  720p decoding, input release and takeover over isolated IPC. A physical
+  Linux connection to a paired host remains a separate acceptance run.
 
 - 2026-12-30. Reuse the native viewers for experimental GPUI and keep
   video off the coalescing view-model channel. Track physical key releases

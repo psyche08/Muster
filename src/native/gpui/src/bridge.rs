@@ -9,6 +9,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[cfg(any(target_os = "linux", all(target_os = "macos", test)))]
+pub(crate) mod linux_video;
 #[cfg(target_os = "macos")]
 mod video;
 
@@ -24,6 +26,8 @@ struct Callbacks {
     desktop_dir: PathBuf,
     #[cfg(target_os = "macos")]
     video: video::Decoder,
+    #[cfg(target_os = "linux")]
+    video: linux_video::Decoder,
     tx: Sender<Event>,
     // At most one pending full snapshot, even if the window stops drawing.
     latest: Mutex<Option<Box<app::ViewModel>>>,
@@ -55,6 +59,16 @@ impl Shell for Callbacks {
     fn on_desktop_video(&self, session: u64, unit: &[u8]) {
         // H.264 reference frames cannot be coalesced like snapshots.
         self.video.submit(session, unit);
+    }
+    #[cfg(target_os = "linux")]
+    fn submit_desktop_video(&self, session: u64, unit: &[u8]) -> bool {
+        self.video.submit(session, unit, &self.tx)
+    }
+    #[cfg(target_os = "linux")]
+    fn on_desktop_video(&self, session: u64, unit: &[u8]) {
+        if unit.is_empty() {
+            self.video.close(session);
+        }
     }
 
     fn hw_public_key(&self) -> Option<Vec<u8>> {
@@ -150,8 +164,8 @@ impl Connection {
             // Share the installed client's opt-in, never its view cache.
             #[cfg(any(target_os = "macos", windows))]
             desktop_dir: dir.parent().ok_or(Fault::Directory)?.to_path_buf(),
-            #[cfg(target_os = "macos")]
-            video: video::Decoder::default(),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            video: Default::default(),
             tx,
             latest: Mutex::default(),
         });
@@ -178,6 +192,10 @@ impl Connection {
     #[cfg(target_os = "macos")]
     pub fn decoder(&self) -> *mut std::ffi::c_void {
         self.callbacks.video.ptr()
+    }
+    #[cfg(target_os = "linux")]
+    pub fn take_frame(&self, session: u64) -> Option<linux_video::Frame> {
+        self.callbacks.video.take(session)
     }
 
     pub fn core(&self) -> &AppCore {
@@ -218,8 +236,8 @@ mod tests {
         let shell = Callbacks {
             #[cfg(any(target_os = "macos", windows))]
             desktop_dir: PathBuf::default(),
-            #[cfg(target_os = "macos")]
-            video: video::Decoder::default(),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            video: Default::default(),
             tx,
             latest: Mutex::default(),
         };

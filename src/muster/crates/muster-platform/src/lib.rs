@@ -38,7 +38,11 @@ pub use windows::{code::attach_code, signed_codex_cli};
 #[cfg(target_os = "macos")]
 pub mod macos;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(
+    windows,
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
 pub mod engine_socket;
 
 use std::sync::Arc;

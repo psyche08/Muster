@@ -1,11 +1,13 @@
 //! Remote desktop is projected by AppCore. The only platform-specific objects
-//! here are the Apple display layer and the Windows viewer's parent HWND.
+//! here are the display surface, decoder and window input adapters.
 use super::*;
 use app::RemoteWorkspaceView as Workspace;
 use muster_proto::v1::{self, DesktopStreamSettings as Profile, desktop_session_request::Action};
 
 #[cfg(target_os = "macos")]
 mod apple;
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
@@ -28,10 +30,40 @@ pub(super) struct Ui {
     surface: Option<Rc<apple::Surface>>,
     #[cfg(windows)]
     surface: Option<Rc<windows::Surface>>,
+    #[cfg(target_os = "linux")]
+    surface: Option<linux::Surface>,
 }
 
 impl Desktop {
-    pub(super) fn sync_remote(&mut self, vm: &app::ViewModel) {
+    #[cfg(target_os = "linux")]
+    pub(super) fn release_remote(&self) {
+        if let Some(s) = &self.remote.surface {
+            s.release();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn drop_remote(&mut self, window: &mut Window) {
+        if let Some(s) = self.remote.surface.take() {
+            s.close(window);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn present_remote(&mut self, window: &mut Window) {
+        if let (Some(s), Some(c)) = (&mut self.remote.surface, &self.connection)
+            && let Some(frame) = c.take_frame(s.session)
+        {
+            s.present(frame, window);
+        }
+    }
+
+    pub(super) fn sync_remote(
+        &mut self,
+        vm: &app::ViewModel,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
         let v = page(vm).filter(|_| self.fault.is_none());
         if !matches!((page(&self.vm),v), (Some(old), Some(new)) if !new.session_open && old.settings == new.settings && old.selected_device == new.selected_device)
         {
@@ -62,6 +94,29 @@ impl Desktop {
         if let Some(s) = &self.remote.surface {
             s.visible(v.is_some_and(|v| v.session_open && v.takeover.is_none()));
         }
+        #[cfg(target_os = "linux")]
+        {
+            let stream =
+                v.filter(|v| v.session_open && v.native_session != 0 && v.takeover.is_none());
+            if self
+                .remote
+                .surface
+                .as_ref()
+                .is_some_and(|s| stream.is_none_or(|v| v.native_session != s.session))
+            {
+                self.drop_remote(_w);
+            }
+            if let (Some(v), Some(client)) = (stream, &self.connection) {
+                let s = self.remote.surface.get_or_insert_with(|| {
+                    let send = client
+                        .core()
+                        .desktop_input_sink(v.selected_device.clone(), v.native_session);
+                    linux::Surface::new(v.native_session, send, _w, _cx)
+                });
+                s.grant(v.mouse, v.keyboard);
+                self.present_remote(_w);
+            }
+        }
     }
 
     fn connect_remote(&mut self, expected: &Workspace, _window: &Window, cx: &mut Context<Self>) {
@@ -73,7 +128,7 @@ impl Desktop {
         {
             return;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let action = Some(Action::ViewNative(1));
         #[cfg(windows)]
         let action = {
@@ -85,7 +140,7 @@ impl Desktop {
                 .as_ref()
                 .map(|s| Action::ViewInWindow(s.id()))
         };
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let action = None;
         if let Some(action) = action {
             self.session_action(expected, action, cx);
@@ -116,6 +171,12 @@ impl Desktop {
             .bg(rgb(0x112329))
             .relative()
             .overflow_hidden();
+        #[cfg(target_os = "linux")]
+        if let Some(surface) = self.remote.surface.as_ref()
+            && let Some(view) = surface.element()
+        {
+            return stage.child(view);
+        }
         #[cfg(any(target_os = "macos", windows))]
         if let Some(surface) = self.remote.surface.as_ref() {
             let surface = Rc::downgrade(surface);
@@ -164,10 +225,17 @@ impl Desktop {
             .child(title(name.to_owned()).truncate())
             .child(subtle(v.status.clone()).flex_1())
             .when(v.keyboard, |d| {
-                d.child(subtle(t(
-                    "Release input · Control+Option+Shift+X",
-                    "释放键鼠 · Control+Option+Shift+X",
-                )))
+                d.child(subtle(if cfg!(target_os = "linux") {
+                    t(
+                        "Click to type · Ctrl+Alt+Shift+X to release",
+                        "点击画面输入 · Ctrl+Alt+Shift+X 释放键鼠",
+                    )
+                } else {
+                    t(
+                        "Release input · Control+Option+Shift+X",
+                        "释放键鼠 · Control+Option+Shift+X",
+                    )
+                }))
             });
         let body = col().size_full();
         if let Some(prompt) = &v.takeover {
@@ -283,7 +351,8 @@ impl Desktop {
             .overflow_y_scroll();
         if let Some(device) = selected {
             let current = v.clone();
-            let available = cfg!(any(windows, target_os = "macos")) && v.can_connect;
+            let available =
+                cfg!(any(windows, target_os = "macos", target_os = "linux")) && v.can_connect;
             let detail = if !device.connected {
                 t("This desktop is offline.", "设备离线，重新上线后可连接。")
             } else if !available {

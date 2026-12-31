@@ -106,12 +106,12 @@ async fn embedded_lease_uses_saved_profile() {
     )
     .await;
 }
-#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+#[cfg(any(target_vendor = "apple", target_env = "ohos", target_os = "linux"))]
 #[tokio::test]
 async fn native_workspace_retains_frame_until_disconnect() {
     exercise(true, None, None).await;
 }
-#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+#[cfg(any(target_vendor = "apple", target_env = "ohos", target_os = "linux"))]
 #[tokio::test]
 async fn native_workspace_connects_with_saved_profile() {
     exercise(
@@ -125,7 +125,7 @@ async fn native_workspace_connects_with_saved_profile() {
     )
     .await;
 }
-#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+#[cfg(any(target_vendor = "apple", target_env = "ohos", target_os = "linux"))]
 #[tokio::test]
 async fn native_keyboard_types_through_the_session_in_order() {
     exercise(true, None, Some(Arc::default())).await;

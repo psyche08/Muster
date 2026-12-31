@@ -1,18 +1,29 @@
 //! Request one bounded image at a time. The reverse direction carries a bounded
 //! batch of pointer events, in UI order, before the next image is captured.
 use super::engine::unavailable;
-use crate::{Daemon, Error};
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+use crate::Daemon;
+use crate::Error;
 use muster_core::DeviceId;
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 use muster_net::remote_desktop::Session;
+use muster_proto::v1::{DesktopPointer, desktop_pointer::Kind};
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 use muster_proto::v1::{
-    DesktopPointer, DesktopSessionProgress, DesktopStreamSettings, desktop_pointer::Kind,
-    desktop_session_progress::Phase, event::Ev,
+    DesktopSessionProgress, DesktopStreamSettings, desktop_session_progress::Phase, event::Ev,
 };
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 use muster_rpc::EventSink;
-use std::{sync::Mutex, time::Duration};
-use tokio::{sync::mpsc, time::timeout};
+use std::sync::Mutex;
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+use std::time::Duration;
+use tokio::sync::mpsc;
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+use tokio::time::timeout;
 
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 const MAX_FRAME: usize = 768 * 1024;
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 const CHUNK: usize = 12 * 1024;
 const MAX_INPUT: usize = 24;
 
@@ -105,6 +116,7 @@ impl PointerSlot {
             .map_err(|_| unavailable("desktop pointer queue unavailable"))
     }
 }
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 pub(super) async fn view(
     daemon: &Daemon,
     peer: DeviceId,
@@ -162,6 +174,7 @@ pub(super) async fn view(
     }
 }
 
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 async fn read_frame(session: &mut Session) -> Result<Vec<u8>, Error> {
     let header = session
         .recv_control()

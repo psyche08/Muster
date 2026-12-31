@@ -13,7 +13,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 type Reader = Box<dyn AsyncRead + Send + Unpin>;
 type Writer = Box<dyn AsyncWrite + Send + Unpin>;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
 fn start() -> Result<(Arc<dyn LocalEngine>, Writer, Reader), Error> {
     use super::engine::{Engine, program};
     let mut cmd = tokio::process::Command::new(program("muster-moonlight")?);

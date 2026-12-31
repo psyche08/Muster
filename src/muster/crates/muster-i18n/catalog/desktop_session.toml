@@ -9,6 +9,10 @@ zh-Hans = "桌面输入队列已满。请重新连接以继续。"
 en = "Opening desktop session…"
 zh-Hans = "正在打开桌面会话…"
 
+[video_failed]
+en = "Could not decode the desktop video. Try reconnecting at a lower resolution."
+zh-Hans = "桌面画面解码失败，请降低分辨率后重新连接。"
+
 [keyboard_off]
 en = "Viewing desktop · keyboard off. The host was locked when the session started, or runs an older Muster."
 zh-Hans = "正在查看桌面 · 键盘未启用。会话开始时主机处于锁屏状态，或主机上的 Muster 版本较旧。"

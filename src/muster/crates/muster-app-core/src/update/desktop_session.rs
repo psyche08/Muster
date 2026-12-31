@@ -130,8 +130,11 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
     let allowed = match request.action {
         Some(Action::ShareView(_) | Action::ShareMouse(_)) => actions.can_share_desktop,
         Some(Action::ViewNative(_)) => {
-            cfg!(any(target_vendor = "apple", target_env = "ohos"))
-                && remote.as_ref().is_some_and(|v| v.can_connect)
+            cfg!(any(
+                target_vendor = "apple",
+                target_env = "ohos",
+                target_os = "linux"
+            )) && remote.as_ref().is_some_and(|v| v.can_connect)
         }
         Some(Action::ViewInWindow(hwnd)) => {
             remote
@@ -190,7 +193,20 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
                     if !native || !(4..=4 * 1024 * 1024).contains(&unit.len()) {
                         return Err(unexpected());
                     }
-                    shell.on_desktop_video(id, &unit);
+                    // Decode one access unit at a time. Do not occupy a
+                    // runtime worker during Linux software decoding.
+                    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+                    let accepted = {
+                        let decoder = shell.clone();
+                        tokio::task::spawn_blocking(move || decoder.submit_desktop_video(id, &unit))
+                            .await
+                            .unwrap_or(false)
+                    };
+                    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+                    let accepted = shell.submit_desktop_video(id, &unit);
+                    if !accepted {
+                        return Err(Error::Unavailable(t!(desktop_session::VIDEO_FAILED).into()));
+                    }
                     continue;
                 }
                 if let Ev::DesktopFrame(frame) = event {

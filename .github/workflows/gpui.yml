@@ -3,9 +3,9 @@ name: GPUI desktop
 on:
   push:
     branches: [main]
-    paths: ["src/native/gpui/**", ".github/workflows/gpui.yml"]
+    paths: ["src/native/gpui/**", "addons/remote-desktop/**", ".github/workflows/gpui.yml"]
   pull_request:
-    paths: ["src/native/gpui/**", ".github/workflows/gpui.yml"]
+    paths: ["src/native/gpui/**", "addons/remote-desktop/**", ".github/workflows/gpui.yml"]
   workflow_dispatch:
 
 permissions:
@@ -40,7 +40,47 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libfontconfig1-dev libfreetype6-dev libwayland-dev \
             libxkbcommon-x11-dev libx11-xcb-dev libxcb-xkb-dev libxfixes-dev libxrandr-dev \
-            fonts-noto-cjk libasound2-dev
+            fonts-noto-cjk libasound2-dev libssl-dev nasm xvfb xauth mesa-vulkan-drivers python3-pil
+      - name: Build and check the private Linux Moonlight viewer
+        run: |
+          test "$(uname -m)" = x86_64
+          build="$RUNNER_TEMP/linux-viewer"
+          cmake -S ../../../addons/remote-desktop -B "$build" -DBUILD_SHARED_LIBS=OFF
+          cmake --build "$build" --parallel 3
+          ctest --test-dir "$build" --output-on-failure
+          python3 - "$build/muster-moonlight" <<'PY'
+          import subprocess, sys
+          for payload in [b"", b"BAD!" + bytes(31), b"MAV1" + bytes(31)]:
+              child = subprocess.run([sys.argv[1]], input=payload, capture_output=True, timeout=5)
+              assert child.returncode == 1 and not child.stdout
+          PY
       - run: cargo build --locked
       # Only synthetic IPC and GPUI tests. Installed-device checks stay opt-in.
       - run: cargo test --locked
+      - name: Verify Linux viewer discovery in an isolated musterd
+        run: |
+          cargo test --locked --no-run --message-format=json > "$RUNNER_TEMP/test-binaries.jsonl"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, os, pathlib, shutil, subprocess, sys, tempfile
+          root = pathlib.Path(sys.argv[1])
+          with (root / "test-binaries.jsonl").open() as records:
+              binary, = (r["executable"] for r in map(json.loads, records)
+                         if r.get("executable") and r["profile"]["test"])
+          with tempfile.TemporaryDirectory() as tmp:
+              test = shutil.copy2(binary, tmp)
+              engine = pathlib.Path(tmp) / "muster-moonlight"
+              for mode in [None, 0o775, 0o755]:
+                  if mode is not None:
+                      shutil.copy2(root / "linux-viewer" / engine.name, engine)
+                      engine.chmod(mode)
+                  result = subprocess.run([test, "--ignored", "packaged_linux_daemon_checks_its_sibling_viewer"],
+                      env=dict(os.environ, MUSTER_TEST_VIEWER_AVAILABLE=str(mode == 0o755).lower()),
+                      capture_output=True, text=True, timeout=30)
+                  print(mode, result.stdout, result.stderr)
+                  result.check_returncode()
+                  assert "1 passed" in result.stdout
+          PY
+      - name: Render a private H.264 session in an X11 window
+        run: |
+          cargo build --locked --features gpui-kit/driver --message-format=json > "$RUNNER_TEMP/viewer.jsonl"
+          xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 scripts/linux-remote-window.py "$RUNNER_TEMP"
