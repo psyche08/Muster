@@ -515,6 +515,13 @@ impl Desktop {
 
     fn apply(&mut self, vm: app::ViewModel, window: &mut Window, cx: &mut Context<Self>) {
         self.ready = true;
+        // Route the first Find shortcut through the settings root. Refreshes
+        // on the same screen must leave focus in the user's current field.
+        if vm.screen() != self.vm.screen()
+            && matches!(vm.screen(), Screen::Settings | Screen::Device)
+        {
+            self.review_focus.focus(window, cx);
+        }
         if self.vm.screen() == Screen::Settings && vm.screen() != Screen::Settings {
             self.settings_search
                 .update(cx, |i, cx| i.set_value("", window, cx));

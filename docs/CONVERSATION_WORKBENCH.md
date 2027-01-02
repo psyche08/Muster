@@ -28,9 +28,12 @@ and [interactive terminals with searchable read-only history](TERMINAL_DEV.md#ex
 When the connection fails, reconnect and reopen the same conversation to recover
 the in-memory editor by its opaque key.
 
-In Settings, search for a page or feature in English or Chinese. You
-can combine terms such as `ASR 翻译`. Press Return to open the first
-match. Clear the query to see all available pages.
+In Settings, press **⌘F** on macOS or **Ctrl+F** on Windows and Linux
+to search in English or Chinese. You can combine terms such as `ASR 翻译`.
+Use **↑** and **↓** to select a result and **Return** to open it. For
+example, search for `TTS` to jump to **Read aloud** once the models load.
+The page scrolls to the card once, so later refreshes keep your place.
+Press **Esc** in the search field to clear the query and see all pages.
 
 Under **Overview → Display language**, choose System, English or 简体中文.
 This changes the viewer immediately and persists across launches.

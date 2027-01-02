@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::{ScrollDelta, point};
+use gpui_kit::{Focusable, ScrollDelta, point};
 
 #[gpui_kit::test]
 fn settings_shortcuts_choose_a_specific_translation_card_without_editing(cx: &mut TestAppContext) {
@@ -12,15 +12,18 @@ fn settings_shortcuts_choose_a_specific_translation_card_without_editing(cx: &mu
     });
     let root = view.unwrap();
     cx.update_window(window.into(), |_, w, cx| {
-        root.update(cx, |d, cx| {
-            d.apply(settings(Section::General), w, cx);
-            d.review_focus.focus(w, cx);
-        });
+        root.update(cx, |d, cx| d.apply(settings(Section::General), w, cx));
         w.render_frame(cx);
         w.press("secondary-f", cx);
+        let search = root.read(cx).settings_search.clone();
+        assert!(search.read(cx).focus_handle(cx).is_focused(w));
         w.input("TTS", cx);
+        root.update(cx, |d, cx| d.apply(settings(Section::General), w, cx));
+        w.render_frame(cx);
+        assert!(search.read(cx).focus_handle(cx).is_focused(w));
+        assert_eq!(search.read(cx).value(), "TTS");
         w.press("escape", cx);
-        assert!(root.read(cx).settings_search.read(cx).value().is_empty());
+        assert!(search.read(cx).value().is_empty());
         assert!(root.read(cx).sent.is_empty());
         w.input("翻译", cx);
         w.render_frame(cx);

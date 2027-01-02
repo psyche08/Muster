@@ -585,6 +585,9 @@ impl Desktop {
                     self.translation_settings
                 ))
                 .flex()
+                // The scroll range comes from the direct child's bounds. Keep
+                // the column at its content height even in a short window.
+                .items_start()
                 .justify_center()
                 .h_full()
                 .flex_1()
