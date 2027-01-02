@@ -16,7 +16,8 @@ loopback only. How the engines are built and packaged is in
 | Windows | Yes | Yes | `muster-moonlight.exe`, a child window in the Remote tab |
 | iOS | No | Yes | Moonlight C core embedded in the app |
 | HarmonyOS | No | Yes | Moonlight C core embedded in the app ([ADR 0020](adr/0020-mobile-apps.md)) |
-| Android, Linux | No | No | None |
+| Linux (experimental GPUI) | No | Yes | Separate `muster-moonlight` child, OpenH264 in the viewer |
+| Android | No | No | None |
 
 `available()` in `musterd/src/desktop_session.rs` reports whether the host
 and viewer engines are installed on this device.
@@ -41,6 +42,7 @@ and viewer engines are installed on this device.
 | Viewer adapters | `addons/remote-desktop/viewer/` (`apple.c`, `windows.cpp`, `video.cpp`, `keyboard.h`) | Moonlight glue for each shell |
 | Apple UI | `MusterUI/RemoteWorkspaceView.swift`, `MusterCore/RemoteVideo.swift`, `MusterCore/Input/RemoteKeys.swift`, `MusterMacShim/Sources/Display/Remote.m` | Workspace, video surface, keys |
 | Windows UI | `src/native/windows/RemoteWorkspace.cs`, `RemoteStreamSettingsDialog.cs` | Remote tab and settings |
+| Experimental GPUI | `src/native/gpui/src/live/remote.rs`, `remote/`, `src/bridge/video.rs`, `src/bridge/linux_video.rs` | Device list, profile editor, takeover, macOS display layer, Linux video canvas and Windows child window |
 | HarmonyOS UI | `entry/src/main/ets/view/RemoteView.ets`, `RemoteSurface.ets`, `entry/src/main/cpp/remote_video.cpp` | Workspace and video surface |
 | Strings | `muster-i18n/catalog/desktop_session.toml` | User-facing messages |
 
@@ -126,6 +128,17 @@ and quality, from 0.5 to 50 Mbit/s. The older JPEG profile uses `MDJ1`
 - A failed start writes `capture-startup-failure.log` in the user's Muster
   log directory: stage, outcome, status and elapsed time.
 
+### Linux viewer
+
+An unprivileged musterd locates the [Moonlight executable](../addons/remote-desktop/README.md#linux-viewer)
+beside itself. Linux uses the configured video request and the existing
+Mac and Windows host handshake. It does not offer capture or legacy JPEG.
+The broker checks each local endpoint against the retained child's sockets
+using procfs and process descriptors. If the sandbox denies those checks,
+the viewer cannot connect. The decoder processes one access unit at a time,
+keeps one completed picture for the current session and discards late work
+after disconnect. Changing tabs preserves the stream.
+
 ### Input
 
 - Pointer input needs a control grant. Keys need the session's keyboard
@@ -136,6 +149,16 @@ and quality, from 0.5 to 50 Mbit/s. The older JPEG profile uses `MDJ1`
   local. The event tap needs Accessibility for Muster.
 - The Windows viewer forwards keys while its surface has focus; Windows
   reserved shortcuts stay local.
+- On Linux, click inside the fitted picture to focus it. A control grant
+  enables left drag, right click, scrolling and keys delivered to the
+  focused GPUI window. Ctrl+Alt+Shift+X, loss of focus and navigation
+  release held keys and any active drag. Click again to resume. Shortcuts
+  reserved by the window manager stay local.
+- The GPUI macOS viewer shares `MusterUI/MacRemoteSurface.swift` with
+  SwiftUI. AppCore binds input to the current session and queues releases
+  for held physical keys on navigation away from Remote. The display
+  layer keeps consuming ordered video while hidden. Returning to Remote
+  mounts only the current session's layer. Closing the stream flushes it.
 - iOS types through the system text editor. HarmonyOS sends each typed key
   from an invisible key catcher, and the core turns it into key transitions
   ([ADR 0020](adr/0020-mobile-apps.md)).
@@ -199,6 +222,32 @@ cargo test -p muster-secure-surface        # Windows only
   `MusterRemoteDebug` scheme; `scripts/ios-remote-debug.py` in
   `src/native/apple/MusterApp` drives a simulator.
 - Windows UI: `src/native/tests/windows-agent-catalog/DesktopViewerTests.cs`.
+- Linux x64: the GPUI workflow builds the separate child, checks invalid
+  bootstrap records and exercises synthetic 720p video, fitted input,
+  takeover and disconnect. It also runs a disposable musterd with the
+  viewer absent, group-writable and correctly installed. A virtual X11
+  window checks the pixels before, during and after a view-only stream.
+  The Rust workspace tests check ownership of a real child socket.
+  These checks do not demonstrate a paired desktop.
+- The [GPUI checks](CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client)
+  cover control actions through a synthetic Unix socket and a separate
+  installed-daemon roster read. For the offscreen macOS display test, run
+  the following from `src/native/gpui` on macOS 14.4 or later with FFmpeg
+  and the Xcode command line tools. The test uses no real desktop or
+  system event tap.
+
+  ```sh
+  dir=$(mktemp -d)
+  ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=10 -frames:v 1 \
+    -c:v libx264 -tune zerolatency -f h264 "$dir/frame.h264"
+  xcrun swiftc -parse-as-library -swift-version 5 -D MUSTER_GPUI \
+    -target "$(uname -m)-apple-macosx14.4" \
+    ../apple/MusterApp/Sources/MusterCore/RemoteVideo.swift \
+    ../apple/MusterApp/Sources/MusterCore/Input/RemoteKeys.swift \
+    ../apple/MusterApp/Sources/MusterUI/MacRemoteSurface.swift \
+    src/live/remote/apple.swift scripts/RemoteSurfaceTest.swift -o "$dir/viewer"
+  "$dir/viewer" "$dir/frame.h264"
+  ```
 - Engines: the tests under `addons/remote-desktop/tests/` and the CMake
   check described in the add-on README.
 - Open acceptance and device runs: [ADR 0016](adr/0016-remote-desktop.md#verification).

@@ -250,8 +250,12 @@ until the owner reconciles the budget and selects ledger explicitly.
   reply. At most 32 sessions; a new key, base URL or auth style ends them
   all. (was 0534)
 - The Mac has an AX agent page. Rust owns its state
-  (`AxAgentStatus`), Swift renders it, and the app core refuses `SESSION` and
-  `END_SESSION` from the shell ([ADR 0018](0018-mac-app.md)). (was 0534)
+  (`AxAgentStatus`). Swift and the experimental GPUI desktop viewer render
+  it. The app core refuses `SESSION` and `END_SESSION` from the shell
+  ([ADR 0018](0018-mac-app.md)). The viewer hides standalone credential
+  controls when a named route is selected or its configuration is still
+  loading. It sends only changed endpoint fields and keeps app list and
+  recovery settings in separate requests. (was 0534)
 
 - A local, default-off image setting applies only to native recovery
   ([ADR 0030](0030-native-ax-recovery.md)). It grants no screenshot tool,
@@ -529,6 +533,12 @@ setting. The decisions:
 | [0534](archive/0534-an-ax-agent-addon-with-background-ax-commands.md) | An AX agent addon, driving owner-chosen apps through background `muster ax` commands | In force: §4–§6; its amendment of the Accessibility control rule is carried in ADR 0006 |
 
 ## Amendments
+
+- 2026-12-30. Use the existing local settings contract in the GPUI
+  experiment. Avoid unintentional credential or application changes when
+  editing a different field. Verify named routes, omitted fields, stale
+  confirmations, older host switches and both unreadable states with
+  synthetic projections.
 
 - 2026-12-29. Removed retired discovery and quota dependencies to avoid background calls. Verify AX fixtures and both Python add-on suites.
 

@@ -158,6 +158,15 @@ impl Store {
         Ok(())
     }
 
+    /// Publish an initial value without replacing a concurrent writer's value.
+    pub fn insert_meta_if_absent(&self, key: &str, value: &[u8]) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
     pub fn meta_string(&self, key: &str) -> Result<Option<String>> {
         Ok(self.meta(key)?.and_then(|v| String::from_utf8(v).ok()))
     }

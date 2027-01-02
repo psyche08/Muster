@@ -7000,6 +7000,9 @@ export namespace muster {
 
             /** PolicySetRequest policy */
             policy?: (muster.v1.IPolicy|null);
+
+            /** PolicySetRequest expected */
+            expected?: (muster.v1.IPolicy|null);
         }
 
         /** Represents a PolicySetRequest. */
@@ -7013,6 +7016,9 @@ export namespace muster {
 
             /** PolicySetRequest policy. */
             public policy?: (muster.v1.IPolicy|null);
+
+            /** PolicySetRequest expected. */
+            public expected?: (muster.v1.IPolicy|null);
 
             /**
              * Creates a new PolicySetRequest instance using the specified properties.
@@ -15182,6 +15188,9 @@ export namespace muster {
 
             /** DevicePresenceRequest publicKey */
             publicKey?: (Uint8Array|null);
+
+            /** DevicePresenceRequest registerIfAbsent */
+            registerIfAbsent?: (Uint8Array|null);
         }
 
         /** Represents a DevicePresenceRequest. */
@@ -15195,6 +15204,9 @@ export namespace muster {
 
             /** DevicePresenceRequest publicKey. */
             public publicKey: Uint8Array;
+
+            /** DevicePresenceRequest registerIfAbsent. */
+            public registerIfAbsent: Uint8Array;
 
             /**
              * Creates a new DevicePresenceRequest instance using the specified properties.
@@ -15414,6 +15426,9 @@ export namespace muster {
 
             /** PresenceInfo enrolled */
             enrolled?: (boolean|null);
+
+            /** PresenceInfo supportsRegisterIfAbsent */
+            supportsRegisterIfAbsent?: (boolean|null);
         }
 
         /** Represents a PresenceInfo. */
@@ -15433,6 +15448,9 @@ export namespace muster {
 
             /** PresenceInfo enrolled. */
             public enrolled: boolean;
+
+            /** PresenceInfo supportsRegisterIfAbsent. */
+            public supportsRegisterIfAbsent: boolean;
 
             /**
              * Creates a new PresenceInfo instance using the specified properties.
@@ -21301,6 +21319,9 @@ export namespace muster {
             /** Intent editApplicationAccess */
             editApplicationAccess?: (muster.app.IEditApplicationAccess|null);
 
+            /** Intent receiver */
+            receiver?: (muster.app.IReceiverAction|null);
+
             /** Intent setOrcaSeparateHistory */
             setOrcaSeparateHistory?: (boolean|null);
 
@@ -21611,6 +21632,9 @@ export namespace muster {
             /** Intent editApplicationAccess. */
             public editApplicationAccess?: (muster.app.IEditApplicationAccess|null);
 
+            /** Intent receiver. */
+            public receiver?: (muster.app.IReceiverAction|null);
+
             /** Intent setOrcaSeparateHistory. */
             public setOrcaSeparateHistory?: (boolean|null);
 
@@ -21870,7 +21894,7 @@ export namespace muster {
             public openSettings?: (muster.app.IOpenSettings|null);
 
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"translationPreferences"|"setWorkDisplay"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"receiver"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"translationPreferences"|"setWorkDisplay"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -23759,6 +23783,397 @@ export namespace muster {
 
             /**
              * Gets the default type url for SetPolicy
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** ReceiverService enum. */
+        enum ReceiverService {
+            RECEIVER_SERVICE_UNSPECIFIED = 0,
+            RECEIVER_SERVICE_AGENTS = 1,
+            RECEIVER_SERVICE_TERMINALS = 2,
+            RECEIVER_SERVICE_DESKTOP = 3,
+            RECEIVER_SERVICE_NETWORK = 4,
+            RECEIVER_SERVICE_TASKS = 5
+        }
+
+        /** ReceiverAudience enum. */
+        enum ReceiverAudience {
+            RECEIVER_AUDIENCE_UNSPECIFIED = 0,
+            RECEIVER_AUDIENCE_INHERIT = 1,
+            RECEIVER_AUDIENCE_ALL = 2,
+            RECEIVER_AUDIENCE_ASSIGNED = 3
+        }
+
+        /** Properties of a ReceiverAction. */
+        interface IReceiverAction {
+
+            /** ReceiverAction kind */
+            kind?: (muster.app.ReceiverAction.Kind|null);
+
+            /** ReceiverAction service */
+            service?: (muster.app.ReceiverService|null);
+
+            /** ReceiverAction revision */
+            revision?: (number|Long|null);
+
+            /** ReceiverAction enabled */
+            enabled?: (boolean|null);
+
+            /** ReceiverAction audience */
+            audience?: (muster.app.ReceiverAudience|null);
+
+            /** ReceiverAction scope */
+            scope?: (string|null);
+
+            /** ReceiverAction deviceId */
+            deviceId?: (string|null);
+        }
+
+        /** Represents a ReceiverAction. */
+        class ReceiverAction implements IReceiverAction {
+
+            /**
+             * Constructs a new ReceiverAction.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IReceiverAction);
+
+            /** ReceiverAction kind. */
+            public kind: muster.app.ReceiverAction.Kind;
+
+            /** ReceiverAction service. */
+            public service: muster.app.ReceiverService;
+
+            /** ReceiverAction revision. */
+            public revision: (number|Long);
+
+            /** ReceiverAction enabled. */
+            public enabled: boolean;
+
+            /** ReceiverAction audience. */
+            public audience: muster.app.ReceiverAudience;
+
+            /** ReceiverAction scope. */
+            public scope: string;
+
+            /** ReceiverAction deviceId. */
+            public deviceId: string;
+
+            /**
+             * Creates a new ReceiverAction instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReceiverAction instance
+             */
+            public static create(properties?: muster.app.IReceiverAction): muster.app.ReceiverAction;
+
+            /**
+             * Encodes the specified ReceiverAction message. Does not implicitly {@link muster.app.ReceiverAction.verify|verify} messages.
+             * @param message ReceiverAction message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IReceiverAction, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReceiverAction message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReceiverAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ReceiverAction;
+
+            /**
+             * Gets the default type url for ReceiverAction
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace ReceiverAction {
+
+            /** Kind enum. */
+            enum Kind {
+                UNSPECIFIED = 0,
+                BEGIN = 1,
+                CANCEL = 2,
+                OFFER = 3,
+                AUDIENCE = 4,
+                ADD = 5,
+                REMOVE = 6,
+                ASSIGN = 7,
+                REVIEW = 8,
+                EDIT = 9,
+                SAVE = 10,
+                OPEN_PORT = 11,
+                CLOSE_PORT = 12,
+                CLEAR_SAVED_PORTS = 13
+            }
+        }
+
+        /** Properties of a ReceiverRow. */
+        interface IReceiverRow {
+
+            /** ReceiverRow service */
+            service?: (muster.app.ReceiverService|null);
+
+            /** ReceiverRow offered */
+            offered?: (boolean|null);
+
+            /** ReceiverRow audience */
+            audience?: (muster.app.ReceiverAudience|null);
+        }
+
+        /** Represents a ReceiverRow. */
+        class ReceiverRow implements IReceiverRow {
+
+            /**
+             * Constructs a new ReceiverRow.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IReceiverRow);
+
+            /** ReceiverRow service. */
+            public service: muster.app.ReceiverService;
+
+            /** ReceiverRow offered. */
+            public offered?: (boolean|null);
+
+            /** ReceiverRow audience. */
+            public audience: muster.app.ReceiverAudience;
+
+            /**
+             * Creates a new ReceiverRow instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReceiverRow instance
+             */
+            public static create(properties?: muster.app.IReceiverRow): muster.app.ReceiverRow;
+
+            /**
+             * Encodes the specified ReceiverRow message. Does not implicitly {@link muster.app.ReceiverRow.verify|verify} messages.
+             * @param message ReceiverRow message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IReceiverRow, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReceiverRow message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReceiverRow
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ReceiverRow;
+
+            /**
+             * Gets the default type url for ReceiverRow
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReceiverMember. */
+        interface IReceiverMember {
+
+            /** ReceiverMember deviceId */
+            deviceId?: (string|null);
+
+            /** ReceiverMember name */
+            name?: (string|null);
+
+            /** ReceiverMember fingerprint */
+            fingerprint?: (string|null);
+        }
+
+        /** Represents a ReceiverMember. */
+        class ReceiverMember implements IReceiverMember {
+
+            /**
+             * Constructs a new ReceiverMember.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IReceiverMember);
+
+            /** ReceiverMember deviceId. */
+            public deviceId: string;
+
+            /** ReceiverMember name. */
+            public name: string;
+
+            /** ReceiverMember fingerprint. */
+            public fingerprint: string;
+
+            /**
+             * Creates a new ReceiverMember instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReceiverMember instance
+             */
+            public static create(properties?: muster.app.IReceiverMember): muster.app.ReceiverMember;
+
+            /**
+             * Encodes the specified ReceiverMember message. Does not implicitly {@link muster.app.ReceiverMember.verify|verify} messages.
+             * @param message ReceiverMember message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IReceiverMember, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReceiverMember message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReceiverMember
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ReceiverMember;
+
+            /**
+             * Gets the default type url for ReceiverMember
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReceiverView. */
+        interface IReceiverView {
+
+            /** ReceiverView services */
+            services?: (muster.app.IReceiverRow[]|null);
+
+            /** ReceiverView editable */
+            editable?: (boolean|null);
+
+            /** ReceiverView draft */
+            draft?: (muster.app.IReceiverRow|null);
+
+            /** ReceiverView revision */
+            revision?: (number|Long|null);
+
+            /** ReceiverView reviewing */
+            reviewing?: (boolean|null);
+
+            /** ReceiverView changed */
+            changed?: (boolean|null);
+
+            /** ReceiverView choices */
+            choices?: (muster.app.IAccessItem[]|null);
+
+            /** ReceiverView rules */
+            rules?: (muster.v1.IDeviceGrant[]|null);
+
+            /** ReceiverView members */
+            members?: (muster.app.IReceiverMember[]|null);
+
+            /** ReceiverView customPorts */
+            customPorts?: (boolean|null);
+
+            /** ReceiverView retainedRules */
+            retainedRules?: (number|null);
+
+            /** ReceiverView error */
+            error?: (string|null);
+
+            /** ReceiverView openPorts */
+            openPorts?: (string[]|null);
+
+            /** ReceiverView savedPorts */
+            savedPorts?: (number|null);
+
+            /** ReceiverView clearingSavedPorts */
+            clearingSavedPorts?: (boolean|null);
+        }
+
+        /** Represents a ReceiverView. */
+        class ReceiverView implements IReceiverView {
+
+            /**
+             * Constructs a new ReceiverView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IReceiverView);
+
+            /** ReceiverView services. */
+            public services: muster.app.IReceiverRow[];
+
+            /** ReceiverView editable. */
+            public editable: boolean;
+
+            /** ReceiverView draft. */
+            public draft?: (muster.app.IReceiverRow|null);
+
+            /** ReceiverView revision. */
+            public revision: (number|Long);
+
+            /** ReceiverView reviewing. */
+            public reviewing: boolean;
+
+            /** ReceiverView changed. */
+            public changed: boolean;
+
+            /** ReceiverView choices. */
+            public choices: muster.app.IAccessItem[];
+
+            /** ReceiverView rules. */
+            public rules: muster.v1.IDeviceGrant[];
+
+            /** ReceiverView members. */
+            public members: muster.app.IReceiverMember[];
+
+            /** ReceiverView customPorts. */
+            public customPorts: boolean;
+
+            /** ReceiverView retainedRules. */
+            public retainedRules: number;
+
+            /** ReceiverView error. */
+            public error: string;
+
+            /** ReceiverView openPorts. */
+            public openPorts: string[];
+
+            /** ReceiverView savedPorts. */
+            public savedPorts: number;
+
+            /** ReceiverView clearingSavedPorts. */
+            public clearingSavedPorts: boolean;
+
+            /**
+             * Creates a new ReceiverView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReceiverView instance
+             */
+            public static create(properties?: muster.app.IReceiverView): muster.app.ReceiverView;
+
+            /**
+             * Encodes the specified ReceiverView message. Does not implicitly {@link muster.app.ReceiverView.verify|verify} messages.
+             * @param message ReceiverView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IReceiverView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReceiverView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReceiverView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ReceiverView;
+
+            /**
+             * Gets the default type url for ReceiverView
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -30589,6 +31004,9 @@ export namespace muster {
             /** ViewModel applicationAccess */
             applicationAccess?: (muster.app.IApplicationAccessView|null);
 
+            /** ViewModel receiver */
+            receiver?: (muster.app.IReceiverView|null);
+
             /** ViewModel embedded */
             embedded?: (boolean|null);
 
@@ -30766,6 +31184,9 @@ export namespace muster {
 
             /** ViewModel applicationAccess. */
             public applicationAccess?: (muster.app.IApplicationAccessView|null);
+
+            /** ViewModel receiver. */
+            public receiver?: (muster.app.IReceiverView|null);
 
             /** ViewModel embedded. */
             public embedded: boolean;

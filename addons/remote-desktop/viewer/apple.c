@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The same adapter runs inside the mobile viewer or as a private macOS child.
+// The adapter runs inside mobile viewers or as a private macOS/Linux child.
 #include <Limelight.h>
 #include <arpa/inet.h>
 #include <errno.h>

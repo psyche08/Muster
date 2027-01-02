@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 description = "The app shells' core (§3.7): intents in, effects and view models out; owns the link on phones and talks to musterd on desktops"
 
+[features]
+conversation-preview = []
+
 [dependencies]
 tempfile = "3"
 muster-local = { path = "../muster-local" }

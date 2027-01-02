@@ -11,7 +11,10 @@ mod cache;
 mod catalog;
 mod chat_hosts;
 mod daemon_text;
+pub mod desktop_alerts;
+pub mod desktop_language;
 mod desktop_preferences;
+pub mod desktop_presence;
 pub mod desktop_startup;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod desktop_update;
@@ -20,6 +23,8 @@ mod locked_use_auth;
 mod merge_groups;
 #[cfg(target_os = "macos")]
 mod orca_history;
+#[cfg(feature = "conversation-preview")]
+pub mod preview;
 mod render;
 mod send_diagnostics;
 mod session_diagnostics;
@@ -27,6 +32,9 @@ mod state;
 mod timeline;
 mod trace;
 mod update;
+#[cfg(target_os = "macos")]
+pub use update::file_guard::documents::is_policy_export_folder;
+pub use update::file_guard::documents::read_policy_document;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -97,10 +105,37 @@ impl From<muster_rpc::Error> for Error {
 
 /// What the platform provides: rendering, effects, and the hardware keys.
 pub trait Shell: Send + Sync + 'static {
+    /// Viewers that handle private desktop alerts get category changes
+    /// instead of ordinary Notify effects, even when visible but unfocused.
+    fn desktop_alerts(&self) -> Option<&dyn desktop_alerts::Sink> {
+        None
+    }
+    /// A desktop viewer with its own cache may use the desktop's shared
+    /// Locked Use preference and OS user verification. Never a Presence key.
+    fn local_locked_use_dir(&self) -> Option<&std::path::Path> {
+        None
+    }
+    /// A standalone editor can exchange policy documents but has no
+    /// extension adapter. Only the embedding shell chooses this at launch.
+    #[cfg(target_os = "macos")]
+    fn file_guard_documents_only(&self) -> bool {
+        false
+    }
+    /// Fixed by the native client. The protocol has no channel selector.
+    #[cfg(any(target_os = "macos", windows))]
+    fn desktop_product(&self) -> desktop_update::Product {
+        desktop_update::Product::Muster
+    }
     /// A new ViewModel (encoded `app.ViewModel`).
     fn on_view(&self, view_model: &[u8]);
     /// Ordered Annex B access unit for the current local Remote lease.
     fn on_desktop_video(&self, _session: u64, _unit: &[u8]) {}
+    /// A synchronous decoder can reject the current stream. Asynchronous
+    /// platform layers keep their existing submission callback.
+    fn submit_desktop_video(&self, session: u64, unit: &[u8]) -> bool {
+        self.on_desktop_video(session, unit);
+        true
+    }
     /// Perform an Effect (encoded `app.Effect`) and answer with `effect_result`.
     fn on_effect(&self, id: u64, effect: &[u8]);
     /// The device key as a 65-byte X9.63 point; `None` uses a software key
@@ -211,6 +246,31 @@ impl AppCore {
         let _ = self.tx.send(Loop::Intent(intent));
     }
 
+    /// An OS view may deliver input outside the shell's render loop. Bind
+    /// it to one presentation without retaining the runtime or the window.
+    /// The reducer checks the live device, session and grant on every event.
+    pub fn desktop_input_sink(
+        &self,
+        device: String,
+        session: u64,
+    ) -> impl Fn(muster_proto::v1::desktop_session_request::Action) + 'static + use<> {
+        use muster_proto::v1::{DesktopSessionRequest, desktop_session_request::Action};
+        let tx = self.tx.clone();
+        move |mut action| {
+            match &mut action {
+                Action::Pointer(p) => p.session = session,
+                Action::Keyboard(k) => k.session = session,
+                _ => return,
+            }
+            let _ = tx.send(Loop::Intent(app::Intent {
+                it: Some(app::intent::It::DesktopSession(DesktopSessionRequest {
+                    device: device.clone(),
+                    action: Some(action),
+                })),
+            }));
+        }
+    }
+
     pub fn intent_bytes(&self, bytes: &[u8]) -> Result<(), Error> {
         let intent = app::Intent::decode(bytes)
             .map_err(|e| Error::Invalid(format!("intent: {e}").into()))?;
@@ -256,7 +316,10 @@ impl AppCore {
 async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
     let mut state = State::new(ctx.backend.is_embedded(), ctx.backend.device_id());
     if cfg!(any(target_os = "macos", target_os = "windows")) && !state.embedded {
-        state.locked_use_auth = Some(locked_use_auth::Preference::load(&dir));
+        state.locked_use_auth = Some(match ctx.shell.local_locked_use_dir() {
+            Some(root) => locked_use_auth::Preference::local(root),
+            None => locked_use_auth::Preference::load(&dir),
+        });
     }
     #[cfg(target_os = "macos")]
     if !state.embedded
@@ -297,6 +360,12 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
                 Loop::Lifecycle(event) => update::lifecycle(&mut state, &ctx, event),
                 Loop::Shutdown => break 'running,
             }
+            update::receiver::retire_stale(&mut state);
+            desktop_alerts::retire_stale(&mut state, &ctx);
+            update::desktop_session::release_hidden(&mut state);
+            update::terminal_history::release_hidden(&mut state);
+            update::terminal_paste::release_stale(&mut state);
+            update::terminal_mouse::sync(&mut state);
             if state.desktop_session.as_ref().is_some_and(|s| {
                 s.opened_from == app::Screen::Device
                     && (state.screen != app::Screen::Device || state.target() != s.device)
@@ -323,17 +392,8 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
 /// Check the two canonical challenge encodings the app core hands to a
 /// desktop presence signer. The OS shell still authorizes every signature.
 pub fn is_presence_challenge(message: &[u8]) -> bool {
-    use muster_proto::Message;
-    if let Some(payload) = message.strip_prefix(b"MUSTER-PRESENCE-V1") {
-        let Some((id, body)) = payload.split_at_checked(8) else {
-            return false;
-        };
-        let Ok(request) = muster_proto::v1::Request::decode(body) else {
-            return false;
-        };
-        let Some(op) = request.req else { return false };
-        return muster_proto::presence_message(u64::from_be_bytes(id.try_into().unwrap()), &op)
-            == message;
+    if desktop_presence::canonical_rpc(message).is_some() {
+        return true;
     }
     let Some(payload) = message.strip_prefix(b"MUSTER-LOCKED-USE-V1\0") else {
         return false;

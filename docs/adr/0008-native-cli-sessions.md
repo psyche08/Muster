@@ -107,7 +107,10 @@ The managed profile and creation rules in §3 apply to both initial launch and r
   environment replaces this. Windows is unchanged. (was 0329)
 - File listing, preview and Git history for a CLI session resolve its ID
   through the owning runtime and use the working directory recorded at
-  creation, with the usual path confinement. (was 0369)
+  creation, with the usual path confinement. AppCore offers the workspace
+  for a native CLI session with a directory and a matching provider or
+  historical `orca:` namespace. A read-only row offers no workspace.
+  Only the session ID and relative path or commit go to the host. (was 0369)
 
 ### 5. Every child resumes the conversation
 
@@ -252,5 +255,10 @@ The managed profile and creation rules in §3 apply to both initial launch and r
 | [0540](archive/0540-end-a-sessions-idle-process.md) | End a session's idle process | In force: §7; its Claude desktop worker part (§4) is in [ADR 0007](0007-native-desktop-sessions.md) |
 
 ## Amendments
+
+- 2026-12-31. Align the viewer with the working directory reads in §4.
+  The host could serve a CLI workspace while AppCore hid the entry point.
+  Verify separate roots for the same relative filename in desktop, Codex
+  CLI and Claude CLI sessions, then check a paired workspace through GPUI.
 
 - 2026-12-29. Separated managed rows and retired the fixed-port launcher to protect account isolation. Verify the journal, restart and real-client fixture tests.

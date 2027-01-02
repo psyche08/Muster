@@ -2321,21 +2321,13 @@ pub(super) fn msg_agent_event(
             if let Some(known) = chat.interactions.iter_mut().find(|x| x.id == i.id) {
                 // A partial provider reply updates the remaining questions
                 // without resolving the entire interaction or its draft.
-                if !foreground && known.optional && !i.optional {
-                    notify = Some((
-                        chat.session.title.clone(),
-                        i.prompt.clone(),
-                        session.clone(),
-                    ));
+                if known.optional && !i.optional {
+                    notify = Some(i.id.clone());
                 }
                 *known = i;
             } else {
-                if !foreground && !i.optional {
-                    notify = Some((
-                        chat.session.title.clone(),
-                        i.prompt.clone(),
-                        session.clone(),
-                    ));
+                if !i.optional {
+                    notify = Some(i.id.clone());
                 }
                 chat.interactions.push(i);
             }
@@ -2356,7 +2348,16 @@ pub(super) fn msg_agent_event(
     super::admitted::settle(state);
     // The first snapshot names the provider the options depend on.
     super::desktop_chats::auto_options(state, ctx);
-    if let Some((title, body, session)) = notify {
+    if let Some(id) = notify
+        && !crate::desktop_alerts::question(state, ctx, &id)
+        && !foreground
+    {
+        let Some(chat) = &state.chat else { return };
+        let title = chat.session.title.clone();
+        let Some(item) = chat.interactions.iter().find(|item| item.id == id) else {
+            return;
+        };
+        let body = item.prompt.clone();
         effect(
             state,
             ctx,

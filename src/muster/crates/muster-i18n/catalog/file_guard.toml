@@ -43,6 +43,18 @@ note = "Fills {error} in rules_refused when the extension said nothing."
 en = "Checking…"
 zh-Hans = "正在检查…"
 
+[document]
+en = "Local policy draft"
+zh-Hans = "本地策略草稿"
+
+[document_detail]
+en = "GPUI edits files only. To change protection, export your draft, then review and apply it in the signed Muster app under Settings → File Protection."
+zh-Hans = "GPUI 只能编辑策略文件。要更改系统保护，请导出草稿，在签名版 Muster 的「设置 → 文件保护」中导入、核对并应用。"
+
+[document_input]
+en = "Choose a nonempty policy file of up to 16 MiB."
+zh-Hans = "请选择非空的策略文件，大小不超过 16 MiB。"
+
 [unavailable]
 en = "This version of Muster doesn't include the file protection extension"
 zh-Hans = "这个 Muster 版本不含文件保护扩展"

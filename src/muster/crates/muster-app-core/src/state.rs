@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 /// A running watch (device, agent, terminal) that ends when its token does.
 pub struct DesktopSession {
     pub pointer: Option<mpsc::Sender<v1::desktop_session_request::Action>>,
+    pub held: std::collections::BTreeSet<u32>,
     pub keyboard: bool,
     pub mouse: bool,
     pub jpeg: Vec<u8>,
@@ -306,6 +307,7 @@ impl Chat {
 
 #[derive(Default)]
 pub struct TerminalInputQueue {
+    pub modes: Option<v1::TerminalInputModes>,
     pub pending: Vec<u8>,
     pub in_flight: Option<String>,
     pub stopped: bool,
@@ -341,6 +343,20 @@ pub enum TerminalKind {
 }
 
 impl Terminal {
+    pub(crate) fn input_modes(&self) -> Option<v1::TerminalInputModes> {
+        match &self.kind {
+            TerminalKind::Remote { input, .. } => input.modes,
+            TerminalKind::Ssh { grid, .. } => Some(grid.input_modes()),
+        }
+    }
+
+    pub(crate) fn accepts_input(&self) -> bool {
+        !self.ended
+            && !self.history.open()
+            && self.paste_review.is_none()
+            && !matches!(&self.kind, TerminalKind::Remote { input, .. } if input.stopped)
+    }
+
     /// Whether the shell's viewport sets this grid's size. An SSH session
     /// is ours, a PTY shell was spawned for us; an iTerm2 session is a
     /// window somebody is using on the device and keeps its own size.
@@ -370,6 +386,9 @@ pub struct Terminal {
     pub device: String,
     pub session: String,
     pub kind: TerminalKind,
+    pub history: crate::update::terminal_history::History,
+    pub paste_review: Option<app::TerminalPasteReview>,
+    pub mouse: crate::update::terminal_mouse::Mouse,
     /// iterm2 | pty | ssh, as the device reported the session.
     pub source: String,
     pub cols: u32,
@@ -402,6 +421,8 @@ pub struct PendingPresence {
 pub enum EffectKind {
     ScanQr,
     Authenticate,
+    /// OS identity check for one pending desktop lease, never an RPC signature.
+    LockedUseAuth,
     /// Local authentication before dropping this desktop's privacy cover.
     Uncover,
     Other,
@@ -485,6 +506,8 @@ pub struct State {
     pub pending: Vec<v1::PendingJoin>,
     pub policy: Option<v1::Policy>,
     pub application_access_draft: Option<Vec<String>>,
+    pub receiver_draft: Option<Box<crate::update::receiver::Draft>>,
+    pub receiver_revision: u64,
     pub orca_separate_history: bool,
     pub selected: String,
     pub invite: Option<app::InviteView>,
@@ -595,6 +618,7 @@ pub struct State {
     pub presence: Option<PendingPresence>,
     pub locked: Option<(String, Vec<u8>)>,
     pub effects: HashMap<u64, EffectKind>,
+    pub alerts: crate::desktop_alerts::Pending,
     pub last_network_activation: Option<std::time::Instant>,
     pub next_effect: u64,
     pub next_op: u64,
@@ -643,10 +667,6 @@ impl State {
                 supported: !embedded && cfg!(any(target_os = "macos", target_os = "windows")),
                 status: "idle".into(),
                 can_check: true,
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                test_updates: (!embedded)
-                    .then(crate::desktop_update::test_updates)
-                    .flatten(),
                 ..Default::default()
             },
             #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -682,6 +702,8 @@ impl State {
             pending: Vec::new(),
             policy: None,
             application_access_draft: None,
+            receiver_draft: None,
+            receiver_revision: 0,
             orca_separate_history: false,
             selected: String::new(),
             invite: None,
@@ -761,6 +783,7 @@ impl State {
             presence: None,
             locked: None,
             effects: HashMap::new(),
+            alerts: Default::default(),
             last_network_activation: None,
             next_effect: 1,
             next_op: 1,
@@ -834,6 +857,8 @@ impl State {
     /// privacy cover or during a send, terminal or Locked Use.
     pub fn can_update_unattended(&self) -> bool {
         !self.embedded
+            && self.desktop_session.is_none()
+            && !self.file_guard.has_unsaved_document()
             && self.busy == 0
             && self.presence.is_none()
             && self.locked.is_none()

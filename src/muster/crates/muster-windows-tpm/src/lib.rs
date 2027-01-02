@@ -1,5 +1,6 @@
 #![cfg(windows)]
 //! Per-user, non-exportable Windows TPM identity. Only public material leaves CNG.
+pub mod presence;
 use std::ptr::{null, null_mut};
 
 use anyhow::{Result, ensure};

@@ -5225,11 +5225,23 @@ public nonisolated struct Muster_V1_PolicySetRequest: Sendable {
   /// Clears the value of `policy`. Subsequent reads from it will return its default value.
   public mutating func clearPolicy() {self._policy = nil}
 
+  /// Optional optimistic concurrency guard. Compare the writable projection
+  /// (no Desk) while holding the policy write lock. Older daemons ignore it.
+  public var expected: Muster_V1_Policy {
+    get {_expected ?? Muster_V1_Policy()}
+    set {_expected = newValue}
+  }
+  /// Returns true if `expected` has been explicitly set.
+  public var hasExpected: Bool {self._expected != nil}
+  /// Clears the value of `expected`. Subsequent reads from it will return its default value.
+  public mutating func clearExpected() {self._expected = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _policy: Muster_V1_Policy? = nil
+  fileprivate var _expected: Muster_V1_Policy? = nil
 }
 
 /// Keyboard-and-mouse sharing between Macs (ADR 0017). Each Mac decides who
@@ -6871,11 +6883,139 @@ public nonisolated struct Muster_V1_TerminalFrame: @unchecked Sendable {
     set {_uniqueStorage()._cursorHidden = newValue}
   }
 
+  /// Current values on every VT frame, including deltas without rows. Absent
+  /// on sources that cannot observe the modes and on older hosts.
+  public var inputModes: Muster_V1_TerminalInputModes {
+    get {_storage._inputModes ?? Muster_V1_TerminalInputModes()}
+    set {_uniqueStorage()._inputModes = newValue}
+  }
+  /// Returns true if `inputModes` has been explicitly set.
+  public var hasInputModes: Bool {_storage._inputModes != nil}
+  /// Clears the value of `inputModes`. Subsequent reads from it will return its default value.
+  public mutating func clearInputModes() {_uniqueStorage()._inputModes = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Encoding of user-initiated input only. Never a request to send bytes.
+public nonisolated struct Muster_V1_TerminalInputModes: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// DECCKM
+  public var applicationCursorKeys: Bool = false
+
+  /// DECSET 2004
+  public var bracketedPaste: Bool = false
+
+  public var mouseTracking: Muster_V1_TerminalInputModes.MouseTracking = .off
+
+  public var mouseEncoding: Muster_V1_TerminalInputModes.MouseEncoding = .classic
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// The grid reports a request for terminal cell events. No desktop input
+  /// service, pointer coordinates, permissions or automatic input are implied.
+  public nonisolated enum MouseTracking: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case off // = 0
+    case pressOnly // = 9
+    case buttons // = 1000
+    case drag // = 1002
+    case motion // = 1003
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .off
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .off
+      case 9: self = .pressOnly
+      case 1000: self = .buttons
+      case 1002: self = .drag
+      case 1003: self = .motion
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .off: return 0
+      case .pressOnly: return 9
+      case .buttons: return 1000
+      case .drag: return 1002
+      case .motion: return 1003
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_V1_TerminalInputModes.MouseTracking] = [
+      .off,
+      .pressOnly,
+      .buttons,
+      .drag,
+      .motion,
+    ]
+
+  }
+
+  public nonisolated enum MouseEncoding: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case classic // = 0
+    case utf8 // = 1005
+    case sgr // = 1006
+    case urxvt // = 1015
+
+    /// Do not send cell coordinates in pixel mode.
+    case pixels // = 1016
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .classic
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .classic
+      case 1005: self = .utf8
+      case 1006: self = .sgr
+      case 1015: self = .urxvt
+      case 1016: self = .pixels
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .classic: return 0
+      case .utf8: return 1005
+      case .sgr: return 1006
+      case .urxvt: return 1015
+      case .pixels: return 1016
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_V1_TerminalInputModes.MouseEncoding] = [
+      .classic,
+      .utf8,
+      .sgr,
+      .urxvt,
+      .pixels,
+    ]
+
+  }
+
+  public init() {}
 }
 
 /// A terminal's appearance as its own application draws it. Display only:
@@ -8808,7 +8948,11 @@ public nonisolated struct Muster_V1_DevicePresenceRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// Existing clients replace the candidate.
   public var publicKey: Data = Data()
+
+  /// Mutually exclusive with public_key. Old daemons see a read, never a replacement.
+  public var registerIfAbsent: Data = Data()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -8884,6 +9028,9 @@ public nonisolated struct Muster_V1_PresenceInfo: Sendable {
 
   /// Rust-verified candidate matches the active enrolled key.
   public var enrolled: Bool = false
+
+  /// Capability of the responding DevicePresence daemon.
+  public var supportsRegisterIfAbsent: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -18941,7 +19088,7 @@ nonisolated extension Muster_V1_WebWindow: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PolicySetRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}expected\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -18950,6 +19097,7 @@ nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftPr
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._policy) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._expected) }()
       default: break
       }
     }
@@ -18963,11 +19111,15 @@ nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._policy {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
     } }()
+    try { if let v = self._expected {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_PolicySetRequest, rhs: Muster_V1_PolicySetRequest) -> Bool {
     if lhs._policy != rhs._policy {return false}
+    if lhs._expected != rhs._expected {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -21501,7 +21653,7 @@ nonisolated extension Muster_V1_TerminalLine: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TerminalFrame"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}rev\0\u{1}full\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}rev\0\u{1}full\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0\u{3}input_modes\0")
 
   fileprivate class _StorageClass {
     var _session: String = String()
@@ -21518,6 +21670,7 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
     var _nativeSources: [Muster_V1_TerminalSource] = []
     var _theme: Muster_V1_TerminalTheme? = nil
     var _cursorHidden: Bool = false
+    var _inputModes: Muster_V1_TerminalInputModes? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -21542,6 +21695,7 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
       _nativeSources = source._nativeSources
       _theme = source._theme
       _cursorHidden = source._cursorHidden
+      _inputModes = source._inputModes
     }
   }
 
@@ -21574,6 +21728,7 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
         case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._nativeSources) }()
         case 13: try { try decoder.decodeSingularMessageField(value: &_storage._theme) }()
         case 14: try { try decoder.decodeSingularBoolField(value: &_storage._cursorHidden) }()
+        case 15: try { try decoder.decodeSingularMessageField(value: &_storage._inputModes) }()
         default: break
         }
       }
@@ -21628,6 +21783,9 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
       if _storage._cursorHidden != false {
         try visitor.visitSingularBoolField(value: _storage._cursorHidden, fieldNumber: 14)
       }
+      try { if let v = _storage._inputModes {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -21651,6 +21809,7 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
         if _storage._nativeSources != rhs_storage._nativeSources {return false}
         if _storage._theme != rhs_storage._theme {return false}
         if _storage._cursorHidden != rhs_storage._cursorHidden {return false}
+        if _storage._inputModes != rhs_storage._inputModes {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -21658,6 +21817,59 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension Muster_V1_TerminalInputModes: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TerminalInputModes"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}application_cursor_keys\0\u{3}bracketed_paste\0\u{3}mouse_tracking\0\u{3}mouse_encoding\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.applicationCursorKeys) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.bracketedPaste) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.mouseTracking) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.mouseEncoding) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.applicationCursorKeys != false {
+      try visitor.visitSingularBoolField(value: self.applicationCursorKeys, fieldNumber: 1)
+    }
+    if self.bracketedPaste != false {
+      try visitor.visitSingularBoolField(value: self.bracketedPaste, fieldNumber: 2)
+    }
+    if self.mouseTracking != .off {
+      try visitor.visitSingularEnumField(value: self.mouseTracking, fieldNumber: 3)
+    }
+    if self.mouseEncoding != .classic {
+      try visitor.visitSingularEnumField(value: self.mouseEncoding, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_TerminalInputModes, rhs: Muster_V1_TerminalInputModes) -> Bool {
+    if lhs.applicationCursorKeys != rhs.applicationCursorKeys {return false}
+    if lhs.bracketedPaste != rhs.bracketedPaste {return false}
+    if lhs.mouseTracking != rhs.mouseTracking {return false}
+    if lhs.mouseEncoding != rhs.mouseEncoding {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_TerminalInputModes.MouseTracking: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0OFF\0\u{2}\u{9}PRESS_ONLY\0\u{2}_\u{f}BUTTONS\0\u{2}\u{2}DRAG\0\u{1}MOTION\0")
+}
+
+nonisolated extension Muster_V1_TerminalInputModes.MouseEncoding: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CLASSIC\0\u{2}m\u{f}UTF8\0\u{1}SGR\0\u{2}\u{9}URXVT\0\u{1}PIXELS\0")
 }
 
 nonisolated extension Muster_V1_TerminalTheme: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -25192,7 +25404,7 @@ nonisolated extension Muster_V1_TerminalRun: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_DevicePresenceRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DevicePresenceRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}public_key\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}public_key\0\u{3}register_if_absent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -25201,6 +25413,7 @@ nonisolated extension Muster_V1_DevicePresenceRequest: SwiftProtobuf.Message, Sw
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBytesField(value: &self.publicKey) }()
+      case 2: try { try decoder.decodeSingularBytesField(value: &self.registerIfAbsent) }()
       default: break
       }
     }
@@ -25210,11 +25423,15 @@ nonisolated extension Muster_V1_DevicePresenceRequest: SwiftProtobuf.Message, Sw
     if !self.publicKey.isEmpty {
       try visitor.visitSingularBytesField(value: self.publicKey, fieldNumber: 1)
     }
+    if !self.registerIfAbsent.isEmpty {
+      try visitor.visitSingularBytesField(value: self.registerIfAbsent, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DevicePresenceRequest, rhs: Muster_V1_DevicePresenceRequest) -> Bool {
     if lhs.publicKey != rhs.publicKey {return false}
+    if lhs.registerIfAbsent != rhs.registerIfAbsent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -25331,7 +25548,7 @@ nonisolated extension Muster_V1_DeviceInstallPresenceRequest: SwiftProtobuf.Mess
 
 nonisolated extension Muster_V1_PresenceInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PresenceInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}public_key\0\u{1}enrollment\0\u{1}enrolled\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}public_key\0\u{1}enrollment\0\u{1}enrolled\0\u{3}supports_register_if_absent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -25342,6 +25559,7 @@ nonisolated extension Muster_V1_PresenceInfo: SwiftProtobuf.Message, SwiftProtob
       case 1: try { try decoder.decodeSingularBytesField(value: &self.publicKey) }()
       case 2: try { try decoder.decodeSingularMessageField(value: &self._enrollment) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.enrolled) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.supportsRegisterIfAbsent) }()
       default: break
       }
     }
@@ -25361,6 +25579,9 @@ nonisolated extension Muster_V1_PresenceInfo: SwiftProtobuf.Message, SwiftProtob
     if self.enrolled != false {
       try visitor.visitSingularBoolField(value: self.enrolled, fieldNumber: 3)
     }
+    if self.supportsRegisterIfAbsent != false {
+      try visitor.visitSingularBoolField(value: self.supportsRegisterIfAbsent, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -25368,6 +25589,7 @@ nonisolated extension Muster_V1_PresenceInfo: SwiftProtobuf.Message, SwiftProtob
     if lhs.publicKey != rhs.publicKey {return false}
     if lhs._enrollment != rhs._enrollment {return false}
     if lhs.enrolled != rhs.enrolled {return false}
+    if lhs.supportsRegisterIfAbsent != rhs.supportsRegisterIfAbsent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

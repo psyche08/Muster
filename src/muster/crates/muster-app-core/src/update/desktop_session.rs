@@ -3,14 +3,52 @@ use crate::daemon_text::Shown;
 use crate::state::DesktopSession;
 use muster_i18n::{k, t};
 use muster_proto::v1::{
-    desktop_session_progress::Phase, desktop_session_request::Action, event::Ev,
+    desktop_keyboard::{Input, Stroke},
+    desktop_session_progress::Phase,
+    desktop_session_request::Action,
+    event::Ev,
 };
+
+// The shell learns it lost the surface after navigation. Ordinary key
+// input is already blocked at that point. Release just the physical keys
+// the reducer previously sent down, through that same session's FIFO.
+pub(crate) fn release_hidden(state: &mut State) {
+    if state.screen == Screen::Remote {
+        return;
+    }
+    let Some(s) = state
+        .desktop_session
+        .as_mut()
+        .filter(|s| !s.held.is_empty())
+    else {
+        return;
+    };
+    let held = std::mem::take(&mut s.held);
+    let Some(queue) = s.pointer.as_ref().filter(|_| s.keyboard) else {
+        return;
+    };
+    for code in held {
+        let release = Action::Keyboard(v1::DesktopKeyboard {
+            session: s.id,
+            input: Some(Input::Stroke(Stroke {
+                code,
+                down: false,
+                modifiers: 0,
+            })),
+        });
+        if queue.try_send(release).is_err() {
+            state.desktop_session = None;
+            state.toast(t!(desktop_session::QUEUE_FULL), true);
+            return;
+        }
+    }
+}
 
 pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessionRequest) {
     if let Some(input @ (Action::Pointer(_) | Action::Keyboard(_))) = request.action.as_ref() {
         if let Some(session) = state
             .desktop_session
-            .as_ref()
+            .as_mut()
             .filter(|s| s.device == request.device)
         {
             let eligible = match input {
@@ -21,17 +59,30 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
                             || p.kind == v1::desktop_pointer::Kind::DragEnd as i32)
                 }
                 Action::Keyboard(k) => {
-                    session.keyboard && session.id == k.session && state.screen == Screen::Remote
+                    // Keep the held set bounded to the same physical key
+                    // range accepted by the desktop viewer.
+                    session.keyboard
+                        && session.id == k.session
+                        && state.screen == Screen::Remote
+                        && !matches!(&k.input, Some(Input::Stroke(key))
+                            if !(1..=0xfe).contains(&key.code) || key.modifiers > 0x0f)
                 }
                 _ => false,
             };
-            if eligible
-                && let Some(queue) = &session.pointer
-                && queue.try_send(input.clone()).is_err()
-            {
-                state.desktop_session = None;
-                log::warn!("Desktop viewer input queue could not accept an event");
-                state.toast(t!(desktop_session::QUEUE_FULL), true);
+            if eligible && let Some(queue) = &session.pointer {
+                if queue.try_send(input.clone()).is_err() {
+                    state.desktop_session = None;
+                    log::warn!("Desktop viewer input queue could not accept an event");
+                    state.toast(t!(desktop_session::QUEUE_FULL), true);
+                } else if let Action::Keyboard(k) = input
+                    && let Some(Input::Stroke(key)) = &k.input
+                {
+                    if key.down {
+                        session.held.insert(key.code);
+                    } else {
+                        session.held.remove(&key.code);
+                    }
+                }
             }
         }
         return;
@@ -79,8 +130,11 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
     let allowed = match request.action {
         Some(Action::ShareView(_) | Action::ShareMouse(_)) => actions.can_share_desktop,
         Some(Action::ViewNative(_)) => {
-            cfg!(any(target_vendor = "apple", target_env = "ohos"))
-                && remote.as_ref().is_some_and(|v| v.can_connect)
+            cfg!(any(
+                target_vendor = "apple",
+                target_env = "ohos",
+                target_os = "linux"
+            )) && remote.as_ref().is_some_and(|v| v.can_connect)
         }
         Some(Action::ViewInWindow(hwnd)) => {
             remote
@@ -114,6 +168,7 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
     let device = request.device.clone();
     state.desktop_session = Some(DesktopSession {
         pointer: native.then_some(pointer),
+        held: Default::default(),
         keyboard: false,
         mouse: false,
         jpeg: Vec::new(),
@@ -138,7 +193,20 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
                     if !native || !(4..=4 * 1024 * 1024).contains(&unit.len()) {
                         return Err(unexpected());
                     }
-                    shell.on_desktop_video(id, &unit);
+                    // Decode one access unit at a time. Do not occupy a
+                    // runtime worker during Linux software decoding.
+                    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+                    let accepted = {
+                        let decoder = shell.clone();
+                        tokio::task::spawn_blocking(move || decoder.submit_desktop_video(id, &unit))
+                            .await
+                            .unwrap_or(false)
+                    };
+                    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+                    let accepted = shell.submit_desktop_video(id, &unit);
+                    if !accepted {
+                        return Err(Error::Unavailable(t!(desktop_session::VIDEO_FAILED).into()));
+                    }
                     continue;
                 }
                 if let Ev::DesktopFrame(frame) = event {
@@ -200,6 +268,9 @@ pub(super) fn progress(state: &mut State, id: u64, event: v1::DesktopSessionProg
     if let Some(s) = state.desktop_session.as_mut().filter(|s| s.id == id) {
         s.mouse = event.mouse && phase == Phase::Visible;
         s.keyboard = event.keyboard && phase == Phase::Visible;
+        if !s.keyboard {
+            s.held.clear();
+        }
         s.takeover = if phase == Phase::Occupied {
             event.takeover
         } else {
@@ -265,9 +336,15 @@ mod tests {
     #[test]
     fn desktop_session_prompt_tracks_the_live_request_and_clears_when_connecting() {
         let mut state = State::new(false, None);
+        state.self_info = Some(v1::DeviceInfo {
+            state: Some(v1::DeviceState::default()),
+            ..Default::default()
+        });
+        assert!(state.can_restart_desktop());
         let (watch, _) = state.new_watch();
         state.desktop_session = Some(DesktopSession {
             pointer: None,
+            held: Default::default(),
             keyboard: false,
             mouse: false,
             jpeg: Vec::new(),
@@ -278,6 +355,8 @@ mod tests {
             takeover: None,
             _watch: watch,
         });
+        assert!(!state.can_update_unattended());
+        assert!(!state.can_restart_desktop());
         let occupied = v1::DesktopSessionProgress {
             keyboard: false,
             mouse: false,

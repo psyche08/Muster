@@ -138,6 +138,50 @@ but stopped iTerm2 remains a distinct observation.
   and also written to `app.log` as one warning line, so the hourly
   unattended checks leave a record.
 
+## Experimental GPUI viewer
+
+Open **Settings → Overview → App updates** to check, download and install
+the viewer, or change automatic updates. AppCore saves the choice in the
+viewer's own data directory. The default schedule above applies. A local
+draft, active editor or remote desktop can defer the restart. A viewer
+restart takes the daemon lease and leaves the service running. On macOS
+a background update reopens hidden, preserving the menu bar option.
+
+The package ID is `MusterGPUI`. The channel is `gpui-osx-arm64`,
+`gpui-osx-x64` or `gpui-win-x64`. Each has its own
+`releases.<channel>.json` and detached signature. Only a full
+`MusterGPUI-<version>-<channel>-full.nupkg` is accepted. The signer
+checks the inner and outer manifests, binary architecture, updater,
+size and digest. The client checks the installed manifest, running
+executable, signed feed and package again before replacement. The viewer
+never installs the shipping app or changes the Windows MSI channel.
+
+Local packaging requires Python 3, Velopack CLI 1.2.158 and its .NET
+runtime. Configure the private OTA host as above before compiling to enable
+network checks. Use a fresh output directory on internal storage. From
+`src/native/gpui` run one of the following commands with a local
+three-part version (the Mac script defaults to `0.1.<commit count>`).
+
+```sh
+GPUI_VERSION=0.1.2 scripts/build-macos-debug.sh "$output"
+python3 scripts/pack-viewer.py "$windows_exe" 0.1.2 "$output"
+```
+
+Keep the entire extracted portable together, including the Windows
+`.portable` marker and `Update.exe` beside `current`. Local builds create
+a portable zip, a full package and **unsigned** feed input. These commands
+do not publish, authorize an update, or include musterd. The standalone
+binary, Linux builds and builds without an OTA host offer no update
+actions. Local package creation does not imply a published channel exists.
+
+For an offline macOS rehearsal, copy the AppCore test executable into a
+disposable older viewer bundle as `Contents/MacOS/muster-gpui` and ad-hoc
+sign the copy. Use a new temporary `HOME` inside `TMPDIR`, set
+`MUSTER_GPUI_TEST_FEED` to the new local feed and run the copied binary
+with `--ignored gpui_offline_upgrade`. This test uses an in-memory fixture
+key and the real SDK cache. It stops before replacement. Verify the
+separate apply step on the disposable copy only.
+
 ## Phone update reminder
 
 Phones do not update themselves. At launch and on return to the foreground

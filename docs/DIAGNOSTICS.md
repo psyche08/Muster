@@ -246,6 +246,13 @@ Building, installing and checking the collector are in the
 A member who may read agent sessions on a desktop can send a problem report
 from Settings, or from the iOS conversation menu with that session chosen.
 
+In the experimental GPUI client, open **Settings → General → Report a
+problem**. Logs start unchecked. Switching devices clears the form. Choose
+sessions or logs, prepare the preview and check every excerpt. The full
+redacted files may contain more text than the excerpts. Enter a title and
+choose **Publish private issue** to submit. The link can be copied from the
+receipt. Closing a preview sends nothing to the collector.
+
 1. **Prepare.** `ReportPrepareRequest` names up to 8 sessions, a
    description, and whether to include logs. musterd checks each session
    against its provider's read permission. It collects the last 1 MiB of

@@ -106,12 +106,12 @@ async fn embedded_lease_uses_saved_profile() {
     )
     .await;
 }
-#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+#[cfg(any(target_vendor = "apple", target_env = "ohos", target_os = "linux"))]
 #[tokio::test]
 async fn native_workspace_retains_frame_until_disconnect() {
     exercise(true, None, None).await;
 }
-#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+#[cfg(any(target_vendor = "apple", target_env = "ohos", target_os = "linux"))]
 #[tokio::test]
 async fn native_workspace_connects_with_saved_profile() {
     exercise(
@@ -125,7 +125,7 @@ async fn native_workspace_connects_with_saved_profile() {
     )
     .await;
 }
-#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+#[cfg(any(target_vendor = "apple", target_env = "ohos", target_os = "linux"))]
 #[tokio::test]
 async fn native_keyboard_types_through_the_session_in_order() {
     exercise(true, None, Some(Arc::default())).await;
@@ -262,6 +262,37 @@ async fn exercise(
         assert!(received.iter().all(|k| k.session == session));
         let received: Vec<_> = received.into_iter().filter_map(|k| k.input).collect();
         assert_eq!(received, expected);
+        typed.lock().unwrap().clear();
+        let sink = core.desktop_input_sink("host".into(), session);
+        let press = |code| {
+            v1::desktop_session_request::Action::Keyboard(v1::DesktopKeyboard {
+                session: 0,
+                input: Some(s(code, true, 0)),
+            })
+        };
+        core.desktop_input_sink("host".into(), session + 1)(press(0x51));
+        core.desktop_input_sink("other".into(), session)(press(0x52));
+        sink(v1::desktop_session_request::Action::ConfirmTakeover(1));
+        sink(press(0xff));
+        sink(press(0x41));
+        sink(press(0x41));
+        navigate(app::Screen::Terminals);
+        sink(press(0x42));
+        for _ in 0..500 {
+            if typed.lock().unwrap().len() >= 3 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let received = typed.lock().unwrap().clone();
+        assert!(received.iter().all(|k| k.session == session));
+        assert_eq!(
+            received
+                .into_iter()
+                .filter_map(|k| k.input)
+                .collect::<Vec<_>>(),
+            [s(0x41, true, 0), s(0x41, true, 0), s(0x41, false, 0)]
+        );
     }
     navigate(app::Screen::Terminals);
     shell

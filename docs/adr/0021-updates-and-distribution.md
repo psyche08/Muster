@@ -333,6 +333,29 @@ bullets that come from them cite those numbers.
   `desktop-version.py` refuse a later number that is not above it. PCs on
   that test version would not take such a release.
 
+### Experimental GPUI desktop viewer
+
+The standalone viewer can coexist with a shipping installation. Replacing
+the latter would also replace a service that the viewer does not own. Use
+the separate `MusterGPUI` package ID and per-architecture `gpui-` channels
+listed in [Desktop updates](../DESKTOP_UPDATES.md#experimental-gpui-viewer).
+The shell identifies its product at startup. AppCore checks the installed
+manifest and executable, requires the portable layout on Windows and keeps
+this choice through verification and apply. No MSI detection, MSI policy
+change or fallback to the shipping feed is allowed for the viewer.
+
+Reuse the signed full-package protocol, transport, release public key,
+automatic schedule and local lease. Bind the package name to the version
+and channel. Validate both package manifests and the viewer architecture
+before signing. A local build produces unsigned feed input only. Shipping
+version numbers, installers and release jobs remain independent.
+
+AppCore stores the viewer's automatic update choice in its private cache.
+An open desktop session blocks desktop restarts. After acquiring the lease,
+recheck the viewer's work and defer while a local editor is busy. Replace
+only the viewer while leaving musterd running. Preserve macOS background
+and menu bar mode on relaunch, including recovery after a failed apply.
+
 ### 6. Phone update reminders
 
 - Phones do not update themselves. Shared Rust's `app_update` checks at
@@ -494,6 +517,15 @@ this record. The lasting rules in these ones are kept in §1, §2 and §4:
 [0050](archive/0050-paired-release-1-0-94.md), [0057](archive/0057-targeted-deployment-1-1-0.md), [0059](archive/0059-first-public-apple-release.md), [0081](archive/0081-paired-release-1-1-8.md), [0085](archive/0085-paired-release-1-1-9.md), [0089](archive/0089-paired-release-1-1-10.md), [0138](archive/0138-paired-release-1-1-22.md), [0143](archive/0143-paired-release-1-1-23.md), [0152](archive/0152-install-1-1-26-for-desktop-session-acceptance.md), [0166](archive/0166-release-apple-1-1-28.md), [0182](archive/0182-publish-native-create-options.md), [0402](archive/0402-product-version-1-5-0.md), [0403](archive/0403-product-version-1-6-0-on-main.md), [0407](archive/0407-product-version-1-6-1.md), [0453](archive/0453-release-1-7-0-beta1.md), [0466](archive/0466-release-1-7-2.md), [0487](archive/0487-release-1-8-0.md), [0512](archive/0512-release-1-9-0.md), [0518](archive/0518-release-1-9-1.md), [0523](archive/0523-release-1-9-2.md), [0541](archive/0541-release-1-9-3.md).
 
 ## Amendments
+
+### 2026-12-30 — Isolate standalone GPUI viewer updates
+
+Give the experimental viewer its own portable packages so it cannot
+service the installed daemon or consume an MSI. Check signed feed and
+manifest separation, the local editing and remote session guards, and
+both foreground and background launch. A disposable macOS upgrade and
+Windows x64 package inspection cover local packaging. Published feed and
+Windows installation acceptance remain open.
 
 ### 2026-12-29 — Private service hosts
 

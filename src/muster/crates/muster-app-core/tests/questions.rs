@@ -663,9 +663,9 @@ async fn composer_navigation_persists_before_switch_and_does_not_resurrect_sent_
     core.intent(snapshot(second_draft, open("first")));
     shell.wait(|c| loaded(c, "first")).await;
 
-    // An unsuccessful save cannot navigate away and discard the native buffer.
-    std::fs::rename(&cache, dir.path().join("cache-backup")).unwrap();
-    std::fs::write(&cache, b"not a directory").unwrap();
+    // Block just this draft's staging file. Renaming the whole cache races
+    // unrelated open handles on Windows and can fail before the save is tried.
+    std::fs::create_dir(first_path.with_extension("keep.tmp")).unwrap();
     let unsaved = app::ChatDraft {
         text: "keep this input".into(),
         revision: "failed-write".into(),
@@ -674,6 +674,10 @@ async fn composer_navigation_persists_before_switch_and_does_not_resurrect_sent_
     core.intent(snapshot(unsaved.clone(), open("second")));
     let kept = shell.wait(|c| c.draft.as_ref() == Some(&unsaved)).await;
     assert_eq!(kept.session.unwrap().id, "first");
+    assert!(
+        disk().text.is_empty(),
+        "failed save replaced the durable draft"
+    );
     assert!(
         shell
             .latest

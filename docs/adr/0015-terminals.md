@@ -109,13 +109,53 @@ the decisions in force and why.
   Leaving the view or going to the background discards queued input;
   returning to the foreground reattaches. Server authorization and leases are
   checked again on reattach. (was 0043)
+- The VT grid reports the current application cursor (DECCKM) and bracketed
+  paste (DECSET 2004) modes on every frame, including snapshots and deltas
+  with no changed rows. They affect how Shared Rust encodes a user's input.
+  A mode report cannot generate input, authorize a write or supply bytes.
+  Drop frames from a cancelled subscription even when the same session is
+  reopened. The SSH grid is local. Old hosts and adapters without mode
+  information retain normal cursor keys, plain paste and local selection.
+- Report VT mouse tracking and coordinate encoding with the same frames.
+  A program can request mouse input only inside its terminal grid. GPUI
+  sends typed button and wheel events with display cells. AppCore checks
+  the current attachment, mode, bounds and gesture before encoding reports
+  onto the same ordered queue as keys. Rotate the revision on resize, mode
+  change, local override or loss of input eligibility. Ordinary screen
+  updates retain it so an application can repaint during a drag.
+- Use SS3 for unmodified application cursor keys, Home and End. Keep
+  modifiers explicit. Strip unsafe control characters before adding
+  paste delimiters. Count delimiters toward the remote input limit and
+  never split a paste to fit the queue.
+- The focused GPUI grid registers a native text handler. Keep its editable
+  text limited to the pending composition. Neither the terminal buffer nor
+  previously sent keys are available for replacement. Discard the marked
+  text and invalidate the handler on blur, backgrounding, attachment change
+  or review. Anchor composition and candidate geometry to the projected
+  cursor cell even when the cursor is hidden.
+- Send committed text through the local `TerminalCommit` intent, using the
+  live attachment revision already projected for history and paste. AppCore
+  checks that the attachment still accepts input. Plain text joins the
+  ordered queue without paste delimiters. Tabs and line breaks require the
+  same review as clipboard input. A control-only edit cannot synthesize a
+  terminal key. Keep the existing direct text intent for older viewers.
+- GPUI sends a clipboard snapshot for AppCore to prepare on the visible
+  attachment. A tab can trigger completion and a line break can run a
+  command. For either, display a plain-text review before writing. Keep
+  the normalized text only in memory. The user may cancel, paste as shown
+  or remove trailing returns. Bind the decision to one review revision.
+  If bracketed mode changes, rotate the revision before accepting a decision.
+  Hide the grid and suppress typing, history and resizing during review.
+  Backgrounding, detaching or losing the ability to send discards review.
+  Existing direct paste intents retain their interaction model.
 
 ### 5. Frames and appearance
 
 - PTY frame publication is coalesced over 8 ms while bytes are still parsed
   and terminal queries answered. Snapshots do not consume pending deltas; a
   lagged subscriber resumes from a fresh snapshot. Cursor-only changes and
-  monotonic end revisions are reported; PTY writes are serialized.
+  monotonic end revisions are reported. A terminal reset clears the modes
+  while preserving the subscription revision. PTY writes are serialized.
   (was 0033)
 - Full frames carry an optional `TerminalTheme` (colors, ANSI 0–15, font,
   cursor shape and blink, bold-is-bright) and `cursor_hidden`. The theme is
@@ -134,6 +174,24 @@ the decisions in force and why.
   the cursor, then moves rows off the top in order with their original cells.
   Alternate-screen content never enters normal scrollback, and the cursor
   stays valid. (was 0484)
+- The GPUI live grid copies only selected visible text, using the same width
+  projection as the renderer. Clear selection when the grid changes. Keep
+  Ctrl+C available as terminal input. Blink a visible cursor only while the
+  window is active and the source requests it.
+- Preserve Shift+drag and a per-attachment local selection override even
+  when a program requests mouse input. Only a focused grid in the active
+  window can send hover motion. Keep unknown and unsupported modes local.
+- Review scrollback through the current attachment. AppCore binds each read
+  to a foreground viewer and a short-lived revision. It chooses the device
+  and session from the attachment and uses the existing authorized history
+  RPC or the in-app SSH grid. The revision only rejects stale actions and
+  replies. It grants no access. A hidden, busy, ended or replaced attachment
+  releases its reader and cancels any pending request.
+- Keep a bounded, transient plain-text snapshot in AppCore. Searching and
+  paging project only the current page. This bounds view updates and keeps
+  search terms local. The live grid still accepts frames. Suppress user input
+  and resizing until review closes so navigation cannot type into the PTY.
+  Copy selected text or a page only on request.
 
 ### 6. Managed conversation shells and runs
 
@@ -158,6 +216,9 @@ the decisions in force and why.
   unknown delivery is not replayed, and another device cannot inherit the
   consent. Read-only and chat-mode sessions refuse runs. Windows lists run
   history but does not start runs. (was 0003)
+- The GPUI preview separates running from consent to return output. Only
+  the reviewed original command handle can be submitted once per preview.
+  The result history follows AppCore's return capability.
 
 ### 7. Standalone shells and service accounts
 
@@ -320,5 +381,29 @@ the decisions in force and why.
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+- 2026-12-31. Support composition in the GPUI terminal (§4). Sending
+  printable key-down events directly could deliver phonetic input before
+  the user selected a candidate. Verify UTF-16 ranges, cancellation, focus
+  changes, stale commits, review and actual PTY bytes in bracketed mode.
+
+- 2026-12-31. Support VT mouse requests in the GPUI grid (§4–5) so a
+  terminal editor can position its cursor without losing local selection.
+  Verify mode changes, stale gestures, encoding limits, local overrides
+  and the byte stream in a private musterd PTY.
+
+- 2026-12-31. Carry cursor and paste modes from VT sources into AppCore
+  (§4–5). A fixed key encoding broke application navigation and a normal
+  paste could submit several commands. Add a revision-bound GPUI review
+  and verify reset, mode-only deltas, stale decisions, limits and the
+  input bytes on a private musterd PTY.
+
+- 2026-12-31. Add read-only history to the GPUI viewer (§5). Keep inspection
+  separate from the input path, including while output is arriving. Test
+  stale responses, snapshot limits, search, SSH and a private desktop socket
+  with a disposable PTY. Installed adapter coverage is still pending.
+
+- 2026-12-30. Bring selection, cursor blinking and managed run controls to
+  the GPUI experiment (§5 and §6). Separate copying from terminal signals
+  and make returning output an explicit choice. Checked projected widths,
+  clipboard and key behavior, command review and delivery affordances in
+  synthetic tests. No live command execution or delivery was performed.

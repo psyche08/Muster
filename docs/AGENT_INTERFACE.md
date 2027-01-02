@@ -15,6 +15,9 @@ other mobile devices appear only in the complete network-settings roster; their
 details omit Agent/Terminal actions. Mobile settings also omit service-offer
 toggles. Shared Rust supplies this capability projection to the native UI. A row is
 identified by `(device_id, session_id)`; actions route to that exact device.
+The native Codex CLI and Claude Code CLI routes also offer workspace
+files and Git history. The host resolves the session's own directory
+for each read. See [native CLI sessions](NATIVE_CLI.md).
 Local members route through the local socket even if NetworkStatus arrives
 before DeviceInfo. Failed batches retry while this screen is foreground, with
 one-, two-, four-, then eight-second delays; leaving the screen or changing the

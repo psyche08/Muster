@@ -879,11 +879,7 @@ pub(super) fn msg_presence_needed(
             Msg::LockedExpired(nonce)
         });
         state.locked = locked;
-        if state
-            .locked_use_auth
-            .as_ref()
-            .is_some_and(|p| !p.required())
-        {
+        if state.locked_use_auth.as_mut().is_some_and(|p| !p.refresh()) {
             auth_diagnostic.event("local_auth_not_required");
             op_request_from(state, ctx, what, device, *request, response_origin);
             return;
@@ -953,15 +949,32 @@ pub(super) fn msg_presence_needed(
             _ => muster_i18n::text(k::operations::REASON_ADMIN),
         }
     };
-    let effect_id = effect(
-        state,
-        ctx,
-        EffectKind::Authenticate,
-        app::effect::Ef::Authenticate(app::Authenticate {
-            reason: reason.into(),
-            message,
-        }),
-    );
+    let effect_id = if matches!(&*request, Req::LockedUseExecute(_))
+        && !state.embedded
+        && state
+            .locked_use_auth
+            .as_ref()
+            .is_some_and(|p| p.local_prompt)
+    {
+        effect(
+            state,
+            ctx,
+            EffectKind::LockedUseAuth,
+            app::effect::Ef::LocalAuth(app::LocalAuth {
+                reason: reason.into(),
+            }),
+        )
+    } else {
+        effect(
+            state,
+            ctx,
+            EffectKind::Authenticate,
+            app::effect::Ef::Authenticate(app::Authenticate {
+                reason: reason.into(),
+                message,
+            }),
+        )
+    };
     state.presence = Some(PendingPresence {
         response_origin,
         action_id,

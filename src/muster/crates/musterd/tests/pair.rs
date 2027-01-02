@@ -804,6 +804,7 @@ async fn create_invite_join_approve_call_and_remove() {
     let Resp::Policy(policy) = ca
         .call(Req::PolicySet(v1::PolicySetRequest {
             policy: Some(policy),
+            expected: None,
         }))
         .await
         .unwrap()

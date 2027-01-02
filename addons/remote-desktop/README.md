@@ -81,6 +81,27 @@ If CMake cannot locate OpenSSL, pass `-DOPENSSL_ROOT_DIR` for your installation.
 The Sunshine regression in `tests/unit/test_config.cpp` requires the full host
 build dependencies; this check does not build or run Sunshine or Moonlight Qt.
 
+## Linux viewer
+
+The experimental GPUI viewer uses the same separate `muster-moonlight`
+executable and pipe format as macOS. Build on Linux x64 with CMake,
+OpenSSL development headers and a C/C++ toolchain. Use a private build
+directory and a user-owned directory containing the experimental musterd.
+
+```sh
+cmake -S addons/remote-desktop -B "$build" -DBUILD_SHARED_LIBS=OFF
+cmake --build "$build" --parallel 3
+ctest --test-dir "$build" --output-on-failure
+install -m 0755 "$build/muster-moonlight" "$daemon_dir/muster-moonlight"
+```
+
+Use a regular user daemon with procfs and permission to check its own
+child sockets using `pidfd_open` and `pidfd_getfd`. The binary must be a
+regular file owned by that user or root with no set-ID, group-write or
+other-write bits. The GPUI crate builds OpenH264 from source on Linux.
+This is a local development recipe. Redistribution requires the engine
+license, corresponding source and codec distribution review.
+
 ## Windows viewer
 
 Use x64 MSVC, CMake, Python and a bootstrapped vcpkg checkout at

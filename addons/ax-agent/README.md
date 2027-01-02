@@ -55,6 +55,14 @@ bearer authentication. This choice takes precedence for new sessions.
 Manage allowed apps in **Settings → Agent**. Select **Custom endpoint** and save the gateway settings to use the
 standalone endpoint below.
 
+In the experimental GPUI viewer, use **Settings → Models & translation**
+for the AX route, model and named gateway authentication style. Choose
+**Custom endpoint** there and save to edit the standalone model, root and
+key in **Settings → Integrations → AX Agent**. This page also controls the
+app list and the optional recovery image on supported local hosts. Review
+the confirmation before testing an endpoint or changing access. The viewer
+does not run the add-on or request a session token.
+
 In Muster on the Mac, open **Settings → Agent**. The optional window
 image switch is for [native recovery](../../docs/AGENT_CONTROL_DESIGN.md#native-ax-agent-recovery)
 only. It does not provide a screenshot tool to this add-on.

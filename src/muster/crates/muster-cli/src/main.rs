@@ -1137,6 +1137,7 @@ async fn main() -> anyhow::Result<()> {
             let Resp::PresenceInfo(info) = client
                 .call(Req::DevicePresence(v1::DevicePresenceRequest {
                     public_key,
+                    ..Default::default()
                 }))
                 .await?
             else {
@@ -1244,6 +1245,7 @@ async fn main() -> anyhow::Result<()> {
                 if let Resp::Policy(p) = client
                     .call(Req::PolicySet(v1::PolicySetRequest {
                         policy: Some(policy.clone()),
+                        expected: None,
                     }))
                     .await?
                 {

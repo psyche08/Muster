@@ -10,7 +10,7 @@ use muster_agent::route::Capability;
 use muster_agent::session_ref::Domain;
 use muster_i18n::{k, t};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "conversation-preview"))]
 pub fn view_model(state: &State) -> app::ViewModel {
     let mut vm = project(state, true);
     crate::daemon_text::view(&mut vm);
@@ -356,6 +356,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         }),
         terminal: None,
         policy: state.policy.clone(),
+        receiver: crate::update::receiver::view(state).map(Box::new),
         application_access: state
             .policy
             .as_ref()
@@ -575,13 +576,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 gateway_asr: crate::update::voice::gateway_asr(state),
                 ..chat.voice.clone()
             }),
-            can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
-                && chat.session.mode != "chat"
-                && chat.session.mode != "cloud"
-                // No directory, nothing to browse: the daemon would
-                // answer "the session has no working directory".
-                && !chat.session.cwd.is_empty()
-                && offers(state, &chat.session, Capability::Files),
+            can_browse_files: can_browse_files(state, &chat.session),
             provider_label: provider_label(&chat.session),
             // The empty composer shows it as ghost text (ADR 0010).
             composer_placeholder: if suggestion.is_empty() {
@@ -641,24 +636,41 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         state.screen == app::Screen::Terminal
             || (state.screen == app::Screen::Chat && state.session_terminal.active)
     }) {
+        let history_token = crate::update::terminal_history::token(state);
+        let history = (history_token != 0)
+            .then(|| terminal.history.view())
+            .flatten();
+        let paste_review = (history_token != 0)
+            .then(|| terminal.paste_review.clone())
+            .flatten();
+        let live = history.is_none() && paste_review.is_none();
         vm.terminal = Some(app::TerminalView {
             device_id: terminal.device.clone(),
             session: terminal.session.clone(),
             source: terminal.source.clone(),
-            resizable: terminal.resizable(),
+            resizable: live && terminal.resizable(),
             cols: terminal.cols,
             rows: terminal.rows,
-            lines: terminal.lines.clone(),
+            lines: if live {
+                terminal.lines.clone()
+            } else {
+                Vec::new()
+            },
             cursor_x: terminal.cursor.0,
             cursor_y: terminal.cursor.1,
             ended: terminal.ended,
             status: terminal.status.clone(),
-            can_paste: !terminal.ended,
+            can_paste: terminal.accepts_input(),
+            input_modes: terminal.input_modes(),
+            paste_review,
+            mouse: terminal.mouse.view(),
             desktop_attach_command: terminal.desktop_attach_command.clone(),
             iterm2_attach_command: terminal.iterm2_attach_command.clone(),
             native_sources: terminal.native_sources.clone(),
             theme: terminal.theme.clone(),
-            cursor_hidden: terminal.cursor_hidden,
+            cursor_hidden: !live || terminal.cursor_hidden,
+            history_token,
+            history,
         });
     }
     vm
@@ -1571,6 +1583,9 @@ mod tests {
             native_sources: Vec::new(),
             theme: None,
             cursor_hidden: false,
+            history: Default::default(),
+            paste_review: None,
+            mouse: Default::default(),
         });
         state.screen = app::Screen::Agents;
         assert!(project(&state, false).terminal.is_none());
@@ -2073,6 +2088,43 @@ mod tests {
         );
     }
 
+    #[test]
+    fn workspace_follows_the_native_cli_owner_and_directory() {
+        let mut state = State::new(false, Some("local".into()));
+        state.screen = app::Screen::Chat;
+        let mut browse = |id: &str, provider: &str, mode: &str, cwd: &str, read_only| {
+            state.chat = Some(crate::state::Chat {
+                device: "remote".into(),
+                session: v1::AgentSession {
+                    device_id: "remote".into(),
+                    id: id.into(),
+                    provider: provider.into(),
+                    mode: mode.into(),
+                    cwd: cwd.into(),
+                    read_only,
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+            view_model(&state).chat.unwrap().can_browse_files
+        };
+        let root = "/workspace";
+        for provider in ["codex-cli", "claude-cli"] {
+            let id = format!("{provider}:00:01");
+            assert!(browse(&id, provider, "cli", root, false));
+            assert!(browse("orca:00:01", provider, "cli", r"C:\work", false));
+            assert!(!browse(&id, provider, "cli", "", false));
+            assert!(!browse(&id, provider, "cli", root, true));
+            assert!(!browse("native", provider, "cli", root, false));
+            for mode in ["", "orca", "chat", "cloud", "sidechat"] {
+                assert!(!browse(&id, provider, mode, root, false));
+            }
+        }
+        assert!(!browse("codex-cli:00:01", "claude-cli", "cli", root, false));
+        assert!(!browse("orca:00:01", "codex", "cli", root, false));
+        assert!(!browse("orca:00:01", "unknown", "cli", root, false));
+    }
+
     /// ADR 0010: the composer names the model (the selected option, else
     /// the transcript's last), offers a choice only where one can be made,
     /// and shows the microphone only once voice input is configured.
@@ -2225,6 +2277,25 @@ fn join_text(join: &app::JoinView) -> String {
         _ => return join.message.clone(),
     }
     .into()
+}
+
+/// Show the workspace of this session only. The daemon resolves its root
+/// from the session ID on each read, including pre-migration CLI IDs.
+fn can_browse_files(state: &State, session: &v1::AgentSession) -> bool {
+    use muster_agent::session_ref::{LEGACY_CLI_NAMESPACE, SessionRef};
+    if session.read_only || session.cwd.is_empty() {
+        return false;
+    }
+    match (session.mode.as_str(), SessionRef::parse(&session.id)) {
+        ("cli", SessionRef::Cli { namespace, .. }) => {
+            (namespace == session.provider || namespace == LEGACY_CLI_NAMESPACE)
+                && muster_agent::route::capabilities(&session.provider, Domain::Cli)
+                    .is_some_and(|set| set.offers(Capability::Files))
+        }
+        ("cli" | "orca" | "sidechat" | "chat" | "cloud", _) => false,
+        (_, SessionRef::App { .. }) => offers(state, session, Capability::Files),
+        _ => false,
+    }
 }
 
 /// Whether the composer offers a model and effort choice for `session`

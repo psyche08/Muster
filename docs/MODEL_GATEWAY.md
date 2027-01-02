@@ -9,6 +9,21 @@ For a CLI login, SSO or a private request format, install a trusted
 module invokes the account-bound helper on demand. Legacy loopback
 bridge profiles remain supported.
 
+## Experimental GPUI desktop
+
+In Settings → Provider routes, add an API URL, a paired device endpoint or
+an installed provider binding. Save the provider before fetching models.
+Choose **Add route** to set the protocol, capabilities and priority of each
+member. External access and each client are separate choices. The test
+button asks for confirmation before sending the fixed prompt. Recent
+activity shows the host's route preview and usage.
+
+Settings → Models & translation selects gateways for AX, translation,
+recognition and speech individually. AX and translation also offer routes.
+A changed revision invalidates an open provider or route draft. The host
+validates the complete replacement and owns credential storage. Re-enter
+a new key after a rejected save.
+
 ## Configure and roll back
 
 1. On Mac open Settings → Provider & Route → Providers. On Windows open LLM API. Add a named

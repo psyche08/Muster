@@ -156,6 +156,75 @@ Personal CLI models and managed selections are mutually exclusive.
 - **Interactions are independent.** Pending cards and the composer stay
   available whatever part of history is shown. (was 0029)
 
+### Desktop rendering experiment
+
+Evaluate GPUI and GPUI Kit in a standalone desktop client. The goal is to
+share conversation rendering on macOS, Windows and Linux while retaining
+the native mobile clients. Keep native Markdown and input, with no WebView
+fallback. Keep the experiment outside the shipping Cargo workspace so its
+toolchain and dependencies stay local to this build.
+
+Connect the desktop viewer to the installed daemon through AppCore socket
+mode. Reuse the same projections, intents, draft receipt rules and navigation
+as other shells. Keep its writable view cache separate and allow only one
+writer. Deliver the newest complete view to GPUI without dropping outstanding
+platform effect requests. Do not substitute success for an unavailable system
+integration. Display a failed connection, discard stale projections before
+retry and never resend an action on reconnect.
+
+Use the viewer's AppCore work display projection in GPUI. Offer separate
+styles for working and completed turns, seven row preferences and six merge assignments under
+Conversations. A row edit replaces a complete record. Wait for the next
+changed row projection before allowing another edit. Enable a heading
+save only for an error-free preview matching the entire current draft.
+Confirm removal separately and let AppCore detach the affected members.
+
+Render a direct step without a toggle. Share a disclosure across siblings
+with the same nonempty StepGroup ID and show its title once. A top-level
+group uses its existing Working disclosure. Apply the same visibility
+rules when requesting a pending translation after layout. Never infer
+membership from the heading, tool name or proximity.
+
+Keep GPUI desktop notifications opt-in and private. AppCore sends a typed
+show or withdraw event to participating viewers in place of the text-bearing
+Notify effect. The shell knows whether its window is active even when it
+remains visible. Keep alert delivery separate from snapshot coalescing.
+Retire a question with its host, session or mandatory interaction, and a
+join with its network, administrator access or pending request. Only the
+category and a fresh opaque tag may reach the notification center. A click
+can raise the existing window once. It cannot switch context, approve a
+request or submit a draft.
+
+Use the current catalog offer and its opaque key for organization and
+process actions. Dismiss a stale confirmation. Keep the transcript anchor
+and draft when inspecting a trace, subagents or related sessions. Use
+AppCore's turn boundaries and known duration flags. Open a recorded change
+by its summary ID and recorded path. Only original Markdown in a matching
+file-capable conversation may request file navigation through AppCore.
+Translated prose has no actionable links. For pending history, report a
+visible row after layout and check its owner and disclosure again. Bind
+terminology edits to the same original message. The core owns translation
+scheduling and glossary scope.
+
+Display only bounded raster bytes from the projected message or file.
+Use the original message ID, image index, supplied source digest and fallback
+thumbnail with OpenFile. Leave retrieval and verification to AppCore.
+Decode one frame off the UI thread. Drop stale results on file changes and
+release the previous rendered image. Never load a URL or arbitrary disk
+path from the transcript.
+
+Use the default audio devices through CPAL and rodio in the GPUI shell.
+Keep one capture in memory and require a separate Transcribe action. Bind
+the worker to the current editor and retire it on focus loss, session change
+or disconnect. Leave route selection, transcript acceptance, chargeable
+requests and the choice of prose for playback in Shared Rust. Use system
+speech APIs only for the effects AppCore requests. On macOS require a bundle
+with the microphone and speech recognition usage strings before recording.
+
+Keep synthetic history available through an explicit samples option for
+repeatable layout checks. Those samples open no connection. The live
+experiment does not change any installed client's release or update path.
+
 ### 3. Apple transcript lists
 
 - **Recycled rows.** iOS uses `UICollectionView` and macOS
@@ -263,22 +332,31 @@ Personal CLI models and managed selections are mutually exclusive.
 
 The viewer stores its translation engine, display mode, reply exclusion,
 reply target and draft target separately from the per-session switch.
-Apple viewers expose these preferences in Agent. Zero values retain the
+The native Apple viewers expose these preferences in Agent. GPUI desktop
+viewers expose them under Models & translation. Each GPUI edit changes
+one field in AppCore. A second click based on an older view must never
+restore a previous translation route. Zero values retain the
 original directions. Changing reply preferences invalidates the previous
 output and its queue without cancelling a pending draft. A new draft
 target cancels pending draft translations and preserves input for review.
 Direction changes clear terminology history. Preserve the existing host gateway and bilingual
-comparison by default. Apple viewers may explicitly select the system
+comparison by default on all desktops. Apple viewers, including GPUI on
+Mac, may explicitly select the system
 translator on iOS 18 or macOS 15 and later. A local selection works without
 a configured gateway and never falls back to one. Switching engines cancels
 outstanding translations and discards their context. Changing presentation
 reuses the current result without another translation.
 
-Shared Rust prepares ordered prose segments and retains literals, Markdown
-delimiters and line boundaries. A typed shell effect runs Apple's English
+Shared Rust prepares ordered prose segments for the system translator and
+retains literals, inline links, emphasis delimiters and line boundaries.
+Discard extra full stops supplied at the ends of fragments before restoring
+source punctuation. A typed shell effect runs Apple's English
 and Simplified Chinese language pair in the requested direction. The app
-root owns this task so recycling a row cannot cancel the translation. The
-OS may offer language downloads. Validate the returned direction, segment
+root owns this task so recycling a row cannot cancel the translation. In
+GPUI, bind each native job to its window and AppCore connection. Revoke
+callbacks on cancellation and ignore queued results from an old connection
+even if a new job reuses its effect ID. The OS may offer language downloads.
+Validate the returned direction, segment
 count and content before restoring the original structure. On failure
 retain the draft and show the error. System results exist only in the
 current viewer state. Only the host gateway uses the persistent cache,
@@ -475,8 +553,8 @@ is a miss. A hit returns text only and confers no delivery authority.
   multipart boundary, mapped status errors, key redaction and a transcript
   capped at 20,000 characters. musterd sends without redirects, with a 90 s
   budget, and keeps at most 1 MiB of reply. (was 0377)
-- **The clip.** One 16 kHz mono 16-bit WAV of at most 120 s, kept in a
-  temporary file until read once. A transcript reaches only the chat and
+- **The clip.** One 16 kHz mono 16-bit WAV of at most 120 s. Keep it in
+  memory in GPUI or in a temporary file until read once in native shells. A transcript reaches only the chat and
   recording it answers and is appended to the draft. (was 0377)
 - **Keys and settings.** The key is write-only and stored on the device
   that transcribes: in its keychain, or in a sealed file on Windows
@@ -627,6 +705,53 @@ is a miss. A hit returns text only and confers no delivery authority.
 | [0503](archive/0503-on-device-voice-recognition.md) | Recognize voice input on the device by default | In force: §6 |
 
 ## Amendments
+
+- 2026-12-31. Expose desktop translation preferences and connect the GPUI
+  Mac window to Apple's translator (§5a). Preserve engine choice on rapid
+  edits and protect links and code after a local translation changed a link
+  and added punctuation. Check the two directions, cancellation, preference
+  persistence, draft failure and a synthetic send without a gateway call.
+
+- 2026-12-31. Bind GPUI to row preferences, group previews and projected
+  disclosures so users can organize repeated work without hiding final
+  answers inside a group. Verify stale previews, deletion and translation
+  visibility in GPUI tests. Exercise persistence and tool results across
+  macOS launches with a synthetic socket and run the paired viewer check.
+
+- 2026-12-31. Add optional private background alerts to the desktop
+  experiment. Keep prompts and device details off the lock screen and
+  avoid reconstructing request identity in the viewer. Verify with reducer
+  transitions, a coalesced socket stream and simulated OS responses.
+  Actual delivery and permission prompts require platform acceptance.
+
+- 2026-12-30. Bind the GPUI catalog and transcript actions to live AppCore
+  projections to avoid addressing a recycled row or an unrelated session.
+  Verify with reordered offers, a changed host, history prepends, filtered
+  traces, recorded changes, translation visibility and stale glossary edits.
+
+- 2026-12-30. Connect the GPUI image and source inspectors (§1 and §7).
+  Keep the viewer on the session-bound media path so a transcript cannot
+  trigger an external image request. Checked image limits, native pixel
+  order, the original message and index, find and line navigation with
+  synthetic files and messages.
+
+- 2026-12-30. Add voice input and read aloud to the GPUI experiment (§6).
+  Keep the clip in memory and cancel the worker when the editor changes so
+  delayed audio cannot enter another conversation. Verified synthetic WAV
+  conversion, AppCore IPC, draft and settings isolation, focus loss and
+  playback cancellation. No physical microphone, speaker or live speech
+  service was used.
+
+- 2026-12-30. Connect the standalone experimental shell to the local daemon
+  to evaluate real catalogs and the workbench. Checked the installed daemon's
+  device, network and catalog views separately from synthetic IPC delivery,
+  reconnect and headless UI tests. Paired provider and AX-08 checks remain
+  outstanding.
+
+- 2026-12-30. Isolate a GPUI desktop preview to compare native rendering
+  without replacing a shipped client. Verified bounded history, scroll position
+  and editor isolation in the preview tests, and inspected the macOS Metal
+  rendering. Paired AX-08 remains unverified until there is a live viewer.
 
 - 2026-12-29. Use shared managed selections to prevent account fallback. Verify form state and platform build checks. Hardware acceptance remains separate.
 

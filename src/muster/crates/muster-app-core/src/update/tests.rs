@@ -3,6 +3,132 @@
 use super::*;
 use muster_core::{HwSigner, SoftSigner};
 
+#[test]
+fn desktop_alerts_preference_is_local_and_fails_closed() {
+    use crate::desktop_alerts::Preference;
+    let dir = tempfile::tempdir().unwrap();
+    let mut pref = Preference::load(dir.path());
+    assert!(!pref.enabled());
+    pref.set(true).unwrap();
+    assert!(Preference::load(dir.path()).enabled());
+    pref.set(false).unwrap();
+    assert!(!Preference::load(dir.path()).enabled());
+    std::fs::create_dir(dir.path().join("desktop-alerts")).unwrap();
+    assert!(pref.set(true).is_err());
+    assert!(!pref.enabled() && !Preference::load(dir.path()).enabled());
+}
+
+#[tokio::test]
+async fn desktop_alerts_follow_only_live_questions_and_pending_members() {
+    use crate::desktop_alerts::{
+        self,
+        Event::{Show, Withdraw},
+        Kind::{Join, Question},
+    };
+    #[derive(Default)]
+    struct Viewer(std::sync::Mutex<Vec<desktop_alerts::Event>>);
+    impl desktop_alerts::Sink for Viewer {
+        fn on_alert(&self, event: desktop_alerts::Event) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+    impl crate::Shell for Viewer {
+        fn desktop_alerts(&self) -> Option<&dyn desktop_alerts::Sink> {
+            Some(self)
+        }
+        fn on_view(&self, _: &[u8]) {}
+        fn on_effect(&self, _: u64, _: &[u8]) {
+            panic!("private alert must not emit a text effect")
+        }
+        fn hw_public_key(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn hw_sign(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+    }
+    let (_dir, mut ctx, mut state) = phone().await;
+    let viewer = Arc::new(Viewer::default());
+    ctx.shell = viewer.clone();
+    state.embedded = false;
+    state.screen = Screen::Chat;
+    state.chat = Some(Chat {
+        device: "host".into(),
+        session: v1::AgentSession {
+            id: "chat".into(),
+            title: "Private".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let send = |state: &mut State, ev| {
+        agents::msg_agent_event(
+            state,
+            &ctx,
+            CancellationToken::new(),
+            "host".into(),
+            "chat".into(),
+            ev,
+        );
+        desktop_alerts::retire_stale(state, &ctx);
+    };
+    use v1::agent_event::Ev::{Interaction, InteractionResolved};
+    let mut q = v1::PendingInteraction {
+        id: "q".into(),
+        prompt: "Private".into(),
+        optional: true,
+        ..Default::default()
+    };
+    send(&mut state, Interaction(q.clone()));
+    q.optional = false;
+    send(&mut state, Interaction(q.clone()));
+    send(&mut state, Interaction(q.clone()));
+    send(&mut state, InteractionResolved("q".into()));
+    state.foreground = false;
+    send(&mut state, Interaction(q));
+    state.chat.as_mut().unwrap().device = "replacement".into();
+    desktop_alerts::retire_stale(&mut state, &ctx);
+    assert_eq!(
+        *viewer.0.lock().unwrap(),
+        [
+            Show(Question),
+            Withdraw(Question),
+            Show(Question),
+            Withdraw(Question)
+        ]
+    );
+    viewer.0.lock().unwrap().clear();
+    state.network = Some(v1::NetworkStatus {
+        has_network: true,
+        network_id: "example".into(),
+        members: vec![v1::MemberView {
+            is_self: true,
+            role: "admin".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let join = v1::PendingJoin {
+        device_id: "peer".into(),
+        fingerprint: "private".into(),
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        network::msg_pending(&mut state, &ctx, vec![join.clone()]);
+    }
+    state.pending[0].invite_id = "other".into();
+    desktop_alerts::retire_stale(&mut state, &ctx);
+    network::msg_pending(&mut state, &ctx, vec![]);
+    network::msg_pending(&mut state, &ctx, vec![join]);
+    state.network.as_mut().unwrap().network_id = "replacement".into();
+    desktop_alerts::retire_stale(&mut state, &ctx);
+    assert_eq!(
+        *viewer.0.lock().unwrap(),
+        [Show(Join), Withdraw(Join), Show(Join), Withdraw(Join)]
+    );
+    assert!(state.effects.is_empty());
+}
+
 #[tokio::test]
 async fn work_display_edits_are_durable_independent_and_validated() {
     use app::work_display::Style::*;
@@ -929,6 +1055,94 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
     assert!(!state.manual_busy.contains(&device));
     assert!(state.locked.is_none());
     set_auth(&mut state, false);
+    // The second desktop has its own view cache. It must see an opt-in
+    // made by the first desktop after startup, without needing a restart.
+    state.locked_use_auth = Some(crate::locked_use_auth::Preference::local(dir.path()));
+    crate::locked_use_auth::Preference::load(dir.path())
+        .set(true)
+        .unwrap();
+    for outcome in [
+        "cancel",
+        "native_declined",
+        "background",
+        "expired",
+        "stale",
+        "unexpected_signature",
+        "verified",
+    ] {
+        state.manual_busy.insert(device.clone());
+        let native = outcome == "native_declined";
+        state.agents.native_creating = native;
+        msg(
+            &mut state,
+            &ctx,
+            Msg::PresenceNeeded {
+                response_origin: None,
+                what: if native { "native_create" } else { "manual" },
+                device: device.clone(),
+                call_id: 37,
+                request: Box::new(Req::LockedUseExecute(v1::LockedUseExecuteRequest {
+                    challenge: challenge.encode(),
+                    signature: vec![],
+                })),
+                message: challenge.signing_message(),
+            },
+        );
+        let id = state.presence.as_ref().unwrap().effect_id;
+        assert_eq!(state.effects.get(&id), Some(&EffectKind::LockedUseAuth));
+        assert!(state.locked_use_auth.as_ref().unwrap().required());
+        match outcome {
+            "expired" => msg(
+                &mut state,
+                &ctx,
+                Msg::LockedExpired(challenge.nonce().to_vec()),
+            ),
+            "stale" => state.locked.as_mut().unwrap().1[0] ^= 1,
+            "background" => state.foreground = false,
+            _ => {}
+        }
+        effect_result(
+            &mut state,
+            &ctx,
+            id,
+            app::EffectResult {
+                ok: outcome != "cancel" && !native,
+                data: if outcome == "unexpected_signature" {
+                    vec![7]
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            },
+        );
+        assert!(state.presence.is_none());
+        assert!(!state.agents.native_creating);
+        state.foreground = true;
+        if outcome == "verified" {
+            // The isolated backend has no such lease. Only dispatch
+            // through the original queue can produce its OpDone.
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(crate::Loop::Msg(reply)) = rx.recv().await {
+                    if let Msg::OpDone {
+                        what: "manual",
+                        locked_nonce,
+                        ..
+                    } = *reply
+                    {
+                        assert_eq!(locked_nonce.as_deref(), Some(challenge.nonce().as_slice()));
+                        return;
+                    }
+                }
+                panic!("missing local lease result");
+            })
+            .await
+            .unwrap();
+            state.locked = None;
+            state.manual_busy.clear();
+        } else {
+            assert!(state.locked.is_none() && state.manual_busy.is_empty());
+        }
+    }
     msg(
         &mut state,
         &ctx,
@@ -941,7 +1155,22 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
             message: vec![1],
         },
     );
-    assert!(state.presence.is_some() && !state.effects.is_empty());
+    let id = state.presence.as_ref().unwrap().effect_id;
+    assert_eq!(state.effects.get(&id), Some(&EffectKind::Authenticate));
+    let busy = state.busy;
+    effect_result(
+        &mut state,
+        &ctx,
+        id,
+        app::EffectResult {
+            ok: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        state.busy, busy,
+        "empty local authentication cannot sign an admin RPC"
+    );
     backend.shutdown().await;
 }
 #[tokio::test]
@@ -1255,6 +1484,9 @@ async fn pasted_text_reaches_ssh_bracketed_when_asked_and_oversized_pastes_do_no
         native_sources: Vec::new(),
         theme: None,
         cursor_hidden: false,
+        history: Default::default(),
+        paste_review: None,
+        mouse: Default::default(),
     });
     let paste = |text: &str| app::TerminalPaste { text: text.into() };
     let written =
@@ -1517,7 +1749,7 @@ async fn settings_saves_the_locally_displayed_policy_after_selecting_a_peer() {
     ctx.backend.shutdown().await;
 }
 
-fn remote_terminal() -> Terminal {
+pub(super) fn remote_terminal() -> Terminal {
     Terminal {
         device: "mac".into(),
         session: "s".into(),
@@ -1540,6 +1772,9 @@ fn remote_terminal() -> Terminal {
         native_sources: Vec::new(),
         theme: None,
         cursor_hidden: false,
+        history: Default::default(),
+        paste_review: None,
+        mouse: Default::default(),
     }
 }
 
@@ -2653,6 +2888,9 @@ async fn session_terminal_rejects_late_results_and_detaches_without_closing_shel
         native_sources: Vec::new(),
         theme: None,
         cursor_hidden: false,
+        history: Default::default(),
+        paste_review: None,
+        mouse: Default::default(),
     });
     state.session_terminal.active = true;
     let vm = crate::render::view_model(&state);
@@ -3999,6 +4237,57 @@ async fn automatic_updates_follow_the_shell_choice_and_ignore_stale_ticks() {
     network::msg_update_tick(&mut state, &ctx, first);
     assert_eq!(state.desktop_update.status, "idle");
     assert!(state.desktop_update.can_check);
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[tokio::test]
+async fn gpui_disabled_without_package_and_preference_is_durable_and_independent() {
+    use crate::desktop_update::Product;
+    use app::desktop_update_action::Action;
+    struct Viewer;
+    impl crate::Shell for Viewer {
+        fn on_view(&self, _: &[u8]) {}
+        fn on_effect(&self, _: u64, _: &[u8]) {}
+        fn hw_public_key(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn hw_sign(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+        fn desktop_product(&self) -> Product {
+            Product::Gpui
+        }
+    }
+    let (dir, mut ctx, mut state) = phone().await;
+    ctx.shell = std::sync::Arc::new(Viewer);
+    state.desktop_update.supported = true;
+    network::init_desktop_updates(&mut state, &ctx);
+    assert_eq!(state.desktop_update.status, "unpackaged");
+    assert!(!state.desktop_update.supported && !state.desktop_update.can_check);
+    let act = |state: &mut State, ctx: &Ctx, action: Action| {
+        network::desktop_update_intent(
+            state,
+            ctx,
+            app::DesktopUpdateAction {
+                action: action as i32,
+            },
+        );
+    };
+    let stored = || {
+        crate::cache::Cache::new(dir.path().join("cache"))
+            .get::<app::DesktopUpdateAction>("gpui-automatic-updates")
+            .map(|a| a.action())
+    };
+    act(&mut state, &ctx, Action::AutoOn);
+    assert_eq!(stored(), None);
+    state.desktop_update.supported = true;
+    act(&mut state, &ctx, Action::AutoOn);
+    assert_eq!(stored(), Some(Action::AutoOn));
+    act(&mut state, &ctx, Action::AutoOff);
+    assert_eq!(stored(), Some(Action::AutoOff));
+    ctx.shell = std::sync::Arc::new(QuietShell);
+    act(&mut state, &ctx, Action::AutoOn);
+    assert_eq!(stored(), Some(Action::AutoOff));
 }
 
 /// Only on an MSI-managed Windows installation does the choice exist; a change

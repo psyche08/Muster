@@ -378,6 +378,7 @@ async fn set_policy_preserves_desk() {
         let Resp::Policy(answer) = local
             .call(Req::PolicySet(v1::PolicySetRequest {
                 policy: Some(policy),
+                expected: None,
             }))
             .await
             .unwrap()

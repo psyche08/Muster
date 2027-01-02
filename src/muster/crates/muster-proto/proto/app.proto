@@ -38,6 +38,7 @@ message Intent {
     muster.v1.NetworkSetAccessModeRequest set_network_access_mode = 155;
     SetPolicy set_policy = 16;
     EditApplicationAccess edit_application_access = 157;
+    ReceiverAction receiver = 425;
     // Local Mac only. Applies immediately to the next Orca terminal.
     bool set_orca_separate_history = 182;
     SelectDevice select_device = 17;
@@ -77,6 +78,7 @@ message Intent {
     GatewaySettings gateway_settings = 420;
     TranslationAction translation_action = 421;
     TranslationPreferences translation_preferences = 424;
+    TranslationPreferenceChange translation_preference_change = 427;
     SetWorkDisplay set_work_display = 422;
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
     // The one new-session form (ADR 0020); 342 is the Remote keyboard's.
@@ -118,6 +120,10 @@ message Intent {
     OpenSsh open_ssh = 46;
     CloseTerminal close_terminal = 47;
     TerminalPaste terminal_paste = 48;
+    TerminalHistoryAction terminal_history = 426;
+    TerminalPasteAction terminal_paste_action = 428;
+    TerminalMouseAction terminal_mouse = 429;
+    TerminalCommit terminal_commit = 430;
     SessionTerminalAction session_terminal_action = 49;
     RequestTerminalAuthorization request_terminal_authorization = 134;
     CodeAction code_action = 132;
@@ -317,6 +323,75 @@ message ApplicationAccessView {
 message SetPolicy {
   muster.v1.Policy policy = 1;
 }
+
+// Incoming services on the local device (ADR 0003). A draft belongs to
+// AppCore. The shell never submits a replacement Policy or an entire roster.
+enum ReceiverService {
+  RECEIVER_SERVICE_UNSPECIFIED = 0;
+  RECEIVER_SERVICE_AGENTS = 1;
+  RECEIVER_SERVICE_TERMINALS = 2;
+  RECEIVER_SERVICE_DESKTOP = 3;
+  RECEIVER_SERVICE_NETWORK = 4;
+  RECEIVER_SERVICE_TASKS = 5;
+}
+enum ReceiverAudience {
+  RECEIVER_AUDIENCE_UNSPECIFIED = 0;
+  RECEIVER_AUDIENCE_INHERIT = 1;
+  RECEIVER_AUDIENCE_ALL = 2;
+  RECEIVER_AUDIENCE_ASSIGNED = 3;
+}
+message ReceiverAction {
+  enum Kind {
+    UNSPECIFIED = 0;
+    BEGIN = 1;
+    CANCEL = 2;
+    OFFER = 3;
+    AUDIENCE = 4;
+    ADD = 5;
+    REMOVE = 6;
+    ASSIGN = 7;
+    REVIEW = 8;
+    EDIT = 9;
+    SAVE = 10;
+    OPEN_PORT = 11;
+    CLOSE_PORT = 12;
+    CLEAR_SAVED_PORTS = 13;
+  }
+  Kind kind = 1;
+  ReceiverService service = 2;
+  uint64 revision = 3; // echoed for every operation on an open draft
+  bool enabled = 4; // OFFER or ASSIGN
+  ReceiverAudience audience = 5;
+  string scope = 6; // selector for ADD/REMOVE/ASSIGN or port rule for OPEN_PORT/CLOSE_PORT
+  string device_id = 7; // ASSIGN
+}
+message ReceiverRow {
+  ReceiverService service = 1;
+  optional bool offered = 2; // absent for desktop or a legacy network policy
+  ReceiverAudience audience = 3; // unspecified when no rule set applies
+}
+message ReceiverMember {
+  string device_id = 1;
+  string name = 2;
+  string fingerprint = 3;
+}
+message ReceiverView {
+  repeated ReceiverRow services = 1;
+  bool editable = 2;
+  ReceiverRow draft = 3;
+  uint64 revision = 4;
+  bool reviewing = 5;
+  bool changed = 6;
+  repeated AccessItem choices = 7; // scope and label, granted when a rule exists
+  repeated muster.v1.DeviceGrant rules = 8;
+  repeated ReceiverMember members = 9;
+  bool custom_ports = 10;
+  uint32 retained_rules = 11; // hidden port selectors in Basic
+  string error = 12;
+  repeated string open_ports = 13; // visible in Advanced only
+  uint32 saved_ports = 14; // retained in Basic
+  bool clearing_saved_ports = 15;
+}
 // Which remote device the agent/terminal screens act on.
 message SelectDevice {
   string device_id = 1;
@@ -414,6 +489,17 @@ message TranslationPreferences {
   ExcludedLanguage excluded_language = 3;
   bool reply_to_english = 4;
   bool draft_to_chinese = 5;
+}
+// Change only the selected field on the current AppCore state. A delayed
+// display edit must never restore a previous engine or draft direction.
+message TranslationPreferenceChange {
+  oneof setting {
+    bool on_device = 1;
+    bool translation_only = 2;
+    TranslationPreferences.ExcludedLanguage excluded_language = 3;
+    bool reply_to_english = 4;
+    bool draft_to_chinese = 5;
+  }
 }
 message NewSessionView {
   AutoTranslation auto_translation = 17;
@@ -624,14 +710,17 @@ message TerminalKey {
 message TerminalText {
   string text = 1;
 }
+// Native text services commit against the live view's history_token.
+// Never include intermediate composition or terminal output.
+message TerminalCommit {
+  uint64 token = 1;
+  string text = 2;
+}
 message TerminalCreate {
   string profile = 1;
   string source = 2;
   bool attach_managed = 3; // current conversation's managed terminal
 }
-// Text the user pasted into the terminal (from the clipboard). Rust makes
-// it input: line breaks become Enter, control characters are dropped, and it
-// is bracketed when the program asked for bracketed paste.
 // Sends this device's diagnostics (e.g. the iOS performance log the shell
 // read) to a member's daemon, which saves them under /tmp/muster-reports.
 message UploadDiagnostics {
@@ -639,12 +728,73 @@ message UploadDiagnostics {
   string kind = 2;
   bytes data = 3;
 }
+// Direct paste for existing viewers. Rust normalizes line breaks, strips
+// unsafe controls and adds brackets when the program requests them.
 message TerminalPaste {
   string text = 1;
+}
+// The GPUI viewer requests review before sending line breaks or tabs.
+// Use the live view's history_token for prepare, then the review token
+// for a decision. The decision carries neither a destination nor new text.
+message TerminalPasteAction {
+  uint64 token = 1;
+  enum Decision {
+    CANCEL = 0;
+    PASTE = 1;
+    OMIT_TRAILING_RETURNS = 2;
+  }
+  oneof edit {
+    string prepare = 2;
+    Decision decide = 3;
+  }
+}
+message TerminalPasteReview {
+  uint64 token = 1;
+  string text = 2; // Plain text only, normalized line breaks displayed as LF.
+  uint32 returns = 3;
+  bool trailing_return = 4;
+  uint32 tabs = 5;
+  bool bracketed_paste = 6;
+  bool mode_changed = 7;
 }
 message TerminalResize {
   uint32 cols = 1;
   uint32 rows = 2;
+}
+// Intent from the live grid. An event identifies neither a peer nor a
+// terminal. AppCore accepts only the latest foreground mouse revision.
+message TerminalMouseAction {
+  enum Kind {
+    UNKNOWN = 0;
+    PRESS = 1;
+    RELEASE = 2;
+    MOVE = 3;
+    WHEEL_UP = 4;
+    WHEEL_DOWN = 5;
+    SELECT_LOCALLY = 6;
+    SEND_TO_PROGRAM = 7;
+  }
+  enum Button {
+    NONE = 0;
+    LEFT = 1;
+    MIDDLE = 2;
+    RIGHT = 3;
+  }
+  uint64 token = 1;
+  Kind kind = 2;
+  Button button = 3;
+  uint32 column = 4; // zero-based display cell
+  uint32 row = 5;
+  bool alt = 6;
+  bool control = 7;
+  uint32 steps = 8; // wheel ticks only
+}
+message TerminalMouseView {
+  uint64 token = 1;
+  bool sending = 2;
+  bool drag = 3;
+  bool motion = 4;
+  bool wheel = 5;
 }
 // An in-app SSH session over a forward stream (phones).
 message OpenSsh {
@@ -654,6 +804,40 @@ message OpenSsh {
   uint32 rows = 4;
 }
 message CloseTerminal {}
+// Local, scoped to one visible terminal. The shell never supplies an RPC target.
+message TerminalHistoryAction {
+  enum Action {
+    UNSPECIFIED = 0;
+    OPEN = 1;
+    REFRESH = 2;
+    SEARCH = 3;
+    FIRST = 4;
+    PREVIOUS = 5;
+    NEXT = 6;
+    LAST = 7;
+    CLOSE = 8;
+  }
+  uint64 token = 1;
+  Action action = 2;
+  string query = 3;
+}
+
+message TerminalHistoryView {
+  message Row {
+    uint32 number = 1; // One-based within the retained snapshot.
+    string text = 2;
+  }
+  bool loading = 1;
+  string error = 2;
+  bool limited = 3;
+  uint32 total = 4;
+  string query = 5;
+  uint32 matches = 6;
+  uint32 offset = 7; // Zero-based position in the filtered results.
+  repeated Row rows = 8;
+  bool can_previous = 9;
+  bool can_next = 10;
+}
 
 // The open chat session's working tree: a directory listing, one file,
 // the git log or one commit's diff. All relative to the session cwd.
@@ -1108,6 +1292,7 @@ message ViewModel {
   TerminalView terminal = 13;
   muster.v1.Policy policy = 15;
   ApplicationAccessView application_access = 43;
+  ReceiverView receiver = 425;
   bool embedded = 16;  // the core runs its own link (phone) rather than a daemon's
   FilesView files = 17;
   FileView file = 18;
@@ -1539,6 +1724,11 @@ message TerminalView {
   // The source application's appearance (ADR 0015); absent = client default.
   muster.v1.TerminalTheme theme = 16;
   bool cursor_hidden = 17;
+  uint64 history_token = 18; // Zero when unavailable. Changes on open, refresh and close.
+  TerminalHistoryView history = 19; // Present only during read-only review.
+  TerminalPasteReview paste_review = 20;
+  muster.v1.TerminalInputModes input_modes = 21;
+  TerminalMouseView mouse = 22;
 }
 
 message FilesView {

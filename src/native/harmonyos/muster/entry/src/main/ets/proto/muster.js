@@ -18061,6 +18061,7 @@ export const muster = $root.muster = (() => {
              * @memberof muster.v1
              * @interface IPolicySetRequest
              * @property {muster.v1.IPolicy|null} [policy] PolicySetRequest policy
+             * @property {muster.v1.IPolicy|null} [expected] PolicySetRequest expected
              */
 
             /**
@@ -18085,6 +18086,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             PolicySetRequest.prototype.policy = null;
+
+            /**
+             * PolicySetRequest expected.
+             * @member {muster.v1.IPolicy|null|undefined} expected
+             * @memberof muster.v1.PolicySetRequest
+             * @instance
+             */
+            PolicySetRequest.prototype.expected = null;
 
             /**
              * Creates a new PolicySetRequest instance using the specified properties.
@@ -18116,6 +18125,8 @@ export const muster = $root.muster = (() => {
                     throw Error("max depth exceeded");
                 if (message.policy != null && Object.hasOwnProperty.call(message, "policy"))
                     $root.muster.v1.Policy.encode(message.policy, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.expected != null && Object.hasOwnProperty.call(message, "expected"))
+                    $root.muster.v1.Policy.encode(message.expected, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -18155,6 +18166,10 @@ export const muster = $root.muster = (() => {
                     switch (tag >>> 3) {
                     case 1: {
                             message.policy = $root.muster.v1.Policy.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 2: {
+                            message.expected = $root.muster.v1.Policy.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -39157,6 +39172,7 @@ export const muster = $root.muster = (() => {
              * @memberof muster.v1
              * @interface IDevicePresenceRequest
              * @property {Uint8Array|null} [publicKey] DevicePresenceRequest publicKey
+             * @property {Uint8Array|null} [registerIfAbsent] DevicePresenceRequest registerIfAbsent
              */
 
             /**
@@ -39181,6 +39197,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             DevicePresenceRequest.prototype.publicKey = $util.newBuffer([]);
+
+            /**
+             * DevicePresenceRequest registerIfAbsent.
+             * @member {Uint8Array} registerIfAbsent
+             * @memberof muster.v1.DevicePresenceRequest
+             * @instance
+             */
+            DevicePresenceRequest.prototype.registerIfAbsent = $util.newBuffer([]);
 
             /**
              * Creates a new DevicePresenceRequest instance using the specified properties.
@@ -39212,6 +39236,8 @@ export const muster = $root.muster = (() => {
                     throw Error("max depth exceeded");
                 if (message.publicKey != null && Object.hasOwnProperty.call(message, "publicKey"))
                     writer.uint32(/* id 1, wireType 2 =*/10).bytes(message.publicKey);
+                if (message.registerIfAbsent != null && Object.hasOwnProperty.call(message, "registerIfAbsent"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).bytes(message.registerIfAbsent);
                 return writer;
             };
 
@@ -39251,6 +39277,10 @@ export const muster = $root.muster = (() => {
                     switch (tag >>> 3) {
                     case 1: {
                             message.publicKey = reader.bytes();
+                            break;
+                        }
+                    case 2: {
+                            message.registerIfAbsent = reader.bytes();
                             break;
                         }
                     default:
@@ -39744,6 +39774,7 @@ export const muster = $root.muster = (() => {
              * @property {Uint8Array|null} [publicKey] PresenceInfo publicKey
              * @property {muster.v1.IPresenceEnrollment|null} [enrollment] PresenceInfo enrollment
              * @property {boolean|null} [enrolled] PresenceInfo enrolled
+             * @property {boolean|null} [supportsRegisterIfAbsent] PresenceInfo supportsRegisterIfAbsent
              */
 
             /**
@@ -39786,6 +39817,14 @@ export const muster = $root.muster = (() => {
             PresenceInfo.prototype.enrolled = false;
 
             /**
+             * PresenceInfo supportsRegisterIfAbsent.
+             * @member {boolean} supportsRegisterIfAbsent
+             * @memberof muster.v1.PresenceInfo
+             * @instance
+             */
+            PresenceInfo.prototype.supportsRegisterIfAbsent = false;
+
+            /**
              * Creates a new PresenceInfo instance using the specified properties.
              * @function create
              * @memberof muster.v1.PresenceInfo
@@ -39819,6 +39858,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.PresenceEnrollment.encode(message.enrollment, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
                 if (message.enrolled != null && Object.hasOwnProperty.call(message, "enrolled"))
                     writer.uint32(/* id 3, wireType 0 =*/24).bool(message.enrolled);
+                if (message.supportsRegisterIfAbsent != null && Object.hasOwnProperty.call(message, "supportsRegisterIfAbsent"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.supportsRegisterIfAbsent);
                 return writer;
             };
 
@@ -39866,6 +39907,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 3: {
                             message.enrolled = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.supportsRegisterIfAbsent = reader.bool();
                             break;
                         }
                     default:
@@ -54800,6 +54845,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.INetworkSetAccessModeRequest|null} [setNetworkAccessMode] Intent setNetworkAccessMode
              * @property {muster.app.ISetPolicy|null} [setPolicy] Intent setPolicy
              * @property {muster.app.IEditApplicationAccess|null} [editApplicationAccess] Intent editApplicationAccess
+             * @property {muster.app.IReceiverAction|null} [receiver] Intent receiver
              * @property {boolean|null} [setOrcaSeparateHistory] Intent setOrcaSeparateHistory
              * @property {muster.app.ISelectDevice|null} [selectDevice] Intent selectDevice
              * @property {muster.app.ISetRelay|null} [setRelay] Intent setRelay
@@ -55014,6 +55060,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             Intent.prototype.editApplicationAccess = null;
+
+            /**
+             * Intent receiver.
+             * @member {muster.app.IReceiverAction|null|undefined} receiver
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.receiver = null;
 
             /**
              * Intent setOrcaSeparateHistory.
@@ -55708,12 +55762,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * Intent it.
-             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"translationPreferences"|"setWorkDisplay"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
+             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"receiver"|"setOrcaSeparateHistory"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"axAgent"|"agentEndProcess"|"voiceInput"|"gatewaySettings"|"translationAction"|"translationPreferences"|"setWorkDisplay"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"agentHandoff"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
              * @memberof muster.app.Intent
              * @instance
              */
             Object.defineProperty(Intent.prototype, "it", {
-                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "setOrcaSeparateHistory", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "axAgent", "agentEndProcess", "voiceInput", "gatewaySettings", "translationAction", "translationPreferences", "setWorkDisplay", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "agentHandoff", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
+                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "receiver", "setOrcaSeparateHistory", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "axAgent", "agentEndProcess", "voiceInput", "gatewaySettings", "translationAction", "translationPreferences", "setWorkDisplay", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "agentHandoff", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -55945,6 +55999,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.SetWorkDisplay.encode(message.setWorkDisplay, writer.uint32(/* id 422, wireType 2 =*/3378).fork(), q + 1).ldelim();
                 if (message.translationPreferences != null && Object.hasOwnProperty.call(message, "translationPreferences"))
                     $root.muster.app.TranslationPreferences.encode(message.translationPreferences, writer.uint32(/* id 424, wireType 2 =*/3394).fork(), q + 1).ldelim();
+                if (message.receiver != null && Object.hasOwnProperty.call(message, "receiver"))
+                    $root.muster.app.ReceiverAction.encode(message.receiver, writer.uint32(/* id 425, wireType 2 =*/3402).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -56036,6 +56092,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 157: {
                             message.editApplicationAccess = $root.muster.app.EditApplicationAccess.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 425: {
+                            message.receiver = $root.muster.app.ReceiverAction.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 182: {
@@ -61194,6 +61254,1009 @@ export const muster = $root.muster = (() => {
             };
 
             return SetPolicy;
+        })();
+
+        /**
+         * ReceiverService enum.
+         * @name muster.app.ReceiverService
+         * @enum {number}
+         * @property {number} RECEIVER_SERVICE_UNSPECIFIED=0 RECEIVER_SERVICE_UNSPECIFIED value
+         * @property {number} RECEIVER_SERVICE_AGENTS=1 RECEIVER_SERVICE_AGENTS value
+         * @property {number} RECEIVER_SERVICE_TERMINALS=2 RECEIVER_SERVICE_TERMINALS value
+         * @property {number} RECEIVER_SERVICE_DESKTOP=3 RECEIVER_SERVICE_DESKTOP value
+         * @property {number} RECEIVER_SERVICE_NETWORK=4 RECEIVER_SERVICE_NETWORK value
+         * @property {number} RECEIVER_SERVICE_TASKS=5 RECEIVER_SERVICE_TASKS value
+         */
+        app.ReceiverService = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "RECEIVER_SERVICE_UNSPECIFIED"] = 0;
+            values[valuesById[1] = "RECEIVER_SERVICE_AGENTS"] = 1;
+            values[valuesById[2] = "RECEIVER_SERVICE_TERMINALS"] = 2;
+            values[valuesById[3] = "RECEIVER_SERVICE_DESKTOP"] = 3;
+            values[valuesById[4] = "RECEIVER_SERVICE_NETWORK"] = 4;
+            values[valuesById[5] = "RECEIVER_SERVICE_TASKS"] = 5;
+            return values;
+        })();
+
+        /**
+         * ReceiverAudience enum.
+         * @name muster.app.ReceiverAudience
+         * @enum {number}
+         * @property {number} RECEIVER_AUDIENCE_UNSPECIFIED=0 RECEIVER_AUDIENCE_UNSPECIFIED value
+         * @property {number} RECEIVER_AUDIENCE_INHERIT=1 RECEIVER_AUDIENCE_INHERIT value
+         * @property {number} RECEIVER_AUDIENCE_ALL=2 RECEIVER_AUDIENCE_ALL value
+         * @property {number} RECEIVER_AUDIENCE_ASSIGNED=3 RECEIVER_AUDIENCE_ASSIGNED value
+         */
+        app.ReceiverAudience = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "RECEIVER_AUDIENCE_UNSPECIFIED"] = 0;
+            values[valuesById[1] = "RECEIVER_AUDIENCE_INHERIT"] = 1;
+            values[valuesById[2] = "RECEIVER_AUDIENCE_ALL"] = 2;
+            values[valuesById[3] = "RECEIVER_AUDIENCE_ASSIGNED"] = 3;
+            return values;
+        })();
+
+        app.ReceiverAction = (function() {
+
+            /**
+             * Properties of a ReceiverAction.
+             * @memberof muster.app
+             * @interface IReceiverAction
+             * @property {muster.app.ReceiverAction.Kind|null} [kind] ReceiverAction kind
+             * @property {muster.app.ReceiverService|null} [service] ReceiverAction service
+             * @property {number|Long|null} [revision] ReceiverAction revision
+             * @property {boolean|null} [enabled] ReceiverAction enabled
+             * @property {muster.app.ReceiverAudience|null} [audience] ReceiverAction audience
+             * @property {string|null} [scope] ReceiverAction scope
+             * @property {string|null} [deviceId] ReceiverAction deviceId
+             */
+
+            /**
+             * Constructs a new ReceiverAction.
+             * @memberof muster.app
+             * @classdesc Represents a ReceiverAction.
+             * @implements IReceiverAction
+             * @constructor
+             * @param {muster.app.IReceiverAction=} [properties] Properties to set
+             */
+            function ReceiverAction(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * ReceiverAction kind.
+             * @member {muster.app.ReceiverAction.Kind} kind
+             * @memberof muster.app.ReceiverAction
+             * @instance
+             */
+            ReceiverAction.prototype.kind = 0;
+
+            /**
+             * ReceiverAction service.
+             * @member {muster.app.ReceiverService} service
+             * @memberof muster.app.ReceiverAction
+             * @instance
+             */
+            ReceiverAction.prototype.service = 0;
+
+            /**
+             * ReceiverAction revision.
+             * @member {number|Long} revision
+             * @memberof muster.app.ReceiverAction
+             * @instance
+             */
+            ReceiverAction.prototype.revision = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * ReceiverAction enabled.
+             * @member {boolean} enabled
+             * @memberof muster.app.ReceiverAction
+             * @instance
+             */
+            ReceiverAction.prototype.enabled = false;
+
+            /**
+             * ReceiverAction audience.
+             * @member {muster.app.ReceiverAudience} audience
+             * @memberof muster.app.ReceiverAction
+             * @instance
+             */
+            ReceiverAction.prototype.audience = 0;
+
+            /**
+             * ReceiverAction scope.
+             * @member {string} scope
+             * @memberof muster.app.ReceiverAction
+             * @instance
+             */
+            ReceiverAction.prototype.scope = "";
+
+            /**
+             * ReceiverAction deviceId.
+             * @member {string} deviceId
+             * @memberof muster.app.ReceiverAction
+             * @instance
+             */
+            ReceiverAction.prototype.deviceId = "";
+
+            /**
+             * Creates a new ReceiverAction instance using the specified properties.
+             * @function create
+             * @memberof muster.app.ReceiverAction
+             * @static
+             * @param {muster.app.IReceiverAction=} [properties] Properties to set
+             * @returns {muster.app.ReceiverAction} ReceiverAction instance
+             */
+            ReceiverAction.create = function create(properties) {
+                return new ReceiverAction(properties);
+            };
+
+            /**
+             * Encodes the specified ReceiverAction message. Does not implicitly {@link muster.app.ReceiverAction.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.ReceiverAction
+             * @static
+             * @param {muster.app.IReceiverAction} message ReceiverAction message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            ReceiverAction.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.kind);
+                if (message.service != null && Object.hasOwnProperty.call(message, "service"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.service);
+                if (message.revision != null && Object.hasOwnProperty.call(message, "revision"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).uint64(message.revision);
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.enabled);
+                if (message.audience != null && Object.hasOwnProperty.call(message, "audience"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).int32(message.audience);
+                if (message.scope != null && Object.hasOwnProperty.call(message, "scope"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.scope);
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.deviceId);
+                return writer;
+            };
+
+            /**
+             * Decodes a ReceiverAction message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.ReceiverAction
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.ReceiverAction} ReceiverAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            ReceiverAction.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.ReceiverAction();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.kind = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.service = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.revision = reader.uint64();
+                            break;
+                        }
+                    case 4: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.audience = reader.int32();
+                            break;
+                        }
+                    case 6: {
+                            message.scope = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for ReceiverAction
+             * @function getTypeUrl
+             * @memberof muster.app.ReceiverAction
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            ReceiverAction.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.ReceiverAction";
+            };
+
+            /**
+             * Kind enum.
+             * @name muster.app.ReceiverAction.Kind
+             * @enum {number}
+             * @property {number} UNSPECIFIED=0 UNSPECIFIED value
+             * @property {number} BEGIN=1 BEGIN value
+             * @property {number} CANCEL=2 CANCEL value
+             * @property {number} OFFER=3 OFFER value
+             * @property {number} AUDIENCE=4 AUDIENCE value
+             * @property {number} ADD=5 ADD value
+             * @property {number} REMOVE=6 REMOVE value
+             * @property {number} ASSIGN=7 ASSIGN value
+             * @property {number} REVIEW=8 REVIEW value
+             * @property {number} EDIT=9 EDIT value
+             * @property {number} SAVE=10 SAVE value
+             * @property {number} OPEN_PORT=11 OPEN_PORT value
+             * @property {number} CLOSE_PORT=12 CLOSE_PORT value
+             * @property {number} CLEAR_SAVED_PORTS=13 CLEAR_SAVED_PORTS value
+             */
+            ReceiverAction.Kind = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "UNSPECIFIED"] = 0;
+                values[valuesById[1] = "BEGIN"] = 1;
+                values[valuesById[2] = "CANCEL"] = 2;
+                values[valuesById[3] = "OFFER"] = 3;
+                values[valuesById[4] = "AUDIENCE"] = 4;
+                values[valuesById[5] = "ADD"] = 5;
+                values[valuesById[6] = "REMOVE"] = 6;
+                values[valuesById[7] = "ASSIGN"] = 7;
+                values[valuesById[8] = "REVIEW"] = 8;
+                values[valuesById[9] = "EDIT"] = 9;
+                values[valuesById[10] = "SAVE"] = 10;
+                values[valuesById[11] = "OPEN_PORT"] = 11;
+                values[valuesById[12] = "CLOSE_PORT"] = 12;
+                values[valuesById[13] = "CLEAR_SAVED_PORTS"] = 13;
+                return values;
+            })();
+
+            return ReceiverAction;
+        })();
+
+        app.ReceiverRow = (function() {
+
+            /**
+             * Properties of a ReceiverRow.
+             * @memberof muster.app
+             * @interface IReceiverRow
+             * @property {muster.app.ReceiverService|null} [service] ReceiverRow service
+             * @property {boolean|null} [offered] ReceiverRow offered
+             * @property {muster.app.ReceiverAudience|null} [audience] ReceiverRow audience
+             */
+
+            /**
+             * Constructs a new ReceiverRow.
+             * @memberof muster.app
+             * @classdesc Represents a ReceiverRow.
+             * @implements IReceiverRow
+             * @constructor
+             * @param {muster.app.IReceiverRow=} [properties] Properties to set
+             */
+            function ReceiverRow(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * ReceiverRow service.
+             * @member {muster.app.ReceiverService} service
+             * @memberof muster.app.ReceiverRow
+             * @instance
+             */
+            ReceiverRow.prototype.service = 0;
+
+            /**
+             * ReceiverRow offered.
+             * @member {boolean|null|undefined} offered
+             * @memberof muster.app.ReceiverRow
+             * @instance
+             */
+            ReceiverRow.prototype.offered = null;
+
+            /**
+             * ReceiverRow audience.
+             * @member {muster.app.ReceiverAudience} audience
+             * @memberof muster.app.ReceiverRow
+             * @instance
+             */
+            ReceiverRow.prototype.audience = 0;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(ReceiverRow.prototype, "_offered", {
+                get: $util.oneOfGetter($oneOfFields = ["offered"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
+             * Creates a new ReceiverRow instance using the specified properties.
+             * @function create
+             * @memberof muster.app.ReceiverRow
+             * @static
+             * @param {muster.app.IReceiverRow=} [properties] Properties to set
+             * @returns {muster.app.ReceiverRow} ReceiverRow instance
+             */
+            ReceiverRow.create = function create(properties) {
+                return new ReceiverRow(properties);
+            };
+
+            /**
+             * Encodes the specified ReceiverRow message. Does not implicitly {@link muster.app.ReceiverRow.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.ReceiverRow
+             * @static
+             * @param {muster.app.IReceiverRow} message ReceiverRow message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            ReceiverRow.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.service != null && Object.hasOwnProperty.call(message, "service"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.service);
+                if (message.offered != null && Object.hasOwnProperty.call(message, "offered"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.offered);
+                if (message.audience != null && Object.hasOwnProperty.call(message, "audience"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.audience);
+                return writer;
+            };
+
+            /**
+             * Decodes a ReceiverRow message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.ReceiverRow
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.ReceiverRow} ReceiverRow
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            ReceiverRow.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.ReceiverRow();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.service = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.offered = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.audience = reader.int32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for ReceiverRow
+             * @function getTypeUrl
+             * @memberof muster.app.ReceiverRow
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            ReceiverRow.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.ReceiverRow";
+            };
+
+            return ReceiverRow;
+        })();
+
+        app.ReceiverMember = (function() {
+
+            /**
+             * Properties of a ReceiverMember.
+             * @memberof muster.app
+             * @interface IReceiverMember
+             * @property {string|null} [deviceId] ReceiverMember deviceId
+             * @property {string|null} [name] ReceiverMember name
+             * @property {string|null} [fingerprint] ReceiverMember fingerprint
+             */
+
+            /**
+             * Constructs a new ReceiverMember.
+             * @memberof muster.app
+             * @classdesc Represents a ReceiverMember.
+             * @implements IReceiverMember
+             * @constructor
+             * @param {muster.app.IReceiverMember=} [properties] Properties to set
+             */
+            function ReceiverMember(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * ReceiverMember deviceId.
+             * @member {string} deviceId
+             * @memberof muster.app.ReceiverMember
+             * @instance
+             */
+            ReceiverMember.prototype.deviceId = "";
+
+            /**
+             * ReceiverMember name.
+             * @member {string} name
+             * @memberof muster.app.ReceiverMember
+             * @instance
+             */
+            ReceiverMember.prototype.name = "";
+
+            /**
+             * ReceiverMember fingerprint.
+             * @member {string} fingerprint
+             * @memberof muster.app.ReceiverMember
+             * @instance
+             */
+            ReceiverMember.prototype.fingerprint = "";
+
+            /**
+             * Creates a new ReceiverMember instance using the specified properties.
+             * @function create
+             * @memberof muster.app.ReceiverMember
+             * @static
+             * @param {muster.app.IReceiverMember=} [properties] Properties to set
+             * @returns {muster.app.ReceiverMember} ReceiverMember instance
+             */
+            ReceiverMember.create = function create(properties) {
+                return new ReceiverMember(properties);
+            };
+
+            /**
+             * Encodes the specified ReceiverMember message. Does not implicitly {@link muster.app.ReceiverMember.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.ReceiverMember
+             * @static
+             * @param {muster.app.IReceiverMember} message ReceiverMember message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            ReceiverMember.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.name);
+                if (message.fingerprint != null && Object.hasOwnProperty.call(message, "fingerprint"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.fingerprint);
+                return writer;
+            };
+
+            /**
+             * Decodes a ReceiverMember message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.ReceiverMember
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.ReceiverMember} ReceiverMember
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            ReceiverMember.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.ReceiverMember();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.fingerprint = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for ReceiverMember
+             * @function getTypeUrl
+             * @memberof muster.app.ReceiverMember
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            ReceiverMember.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.ReceiverMember";
+            };
+
+            return ReceiverMember;
+        })();
+
+        app.ReceiverView = (function() {
+
+            /**
+             * Properties of a ReceiverView.
+             * @memberof muster.app
+             * @interface IReceiverView
+             * @property {Array.<muster.app.IReceiverRow>|null} [services] ReceiverView services
+             * @property {boolean|null} [editable] ReceiverView editable
+             * @property {muster.app.IReceiverRow|null} [draft] ReceiverView draft
+             * @property {number|Long|null} [revision] ReceiverView revision
+             * @property {boolean|null} [reviewing] ReceiverView reviewing
+             * @property {boolean|null} [changed] ReceiverView changed
+             * @property {Array.<muster.app.IAccessItem>|null} [choices] ReceiverView choices
+             * @property {Array.<muster.v1.IDeviceGrant>|null} [rules] ReceiverView rules
+             * @property {Array.<muster.app.IReceiverMember>|null} [members] ReceiverView members
+             * @property {boolean|null} [customPorts] ReceiverView customPorts
+             * @property {number|null} [retainedRules] ReceiverView retainedRules
+             * @property {string|null} [error] ReceiverView error
+             * @property {Array.<string>|null} [openPorts] ReceiverView openPorts
+             * @property {number|null} [savedPorts] ReceiverView savedPorts
+             * @property {boolean|null} [clearingSavedPorts] ReceiverView clearingSavedPorts
+             */
+
+            /**
+             * Constructs a new ReceiverView.
+             * @memberof muster.app
+             * @classdesc Represents a ReceiverView.
+             * @implements IReceiverView
+             * @constructor
+             * @param {muster.app.IReceiverView=} [properties] Properties to set
+             */
+            function ReceiverView(properties) {
+                this.services = [];
+                this.choices = [];
+                this.rules = [];
+                this.members = [];
+                this.openPorts = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * ReceiverView services.
+             * @member {Array.<muster.app.IReceiverRow>} services
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.services = $util.emptyArray;
+
+            /**
+             * ReceiverView editable.
+             * @member {boolean} editable
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.editable = false;
+
+            /**
+             * ReceiverView draft.
+             * @member {muster.app.IReceiverRow|null|undefined} draft
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.draft = null;
+
+            /**
+             * ReceiverView revision.
+             * @member {number|Long} revision
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.revision = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * ReceiverView reviewing.
+             * @member {boolean} reviewing
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.reviewing = false;
+
+            /**
+             * ReceiverView changed.
+             * @member {boolean} changed
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.changed = false;
+
+            /**
+             * ReceiverView choices.
+             * @member {Array.<muster.app.IAccessItem>} choices
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.choices = $util.emptyArray;
+
+            /**
+             * ReceiverView rules.
+             * @member {Array.<muster.v1.IDeviceGrant>} rules
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.rules = $util.emptyArray;
+
+            /**
+             * ReceiverView members.
+             * @member {Array.<muster.app.IReceiverMember>} members
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.members = $util.emptyArray;
+
+            /**
+             * ReceiverView customPorts.
+             * @member {boolean} customPorts
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.customPorts = false;
+
+            /**
+             * ReceiverView retainedRules.
+             * @member {number} retainedRules
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.retainedRules = 0;
+
+            /**
+             * ReceiverView error.
+             * @member {string} error
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.error = "";
+
+            /**
+             * ReceiverView openPorts.
+             * @member {Array.<string>} openPorts
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.openPorts = $util.emptyArray;
+
+            /**
+             * ReceiverView savedPorts.
+             * @member {number} savedPorts
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.savedPorts = 0;
+
+            /**
+             * ReceiverView clearingSavedPorts.
+             * @member {boolean} clearingSavedPorts
+             * @memberof muster.app.ReceiverView
+             * @instance
+             */
+            ReceiverView.prototype.clearingSavedPorts = false;
+
+            /**
+             * Creates a new ReceiverView instance using the specified properties.
+             * @function create
+             * @memberof muster.app.ReceiverView
+             * @static
+             * @param {muster.app.IReceiverView=} [properties] Properties to set
+             * @returns {muster.app.ReceiverView} ReceiverView instance
+             */
+            ReceiverView.create = function create(properties) {
+                return new ReceiverView(properties);
+            };
+
+            /**
+             * Encodes the specified ReceiverView message. Does not implicitly {@link muster.app.ReceiverView.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.ReceiverView
+             * @static
+             * @param {muster.app.IReceiverView} message ReceiverView message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            ReceiverView.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.services != null && message.services.length)
+                    for (let i = 0; i < message.services.length; ++i)
+                        $root.muster.app.ReceiverRow.encode(message.services[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.editable != null && Object.hasOwnProperty.call(message, "editable"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.editable);
+                if (message.draft != null && Object.hasOwnProperty.call(message, "draft"))
+                    $root.muster.app.ReceiverRow.encode(message.draft, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.revision != null && Object.hasOwnProperty.call(message, "revision"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint64(message.revision);
+                if (message.reviewing != null && Object.hasOwnProperty.call(message, "reviewing"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.reviewing);
+                if (message.changed != null && Object.hasOwnProperty.call(message, "changed"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.changed);
+                if (message.choices != null && message.choices.length)
+                    for (let i = 0; i < message.choices.length; ++i)
+                        $root.muster.app.AccessItem.encode(message.choices[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                if (message.rules != null && message.rules.length)
+                    for (let i = 0; i < message.rules.length; ++i)
+                        $root.muster.v1.DeviceGrant.encode(message.rules[i], writer.uint32(/* id 8, wireType 2 =*/66).fork(), q + 1).ldelim();
+                if (message.members != null && message.members.length)
+                    for (let i = 0; i < message.members.length; ++i)
+                        $root.muster.app.ReceiverMember.encode(message.members[i], writer.uint32(/* id 9, wireType 2 =*/74).fork(), q + 1).ldelim();
+                if (message.customPorts != null && Object.hasOwnProperty.call(message, "customPorts"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.customPorts);
+                if (message.retainedRules != null && Object.hasOwnProperty.call(message, "retainedRules"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).uint32(message.retainedRules);
+                if (message.error != null && Object.hasOwnProperty.call(message, "error"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.error);
+                if (message.openPorts != null && message.openPorts.length)
+                    for (let i = 0; i < message.openPorts.length; ++i)
+                        writer.uint32(/* id 13, wireType 2 =*/106).string(message.openPorts[i]);
+                if (message.savedPorts != null && Object.hasOwnProperty.call(message, "savedPorts"))
+                    writer.uint32(/* id 14, wireType 0 =*/112).uint32(message.savedPorts);
+                if (message.clearingSavedPorts != null && Object.hasOwnProperty.call(message, "clearingSavedPorts"))
+                    writer.uint32(/* id 15, wireType 0 =*/120).bool(message.clearingSavedPorts);
+                return writer;
+            };
+
+            /**
+             * Decodes a ReceiverView message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.ReceiverView
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.ReceiverView} ReceiverView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            ReceiverView.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.ReceiverView();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.services && message.services.length))
+                                message.services = [];
+                            message.services.push($root.muster.app.ReceiverRow.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            message.editable = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.draft = $root.muster.app.ReceiverRow.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 4: {
+                            message.revision = reader.uint64();
+                            break;
+                        }
+                    case 5: {
+                            message.reviewing = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            message.changed = reader.bool();
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.choices && message.choices.length))
+                                message.choices = [];
+                            message.choices.push($root.muster.app.AccessItem.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 8: {
+                            if (!(message.rules && message.rules.length))
+                                message.rules = [];
+                            message.rules.push($root.muster.v1.DeviceGrant.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 9: {
+                            if (!(message.members && message.members.length))
+                                message.members = [];
+                            message.members.push($root.muster.app.ReceiverMember.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 10: {
+                            message.customPorts = reader.bool();
+                            break;
+                        }
+                    case 11: {
+                            message.retainedRules = reader.uint32();
+                            break;
+                        }
+                    case 12: {
+                            message.error = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            if (!(message.openPorts && message.openPorts.length))
+                                message.openPorts = [];
+                            message.openPorts.push(reader.string());
+                            break;
+                        }
+                    case 14: {
+                            message.savedPorts = reader.uint32();
+                            break;
+                        }
+                    case 15: {
+                            message.clearingSavedPorts = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for ReceiverView
+             * @function getTypeUrl
+             * @memberof muster.app.ReceiverView
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            ReceiverView.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.ReceiverView";
+            };
+
+            return ReceiverView;
         })();
 
         app.SelectDevice = (function() {
@@ -78580,6 +79643,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.ITerminalView|null} [terminal] ViewModel terminal
              * @property {muster.v1.IPolicy|null} [policy] ViewModel policy
              * @property {muster.app.IApplicationAccessView|null} [applicationAccess] ViewModel applicationAccess
+             * @property {muster.app.IReceiverView|null} [receiver] ViewModel receiver
              * @property {boolean|null} [embedded] ViewModel embedded
              * @property {muster.app.IFilesView|null} [files] ViewModel files
              * @property {muster.app.IFileView|null} [file] ViewModel file
@@ -78763,6 +79827,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             ViewModel.prototype.applicationAccess = null;
+
+            /**
+             * ViewModel receiver.
+             * @member {muster.app.IReceiverView|null|undefined} receiver
+             * @memberof muster.app.ViewModel
+             * @instance
+             */
+            ViewModel.prototype.receiver = null;
 
             /**
              * ViewModel embedded.
@@ -79241,6 +80313,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.GroupPreview.encode(message.groupPreview, writer.uint32(/* id 423, wireType 2 =*/3386).fork(), q + 1).ldelim();
                 if (message.translationPreferences != null && Object.hasOwnProperty.call(message, "translationPreferences"))
                     $root.muster.app.TranslationPreferences.encode(message.translationPreferences, writer.uint32(/* id 424, wireType 2 =*/3394).fork(), q + 1).ldelim();
+                if (message.receiver != null && Object.hasOwnProperty.call(message, "receiver"))
+                    $root.muster.app.ReceiverView.encode(message.receiver, writer.uint32(/* id 425, wireType 2 =*/3402).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -79340,6 +80414,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 43: {
                             message.applicationAccess = $root.muster.app.ApplicationAccessView.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 425: {
+                            message.receiver = $root.muster.app.ReceiverView.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 16: {

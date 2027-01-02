@@ -1,0 +1,65 @@
+[package]
+name = "muster-gpui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+license = "Apache-2.0"
+
+# Keep the desktop experiment out of mobile and shipping daemon builds.
+[workspace]
+
+[dependencies]
+async-channel = "2"
+mime_guess = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+uuid = { version = "1", features = ["v4"] }
+muster-terminal = { path = "../../muster/crates/muster-terminal" }
+muster-agent = { path = "../../muster/crates/muster-agent" }
+muster-paths = { path = "../../muster/crates/muster-paths" }
+muster-proto = { path = "../../muster/crates/muster-proto" }
+gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
+muster-app-core = { path = "../../muster/crates/muster-app-core", features = ["conversation-preview"] }
+muster-i18n = { path = "../../muster/crates/muster-i18n" }
+sys-locale = "0.3"
+qrcode = { version = "0.14", default-features = false }
+rodio = { version = "0.20.1", default-features = false, features = ["wav", "mp3"] }
+hound = "3.5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+serde_json = "1"
+muster-platform = { path = "../../muster/crates/muster-platform" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+openh264 = "=0.9.10"
+
+# Exercise the Linux software decoder with the same bitstream on macOS.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openh264 = "=0.9.10"
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+muster-windows-tpm = { path = "../../muster/crates/muster-windows-tpm" }
+muster-local = { path = "../../muster/crates/muster-local" }
+windows = { version = "0.62.2", features = ["Security_Credentials_UI", "Win32_System_WinRT"] }
+windows-future = "0.3.2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+serde_json = "1"
+gpui-kit = { version = "=1.2.0", default-features = false, features = ["test-support"] }
+
+[profile.dev]
+debug = 0
+
+[target.'cfg(unix)'.dev-dependencies]
+musterd = { path = "../../muster/crates/musterd" }
+muster-core = { path = "../../muster/crates/muster-core" }
+muster-rpc = { path = "../../muster/crates/muster-rpc" }
+tempfile = "3"
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }

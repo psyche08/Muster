@@ -252,6 +252,11 @@ shows workspaces, issues, issue details, runs, comments, agents and runtimes.
   same operation id conflicts; an uncertain result stays unknown.
 - App-core keeps one Multica request in flight and a request generation that
   drops late replies after the device, workspace or selection changes.
+- The experimental [GPUI desktop viewer](../CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client)
+  uses this same projection. It discards editors when the selected host,
+  workspace or edited revision changes. The host can confirm an exact run
+  cancellation, request an attended DSH App session or change the shared
+  workspace set. The viewer never retries a mutation on reconnect.
 
 #### Task ownership
 

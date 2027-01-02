@@ -16,6 +16,7 @@ it runs as the owner or as root. It is macOS only, optional, and fails open.
 | System extension | `src/native/apple/MusterFileGuard` (`main.m`, `Info.plist`, entitlements) | The ES client: subscribes, mutes, translates messages, answers, serves XPC. Bundle `dev.linsheng.muster.fileguard`. |
 | Settings state | `src/muster/crates/muster-app-core/src/update/file_guard.rs` | Install state, draft policies, editor, import, profiles, polling. |
 | Swift shell | `src/native/apple/MusterApp/Sources/MusterUI/FileGuardAdapter.swift`, `FileProtectionSettings.swift` | System Extension requests, XPC relay, the Settings page. |
+| Standalone GPUI editor | `src/native/gpui/src/live/protection.rs`, `protection/` | Draft fields and file pickers. The macOS portable uses AppCore's document mode. |
 | Packaging check | `src/muster/deploy/desktop/check-fileguard.py` | Refuses a bundle or portable whose extension is missing or mis-signed. |
 
 The protocol carries the page through `Intent.file_guard`,
@@ -143,6 +144,32 @@ allowed here, are named on the page. The result is a draft.
 *Export Policy* saves the rules the page shows, with their descriptions, to
 `~/Downloads/Muster File Protection Policy.json` and shows it in Finder. A
 site build carries such a file as its default policy (see Build).
+
+### Standalone GPUI editor on macOS
+
+1. Open **Settings → File protection**. Start a policy or import a
+   Muster or MSanta file. Confirm the import before replacing policies
+   with matching names. A selected file must be nonempty and at most
+   16 MiB. Local MSanta import has its own explicit action.
+2. Enter the paths and choose the operations, block and allow entries,
+   and handling of other processes. For an executable entry, choosing
+   an app resolves its main executable. For a team entry the picker reads
+   the selected program's team ID. Inspect the result and the direct
+   accessor or process tree choice before saving to the draft.
+3. Choose **Export policy** before closing the window. Each export creates
+   an owner-only file in Downloads, adding a numeric suffix when needed.
+   Discard restores this session's last export or the initial empty draft.
+4. In the signed Muster app, open **Settings → File protection**,
+   import the exported file and review the resulting draft. Only that app
+   can ask the extension to apply it. The standalone viewer does not
+   display the active policy, records or installation status.
+
+Test `standalone_policy_export_in_private_home` with the GPUI test binary
+and a new `HOME` named `muster-policy-XXXXXX` immediately under the
+temporary directory. The test creates its own Downloads directory,
+exports a synthetic rule, removes it and imports it again. The separate
+`installed_policy_page_without_writes` test reads the viewer's page
+against a live local service without importing or applying anything.
 
 ### MDM
 

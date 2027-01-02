@@ -64,6 +64,19 @@ it already holds before decoding any entry. See
 [ADR 0003](../adr/0003-identity-and-access.md) and
 [Presence enrollment](../PRESENCE_ENROLLMENT.md).
 
+The experimental GPUI client can request approval, approval with locked
+control, or revocation for a member when AppCore offers those operations.
+Under This device, the desktop viewer reads the local candidate and its
+enrollment from the connected daemon. Provisioned macOS and Windows
+viewers offer explicit hardware registration when the candidate is absent
+and the daemon supports conditional insertion. The new local-only request
+cannot overwrite a configured or stored candidate. Older daemons still
+support status and signing with an existing enrolled key.
+The viewer verifies protected requests using the existing Presence key.
+The portable ad-hoc Mac build has no access to that key. See
+[viewer signing and checks](../PRESENCE_ENROLLMENT.md#experimental-gpui-viewer).
+See [GPUI settings](../CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client).
+
 **Scopes** (roster member-level permissions: what this device may do to other devices as an accessor; admins configure each device under Chats / Agents / Terminals):
 
 | Module | Scope | Capability |
@@ -89,6 +102,8 @@ it already holds before decoding any entry. See
 - An explicit Network service offer and, in Advanced, the open-port list. Earlier port-only configurations remain in force until the device adopts this setting.
 - Receiver-owned service grants for Agents, Terminals and Network. A receiver can allow all paired devices or assign devices to a whole service or supported selectors. The agent selectors are providers, and terminal selectors are view and control. Network selectors are protocol and port in Advanced. A member's active membership is required everywhere. Agents and Terminals fall back to the older roster grants until configured locally. Network also requires the signed member grant.
 - Whether locked control is permitted;
+- The GPUI Access editor sends individual changes to AppCore. It can edit one local service at a time, including the external task runtime offer and [remote desktop](../REMOTE_DESKTOP.md) assignments. Active membership and the existing desktop pairing checks still apply. In Basic, detailed selectors stay hidden and saved. Only a separate choice clears stored host ports.
+- AppCore checks the draft's receiver, membership, network mode and policy before writing. It reads the policy again and sends the original writable view in `PolicySetRequest.expected`. An updated daemon compares it under the write lock and refuses a stale save. Sharing through Desk has its own write path and is excluded. Old callers can omit the field. Old daemons provide only the client's preflight check.
 - New app approvals preselect all registered Agents including Codex CLI and Claude Code CLI. Existing members keep their signed grants. In Access to this device, use Agents to assign a specific provider or all Agents to selected devices.
 - The host checks Agent control for the named Codex or Claude provider on every remote LLM service request. Only availability, an opaque revision and the requested result can return. Gateway settings and credentials stay on the host. A service result grants no right to send a message.
 - Desktop Agent control defaults to all registered apps (Codex, Claude Code, DeepSeek Harness and Orca). A disabled app rejects remote control even with a service grant. Save policy applies these settings. The separate AX Agent app list in Integrations governs the local add-on.
@@ -150,6 +165,11 @@ requires every active member to support the entry encoding. A legacy roster
 with only coarse effective grants projects Basic without a new-format entry.
 Receiver-owned rules are stored only on the receiving device, by member ID,
 and only a local owner endpoint changes them; a remote admin cannot.
+
+GPUI shows the projected mode under Members and reviews any network-wide
+change separately from the local desktop app list under Access. Only
+AppCore edits and merges the local application draft. The viewer abandons
+the review when the reviewed settings change.
 See [ADR 0003](../adr/0003-identity-and-access.md).
 
 `net:` authorization establishes only which device is connecting and whether it can reach that port. Application authentication, such as SSH keys and VNC passwords, still applies normally.

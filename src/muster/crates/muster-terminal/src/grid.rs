@@ -4,7 +4,8 @@
 
 use std::collections::VecDeque;
 
-use muster_proto::v1::{TerminalFrame, TerminalLine};
+use muster_proto::v1::terminal_input_modes::{MouseEncoding, MouseTracking};
+use muster_proto::v1::{TerminalFrame, TerminalInputModes, TerminalLine};
 use unicode_width::UnicodeWidthChar;
 use vte::{Params, Perform};
 
@@ -85,9 +86,8 @@ pub fn encode_styles(cells: &[Cell]) -> Vec<u8> {
     out
 }
 
-/// The inverse of the 11-byte run encoding; shells decode it themselves.
-#[cfg(test)]
-pub(crate) fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
+/// Decode style runs for Rust display clients. Ignore a partial final run.
+pub fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
     bytes
         .chunks_exact(11)
         .map(|c| StyleRun {
@@ -282,6 +282,9 @@ pub struct Grid {
     pending_wrap: bool,
     pub bracketed_paste: bool,
     pub app_cursor_keys: bool,
+    mouse_tracking: MouseTracking,
+    mouse_encoding: MouseEncoding,
+    input_modes_dirty: bool,
     pub title: String,
     parser: vte::Parser,
     /// Replies the host expects (DSR, DA): the session sends them back.
@@ -311,6 +314,9 @@ impl Grid {
             pending_wrap: false,
             bracketed_paste: false,
             app_cursor_keys: false,
+            mouse_tracking: MouseTracking::Off,
+            mouse_encoding: MouseEncoding::Classic,
+            input_modes_dirty: false,
             title: String::new(),
             parser: vte::Parser::new(),
             replies: Vec::new(),
@@ -328,6 +334,15 @@ impl Grid {
     }
     pub fn cursor_visible(&self) -> bool {
         self.cursor_visible
+    }
+
+    pub fn input_modes(&self) -> TerminalInputModes {
+        TerminalInputModes {
+            application_cursor_keys: self.app_cursor_keys,
+            bracketed_paste: self.bracketed_paste,
+            mouse_tracking: self.mouse_tracking as i32,
+            mouse_encoding: self.mouse_encoding as i32,
+        }
     }
 
     fn screen(&self) -> &Screen {
@@ -364,6 +379,7 @@ impl Grid {
             .filter(|r| full || self.dirty[*r as usize])
             .collect();
         if changed.is_empty()
+            && !self.input_modes_dirty
             && self.published_cursor == self.screen().cursor
             && self.published_cursor_visible == self.cursor_visible
         {
@@ -378,6 +394,7 @@ impl Grid {
         self.all_dirty = false;
         self.published_cursor = self.screen().cursor;
         self.published_cursor_visible = self.cursor_visible;
+        self.input_modes_dirty = false;
         let (cx, cy) = self.wire_cursor();
         Some(TerminalFrame {
             session: session.to_string(),
@@ -390,6 +407,7 @@ impl Grid {
             cursor_y: cy,
             ended: false,
             cursor_hidden: !self.cursor_visible,
+            input_modes: Some(self.input_modes()),
             ..Default::default()
         })
     }
@@ -413,6 +431,7 @@ impl Grid {
                 .map(|r| wire_line(r as u32, &self.screen().rows[r as usize]))
                 .collect(),
             cursor_hidden: !self.cursor_visible,
+            input_modes: Some(self.input_modes()),
             ..Default::default()
         }
     }
@@ -722,19 +741,40 @@ impl Grid {
         }
     }
 
-    fn set_mode(&mut self, private: bool, mode: u16, on: bool) {
-        if !private {
-            return;
-        }
+    fn set_private_mode(&mut self, mode: u16, on: bool) {
         match mode {
-            1 => self.app_cursor_keys = on,
+            1 => {
+                self.input_modes_dirty |= self.app_cursor_keys != on;
+                self.app_cursor_keys = on;
+            }
             6 => {
                 self.origin_mode = on;
                 self.move_to(0, 0);
             }
             7 => self.autowrap = on,
             25 => self.cursor_visible = on,
-            2004 => self.bracketed_paste = on,
+            9 | 1000..=1003 => {
+                // Highlight tracking (1001) requires an application handshake.
+                // Keep input local while that unsupported mode is selected.
+                let kind = MouseTracking::try_from(i32::from(mode)).unwrap_or_default();
+                if on || self.mouse_tracking == kind {
+                    let next = if on { kind } else { MouseTracking::Off };
+                    self.input_modes_dirty |= self.mouse_tracking != next;
+                    self.mouse_tracking = next;
+                }
+            }
+            1005 | 1006 | 1015 | 1016 => {
+                let encoding = MouseEncoding::try_from(i32::from(mode)).unwrap_or_default();
+                if on || self.mouse_encoding == encoding {
+                    let next = if on { encoding } else { MouseEncoding::Classic };
+                    self.input_modes_dirty |= self.mouse_encoding != next;
+                    self.mouse_encoding = next;
+                }
+            }
+            2004 => {
+                self.input_modes_dirty |= self.bracketed_paste != on;
+                self.bracketed_paste = on;
+            }
             47 | 1047 | 1049 => {
                 if on && self.alt.is_none() {
                     let mut alt = Screen::new(self.cols, self.rows);
@@ -810,7 +850,6 @@ impl Perform for Grid {
     }
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
-        let private = intermediates.first() == Some(&b'?');
         let (x, y) = self.screen().cursor;
         match action {
             'A' => self.move_to(x as i32, y as i32 - param(params, 0, 1) as i32),
@@ -913,11 +952,11 @@ impl Perform for Grid {
                 }
                 self.move_to(0, 0);
             }
-            'h' | 'l' => {
+            'h' | 'l' if !ignore && intermediates == b"?" => {
                 let on = action == 'h';
                 for p in params.iter() {
-                    if let Some(mode) = p.first() {
-                        self.set_mode(private, *mode, on);
+                    if let [mode] = p {
+                        self.set_private_mode(*mode, on);
                     }
                 }
             }
@@ -948,7 +987,7 @@ impl Perform for Grid {
         }
     }
 
-    fn esc_dispatch(&mut self, _intermediates: &[u8], _ignore: bool, byte: u8) {
+    fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
         match byte {
             b'7' => self.screen_mut().saved_cursor = self.screen().cursor,
             b'8' => {
@@ -969,9 +1008,11 @@ impl Perform for Grid {
                     self.screen_mut().cursor.1 = y - 1;
                 }
             }
-            b'c' => {
-                let (cols, rows) = (self.cols, self.rows);
+            b'c' if !ignore && intermediates.is_empty() => {
+                // RIS resets terminal state, never the subscription sequence.
+                let (cols, rows, rev) = (self.cols, self.rows, self.rev);
                 *self = Grid::new(cols, rows);
+                self.rev = rev;
             }
             _ => {}
         }
@@ -1341,6 +1382,43 @@ mod tests {
         ] {
             assert!(g.feed(sequence).is_empty());
         }
+    }
+
+    #[test]
+    fn vt_input_modes_publish_without_rows_and_survive_subscription_resync() {
+        let mut grid = Grid::new(80, 4);
+        let full = grid.full_frame("pty");
+        assert_eq!(full.input_modes, Some(Default::default()));
+        grid.feed(b"\x1b[?1;20");
+        assert!(grid.frame("pty").is_none());
+        grid.feed(b"04h");
+        let modes = TerminalInputModes {
+            application_cursor_keys: true,
+            bracketed_paste: true,
+            ..Default::default()
+        };
+        assert_eq!(grid.snapshot("pty").input_modes, Some(modes));
+        let delta = grid.frame("pty").unwrap();
+        assert!(!delta.full && delta.lines.is_empty() && delta.rev > full.rev);
+        assert_eq!(delta.input_modes, Some(modes));
+        grid.feed(b"\x1b[?1;2004h\x1b[1;2004l\x1b[?1:2l");
+        assert!(grid.frame("pty").is_none());
+        grid.feed(b"X");
+        assert_eq!(grid.frame("pty").unwrap().input_modes, Some(modes));
+        grid.feed(b"\x1b[?1l");
+        let normal = grid.frame("pty").unwrap();
+        assert_eq!(
+            normal.input_modes,
+            Some(TerminalInputModes {
+                bracketed_paste: true,
+                ..Default::default()
+            })
+        );
+        grid.feed(b"\x1bc");
+        let reset = grid.frame("pty").unwrap();
+        assert!(reset.full && reset.rev > normal.rev);
+        assert_eq!(reset.input_modes, Some(Default::default()));
+        assert!(grid.frame("pty").is_none());
     }
 
     #[test]

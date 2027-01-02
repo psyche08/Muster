@@ -15,6 +15,86 @@ PTY, VT grid, themes, runs), `musterd` (routing, creation, access checks) and
 `muster-app-core` (directory, input queue, frame projection). Apps draw the
 projected frames and forward intents.
 
+### Experimental GPUI viewer
+
+In the [desktop experiment](CONVERSATION_WORKBENCH.md#experimental-gpui-desktop-client),
+open Terminals and choose a device and session or a new shell source.
+Click the grid to type, including with an input method. The underlined
+composition stays at the cursor until you select a candidate or cancel.
+Only the committed text goes to the terminal. Moving focus away discards
+unfinished input. You can also compose in the editor below the grid
+and choose **Type**. Enter in that editor types the text. Use the separate Enter
+button to send a return. Use **Paste**, Command+V or Ctrl+Shift+V on the grid.
+AppCore filters controls and treats CRLF as one Return. Single-line text
+without a tab goes straight to the terminal. Otherwise check the destination,
+the text and the number of Returns and tabs. **Cancel** discards the paste.
+**Omit trailing returns** keeps internal line breaks, which can still execute
+commands. **Paste as shown** includes every displayed Return. Changing the
+clipboard during review cannot change the pending input. If the program
+switches paste mode, check the new warning before confirming again.
+
+The toolbar indicates when a VT source reports application cursor keys
+or bracketed paste. The matching musterd is needed for remote mode
+reporting. Older daemons and sources without a VT grid keep normal keys
+and plain paste. A program can still act on bracketed input.
+Typing a candidate does not add paste delimiters. A text service that
+commits tabs or line breaks goes through paste review. The handler reports
+only the active composition to the operating system and uses UTF-16
+offsets for it. It cannot replace text previously sent to the terminal.
+Fit window requests a resize only on demand for a resizable source.
+Changing the attached terminal resets the editor, focus and confirmation.
+
+When a program requests mouse input, click or drag in the grid and use the
+wheel as the program allows. Hold Shift while dragging to select text for
+copying. Choose **Select text** to keep mouse actions local for this
+attachment. **Send mouse** restores program control. Older hosts that
+omit mouse modes always use local selection.
+
+In conversations that offer a managed shell, return to the conversation
+to leave the shell running. Restart and End require confirmation.
+The canvas uses the projected cell widths, theme, cursor and the shared
+`muster-terminal` style decoder. The isolated window fixture exercises
+mixed-width text and color. Drag across visible cells to select or double-click
+a row. Use Copy, Command+C or Ctrl+Shift+C. Ctrl+C stays a terminal key.
+A changed screen or resize clears the selection. The cursor follows the
+projected blink setting while the window is active.
+
+After the first full frame, choose **History** in a live terminal or an
+attached conversation shell. The grid keeps receiving output while the
+reader is open. Enter searches the snapshot, ignoring case. Page through
+matches by their original line numbers. **Clear** restores the newest page.
+**Refresh** reads again with the current filter. Select text to copy a
+fragment, or use **Copy page** for the visible page without line numbers.
+**Back to live** restores the latest grid and the unsent draft.
+
+AppCore requests the latest 2,001 rows through the existing
+`TerminalHistory` RPC or reads the in-app SSH grid. It keeps at most 2,000
+rows and 1 MiB of text. Each page holds at most 64 rows and 32 KiB. An
+oversized line is shortened at a UTF-8 boundary. Control characters except
+tabs are removed. The reader indicates truncation detected locally. A
+source can provide less history. The snapshot is discarded on close,
+backgrounding or leaving the attachment. A failed read offers an explicit
+refresh. The desktop test `musterd_pty_scrollback_through_desktop_socket`
+uses a private socket, a software identity and a PTY running only
+`/bin/cat`. The daemon handles the terminal RPCs. A fixture answers other
+startup calls so this test never needs a user's credentials or shell.
+
+For a focused window check, run the ignored GPUI `isolated_window` test
+with `MUSTER_GPUI_TEST_APP` pointing to the viewer and
+`MUSTER_GPUI_TEST_IME=1`. In the synthetic Workshop terminal, focus the
+grid, type `Rust`, compose and commit `输入`, insert `🙂`, then press Up
+and close the window. The fixture checks the exact ordered UTF-8 bytes
+and cursor sequence without logging the input. It has no shell or echo.
+The real PTY test above covers echoed text separately.
+
+Choose **Review command** on a shell block offered by AppCore. Check the
+device, directory and full command. **Run only** leaves delivery manual.
+**Run and return result** requests delivery to this conversation when
+the provider is ready. Open **Runs** for the host's records, exit status
+and output. Return a result manually only when AppCore offers it. An unknown
+delivery offers no retry. Exercise actual system input methods and installed
+terminal adapters separately from the synthetic window and PTY checks.
+
 ### Sources
 
 | Source | Platforms | Session IDs | Notes |
@@ -58,6 +138,23 @@ flight, later keystrokes batched, and the next batch sent only after an
 Applied or Duplicate acknowledgement. A failure, an unknown outcome or more
 than 64 KiB pending stops the queue and drops the rest; reopen the view to
 continue. Nothing is replayed. Going to the background discards queued input.
+
+The optional `TerminalFrame.input_modes` accompanies both full frames and
+deltas. A change to DECCKM, DECSET 2004 or mouse mode can produce a delta without any
+row changes. AppCore uses the current modes from this attachment or the
+local SSH grid. Unmodified application arrows and Home/End use SS3.
+Modified keys keep the CSI modifier. A bracketed paste includes the opening
+and closing delimiters in the remote 64 KiB limit. A single paste too large
+for the limit is rejected before touching the queue.
+
+VT mouse tracking supports press only (9), buttons (1000), drag (1002)
+and motion (1003). Classic coordinates reach cell 223 and UTF-8 (1005)
+reaches 2015 on each axis. SGR (1006) and urxvt (1015) use decimal
+coordinates. Highlight tracking (1001) and pixel coordinates (1016)
+stay local. GPUI converts trackpad pixels to rows, carries fractional
+ticks and limits a wheel event to eight ticks. AppCore drops duplicate
+motion in the same cell and dismisses a gesture on resize, review,
+backgrounding, mode change or detach.
 
 ### Frames and appearance
 
@@ -170,6 +267,9 @@ The dev bundle is built separately with `scripts/dev-terminal.sh --build-only`.
 | UI frame projection, cursor deltas, shrinking rows, ended state, wrong-device/session rejection, advertised-host creation guards | `muster-app-core::update::tests` native frame/creation cases |
 | Managed shell reconnect/service recreation, detach, restart/end, stale generation, cwd and code runs | Three opt-in `tmux::tests::real_*` tests and the native managed-window RPC test |
 | PTY output scheduling, lag recovery, resize, VT alternate screen, styles, terminal query replies | `pty::tests`, `grid::tests`; SSH transport fixture in `muster-terminal/tests/ssh.rs` |
+| Input modes, cancelled subscriptions, single-use paste review, bracketed paste and normal arrows after reset | `grid::tests::vt_input_modes_publish_without_rows_and_survive_subscription_resync`, `muster-app-core::update::terminal_paste::tests`, GPUI `musterd_pty_scrollback_through_desktop_socket` |
+| Native composition, UTF-16 selection, cancellation, stale callbacks, review and UTF-8 on a PTY | GPUI `terminal_ime_*`, `musterd_pty_scrollback_through_desktop_socket`, AppCore `native_commits_are_typed_once_on_the_same_attachment_and_review_returns` |
+| Mouse tracking, encodings, stale gestures, Shift selection, local override and wheel | `muster-terminal::mouse::tests`, `muster-app-core::update::terminal_mouse::tests`, GPUI `terminal_mouse_keeps_shift_and_override_local` and `musterd_pty_scrollback_through_desktop_socket` |
 
 This matrix covers the implemented simulated behavior, not every possible OS
 behavior. Native GUI opening/focus, macOS grants, actual iTerm2/Ghostty rendering,
@@ -188,5 +288,9 @@ cargo clippy -p muster-terminal -p musterd -p muster-app-core --tests -- -D warn
 
 The native fixtures simulate existing windows, initial-command creation, IDs,
 connection loss and RPC replay. Real tmux tests use dedicated temporary sockets.
+For ordinary and native attaches the test reads the VT grid. A tmux
+`-CC` client carries control notifications inside a device control string,
+so the test checks the shared marker in its PTY's `%output` stream instead.
+Working directory checks run `pwd` regardless of the shell's prompt.
 These do not establish successful native GUI permission grants or iOS acceptance.
 Do not publish an update until the remaining device acceptance is complete.

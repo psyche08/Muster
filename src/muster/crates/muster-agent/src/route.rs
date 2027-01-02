@@ -142,9 +142,11 @@ const CLI: CapabilitySet = CapabilitySet::NONE
     .with(Capability::Interrupt, true)
     .with(Capability::EndProcess, true);
 
-/// A Codex or Claude Code CLI child also takes a model and an effort: the
-/// runtime reads its catalog and journals the choice (ADR 0010).
-const CLI_WITH_MODELS: CapabilitySet = CLI.with(Capability::ModelOptions, true);
+/// The owning runtime resolves a native CLI session's directory for the
+/// daemon's file and Git reads (ADR 0008). It also journals model choices.
+const NATIVE_CLI: CapabilitySet = CLI
+    .with(Capability::Files, true)
+    .with(Capability::ModelOptions, true);
 
 /// What never goes through an app's own control route, whatever the app:
 /// the working tree, its files and its Git history are read by the daemon
@@ -155,7 +157,7 @@ pub const APART_FROM_CONTROL: CapabilitySet = CapabilitySet::NONE.with(Capabilit
 /// has no profile to consult, which refuses nothing here.
 pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
     match domain {
-        Domain::Cli if muster_core::apps::native_cli(provider).is_some() => Some(CLI_WITH_MODELS),
+        Domain::Cli if muster_core::apps::native_cli(provider).is_some() => Some(NATIVE_CLI),
         Domain::Cli => Some(CLI),
         // Everything but a prompt stays with the provider's web app.
         Domain::Cloud => profile::cloud(provider)
@@ -894,6 +896,7 @@ mod tests {
                     Capability::Respond,
                     Capability::Interrupt,
                     Capability::Questions,
+                    Capability::Files,
                     Capability::ModelOptions,
                     Capability::EndProcess
                 ]

@@ -3,6 +3,10 @@
 # language. An entry is the message only: the kind ("invalid", "not
 # found") travels as the error's code.
 
+[policy_changed_before_save]
+en = "Another change was saved first. Review the latest settings and try again."
+zh-Hans = "设置已被其他操作更新，请核对最新设置后重试。"
+
 [desktop_preparation_worker_stopped]
 en = "{app} preparation worker stopped"
 zh-Hans = "{app} 准备进程已停止"
@@ -627,6 +631,10 @@ note = "Sent as invalid."
 en = "Presence approved; delivery timed out. Repeat enrollment to deliver the same binding"
 zh-Hans = "Presence 已批准，但投递超时。请重新登记以投递同一绑定"
 note = "Sent as unavailable."
+
+[conflicting_presence_registration]
+en = "Choose either initial registration or key replacement."
+zh-Hans = "首次登记和更换公钥不能同时进行。"
 
 [presence_candidate_response_timed_out]
 en = "Presence candidate response timed out"

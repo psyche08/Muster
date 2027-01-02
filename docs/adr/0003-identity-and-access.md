@@ -98,6 +98,36 @@ Check session control, membership and current provider policy on use.
   [ADR 0004](0004-locked-use.md). The enrolled key still identifies a
   desktop for that routing. (was 0006; Presence gating of Locked Use was
   removed by records now in [ADR 0004](0004-locked-use.md))
+- The experimental GPUI administrator view offers enrollment only when
+  AppCore supplies the member's enrollment field. Review the fingerprint
+  and the exact operation before submitting it. Enrollment with a locked
+  control grant is a distinct choice.
+- For the standalone GPUI viewer, opening This device reads only
+  the local daemon's candidate and enrollment. Registration is explicit.
+  Check for a missing candidate before asking the OS to create a key
+  and again before publishing its public point. Stop on a different
+  registered candidate. Use only the local DevicePresence
+  `register_if_absent` field. A configured key counts as present. The
+  store inserts the initial row atomically and returns the current
+  candidate. Compare that point before reporting success. Require
+  advertised support and leave the legacy replacement field empty
+  so older daemons see only a read. Reject mixed requests. Existing
+  clients can still explicitly replace a candidate through the old field.
+  Derive the returned public point and approval from a single candidate read.
+- A provisioned GPUI Mac app may use the installed client's Presence item
+  in the same team's exact Muster access group. Require the separate
+  viewer identifier, Developer ID application signature and absence of
+  debugging and library-validation exceptions. Never create or load the
+  daemon device key. Ad-hoc builds can only inspect enrollment. Windows
+  uses the existing protected TPM key and the prompt rules in §5.
+- Show the reason before any signing request and require explicit
+  confirmation. Limit the review and hardware operation together to
+  30 seconds. Shared Rust accepts only canonical administration and
+  browser RPCs, verifies the signature against the approved point and
+  checks enrollment again after the prompt. Hiding or disconnecting
+  cancels the pending review. Never reuse the local Locked Use check
+  or retry a failed signature. The target still checks the proof and
+  its current roster for every call.
 
 ### 3. Network and device service access
 
@@ -119,6 +149,23 @@ Check session control, membership and current provider policy on use.
   Desktop control also requires the app's bundle in the local policy,
   even on an unlocked host. This defaults to all registered desktop apps.
   Disabling control leaves separately authorized history reads available.
+- In GPUI, separate the network mode review from the local application
+  list. Submit the unchanged local policy for AppCore to merge with its
+  application draft. A changed policy, application draft or loss of the
+  relevant capability invalidates the corresponding review.
+- For incoming services, AppCore owns a single-service draft on the local
+  Access page. Bind its confirmation to a revision, receiver, network,
+  paired identities, access mode and writable policy. A shell supplies
+  individual edits and a confirmation. It cannot name a destination for
+  this operation. Retain detailed selectors in Basic. Clearing stored
+  host ports is a separate, reviewed choice. Only a Desktop edit sets
+  `manages_desktop` (see [ADR 0016](0016-remote-desktop.md)).
+- Re-read the local policy before sending a reviewed change. The optional
+  `PolicySetRequest.expected` carries the same writable projection. Compare
+  under the daemon's policy write lock before applying the change. Desk is
+  independently managed and excluded from the comparison. Older callers
+  omit the guard. Older daemons ignore it, leaving a race between the
+  preflight read and the write. Admission stays local-owner only.
 - A controller can request gateway availability, checked draft translation,
   Chinese display translation, speech recognition or speech synthesis on
   the host with Agent control for the named Codex or Claude provider
@@ -287,7 +334,8 @@ Check session control, membership and current provider policy on use.
   `removal_is_permanent_and_non_admins_cannot_author`
   (`muster-core/tests/properties.rs`; a non-admin cannot re-add, an active
   admin can).
-- `musterd/tests/presence.rs`:
+- `musterd/src/presence/tests.rs`:
+  `conditional_registration_preserves_the_first_or_configured_candidate`,
   `registration_approval_signed_proxy_persistence_and_revocation`.
   `musterd/tests/pair.rs`:
   `readdress_and_rename_preserve_pairing_and_persist_on_both_peers`,
@@ -331,6 +379,32 @@ Check session control, membership and current provider policy on use.
 | [0519](archive/0519-attach-presence-enrollment-only-with-a-proof.md) | Attach the Presence enrollment only to calls with a presence proof | In force: §2 |
 
 ## Amendments
+
+- 2026-12-31. Make first registration conditional in the daemon to
+  prevent a delayed GPUI operation from replacing a concurrent writer.
+  Verify competing socket clients, configured keys, remote denial,
+  interrupted registration across versions and legacy reads. Start
+  isolated test sockets without running owner credential cleanup.
+
+- 2026-12-31. Connect GPUI to the existing platform Presence keys so
+  approval of a member and this viewer's ability to sign stay distinct.
+  Verify registration, candidate mismatch, revocation, exact forwarded
+  signatures, stale replies and prompt cancellation using isolated keys.
+  Check the installed daemon read-only. Provisioned macOS and physical
+  Windows TPM enrollment and signing require separate acceptance.
+
+- 2026-12-30. Add revision-bound incoming service edits and a conditional
+  local policy write (§3) so a stale editor cannot silently overwrite a
+  newer policy on an updated daemon. Verify with AppCore receiver tests,
+  the daemon's stale-write test and the GPUI local socket fixture. Installed
+  device checks read the service overview without changing grants.
+
+- 2026-12-30. Bind GPUI administration to the projected member, mode and
+  local policy (§2 and §3). This keeps a stale confirmation from targeting
+  another grant and distinguishes a member approval from a local policy
+  edit. Verify with the GPUI Presence and access review tests and the
+  AppCore application draft and local policy tests. The tests use synthetic
+  members and do not exercise hardware enrollment.
 
 - 2026-12-29. Bound managed CLI selection to the caller to prevent cross-device reuse. Verify scope, stale handles and denied peers in gateway tests.
 

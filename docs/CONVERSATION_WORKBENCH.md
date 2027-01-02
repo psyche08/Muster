@@ -11,6 +11,310 @@ Chat mode. Session lists, history sources and caches are in
 [CHAT_CATALOG.md](CHAT_CATALOG.md). Message layout limits, turn accounting
 and the provider registry are in [AGENT_INTERFACE.md](AGENT_INTERFACE.md).
 
+## Experimental GPUI desktop client
+
+The [standalone desktop client](../src/native/gpui/) starts in live mode.
+It connects through the existing desktop AppCore transport to a running
+local `musterd`. It uses the normal state directory (or `MUSTER_DIR`) for
+endpoint discovery and a private `gpui-desktop` subdirectory for its own
+cache and instance lock. Closing the viewer leaves the daemon running.
+Live commands, messages and saved model settings affect the selected
+Muster service. No action is retried automatically after a disconnect.
+
+The shell shows the projected session catalog, search, device selection,
+creation form, desktop chat catalog, virtual transcript, history controls,
+text editor, questions, queue actions, model choices, file and Git previews,
+and [interactive terminals with searchable read-only history](TERMINAL_DEV.md#experimental-gpui-viewer).
+When the connection fails, reconnect and reopen the same conversation to recover
+the in-memory editor by its opaque key.
+
+In Settings, press **⌘F** on macOS or **Ctrl+F** on Windows and Linux
+to search in English or Chinese. You can combine terms such as `ASR 翻译`.
+Use **↑** and **↓** to select a result and **Return** to open it. For
+example, search for `TTS` to jump to **Read aloud** once the models load.
+The page scrolls to the card once, so later refreshes keep your place.
+Press **Esc** in the search field to clear the query and see all pages.
+
+Under **Overview → Display language**, choose System, English or 简体中文.
+This changes the viewer immediately and persists across launches.
+
+Open **Models & translation → Translation preferences** or search for
+**Translation preferences**. Choose separate target languages for outgoing
+drafts and incoming replies. The default translates drafts to English and
+replies to Simplified Chinese. Keep the original alongside each translated
+paragraph or show the translation alone. You can also skip replies in a
+selected language. These choices persist for this viewer. Turn automatic
+translation on or off separately in each conversation.
+
+**Host gateway** uses the session host's route, configured in
+**Models & voice**. On macOS 15 or later, **Apple on device** runs English
+and Simplified Chinese translation locally. The system may ask to download
+language packs. Local translation bypasses the host gateway, glossary and
+translation cache. If it fails, the draft remains in the editor. Only an
+explicit switch to Host gateway enables gateway translation again.
+
+In **Settings → Conversations**, choose how work appears during a turn
+and after completion. Choose **By message type** for detailed control.
+Under **Message types**, choose Direct for plain content or set the
+initial state of a disclosure. In **Merge messages**, keep steps separate,
+combine consecutive tools of the same type, or assign different types
+to one group. The initial expansion setting applies to groups that do
+not override it.
+
+Search for **Message types**, **Merge messages** or **Group headings**
+in the settings sidebar to go straight to that tab. Under
+[Group headings](#editing-group-headings), add or edit a group.
+Use a preset or append variables to the heading. Check the preview before
+saving. If the name or format is invalid, fix the draft in place. Deleting
+a group requires confirmation and makes its members separate. These
+display settings persist in this viewer's profile. Changing a heading
+does not change the conversation history.
+
+Under Settings → Overview, turn on Background notifications to request
+system banners while the window is inactive. This setting starts off and
+is saved only in this viewer's private directory. On macOS use the app
+bundle. The OS may ask for permission on first delivery and may suppress
+banners. The switch records the preference, not a delivery receipt.
+
+The viewer keeps one banner for the latest required input in the watched
+conversation and one for the latest pending join. Banners omit titles,
+prompts, names and fingerprints. A click brings the current window forward
+without leaving an editor. Read the question in the conversation or use
+Requests to review a join. Closing a request, switching targets, returning
+to the window, disabling notifications or losing the connection invalidates
+the corresponding click targets. The OS may keep a dismissed banner visible.
+
+Use the session menu for pinning, archiving, opening a parent or ending a
+process where offered. Check the host and session before confirming.
+Return and Escape cancel the confirmation. In an open conversation, switch
+between Conversation, Trace, Subagents and Sessions without losing the
+draft or reading position. Filter the trace by event type and select a row
+to inspect its details. A blank duration means the provider did not supply
+enough evidence. Expand a turn summary to inspect its recorded changes.
+
+Use Source to read the original Markdown and any raw translation in this
+window. File links in original prose use the owning workspace. Translated
+links are inert. Use Translate again to retry a reply or Adjust term to
+provide the original term and preferred translation. A changed source or
+session closes that editor. The local glossary and per-conversation
+corrections follow the same AppCore rules as the installed clients.
+
+Return submits the live draft. Shift+Return inserts a newline. Select
+regular files with Attach, then review the names and sizes before sending.
+The viewer limits reads to the current session allowance. An open picker
+cannot add its result to a different editor. Selected files stay in memory
+and do not follow a saved text draft when switching sessions. On uncertain
+delivery, check the destination before using the explicit retry action.
+More exposes suggestions, side chat and draft transfer where offered.
+
+Select a thumbnail in a message to ask AppCore for the original image.
+If an older host can only supply the thumbnail, the viewer identifies it.
+Fit or zoom the image and scroll to inspect details. The same viewer shows
+PNG, JPEG, GIF and WebP workspace files as a single frame. File and Git
+text previews have selectable lines, case-insensitive search, previous and
+next matching line, and one-based line navigation. Opening another file
+resets the search and zoom. No image URL is loaded from Markdown.
+
+Choose **Files** in a conversation with a workspace, including a
+[native CLI session](NATIVE_CLI.md). Filter the current directory by
+filename or folder name. **Back** from a file restores the folder filter.
+In **Git history**, filter the loaded commits by subject, author or hash.
+Open a commit to read its diff. Filters run locally and ignore letter case.
+Changing the folder or session clears the corresponding filter.
+
+When offered, choose **Record** and then **Transcribe** to append speech to
+the current draft. Choose **Discard** to drop the in-memory clip. At two
+minutes recording stops and waits for that choice. Leaving the window
+before transcription discards the recording. After submission, **Ignore
+result** suppresses insertion and cannot recall a service request. A
+transcript never triggers Send. **Read aloud** asks AppCore for the
+selected reply by ID. Use **Stop reading** in the header to stop playback.
+
+Under Settings → Models & translation → Speech recognition, choose a preset
+or a gateway and enable the composer button. An independent service and a
+host gateway can both send audio off the device. Apple's recognizer prefers
+local recognition and may use Apple's servers for unsupported languages.
+Testing a saved service sends a silent clip and may incur charges. Confirm
+before testing or removing a saved key. Select a TTS model and voice under
+Read aloud. The host can supply speech where system voices are unavailable.
+
+An unpaired desktop can paste an invitation or create a network. Settings
+group relay configuration, membership, system permissions, conversation
+display, model selection and translation. Administrators can generate
+single-use QR invitations, review requests, rename or remove devices and
+edit projected roles and grants. Reopen a draft if its member or permission
+snapshot changes. Review the fingerprint on the joining device before
+approval. An empty approval would retain the requested scopes, so the
+viewer requires an explicit nonempty selection for approval.
+
+Under Members, administrators can review a switch between Basic and
+Advanced network access. The change affects all members and retains
+stored port rules. Open a device's details to approve its current
+Presence key, approve it together with locked control, or revoke a
+post-pairing enrollment. Check the device fingerprint and the action
+before confirming.
+
+Under **This device → Hardware verification**, refresh the local
+candidate, fingerprint and approval status. A provisioned Mac or a
+Windows viewer can register a missing public key on a daemon that supports
+conditional registration. Older daemons require an update for this action.
+Approve the key separately
+from another administrator. The network can have an approved key even
+when the current viewer cannot sign. Read the reason for each protected
+operation before choosing Continue. Return or Escape cancels. See
+[Presence enrollment](PRESENCE_ENROLLMENT.md#experimental-gpui-viewer).
+
+On macOS and Windows, Members also offers [Locked Use](LOCKED_USE.md#experimental-gpui-desktop)
+for paired Macs. Review the target and its current status before starting
+or ending a session. Return or Escape cancels the review. In This device,
+choose whether to verify your local identity before each new session.
+This applies to both desktop clients using the same Muster data directory.
+
+Under Access, choose a service to change what this device offers. Review
+the settings and save on this device. Agent sessions, terminals and remote
+desktop can follow member permissions or use local assignments. Selecting
+all paired desktops grants control on the unlocked desktop. Select phones
+individually. An empty selection denies access in the current mode.
+The external task runtime has an independent on/off switch.
+
+Network services also require the signed member grant. In Advanced, set
+the host's open ports (for example `tcp/443`) and, for assigned devices,
+choose the matching selector (for example `net:tcp/443`). Basic retains
+these detailed rules. Clearing saved ports changes the host port list
+only. A change to the paired identities or policy closes a stale review.
+
+Below the services, choose which desktop apps on this device can be controlled.
+Review the list, then save it on this device. Cancel returns to the draft.
+A changed local policy or draft closes the review. Selecting a network
+member opens its separate grant editor.
+
+On a Mac with Orca installed, Access also offers
+[separate CLI history](ORCA_ADAPTER.md) for new Orca terminals. Review
+the change to `~/.zshrc` before enabling it. Return or Escape cancels.
+
+Under Integrations, AX Agent shows the local service's application list,
+restriction switch and optional recovery image control. Review each change
+before applying it. Choose a named route in Models & translation, or save
+Custom endpoint there to manage the separate model and key in Integrations.
+Testing the stored endpoint may incur charges. See the
+[AX Agent guide](../addons/ax-agent/README.md).
+
+Under Integrations, open **Chrome extension** to check the native host
+and the connection. Review setup on the local desktop, copy the extensions
+address and load the folder in Chrome. Chrome owns the approval prompt.
+Open a member's Chrome extension page to check that device. The request
+presets fill a plain text editor. Review the request and target before
+running it. Remote operations require the platform Presence integration,
+which is unavailable in the standalone build.
+
+In General, [Report a problem](DIAGNOSTICS.md#problem-reports) lists
+devices that accept reports. Select logs or sessions and review the file
+excerpts before publishing. Logs start unchecked.
+
+On supported Macs, [Shared Macs](architecture/desk-and-displays.md#510-shared-layout-without-an-arbiter)
+shows each direction of keyboard, mouse and clipboard sharing. Review the
+device before granting access. Stopping sharing takes effect immediately.
+Choose the interface, relay and lock options below the member list. The
+permissions section can open System Settings. Restarting the helper still
+requires the signed app.
+
+Choose Arrange to drag displays, edit X and Y or move by one point with
+the arrow keys. Shift moves ten points. With the map focused, Return
+applies a valid draft and Escape cancels. The separate placement buttons
+move a Mac immediately. If another Mac edits the layout, load its revision
+or explicitly apply yours.
+
+Launch with `--menu-bar` on macOS for the experimental status item.
+Click it or press Shift-Command-M in the main window. Open a waiting
+session, review an invitation or adjust local brightness. The panel
+can refresh provider-reported usage through the same local probes as
+the signed client. Closing the main window hides it while the item
+is active. Quit leaves sharing running. Hold Option to pause sharing
+and quit when the service offers that action.
+
+[Displays](architecture/desk-and-displays.md#7-displays-and-brightness)
+shows local brightness, control methods and display actions. DDC/CI slider
+changes commit on release. Review the display name before disconnecting.
+Return or Escape cancels the confirmation.
+
+Provider and route editors use the current configuration revision. The
+provider form takes a write-only API key and clears that field on submission.
+Review route order, protocols, model features and external access before
+saving. A route test needs separate confirmation and can incur charges.
+See [Model gateway](MODEL_GATEWAY.md). On macOS, the
+[File protection editor](FILE_PROTECTION.md#standalone-gpui-editor-on-macos)
+creates, validates and exports local policy drafts. Review and apply the
+export in signed Muster. The portable has no extension or XPC access.
+
+The [Multica workbench](architecture/multica.md#local-workbench) appears
+when AppCore offers it. Connected peers are read-only. On the host, select
+an issue or agent to edit it. Review uncertain submissions before allowing
+another change. Configure the local container and runtime routes under
+Settings → Integrations. Installation requires confirmation and continues
+after leaving the page. Sharing uses the host's selected workspaces.
+
+In [Remote](REMOTE_DESKTOP.md), select a paired desktop or open the
+shortcut in member details. Edit and save the local stream profile before
+connecting. Connect starts a session only when AppCore offers it. If the
+desktop is occupied, review the current controller before taking over.
+Switching tabs keeps the stream open. Disconnect closes it. On macOS,
+Control+Option+Shift+X releases captured input. Windows embeds the installed
+Moonlight viewer in a child window. On Linux, the experimental viewer needs
+the [private Moonlight child](../addons/remote-desktop/README.md#linux-viewer)
+beside the local daemon. Click the picture to control it when granted.
+Ctrl+Alt+Shift+X releases input.
+
+**Settings → Overview** includes viewer updates for
+[packaged GPUI builds](DESKTOP_UPDATES.md#experimental-gpui-viewer).
+This experiment still lacks full platform effects, a full terminal
+emulator and an installer. Existing shipped clients use separate channels.
+
+From `src/native/gpui` use Rust 1.101.0 and GPUI 0.3.
+Run `cargo +1.101.0 build --locked` and launch
+`$CARGO_TARGET_DIR/debug/muster-gpui` (add `.exe` on Windows).
+On macOS 14 or later, build with the Xcode command line tools. To include
+the updater, install Velopack CLI 1.2.158 and run
+[`scripts/build-macos-debug.sh`](../src/native/gpui/scripts/build-macos-debug.sh)
+with a local output directory and open the resulting ad-hoc signed
+`Muster GPUI.app` for microphone and speech permission prompts. The bare
+executable declines recording without those usage strings. Linux builds
+need the ALSA development headers (`libasound2-dev` on Ubuntu).
+Pass `--samples` to open the offline transcript examples without AppCore
+or a daemon. Long history has 10,000 synthetic messages. Jump to First,
+scroll, type in the local editor, switch sessions and return. Check both
+the reading position and the text. Check IME candidate placement separately.
+
+Run `cargo +1.101.0 test --locked` for projection, UI and Unix fixture
+checks. On Unix, set `MUSTER_GPUI_TEST_APP` to the built executable and run
+`cargo +1.101.0 test --locked isolated_window -- --ignored` for a manual
+window backed by a temporary synthetic service.
+
+To check both translation directions, batch ordering and cancellation with
+installed language packs on a Mac, run these commands from `src/native/gpui`.
+The probe exits with status 77 if the system or languages are unavailable.
+
+```sh
+probe_dir=$(mktemp -d)
+swiftc -parse-as-library -swift-version 5 \
+  src/live/device_translation/DeviceTranslation.swift \
+  scripts/TranslationTest.swift -o "$probe_dir/translation-test"
+"$probe_dir/translation-test"
+```
+
+The separate ignored test
+`installed_daemon_projects_device_and_catalog` requires a running daemon
+with sessions and prints only counts. On a paired desktop,
+`installed_receiver_projection_without_writes` reads the local Access page
+and counts its services without saving. `installed_remote_projection_without_connecting`
+reads the desktop list and selects a member without starting a stream.
+Close the GPUI client first. Set `MUSTER_GPUI_TEST_REMOTE=1` for
+`isolated_window` to exercise an occupied synthetic desktop.
+These checks do not establish provider delivery. For that use the
+[paired GPUI workspace check](../tests/harness/README.md#experimental-gpui-viewer-on-mac).
+The [Linux desktop workflow](../.github/workflows/gpui.yml) builds the
+standalone executable and the separate Moonlight viewer and runs synthetic
+engine, decoding and input tests on x64.
+
 ## Session chrome
 
 Conversation pages use the shared session chrome with direct tabs:

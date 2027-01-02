@@ -120,6 +120,109 @@ fn send(core: &AppCore, it: It) {
     core.intent(app::Intent { it: Some(it) });
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn receiver_review_persists_only_the_confirmed_service_over_the_owner_socket() {
+    use app::{ReceiverAction, ReceiverAudience, ReceiverService, receiver_action::Kind};
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = DaemonConfig::new(dir.path());
+    config.bind = "127.0.0.1:0".parse().unwrap();
+    config.name = "Studio".into();
+    config.allow_loopback = true;
+    config.agent = None;
+    config.cloud = false;
+    let daemon = Daemon::start_with(
+        config,
+        Arc::new(musterd::DefaultPlatform),
+        Some(Arc::new(SoftSigner::generate())),
+    )
+    .await
+    .unwrap();
+    daemon
+        .create_network("Studio", "192.168.13.0/24")
+        .await
+        .unwrap();
+    let shell = TestShell::new("Studio");
+    let core = AppCore::start(
+        AppConfig {
+            dir: dir.path().join("viewer"),
+            mode: Mode::Socket {
+                path: daemon.socket_path(),
+            },
+            allow_loopback: true,
+        },
+        shell.clone(),
+    )
+    .await
+    .unwrap();
+    shell
+        .wait("local policy", |v| {
+            v.policy.is_some() && v.network.as_ref().is_some_and(|n| n.has_network)
+        })
+        .await;
+    send(
+        &core,
+        It::OpenSettings(app::OpenSettings {
+            section: app::SettingsSection::Access as i32,
+        }),
+    );
+    let mut panel = shell
+        .wait("service controls", |v| {
+            v.receiver.as_ref().is_some_and(|r| r.editable)
+        })
+        .await
+        .receiver
+        .unwrap();
+    let before = daemon.store().policy().unwrap();
+    let press = |kind: Kind, revision: u64| {
+        send(
+            &core,
+            It::Receiver(ReceiverAction {
+                kind: kind as i32,
+                service: ReceiverService::Terminals as i32,
+                audience: ReceiverAudience::Assigned as i32,
+                revision,
+                ..Default::default()
+            }),
+        )
+    };
+    for kind in [Kind::Begin, Kind::Audience, Kind::Review] {
+        press(kind, panel.revision);
+        panel = shell
+            .wait("updated draft", |vm| {
+                vm.receiver
+                    .as_ref()
+                    .is_some_and(|v| v.revision > panel.revision)
+            })
+            .await
+            .receiver
+            .unwrap();
+    }
+    assert!(panel.reviewing && panel.changed);
+    assert_eq!(daemon.store().policy().unwrap(), before);
+    press(Kind::Save, panel.revision);
+    shell
+        .wait("confirmed terminal rule", |vm| {
+            vm.receiver.as_ref().is_some_and(|v| {
+                v.draft.is_none()
+                    && v.editable
+                    && v.services.iter().any(|r| {
+                        r.service() == ReceiverService::Terminals
+                            && r.audience() == ReceiverAudience::Assigned
+                    })
+            })
+        })
+        .await;
+    let mut expected = before;
+    expected.service_grants.terminals = Some(muster_core::policy::GrantSet {
+        all_devices: false,
+        rules: vec![],
+    });
+    assert_eq!(daemon.store().policy().unwrap(), expected);
+    assert_eq!(*daemon.policy().read().unwrap(), expected);
+    core.backend().shutdown().await;
+    daemon.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn invitations_require_admin_and_disappear_after_demotion() {
     use muster_proto::v1::{self, request::Req};
@@ -875,6 +978,7 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
     let remote_write = || {
         Req::PolicySet(PolicySetRequest {
             policy: Some(daemon.policy_view()),
+            expected: None,
         })
     };
     assert!(remote.call(remote_write()).await.is_err());

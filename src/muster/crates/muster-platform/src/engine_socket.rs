@@ -1,6 +1,12 @@
 //! Operating-system socket ownership for a known, still-owned child process.
 //! The caller retains the process handle and checks liveness until teardown.
+#[cfg(any(windows, target_os = "macos"))]
 use std::net::SocketAddrV4;
+
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+mod linux;
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+pub use linux::{available, owned};
 
 #[cfg(target_os = "macos")]
 pub fn owned(pid: u32, addr: SocketAddrV4, tcp: bool) -> bool {

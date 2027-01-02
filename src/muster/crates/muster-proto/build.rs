@@ -8,9 +8,11 @@ fn main() {
     // Keep `Req::PolicySet` (and so every Request) small: the desk policy
     // inline would size the whole oneof (ADR 0017).
     config.boxed(".muster.v1.Policy.desk");
+    config.boxed(".muster.v1.PolicySetRequest.expected");
     // The sharing view is about 3 KB: inline it would grow every
     // ViewModel the core copies through its stack (ADR 0017).
     config.boxed(".muster.app.ViewModel.desk");
+    config.boxed(".muster.app.ViewModel.receiver");
     // Gateway profiles are only needed for settings. Keep ordinary
     // operations and their scheduler entries small (ADR 0010).
     config.boxed(".muster.v1.LlmRequest.config");

@@ -3,6 +3,27 @@
 use super::*;
 use muster_i18n::t;
 
+/// A local prompt can only resume its original foreground lease. Its
+/// answer never carries signature bytes for a different operation.
+fn current_local_lease(state: &State, pending: &PendingPresence) -> bool {
+    let Req::LockedUseExecute(request) = &pending.request else {
+        return false;
+    };
+    let Some((device, nonce)) = &state.locked else {
+        return false;
+    };
+    !state.embedded
+        && state.foreground
+        && device == &pending.device
+        && request.signature.is_empty()
+        && state
+            .locked_use_auth
+            .as_ref()
+            .is_some_and(|p| p.local_prompt)
+        && muster_core::locked_use::Challenge::decode(&request.challenge)
+            .is_ok_and(|challenge| nonce == challenge.nonce())
+}
+
 pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectResult) {
     let Some(kind) = state.effects.remove(&id) else {
         return;
@@ -58,7 +79,7 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                 Req::DeviceSetCover(v1::DeviceSetCoverRequest { on: false }),
             );
         }
-        EffectKind::Authenticate => {
+        EffectKind::Authenticate | EffectKind::LockedUseAuth => {
             let Some(pending) = state.presence.take() else {
                 return;
             };
@@ -79,18 +100,30 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                 &pending.request,
             );
             diagnostic.stage("authentication_result");
-            diagnostic.event(if result.ok && !result.data.is_empty() {
+            let authenticated = result.ok
+                && match kind {
+                    EffectKind::LockedUseAuth => {
+                        result.data.is_empty() && current_local_lease(state, &pending)
+                    }
+                    _ => !result.data.is_empty(),
+                };
+            diagnostic.event(if authenticated {
                 "authenticated"
             } else {
                 "authentication_cancelled"
             });
-            if !result.ok || result.data.is_empty() {
+            if !authenticated {
                 if matches!(pending.request, Req::DeviceSetBlackout(_)) {
                     super::device_blackout::failed(state, Some(&pending.device));
                 }
                 if matches!(pending.request, Req::BrowserCall(_)) {
                     state.browser.busy = false;
                     state.browser.result = t!(shell::AUTHENTICATION_CANCELLED);
+                }
+                // cancel_locked needs the original action and draft to
+                // release a pending native creation or restore a send.
+                if state.locked.is_some() && matches!(pending.request, Req::LockedUseExecute(_)) {
+                    state.presence = Some(pending);
                 }
                 cancel_locked(state, ctx, CancelReason::Authentication);
                 state.toast(
@@ -171,6 +204,19 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
         EffectKind::PrepareUpdate => {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             {
+                // The standalone viewer leaves musterd running. During
+                // lease acquisition the user may have started editing or
+                // opened a stream. Release the fence and retry when idle.
+                if ctx.shell.desktop_product() == crate::desktop_update::Product::Gpui
+                    && ((!result.ok && result.text == "defer") || !state.can_update_unattended())
+                {
+                    state.update_lease = None;
+                    state.desktop_update.status = "deferred".into();
+                    state.desktop_update.can_check = true;
+                    state.desktop_update.can_install = state.update_prepared.is_some();
+                    state.desktop_update.error = result.error;
+                    return;
+                }
                 let prepared = state.update_prepared.clone();
                 spawn(ctx, async move {
                     Msg::UpdateApplied(if result.ok {
@@ -227,6 +273,9 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
     match event {
         app::Lifecycle::Foreground => {
             state.foreground = true;
+            if let Some(preference) = state.locked_use_auth.as_mut() {
+                preference.refresh();
+            }
             // Before the reconnect: failures while suspended count again,
             // and members found unreachable meanwhile get another round.
             ctx.backend.suspend(false);

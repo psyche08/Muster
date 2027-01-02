@@ -71,6 +71,10 @@ footers [ADR 0010](0010-conversation-view.md).
   options, organize and inspection. A profile declares its capabilities;
   the daemon refuses an undeclared operation before any lock or ledger
   entry. (was 0093, 0341)
+- **CLI workspaces.** The registered native CLIs offer `Files` through
+  their session route. The daemon resolves the working directory through
+  the owning runtime under [ADR 0008](0008-native-cli-sessions.md).
+  Generic CLI routes have no such capability. No new grant is created.
 - **One route per operation.** `Route` is Accessibility, Plugin (Muster's
   plugin inside the app, or the app's own runtime), Cloud or Cli.
   `SessionRoute::route_for` picks the route for one capability.
@@ -256,6 +260,10 @@ footers [ADR 0010](0010-conversation-view.md).
 | [0513](archive/0513-provider-quota-through-provider-clis.md) | Provider quota through the provider CLIs | In force: §5 |
 
 ## Amendments
+
+- 2026-12-31. Declare the existing workspace reads on the native CLI
+  capability set (§2). Verify both registered providers, generic CLI
+  exclusion and matching session identities in the AppCore projection.
 
 - 2026-12-21: §2 said `route::creatable()` lists the providers that can
   create a session, which left out DeepSeek Harness: ADR 0012 §4 has a host

@@ -20,17 +20,12 @@ pub(super) async fn progress(events: &EventSink, phase: Phase) -> Result<(), Err
 mod process {
     use super::*;
     use muster_net::remote_desktop::gamestream::LocalEngine;
-    use std::{
-        net::SocketAddrV4,
-        path::PathBuf,
-        process::Stdio,
-        sync::{Arc, Mutex},
-        time::Duration,
-    };
-    use tokio::{
-        process::{Child, Command},
-        time::sleep,
-    };
+    use std::{net::SocketAddrV4, path::PathBuf, process::Stdio, sync::Mutex};
+    #[cfg(any(windows, target_os = "macos"))]
+    use std::{sync::Arc, time::Duration};
+    use tokio::process::{Child, Command};
+    #[cfg(any(windows, target_os = "macos"))]
+    use tokio::time::sleep;
 
     pub(crate) fn program(name: &str) -> Result<PathBuf, Error> {
         let daemon =
@@ -43,6 +38,26 @@ mod process {
             return Err(unavailable(
                 "this package does not contain the remote desktop engine",
             ));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            // Only a private sibling of an unprivileged daemon. Never
+            // search PATH or launch a set-id or group-writable viewer.
+            let meta = executable
+                .symlink_metadata()
+                .map_err(|_| unavailable("missing viewer"))?;
+            // SAFETY: geteuid takes no arguments.
+            let uid = unsafe { libc::geteuid() };
+            if uid == 0
+                || !meta.is_file()
+                || (meta.uid() != 0 && meta.uid() != uid)
+                || meta.mode() & 0o6022 != 0
+                || meta.mode() & 0o111 == 0
+                || !muster_platform::engine_socket::available()
+            {
+                return Err(unavailable("Linux desktop engine unavailable"));
+            }
         }
         Ok(executable)
     }
@@ -101,6 +116,7 @@ mod process {
                 muster_platform::engine_socket::owned(pid, addr, tcp) && self.pid() == Some(pid)
             })
         }
+        #[cfg(any(windows, target_os = "macos"))]
         pub async fn exited(self: &Arc<Self>) -> Error {
             while self.pid().is_some() {
                 sleep(Duration::from_millis(100)).await;
@@ -110,6 +126,7 @@ mod process {
         /// Stop the engine and wait, bounded, until the OS has reaped it, so
         /// the next engine binds the same fixed ports only after this one
         /// has released them (ADR 0016).
+        #[cfg(any(windows, target_os = "macos"))]
         pub async fn stop(&self) {
             if let Ok(mut child) = self.0.lock() {
                 let _ = child.start_kill();
@@ -134,7 +151,7 @@ pub(super) use process::*;
 pub(super) const BUSY: &[u8; 4] = b"MDB1";
 pub(super) const REPLACE: &[u8] = b"confirm-replace";
 pub(super) const CHANGED: &[u8] = b"desktop-occupant-changed";
-#[cfg(not(any(target_os = "ios", target_env = "ohos")))]
+#[cfg(any(windows, target_os = "macos"))]
 pub(super) const HELLO: &[u8; 4] = b"MDV1";
 #[cfg(any(windows, target_os = "macos"))]
 pub(super) const FIXED_KEYBOARD_HELLO: &[u8; 4] = b"MDK1";

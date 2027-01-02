@@ -20,7 +20,12 @@ args = parser.parse_args()
 MSI_FEED = 'msi.win-x64.json'
 if args.managed_only and args.feed.name != MSI_FEED:
     parser.error('--managed-only applies only to the MSI feed')
-if args.feed.name not in {f'releases.{p}.json' for p in ('osx-arm64', 'osx-x64', 'win-arm64', 'win-x64')} | {MSI_FEED}:
+gpui = args.feed.name.startswith('releases.gpui-')
+if gpui:
+    import gpui_package
+    if args.feed.name not in gpui_package.FEEDS:
+        parser.error('unknown GPUI release channel')
+elif args.feed.name not in {f'releases.{p}.json' for p in ('osx-arm64', 'osx-x64', 'win-arm64', 'win-x64')} | {MSI_FEED}:
     parser.error('expected a platform/architecture release feed or the MSI feed')
 data = args.feed.read_bytes()
 feed = json.loads(data)
@@ -49,7 +54,12 @@ else:
     # Only full packages are allowed by the updater. Publish packages before feed.
     for asset in feed['Assets']:
         name = asset['FileName']
-        if Path(name).name != name or '/' in name or '\\' in name or asset['PackageId'] != 'Muster' or asset['Type'] != 'Full':
+        if gpui:
+            try:
+                gpui_package.check(args.feed, asset)
+            except (ValueError, KeyError) as error:
+                parser.error(str(error))
+        elif Path(name).name != name or '/' in name or '\\' in name or asset['PackageId'] != 'Muster' or asset['Type'] != 'Full':
             parser.error('unexpected update asset')
         package = args.feed.parent / name
         if package.stat().st_size != asset['Size'] or sha256(package) != asset['SHA256'].lower():

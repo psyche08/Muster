@@ -38,7 +38,7 @@ mod cli;
 pub(crate) mod code_runs;
 pub(crate) mod desk;
 mod desktop_chats;
-mod desktop_session;
+pub(crate) mod desktop_session;
 pub(crate) mod device_blackout;
 mod end_process;
 pub(crate) mod file_guard;
@@ -52,12 +52,16 @@ pub(crate) mod native_create;
 mod network;
 pub(crate) mod new_session;
 mod operations;
+pub(crate) mod receiver;
 mod remote_type;
 pub(crate) mod report;
 mod send_recovery;
 mod settings;
 mod shell;
 mod side_chat;
+pub(crate) mod terminal_history;
+pub(crate) mod terminal_mouse;
+pub(crate) mod terminal_paste;
 mod terminals;
 #[cfg(test)]
 mod tests;
@@ -111,6 +115,7 @@ pub enum Msg {
     DeviceState(v1::DeviceState),
     Pending(Vec<v1::PendingJoin>),
     Policy(Result<v1::Policy, Error>),
+    ReceiverCheck(u64, Result<v1::Policy, Error>),
     Invite(Result<v1::InviteText, Error>),
     JoinProgress(String, String),
     JoinDone(Result<v1::NetworkStatus, Error>),
@@ -446,9 +451,14 @@ pub enum Msg {
         result: Result<v1::TerminalSession, Error>,
     },
     TerminalFrame {
+        attach: CancellationToken,
         device: String,
         session: String,
         frame: v1::TerminalFrame,
+    },
+    TerminalHistory {
+        token: u64,
+        result: Result<Vec<v1::TerminalLine>, Error>,
     },
     /// The locked Mac shows this terminal only inside a terminal session.
     TerminalLocked {
@@ -671,6 +681,12 @@ fn set_work_display(state: &mut State, ctx: &Ctx, edit: app::SetWorkDisplay) {
 }
 
 pub fn init(state: &mut State, ctx: &Ctx) {
+    #[cfg(target_os = "macos")]
+    if !state.embedded && ctx.shell.file_guard_documents_only() {
+        state.file_guard = file_guard::FileGuard::documents();
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    network::init_desktop_updates(state, ctx);
     state.work_display = read_work_display(ctx);
     state.translation.preferences = ctx.cache.get(translation::PREFERENCES).unwrap_or_default();
     activate_network(state, ctx);
@@ -757,6 +773,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
         It::GatewaySettings(edit) => translation::configure(state, ctx, Some(edit), None),
         It::TranslationPreferences(prefs) => translation::preferences(state, ctx, prefs),
+        It::TranslationPreferenceChange(edit) => translation::change_preference(state, ctx, edit),
         It::TranslationAction(action) => translation::action(state, ctx, action),
         It::SetWorkDisplay(edit) => set_work_display(state, ctx, edit),
         It::VoiceInput(request) => voice::request(state, ctx, request),
@@ -795,6 +812,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             let _ = enabled;
         }
         It::SetPolicy(p) => network::intent_set_policy(state, ctx, p),
+        It::Receiver(action) => receiver::action(state, ctx, action),
         It::SelectDevice(s) => network::intent_select_device(state, s),
         It::SetDeviceLockedUse(r) => manual_locked_use::set(state, ctx, r),
         It::CancelLockedUse(_) => {
@@ -812,7 +830,12 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::MenuPanel(p) => menu_bar::panel(state, ctx, p),
         It::MenuAction(a) => menu_bar::action(state, ctx, a),
         It::Desk(d) => desk::intent(state, ctx, d),
-        It::OpenSettings(o) => open_settings(state, ctx, o),
+        It::OpenSettings(o) => {
+            if let Some(preference) = state.locked_use_auth.as_mut() {
+                preference.refresh();
+            }
+            open_settings(state, ctx, o)
+        }
         It::Monitors(m) => monitors::intent(state, ctx, m),
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
@@ -846,7 +869,11 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::OpenTerminal(o) => terminals::intent_open_terminal(state, ctx, o),
         It::TerminalKey(k) => terminals::intent_terminal_key(state, ctx, k),
         It::TerminalText(t) => terminal_input(state, ctx, t.text.into_bytes()),
+        It::TerminalCommit(t) => terminal_paste::commit(state, ctx, t),
         It::TerminalPaste(p) => terminals::intent_terminal_paste(state, ctx, p),
+        It::TerminalPasteAction(a) => terminal_paste::action(state, ctx, a),
+        It::TerminalMouse(a) => terminal_mouse::action(state, ctx, a),
+        It::TerminalHistory(a) => terminal_history::action(state, ctx, a),
         It::CodeAction(a) => code_runs::action(state, ctx, a),
         It::SessionTerminalAction(a) => terminals::session_terminal_action(state, ctx, a),
         It::TerminalCreate(c) => terminals::intent_terminal_create(state, ctx, c),
@@ -1063,6 +1090,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             state.policy = Some(policy);
         }
         Msg::Policy(Err(error)) => log::debug!("policy: {error}"),
+        Msg::ReceiverCheck(revision, result) => receiver::checked(state, ctx, revision, result),
         Msg::Invite(result) => network::msg_invite(state, result),
         Msg::JoinProgress(phase, message) => state.join = app::JoinView { phase, message },
         Msg::JoinDone(result) => network::msg_join_done(state, ctx, result),
@@ -1495,10 +1523,16 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             result,
         } => terminals::msg_terminal_created(state, ctx, device, op_id, attach_managed, result),
         Msg::TerminalFrame {
+            attach,
             device,
             session,
             frame,
-        } => terminals::msg_terminal_frame(state, device, session, frame),
+        } => {
+            if !attach.is_cancelled() {
+                terminals::msg_terminal_frame(state, device, session, frame);
+            }
+        }
+        Msg::TerminalHistory { token, result } => terminal_history::finish(state, token, result),
         Msg::TerminalLocked { device, session } => {
             terminals::msg_terminal_locked(state, ctx, device, session)
         }

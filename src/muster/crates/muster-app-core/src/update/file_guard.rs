@@ -17,6 +17,7 @@
 //! MDM server manages, the page also saves the profile that allows the
 //! extension and grants it Full Disk Access, for the server to deliver.
 
+pub(crate) mod documents;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -98,6 +99,9 @@ struct Editor {
 
 #[derive(Debug, Default)]
 pub struct FileGuard {
+    /// Some only for the standalone document editor. Discard restores
+    /// the last export in this session, never an extension snapshot.
+    saved_document: Option<Vec<Rule>>,
     busy: Option<Step>,
     facts: Option<app::FileGuardFacts>,
     status: Option<ExtensionStatus>,
@@ -139,12 +143,16 @@ impl FileGuard {
         resolve: &dyn Fn(&str) -> Resolved,
     ) -> Option<Request> {
         let kind = Action::try_from(action.action).ok()?;
+        if self.saved_document.is_some() && !self.document_action(kind) {
+            return None;
+        }
         if !self.looked_for_local {
             self.looked_for_local = true;
             let local = resolve(MSANTA_POLICY).path;
             self.local_policy = Path::new(&local).is_file().then_some(local);
         }
         match kind {
+            Action::Refresh if self.saved_document.is_some() => None,
             Action::Refresh => {
                 self.polls_left = POLLS;
                 self.request(Step::Status, Vec::new())
@@ -163,6 +171,9 @@ impl FileGuard {
             Action::Edit if self.can_edit() => {
                 let groups = policies(&self.draft);
                 let original = groups.iter().find(|g| g[0].id == action.rule_id);
+                if !action.rule_id.is_empty() && original.is_none() {
+                    return None;
+                }
                 self.editor = Some(Editor {
                     original: original.map(|g| g[0].id.clone()),
                     rule: original
@@ -184,11 +195,20 @@ impl FileGuard {
                 let ids = policy_ids(&self.draft, &action.rule_id);
                 self.draft.retain(|r| !ids.contains(&r.id));
                 self.dirty |= !ids.is_empty();
+                if !ids.is_empty() {
+                    self.message.clear();
+                }
                 None
             }
             Action::Import if self.can_edit() => {
                 let bytes = if action.data.is_empty() {
-                    match self.local_policy.as_deref().map(std::fs::read) {
+                    match self.local_policy.as_deref().map(|path| {
+                        if self.saved_document.is_some() {
+                            documents::read_policy_document(Path::new(path))
+                        } else {
+                            std::fs::read(path)
+                        }
+                    }) {
                         Some(Ok(bytes)) => bytes,
                         Some(Err(error)) => {
                             self.message = t!(file_guard::IMPORT_FAILED, error = error.to_string());
@@ -298,6 +318,9 @@ impl FileGuard {
     }
 
     fn base_rules(&self) -> Vec<Rule> {
+        if let Some(saved) = &self.saved_document {
+            return saved.clone();
+        }
         match &self.status {
             Some(status) if status.managed || !status.rules.rules.is_empty() => {
                 status.rules.rules.clone()
@@ -318,6 +341,10 @@ impl FileGuard {
     }
 
     fn policy_exported(&mut self, path: &Path) {
+        if let Some(saved) = &mut self.saved_document {
+            saved.clone_from(&self.draft);
+            self.dirty = false;
+        }
         self.message = t!(
             file_guard::POLICY_EXPORTED,
             path = path.display().to_string()
@@ -369,6 +396,9 @@ impl FileGuard {
         result: &app::EffectResult,
         resolve: &dyn Fn(&str) -> Resolved,
     ) -> Option<Request> {
+        if self.saved_document.is_some() {
+            return None;
+        }
         if self.busy == Some(step) {
             self.busy = None;
         }
@@ -569,7 +599,8 @@ impl FileGuard {
     /// profile's, which System Settings installs for an administrator.
     fn can_edit(&self) -> bool {
         self.busy.is_none()
-            && (self.local()
+            && (self.saved_document.is_some()
+                || self.local()
                 || (self.loaded
                     && self.phase().0 == Phase::Active
                     && self.status.as_ref().is_some_and(|s| s.editable)))
@@ -578,7 +609,12 @@ impl FileGuard {
     /// A profile that carries the rules, or names a policy file the
     /// extension does not write, leaves nothing to apply from here.
     fn can_apply(&self) -> bool {
-        self.can_edit() && !self.local() && self.dirty && self.editor.is_none() && !self.managed()
+        self.saved_document.is_none()
+            && self.can_edit()
+            && !self.local()
+            && self.dirty
+            && self.editor.is_none()
+            && !self.managed()
     }
 
     fn managed(&self) -> bool {
@@ -591,7 +627,8 @@ impl FileGuard {
     /// extension: one of an earlier build does not read a policy file, and
     /// drops the rules of a profile it cannot read.
     fn can_install_profile(&self) -> bool {
-        self.can_edit()
+        self.saved_document.is_none()
+            && self.can_edit()
             && self.editor.is_none()
             && self.draft.iter().any(|r| !r.inert())
             && self
@@ -636,6 +673,13 @@ impl FileGuard {
 
     /// The state, its one-line status and what to do next.
     fn phase(&self) -> (Phase, String, String) {
+        if self.saved_document.is_some() {
+            return (
+                Phase::Unavailable,
+                t!(file_guard::DOCUMENT),
+                t!(file_guard::DOCUMENT_DETAIL),
+            );
+        }
         let Some(facts) = &self.facts else {
             return (Phase::Checking, t!(file_guard::CHECKING), String::new());
         };
@@ -857,7 +901,7 @@ impl FileGuard {
             can_export_access_profile: self.can_export_access_profile(),
             can_export_policy: self.can_export_policy(),
             refused_hint: muster_i18n::text(k::file_guard::REFUSED_HINT).into(),
-            shows_rules: phase == Phase::Active || self.local(),
+            shows_rules: self.saved_document.is_some() || phase == Phase::Active || self.local(),
             import_local_label: if self.local_policy.is_some() && self.can_edit() {
                 t!(file_guard::IMPORT_LOCAL)
             } else {
@@ -1966,17 +2010,22 @@ fn perform(state: &mut State, ctx: &Ctx, request: Option<Request>) {
             }
         }
         Some(Request::Policy(rules)) => {
-            let folder = downloads();
-            let path = folder.join(POLICY_EXPORT_FILE);
-            match write_profile(&path, &rules) {
-                Ok(()) => {
+            let result = if state.file_guard.saved_document.is_some() {
+                documents::export_to_downloads(&rules)
+            } else {
+                let path = downloads().join(POLICY_EXPORT_FILE);
+                write_profile(&path, &rules).map(|()| path)
+            };
+            match result {
+                Ok(path) => {
+                    let folder = path.parent().expect("an export inside its folder");
                     state.file_guard.policy_exported(&path);
                     effect(
                         state,
                         ctx,
                         EffectKind::Other,
                         app::effect::Ef::OpenUrl(app::OpenUrl {
-                            url: file_url(&folder),
+                            url: file_url(folder),
                         }),
                     );
                 }
@@ -2262,6 +2311,70 @@ mod tests {
             },
             resolve,
         );
+    }
+
+    #[test]
+    fn standalone_document_round_trips_without_extension_authority() {
+        let mut guard = FileGuard::documents();
+        assert!(guard.intent(&act(Action::Refresh), &same).is_none());
+        assert!(guard.view(0).can_edit && guard.view(0).shows_rules);
+        edit(&mut guard, "missing", &same);
+        assert!(guard.view(0).editor.is_none());
+        edit(&mut guard, "", &same);
+        assert!(guard.has_unsaved_document());
+        let mut rule = guard.view(0).editor.unwrap();
+        save_rule(&mut guard, rule.clone(), &same);
+        assert_eq!(guard.view(0).editor_field, "paths");
+        rule.paths = at("/Users/example/Contracts");
+        rule.name = "Contracts".into();
+        rule.note = "Review before applying".into();
+        rule.others_blocked = true;
+        rule.operations = vec!["write".into()];
+        save_rule(&mut guard, rule, &same);
+        let view = guard.view(0);
+        assert!(
+            view.dirty && view.can_export_policy,
+            "{}",
+            view.editor_error
+        );
+        assert!(guard.has_unsaved_document());
+        let facts = running(ClientState::Running, vec![stored_rule()]);
+        guard.effect_result(Step::Status, &answer(true, facts), &same);
+        assert_eq!(guard.view(0), view);
+        assert!(!view.can_apply && !view.can_install_profile && !view.can_install);
+        for kind in [
+            Action::Install,
+            Action::Uninstall,
+            Action::Apply,
+            Action::InstallProfile,
+            Action::OpenSettings,
+            Action::ExportAccessProfile,
+        ] {
+            assert!(guard.intent(&act(kind), &same).is_none());
+        }
+        let Some(Request::Policy(data)) = guard.intent(&act(Action::ExportPolicy), &same) else {
+            panic!()
+        };
+        guard.policy_export_failed("test");
+        assert!(guard.has_unsaved_document());
+        guard.policy_exported(Path::new("/example.json"));
+        assert!(!guard.has_unsaved_document());
+        let mut remove = act(Action::Remove);
+        remove.rule_id = view.rules[0].id.clone();
+        guard.intent(&remove, &same);
+        assert!(guard.view(0).rules.is_empty());
+        guard.intent(&act(Action::Discard), &same);
+        assert_eq!(guard.view(0).rules, view.rules);
+        // The signed application's regular import path receives an editable
+        // draft. It never applies a document without an explicit review.
+        let mut signed = refreshed(running(ClientState::Running, vec![]));
+        let mut import = act(Action::Import);
+        import.data = data;
+        assert!(signed.intent(&import, &same).is_none());
+        let imported = signed.view(0);
+        assert!(imported.dirty && imported.can_apply, "{}", imported.message);
+        assert_eq!(imported.rules[0].note, view.rules[0].note);
+        assert_eq!(imported.rules[0].operations, view.rules[0].operations);
     }
 
     /// Before the extension, the default policy a site build carries is
